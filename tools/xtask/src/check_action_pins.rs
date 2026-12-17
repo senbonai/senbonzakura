@@ -380,8 +380,14 @@ fn check_uses(file: &str, text: &str, out: &mut Vec<Finding>) {
 // Rule: pull-request-target.
 // ---------------------------------------------------------------------------------------------
 
-fn check_pull_request_target(file: &str, base: &str, text: &str, out: &mut Vec<Finding>) {
-    if PULL_REQUEST_TARGET_ALLOW.contains(&base) {
+fn check_pull_request_target(
+    file: &str,
+    base: &str,
+    text: &str,
+    allow: &[&str],
+    out: &mut Vec<Finding>,
+) {
+    if allow.contains(&base) {
         return;
     }
     for (idx, raw) in text.lines().enumerate() {
@@ -624,7 +630,7 @@ pub fn check_file(name: &str, text: &str) -> Vec<Finding> {
     if !dockerfile {
         check_uses(name, text, &mut out);
     }
-    check_pull_request_target(name, base, text, &mut out);
+    check_pull_request_target(name, base, text, PULL_REQUEST_TARGET_ALLOW, &mut out);
     check_docker_commands(name, text, &logical, dockerfile, &mut out);
     if dockerfile {
         check_from_lines(name, &logical, &mut out);
@@ -644,8 +650,8 @@ pub fn check_file(name: &str, text: &str) -> Vec<Finding> {
     out
 }
 
-fn allowance_for(finding: &Finding) -> Option<usize> {
-    allowance_in(ALLOWANCES, finding)
+fn allowance_for(allowances: &[Allowance], finding: &Finding) -> Option<usize> {
+    allowance_in(allowances, finding)
 }
 
 fn allowance_in(allowances: &[Allowance], finding: &Finding) -> Option<usize> {
@@ -762,6 +768,10 @@ fn read_text(path: &Path) -> Result<String, String> {
 /// Checks every file under `root`. Fails if the root holds no files to check, because a gate that
 /// finds nothing and passes is the failure this exists to prevent.
 pub fn scan(root: &Path) -> Result<Report, String> {
+    scan_with(root, ALLOWANCES)
+}
+
+fn scan_with(root: &Path, allowances: &[Allowance]) -> Result<Report, String> {
     let files = discover(root)?;
     if files.is_empty() {
         return Err(format!(
@@ -770,22 +780,22 @@ pub fn scan(root: &Path) -> Result<Report, String> {
         ));
     }
     let mut report = Report::default();
-    let mut used = vec![false; ALLOWANCES.len()];
+    let mut used = vec![false; allowances.len()];
     for path in files {
         let name = repo_name(root, &path)?;
         let text = read_text(&path)?;
         for finding in check_file(&name, &text) {
-            match allowance_for(&finding) {
+            match allowance_for(allowances, &finding) {
                 Some(i) => {
                     used[i] = true;
-                    report.allowed.push((finding, ALLOWANCES[i].reason));
+                    report.allowed.push((finding, allowances[i].reason));
                 }
                 None => report.violations.push(finding),
             }
         }
         report.scanned.push(name);
     }
-    for (allowance, was_used) in ALLOWANCES.iter().zip(used) {
+    for (allowance, was_used) in allowances.iter().zip(used) {
         if !was_used {
             report.stale_allowances.push(format!(
                 "the allowance for {} matching `{}` matched nothing; delete it",
@@ -808,41 +818,46 @@ fn parse_root(args: &[String]) -> Result<PathBuf, String> {
 }
 
 fn print_report(report: &Report) {
-    println!("checked {} files:", report.scanned.len());
+    print!("{}", render_report(report));
+}
+
+fn render_report(report: &Report) -> String {
+    let mut out = format!("checked {} files:\n", report.scanned.len());
     for name in &report.scanned {
-        println!("  {name}");
+        out.push_str(&format!("  {name}\n"));
     }
     for (finding, reason) in &report.allowed {
-        println!(
-            "allowed {}:{} [{}] {}",
+        out.push_str(&format!(
+            "allowed {}:{} [{}] {}\n",
             finding.file,
             finding.line,
             finding.rule.id(),
             reason
-        );
+        ));
     }
     for finding in &report.violations {
-        println!(
-            "FAIL {}:{} [{}] {}",
+        out.push_str(&format!(
+            "FAIL {}:{} [{}] {}\n",
             finding.file,
             finding.line,
             finding.rule.id(),
             finding.message
-        );
-        println!("     {}", finding.snippet);
+        ));
+        out.push_str(&format!("     {}\n", finding.snippet));
     }
     for stale in &report.stale_allowances {
-        println!("FAIL {stale}");
+        out.push_str(&format!("FAIL {stale}\n"));
     }
     if report.violations.is_empty() && report.stale_allowances.is_empty() {
-        println!("PASS: every reference is pinned and every download is checked");
+        out.push_str("PASS: every reference is pinned and every download is checked\n");
     } else {
-        println!(
-            "FAIL: {} violation(s), {} stale allowance(s)",
+        out.push_str(&format!(
+            "FAIL: {} violation(s), {} stale allowance(s)\n",
             report.violations.len(),
             report.stale_allowances.len()
-        );
+        ));
     }
+    out
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -1383,5 +1398,366 @@ mod tests {
         assert_eq!(parse_root(&good).ok(), Some(PathBuf::from("x")));
         let bad = vec!["--nope".to_string()];
         assert!(parse_root(&bad).is_err());
+    }
+
+    // A scratch directory for tests that need a real file tree. Removed on drop, so a failing test
+    // does not leave files behind in the temporary directory.
+
+    struct TempTree(PathBuf);
+
+    impl TempTree {
+        fn new(name: &str) -> TempTree {
+            let dir = std::env::temp_dir()
+                .join(format!("xtask-pins-{name}-{}", std::process::id()));
+            if dir.exists() {
+                fs::remove_dir_all(&dir)
+                    .unwrap_or_else(|e| panic!("cannot clear {}: {e}", dir.display()));
+            }
+            fs::create_dir_all(&dir)
+                .unwrap_or_else(|e| panic!("cannot create {}: {e}", dir.display()));
+            TempTree(dir)
+        }
+
+        fn root(&self) -> &Path {
+            &self.0
+        }
+
+        fn write(&self, relative: &str, body: &str) {
+            let path = self.0.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .unwrap_or_else(|e| panic!("cannot create {}: {e}", parent.display()));
+            }
+            fs::write(&path, body)
+                .unwrap_or_else(|e| panic!("cannot write {}: {e}", path.display()));
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            if let Err(e) = fs::remove_dir_all(&self.0) {
+                eprintln!("could not remove {}: {e}", self.0.display());
+            }
+        }
+    }
+
+    fn root_args(root: &Path) -> Vec<String> {
+        vec!["--root".to_string(), root.display().to_string()]
+    }
+
+    // Rule ids and the pull-request-target allow list.
+
+    #[test]
+    fn every_rule_has_its_documented_id() {
+        assert_eq!(Rule::ActionRef.id(), "action-ref");
+        assert_eq!(Rule::PullRequestTarget.id(), "pull-request-target");
+        assert_eq!(Rule::ImageDigest.id(), "image-digest");
+        assert_eq!(Rule::PipeToShell.id(), "pipe-to-shell");
+        assert_eq!(Rule::UnverifiedDownload.id(), "unverified-download");
+    }
+
+    #[test]
+    fn pull_request_target_is_exempt_only_for_a_listed_file() {
+        let text = "on:\n  pull_request_target:\n";
+        let mut out = Vec::new();
+        check_pull_request_target("ci.yml", "ci.yml", text, &["ci.yml"], &mut out);
+        assert!(out.is_empty(), "{out:?}");
+        check_pull_request_target("ci.yml", "ci.yml", text, &["other.yml"], &mut out);
+        assert_eq!(rules(&out), vec![Rule::PullRequestTarget]);
+    }
+
+    // Allowances.
+
+    #[test]
+    fn allowance_for_returns_the_first_matching_entry_or_none() {
+        const SAMPLE: &[Allowance] = &[
+            Allowance {
+                file: "ci.yml",
+                contains: "checkout@v7",
+                reason: "first",
+            },
+            Allowance {
+                file: "ci.yml",
+                contains: "checkout@v7",
+                reason: "second",
+            },
+            Allowance {
+                file: "Dockerfile",
+                contains: "busybox",
+                reason: "third",
+            },
+        ];
+        let hit = Finding::new(
+            "workflows/ci.yml",
+            4,
+            Rule::ActionRef,
+            "m",
+            "- uses: actions/checkout@v7",
+        );
+        assert_eq!(allowance_for(SAMPLE, &hit), Some(0));
+        let docker = Finding::new("Dockerfile", 1, Rule::ImageDigest, "m", "FROM busybox");
+        assert_eq!(allowance_for(SAMPLE, &docker), Some(2));
+        let miss = Finding::new(
+            "ci.yml",
+            4,
+            Rule::ActionRef,
+            "m",
+            "- uses: actions/checkout@v8",
+        );
+        assert_eq!(allowance_for(SAMPLE, &miss), None);
+        assert_eq!(allowance_for(&[], &hit), None);
+    }
+
+    // Reading the tree.
+
+    #[test]
+    fn kind_of_tells_a_missing_path_from_a_directory_and_an_unusable_one() {
+        let tree = TempTree::new("kind-of");
+        let missing = kind_of(&tree.root().join("absent"));
+        assert!(matches!(missing, Ok(None)), "{missing:?}");
+        let dir = kind_of(tree.root());
+        assert!(matches!(&dir, Ok(Some(ft)) if ft.is_dir()), "{dir:?}");
+        let unusable = kind_of(Path::new("bad\0name"));
+        let err = unusable.expect_err("a NUL byte cannot be part of a path");
+        assert!(err.contains("cannot inspect"), "{err}");
+    }
+
+    #[test]
+    fn discover_lists_workflows_and_root_dockerfiles_in_sorted_order() {
+        let tree = TempTree::new("discover-order");
+        tree.write(".github/workflows/b.yml", "");
+        tree.write(".github/workflows/a.yml", "");
+        tree.write(".github/workflows/notes.txt", "");
+        tree.write(".gitea/workflows/x.yaml", "");
+        tree.write("Dockerfile", "");
+        tree.write("Dockerfile.dev", "");
+        tree.write("README.md", "");
+        let found = discover(tree.root()).unwrap_or_else(|e| panic!("{e}"));
+        let names: Vec<String> = found
+            .iter()
+            .map(|p| repo_name(tree.root(), p).unwrap_or_else(|e| panic!("{e}")))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ".gitea/workflows/x.yaml",
+                ".github/workflows/a.yml",
+                ".github/workflows/b.yml",
+                "Dockerfile",
+                "Dockerfile.dev",
+            ]
+        );
+    }
+
+    #[test]
+    fn discover_fails_when_a_workflow_path_is_a_file() {
+        let tree = TempTree::new("workflow-is-file");
+        tree.write(".github/workflows", "not a directory");
+        let err = discover(tree.root()).expect_err("a file where a directory belongs");
+        assert!(err.contains("is not a directory"), "{err}");
+    }
+
+    #[test]
+    fn a_missing_root_is_reported_as_unreadable_by_discover_and_scan() {
+        let tree = TempTree::new("missing-root");
+        let absent = tree.root().join("absent");
+        let err = discover(&absent).expect_err("an absent root cannot be read");
+        assert!(err.contains("cannot read"), "{err}");
+        let err = scan(&absent).expect_err("an absent root cannot be scanned");
+        assert!(err.contains("cannot read"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_refuses_a_symlink_inside_a_workflow_directory() {
+        let tree = TempTree::new("symlink-workflow");
+        tree.write("elsewhere.yml", "name: t\n");
+        fs::create_dir_all(tree.root().join(".github/workflows"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        std::os::unix::fs::symlink(
+            tree.root().join("elsewhere.yml"),
+            tree.root().join(".github/workflows/link.yml"),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let err = discover(tree.root()).expect_err("a symlink must not be followed");
+        assert!(err.contains("is a symlink"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_refuses_a_symlinked_dockerfile_at_the_root() {
+        let tree = TempTree::new("symlink-dockerfile");
+        tree.write("target", "FROM scratch\n");
+        std::os::unix::fs::symlink(tree.root().join("target"), tree.root().join("Dockerfile"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let err = discover(tree.root()).expect_err("a symlink must not be followed");
+        assert!(err.contains("is a symlink"), "{err}");
+    }
+
+    #[test]
+    fn read_text_reads_a_small_file_and_names_a_missing_or_binary_one() {
+        let tree = TempTree::new("read-text");
+        tree.write("ok.yml", "name: t\n");
+        assert_eq!(
+            read_text(&tree.root().join("ok.yml")).unwrap_or_else(|e| panic!("{e}")),
+            "name: t\n"
+        );
+        let missing = read_text(&tree.root().join("absent.yml"))
+            .expect_err("a missing file cannot be read");
+        assert!(missing.contains("cannot stat"), "{missing}");
+        fs::write(tree.root().join("binary.yml"), [0xffu8, 0xfe])
+            .unwrap_or_else(|e| panic!("{e}"));
+        let binary = read_text(&tree.root().join("binary.yml"))
+            .expect_err("bytes that are not UTF-8 are refused");
+        assert!(binary.contains("as UTF-8 text"), "{binary}");
+    }
+
+    #[test]
+    fn read_text_refuses_a_file_over_the_size_limit() {
+        let tree = TempTree::new("oversize");
+        let path = tree.root().join("big.yml");
+        let file = fs::File::create(&path).unwrap_or_else(|e| panic!("{e}"));
+        file.set_len(MAX_FILE_BYTES + 1)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let err = read_text(&path).expect_err("a file over the limit is refused");
+        assert!(err.contains("over the"), "{err}");
+        assert!(err.contains(&MAX_FILE_BYTES.to_string()), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn repo_name_refuses_a_path_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = Path::new("/repo");
+        let bad = root.join(std::ffi::OsStr::from_bytes(b"\xff.yml"));
+        let err = repo_name(root, &bad).expect_err("a non-UTF-8 name cannot be reported");
+        assert!(err.contains("not valid UTF-8"), "{err}");
+    }
+
+    // Scanning a tree.
+
+    #[test]
+    fn scan_of_a_clean_tree_passes_and_names_what_it_read() {
+        let tree = TempTree::new("scan-clean");
+        tree.write(
+            ".github/workflows/ci.yml",
+            &yaml(&format!("      - uses: actions/checkout@{SHA}\n")),
+        );
+        let report = scan(tree.root()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(report.violations.is_empty(), "{:?}", report.violations);
+        assert!(report.stale_allowances.is_empty());
+        assert_eq!(report.scanned, vec![".github/workflows/ci.yml".to_string()]);
+    }
+
+    #[test]
+    fn scan_of_a_tree_with_nothing_to_check_is_an_error_not_a_pass() {
+        let tree = TempTree::new("scan-empty");
+        tree.write("README.md", "hello\n");
+        let err = scan(tree.root()).expect_err("an empty tree must not pass");
+        assert!(err.contains("found no workflow or Dockerfile"), "{err}");
+    }
+
+    #[test]
+    fn scan_orders_violations_by_file() {
+        let tree = TempTree::new("scan-order");
+        tree.write(".github/workflows/b.yml", &yaml("      - uses: actions/checkout@v7\n"));
+        tree.write(".github/workflows/a.yml", &yaml("      - uses: actions/checkout@v7\n"));
+        let report = scan(tree.root()).unwrap_or_else(|e| panic!("{e}"));
+        let files: Vec<&str> = report.violations.iter().map(|f| f.file.as_str()).collect();
+        assert_eq!(
+            files,
+            vec![".github/workflows/a.yml", ".github/workflows/b.yml"]
+        );
+        assert!(report.violations.iter().all(|f| f.rule == Rule::ActionRef));
+    }
+
+    #[test]
+    fn scan_with_allowances_accepts_a_matched_finding_and_flags_a_stale_one() {
+        const ALLOW: &[Allowance] = &[
+            Allowance {
+                file: "ci.yml",
+                contains: "actions/checkout@v7",
+                reason: "kept until the next bump",
+            },
+            Allowance {
+                file: "ci.yml",
+                contains: "no-such-text",
+                reason: "stale on purpose",
+            },
+        ];
+        let tree = TempTree::new("scan-allow");
+        tree.write(
+            ".github/workflows/ci.yml",
+            &yaml("      - uses: actions/checkout@v7\n"),
+        );
+        let report = scan_with(tree.root(), ALLOW).unwrap_or_else(|e| panic!("{e}"));
+        assert!(report.violations.is_empty(), "{:?}", report.violations);
+        assert_eq!(report.allowed.len(), 1);
+        assert_eq!(report.allowed[0].1, "kept until the next bump");
+        assert_eq!(report.stale_allowances.len(), 1);
+        assert!(
+            report.stale_allowances[0].contains("no-such-text"),
+            "{:?}",
+            report.stale_allowances
+        );
+    }
+
+    // The report text and the exit codes.
+
+    #[test]
+    fn render_report_for_an_empty_report_says_pass() {
+        assert_eq!(
+            render_report(&Report::default()),
+            "checked 0 files:\nPASS: every reference is pinned and every download is checked\n"
+        );
+    }
+
+    #[test]
+    fn render_report_lists_files_allowed_findings_and_stale_allowances() {
+        let report = Report {
+            scanned: vec!["ci.yml".to_string()],
+            violations: vec![Finding::new(
+                "ci.yml",
+                8,
+                Rule::ActionRef,
+                "msg",
+                "      - uses: x@v7",
+            )],
+            allowed: vec![(
+                Finding::new("a.yml", 3, Rule::PipeToShell, "m", "s"),
+                "reason text",
+            )],
+            stale_allowances: vec!["stale one".to_string()],
+        };
+        assert_eq!(
+            render_report(&report),
+            "checked 1 files:\n  ci.yml\nallowed a.yml:3 [pipe-to-shell] reason text\nFAIL ci.yml:8 [action-ref] msg\n     - uses: x@v7\nFAIL stale one\nFAIL: 1 violation(s), 1 stale allowance(s)\n"
+        );
+    }
+
+    #[test]
+    fn run_exits_two_on_a_bad_argument_and_on_an_unscannable_root() {
+        assert_eq!(run(&["--nope".to_string()]), ExitCode::from(2));
+        let tree = TempTree::new("run-missing");
+        assert_eq!(
+            run(&root_args(&tree.root().join("absent"))),
+            ExitCode::from(2)
+        );
+    }
+
+    #[test]
+    fn run_exits_zero_on_a_clean_tree_and_one_on_a_violation() {
+        let clean = TempTree::new("run-clean");
+        clean.write(
+            ".github/workflows/ci.yml",
+            &yaml(&format!("      - uses: actions/checkout@{SHA}\n")),
+        );
+        assert_eq!(run(&root_args(clean.root())), ExitCode::SUCCESS);
+        let dirty = TempTree::new("run-dirty");
+        dirty.write(
+            ".github/workflows/ci.yml",
+            &yaml("      - uses: actions/checkout@v7\n"),
+        );
+        assert_eq!(run(&root_args(dirty.root())), ExitCode::from(1));
     }
 }
