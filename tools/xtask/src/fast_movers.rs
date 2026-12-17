@@ -712,10 +712,13 @@ mod tests {
         assert!(probe_with(&repo, strings(&["PATH"]), None)
             .unwrap_err()
             .contains("HOME is not set"));
-        let found = probe_with(&repo, strings(&["GH_TOKEN"]), Some(home.clone()));
+        // git config reads the global configuration even outside a repository, so the failure case
+        // needs a repository path that does not exist, which makes git itself fail.
+        let missing_repo = repo.join("no-such-repository");
+        let found = probe_with(&missing_repo, strings(&["GH_TOKEN"]), Some(home.clone()));
         assert!(
             found.is_err(),
-            "a directory that is not a repository must fail closed"
+            "git that cannot be run must fail the probe closed"
         );
         fs::remove_dir_all(&repo).unwrap();
         fs::remove_dir_all(&home).unwrap();
