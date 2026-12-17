@@ -41,6 +41,12 @@ pub fn current_versions(
     }
 }
 
+/// The release a locked version belongs to. A lane such as a CPU build carries a `+` suffix on the
+/// same release, so `2.14.1+cpu` is release `2.14.1`.
+pub fn base_version(version: &str) -> &str {
+    version.split_once('+').map_or(version, |(base, _)| base)
+}
+
 /// PyPI treats `Setuptools_Rust`, `setuptools.rust` and `setuptools-rust` as one project.
 fn normalise_pypi(name: &str) -> String {
     name.chars()
@@ -143,6 +149,14 @@ mod tests {
             current_versions(LockFormat::Uv, Ecosystem::PyPi, "SOME_PKG", UV).unwrap(),
             vec!["2.0"]
         );
+    }
+
+    #[test]
+    fn a_lane_suffix_is_not_part_of_the_release() {
+        assert_eq!(base_version("2.14.1+cpu"), "2.14.1");
+        assert_eq!(base_version("2.14.1"), "2.14.1");
+        assert_eq!(base_version("1.0+a+b"), "1.0");
+        assert_eq!(base_version(""), "");
     }
 
     #[test]

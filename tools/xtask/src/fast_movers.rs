@@ -235,18 +235,7 @@ fn check_one(candidate: &Candidate, source: &Source<'_>) -> Result<Decision, Str
         &candidate.id,
         &lock_text,
     )?;
-    let current = match versions.as_slice() {
-        [] => return Err(format!("{} is not in {}", candidate.id, candidate.lock)),
-        [one] => one.clone(),
-        many => {
-            return Err(format!(
-                "{} is locked at {} versions in {}, and this plan refuses to guess which one",
-                candidate.id,
-                many.len(),
-                candidate.lock
-            ))
-        }
-    };
+    let (current, lanes) = resolve_lanes(&candidate.lock, &candidate.id, &versions)?;
 
     let index_text = match source.offline {
         Some(dir) => read_text(
@@ -274,8 +263,39 @@ fn check_one(candidate: &Candidate, source: &Source<'_>) -> Result<Decision, Str
         ecosystem: candidate.ecosystem,
         id: candidate.id.clone(),
         current,
+        lanes,
         outcome,
     })
+}
+
+/// One release, possibly on several lanes. Versions that differ only by a `+` suffix are the same
+/// release on different lanes, and the bump moves them together. Two base releases, or the same
+/// locked string twice, are refused: the plan will not guess which one the project means.
+fn resolve_lanes(
+    lock: &str,
+    id: &str,
+    versions: &[String],
+) -> Result<(String, Vec<String>), String> {
+    let mut lanes: Vec<String> = versions.to_vec();
+    lanes.sort();
+    if let Some(pair) = lanes.windows(2).find(|w| w[0] == w[1]) {
+        return Err(format!(
+            "{id} is listed twice at {} in {lock}, and this plan will not guess which entry is real",
+            pair[0]
+        ));
+    }
+    let mut bases: Vec<&str> = lanes.iter().map(|v| locks::base_version(v)).collect();
+    bases.sort();
+    bases.dedup();
+    match bases.as_slice() {
+        [] => Err(format!("{id} is not in {lock}")),
+        [base] => Ok(((*base).to_string(), lanes)),
+        many => Err(format!(
+            "{id} is locked at {} different releases in {lock} ({}), and this plan will not pick one",
+            many.len(),
+            many.join(" and ")
+        )),
+    }
 }
 
 /// The credential check against the real process: its environment, its home directory and the
@@ -678,6 +698,56 @@ mod tests {
         fs::write(f.repo.join("lock/Cargo.lock"), format!("{LOCK}\n{LOCK}")).unwrap();
         let code = execute(&f.args(&["--manual"]), &clean, Some("t")).unwrap();
         assert_eq!(code, 1);
+    }
+
+    #[test]
+    fn lanes_of_one_release_resolve_to_one_candidate_and_distinct_releases_are_refused() {
+        let (base, lanes) =
+            resolve_lanes("uv.lock", "torch", &strings(&["2.14.1+cpu", "2.14.1"])).unwrap();
+        assert_eq!(base, "2.14.1");
+        assert_eq!(lanes, strings(&["2.14.1", "2.14.1+cpu"]));
+        let (single, one_lane) =
+            resolve_lanes("uv.lock", "setuptools-rust", &strings(&["1.14.0"])).unwrap();
+        assert_eq!(
+            (single.as_str(), one_lane),
+            ("1.14.0", strings(&["1.14.0"]))
+        );
+
+        let split = resolve_lanes("Cargo.lock", "windows-sys", &strings(&["0.59.0", "0.60.2"]))
+            .unwrap_err();
+        assert!(split.contains("2 different releases"), "{split}");
+        assert!(
+            split.contains("0.59.0") && split.contains("0.60.2"),
+            "{split}"
+        );
+
+        let twice = resolve_lanes("uv.lock", "torch", &strings(&["2.14.1", "2.14.1"])).unwrap_err();
+        assert!(twice.contains("listed twice at 2.14.1"), "{twice}");
+        let absent = resolve_lanes("uv.lock", "torch", &[]).unwrap_err();
+        assert!(absent.contains("is not in uv.lock"), "{absent}");
+    }
+
+    #[test]
+    fn a_release_on_two_lanes_is_one_planned_candidate_and_two_releases_are_unchecked() {
+        let f = Fixture::new("lanes");
+        fs::write(
+            f.repo.join("lock/Cargo.lock"),
+            "[[package]]\nname = \"rustls\"\nversion = \"0.23.46\"\n\n[[package]]\nname = \"rustls\"\nversion = \"0.23.46+cpu\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            execute(&f.args(&["--manual"]), &clean, Some("t")).unwrap(),
+            0
+        );
+        fs::write(
+            f.repo.join("lock/Cargo.lock"),
+            "[[package]]\nname = \"rustls\"\nversion = \"0.23.46\"\n\n[[package]]\nname = \"rustls\"\nversion = \"0.23.47\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            execute(&f.args(&["--manual"]), &clean, Some("t")).unwrap(),
+            1
+        );
     }
 
     #[test]

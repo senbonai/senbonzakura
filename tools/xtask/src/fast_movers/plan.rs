@@ -38,7 +38,10 @@ pub struct Decision {
     pub name: String,
     pub ecosystem: Ecosystem,
     pub id: String,
+    /// The release the lock pins, without any lane suffix.
     pub current: String,
+    /// Every locked version of that release, sorted, one per lane (`2.14.1` and `2.14.1+cpu`).
+    pub lanes: Vec<String>,
     pub outcome: Outcome,
 }
 
@@ -143,7 +146,7 @@ pub fn render(
             "| {} | {} | {} | {} |",
             d.name,
             ecosystem_label(d.ecosystem),
-            d.current,
+            locked_cell(d),
             describe(&d.outcome)
         );
     }
@@ -167,6 +170,15 @@ pub fn render(
         out.push_str("- A transformers bump also needs `KNOWN_TRANSFORMERS` in `src/senbonzakura/legacyremote.py` to gain the new version, with a test that pins it. The job does not do that edit; it is part of the same change.\n");
     }
     out
+}
+
+/// The locked column. A release on two lanes names both, so the reader sees the bump will move both.
+fn locked_cell(d: &Decision) -> String {
+    if d.lanes.len() > 1 {
+        format!("{} (lanes {})", d.current, d.lanes.join(", "))
+    } else {
+        d.current.clone()
+    }
 }
 
 fn ecosystem_label(ecosystem: Ecosystem) -> &'static str {
@@ -374,6 +386,7 @@ mod tests {
             ecosystem: Ecosystem::Npm,
             id: "b".into(),
             current: "1".into(),
+            lanes: vec!["1".into()],
             outcome: Outcome::Current,
         };
         let b = Decision {
@@ -381,6 +394,7 @@ mod tests {
             ecosystem: Ecosystem::PyPi,
             id: "a".into(),
             current: "2".into(),
+            lanes: vec!["2".into()],
             outcome: Outcome::NothingAged,
         };
         let holds_in_order = vec![hold("z", "1", "2026-12-01"), hold("a", "2", "2026-12-02")];
@@ -425,12 +439,30 @@ mod tests {
     }
 
     #[test]
+    fn a_release_on_two_lanes_names_both_lanes_in_the_locked_column() {
+        let two = Decision {
+            name: "torch".into(),
+            ecosystem: Ecosystem::PyPi,
+            id: "torch".into(),
+            current: "2.14.1".into(),
+            lanes: vec!["2.14.1".into(), "2.14.1+cpu".into()],
+            outcome: Outcome::Current,
+        };
+        let text = render(today(), &[two], &[], &[]);
+        assert!(
+            text.contains("| torch | PyPI | 2.14.1 (lanes 2.14.1, 2.14.1+cpu) | current |"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_due_transformers_bump_carries_the_known_transformers_reminder() {
         let due = Decision {
             name: "transformers".into(),
             ecosystem: Ecosystem::PyPi,
             id: "transformers".into(),
             current: "5.20.1".into(),
+            lanes: vec!["5.20.1".into()],
             outcome: Outcome::Due {
                 version: "5.26.0".into(),
                 published: Day::parse("2026-12-01").unwrap(),
