@@ -16,6 +16,7 @@
 //!
 //! It runs by hand. Nothing here schedules it; that is the operator's call.
 
+mod bump;
 mod candidates;
 mod dates;
 mod guard;
@@ -30,6 +31,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use candidates::Candidate;
 use dates::Day;
@@ -41,10 +43,15 @@ const DEFAULT_HOLDS: &str = "tools/fast-movers/holds.json";
 const MARKER_MAX_BYTES: u64 = 4 * 1024;
 const LOCK_MAX_BYTES: u64 = 64 * 1024 * 1024;
 const INDEX_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const DEFAULT_BASE: &str = "dev";
+const DEFAULT_DEADLINE_SECS: u64 = 3 * 60 * 60;
+const MAX_DEADLINE_SECS: u64 = 24 * 60 * 60;
+const HEARTBEAT_SECS: u64 = 60;
 
 const USAGE: &str =
     "usage: xtask fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE) \
-[--repo DIR] [--candidates FILE] [--holds FILE] [--offline-dir DIR] [--curl BIN] [--report FILE]";
+[--repo DIR] [--candidates FILE] [--holds FILE] [--offline-dir DIR] [--curl BIN] [--report FILE] \
+[--bump --uv BIN --scratch ABSOLUTE_DIR --cargo BIN... [--base REF] [--branch NAME] [--deadline-secs N]]";
 
 pub fn run(args: &[String]) -> ExitCode {
     match execute(args, &host_probe, current_user().as_deref()) {
@@ -67,6 +74,13 @@ struct Options {
     offline_dir: Option<PathBuf>,
     curl: Option<OsString>,
     report: Option<PathBuf>,
+    bump: bool,
+    uv: Option<String>,
+    cargo: Vec<String>,
+    base: Option<String>,
+    branch: Option<String>,
+    scratch: Option<PathBuf>,
+    deadline_secs: Option<u64>,
 }
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
@@ -78,6 +92,13 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                 return Err("--manual is given twice".to_string());
             }
             o.manual = true;
+            continue;
+        }
+        if flag == "--bump" {
+            if o.bump {
+                return Err("--bump is given twice".to_string());
+            }
+            o.bump = true;
             continue;
         }
         let value = rest
@@ -92,6 +113,18 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--offline-dir" => once(&mut o.offline_dir, PathBuf::from(value), flag)?,
             "--curl" => once(&mut o.curl, OsString::from(value), flag)?,
             "--report" => once(&mut o.report, PathBuf::from(value), flag)?,
+            "--uv" => once(&mut o.uv, value.clone(), flag)?,
+            "--cargo" => o.cargo.push(value.clone()),
+            "--base" => once(&mut o.base, value.clone(), flag)?,
+            "--branch" => once(&mut o.branch, value.clone(), flag)?,
+            "--scratch" => once(&mut o.scratch, PathBuf::from(value), flag)?,
+            "--deadline-secs" => once(
+                &mut o.deadline_secs,
+                value.parse::<u64>().map_err(|_| {
+                    format!("{flag} must be a whole number of seconds, not {value:?}")
+                })?,
+                flag,
+            )?,
             other => return Err(format!("unknown option {other:?}. {USAGE}")),
         }
     }
@@ -205,7 +238,92 @@ fn execute(
     if let Some(path) = &o.report {
         write_atomic(path, &report)?;
     }
+    if o.bump {
+        return bump_stage(&o, &repo, &candidates, holds, &decisions, &unchecked, today);
+    }
     Ok(if unchecked.is_empty() { 0 } else { 1 })
+}
+
+/// The bump stage, run after the plan. It refuses when any candidate could not be checked, because
+/// a bump that skipped one would look complete when it was not. Exit 0 means every bump built on
+/// every lane; exit 1 means at least one was held, and the holds are on the ready branch.
+fn bump_stage(
+    o: &Options,
+    repo: &Path,
+    candidates: &[Candidate],
+    holds: Vec<holds::Hold>,
+    decisions: &[Decision],
+    unchecked: &[(String, String)],
+    today: Day,
+) -> Result<u8, String> {
+    if !unchecked.is_empty() {
+        return Err(format!(
+            "refusing to bump: {} candidate(s) could not be checked, so a bump would be incomplete",
+            unchecked.len()
+        ));
+    }
+    let uv =
+        o.uv.clone()
+            .ok_or("--bump needs --uv, the uv version the repository pins")?;
+    let scratch = o
+        .scratch
+        .clone()
+        .ok_or("--bump needs --scratch, an absolute folder that does not exist yet")?;
+    if !scratch.is_absolute() {
+        return Err(format!(
+            "--scratch must be an absolute path, not {}",
+            scratch.display()
+        ));
+    }
+    let holds_rel = o
+        .holds
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_HOLDS));
+    let holds_rel = holds_rel
+        .to_str()
+        .ok_or("the holds path is not valid UTF-8")?
+        .to_string();
+    candidates::validate_relative_path(&holds_rel)?;
+    let secs = o.deadline_secs.unwrap_or(DEFAULT_DEADLINE_SECS);
+    if !(1..=MAX_DEADLINE_SECS).contains(&secs) {
+        return Err(format!(
+            "--deadline-secs must be between 1 and {MAX_DEADLINE_SECS}, not {secs}"
+        ));
+    }
+    let branch = o
+        .branch
+        .clone()
+        .unwrap_or_else(|| format!("auto/fast-movers-{today}"));
+    let base = o.base.clone().unwrap_or_else(|| DEFAULT_BASE.to_string());
+    let runner = bump::ProcessRunner::new(
+        scratch.join("logs"),
+        Duration::from_secs(secs),
+        Duration::from_secs(HEARTBEAT_SECS),
+    );
+    let req = bump::Request {
+        repo,
+        base: &base,
+        branch: &branch,
+        scratch: &scratch,
+        uv: &uv,
+        cargo: &o.cargo,
+        holds_rel: &holds_rel,
+        today,
+        candidates,
+        decisions,
+        holds,
+    };
+    let summary = bump::run(&req, &runner)?;
+    print!("{}", summary.report);
+    match &summary.branch {
+        Some(name) => println!(
+            "fast-movers: ready branch {name} is committed locally, with {} reserved and {} hold(s) recorded; nothing was pushed or merged",
+            summary.reserved.len(),
+            summary.holds.len()
+        ),
+        None => println!("fast-movers: nothing was due, so no branch was made"),
+    }
+    Ok(if summary.all_passed() { 0 } else { 1 })
 }
 
 /// Where the index responses and the repository come from for one run.
@@ -443,6 +561,91 @@ mod tests {
         if let Err(e) = fs::remove_dir_all(root) {
             eprintln!("could not clean up {}: {e}", root.display());
         }
+    }
+
+    #[test]
+    fn a_bump_is_refused_for_each_missing_or_bad_input_before_anything_is_changed() {
+        let f = Fixture::new("bump-refusals");
+        let clean = |_: &Path| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let scratch = f.repo.parent().unwrap().join("scratch");
+        let abs = scratch.display().to_string();
+        let with = |extra: &[&str]| {
+            let mut v = f.args(&["--manual", "--bump"]);
+            v.extend(extra.iter().map(|s| s.to_string()));
+            v
+        };
+        let err = execute(&with(&[]), &clean, Some("t")).unwrap_err();
+        assert!(err.contains("--bump needs --uv"), "{err}");
+        let err = execute(&with(&["--uv", "uv"]), &clean, Some("t")).unwrap_err();
+        assert!(err.contains("--bump needs --scratch"), "{err}");
+        let err = execute(
+            &with(&["--uv", "uv", "--scratch", "relative"]),
+            &clean,
+            Some("t"),
+        )
+        .unwrap_err();
+        assert!(err.contains("must be an absolute path"), "{err}");
+        let err = execute(
+            &with(&["--uv", "uv", "--scratch", &abs, "--holds", "../holds.json"]),
+            &clean,
+            Some("t"),
+        )
+        .unwrap_err();
+        assert!(!err.is_empty());
+        let err = execute(
+            &with(&["--uv", "uv", "--scratch", &abs, "--deadline-secs", "0"]),
+            &clean,
+            Some("t"),
+        )
+        .unwrap_err();
+        assert!(err.contains("between 1 and"), "{err}");
+        let err = execute(
+            &with(&["--uv", "uv", "--scratch", &abs, "--deadline-secs", "soon"]),
+            &clean,
+            Some("t"),
+        )
+        .unwrap_err();
+        assert!(err.contains("whole number of seconds"), "{err}");
+        assert!(!scratch.exists(), "a refused bump creates nothing");
+    }
+
+    #[test]
+    fn a_bump_is_refused_when_a_candidate_could_not_be_checked() {
+        let f = Fixture::new("bump-unchecked");
+        fs::remove_file(f.offline.join("rustls.json")).unwrap();
+        let clean = |_: &Path| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let scratch = f.repo.parent().unwrap().join("scratch");
+        let abs = scratch.display().to_string();
+        let args = f.args(&["--manual", "--bump", "--uv", "uv", "--scratch", &abs]);
+        let err = execute(&args, &clean, Some("t")).unwrap_err();
+        assert!(err.contains("could not be checked"), "{err}");
+        assert!(!scratch.exists());
+    }
+
+    #[test]
+    fn a_bump_whose_pinned_uv_cannot_start_stops_before_any_worktree_exists() {
+        let f = Fixture::new("bump-no-uv");
+        fs::write(
+            f.repo.join("pyproject.toml"),
+            "[tool.uv]\nrequired-version = \"==0.11.28\"\n",
+        )
+        .unwrap();
+        let clean = |_: &Path| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let scratch = f.repo.parent().unwrap().join("scratch");
+        let abs = scratch.display().to_string();
+        let args = f.args(&[
+            "--manual",
+            "--bump",
+            "--uv",
+            "sbz-no-such-uv-binary",
+            "--scratch",
+            &abs,
+            "--cargo",
+            "sbz-no-such-cargo",
+        ]);
+        let err = execute(&args, &clean, Some("t")).unwrap_err();
+        assert!(err.contains("could not run the pinned uv"), "{err}");
+        assert!(!scratch.join("worktree").exists());
     }
 
     #[test]
