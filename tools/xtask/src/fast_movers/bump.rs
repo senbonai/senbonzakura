@@ -28,6 +28,12 @@ use super::{read_text, write_atomic};
 const TAIL_BYTES: u64 = 2048;
 /// The largest `pyproject.toml` read to find the uv pin.
 const PYPROJECT_MAX_BYTES: u64 = 1024 * 1024;
+/// The desktop app's staging script, which fetches the pinned uv for one target and checks it.
+const STAGE_UV_SCRIPT: &str = "desktop/tools/stage-uv.sh";
+/// Where the desktop build script looks for the bundled uv.
+const STAGE_UV_OUTPUT: &str = "desktop/src-tauri/resources/bin";
+/// The largest Cargo.toml read to find an exact pin.
+const MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
 const POLL: Duration = Duration::from_millis(500);
 
 /// One external command. Owned, so a step can be built and logged without borrowing anything.
@@ -164,6 +170,8 @@ pub struct Request<'a> {
     pub uv: &'a str,
     /// One cargo per lane. A Rust candidate must build on every one.
     pub cargo: &'a [String],
+    /// Target triples whose pinned uv the desktop build script needs staged before a lane builds.
+    pub stage_triples: &'a [String],
     /// Where the hold file lives, relative to the repository root.
     pub holds_rel: &'a str,
     pub today: Day,
@@ -188,6 +196,8 @@ pub struct Attempt {
     pub to: String,
     pub released: Day,
     pub lanes: Vec<Lane>,
+    /// The manifest whose exact pin was moved with the lock, relative to the repository root.
+    pub manifest: Option<String>,
     pub failure: Option<String>,
 }
 
@@ -331,6 +341,7 @@ fn bump_in_worktree(req: &Request<'_>, wt: &Path, runner: &dyn Runner) -> Result
     git(runner, wt, &["switch", "-c", req.branch])?;
     let mut add: Vec<String> = vec!["add".into(), "--".into()];
     add.extend(attempts.iter().map(|a| a.lock.clone()));
+    add.extend(attempts.iter().filter_map(|a| a.manifest.clone()));
     add.push(req.holds_rel.to_string());
     add.push("bump-report.md".into());
     git_owned(runner, wt, &add)?;
@@ -356,10 +367,34 @@ fn attempt(
     let lock_path = wt.join(&candidate.lock);
     let original = fs::read_to_string(&lock_path)
         .map_err(|e| format!("could not read {} in the worktree: {e}", candidate.lock))?;
+    let manifest_path = lock_dir(wt, &candidate.lock).join("Cargo.toml");
+    let original_manifest = if matches!(candidate.ecosystem, Ecosystem::Crates) {
+        Some(read_text(&manifest_path, MANIFEST_MAX_BYTES).map_err(|e| {
+            format!(
+                "could not read {} in the worktree: {e}",
+                manifest_rel(&candidate.lock)
+            )
+        })?)
+    } else {
+        None
+    };
     let mut lanes = Vec::new();
-    let failure = run_candidate(req, wt, runner, candidate, to, &mut lanes)?;
+    let mut manifest = None;
+    let failure = run_candidate(
+        req,
+        wt,
+        runner,
+        candidate,
+        (from, to),
+        &mut lanes,
+        &mut manifest,
+    )?;
     if failure.is_some() {
         write_atomic(&lock_path, &original)?;
+        if let Some(text) = &original_manifest {
+            write_atomic(&manifest_path, text)?;
+        }
+        manifest = None;
     }
     Ok(Attempt {
         name: candidate.name.clone(),
@@ -368,8 +403,17 @@ fn attempt(
         to: to.to_string(),
         released,
         lanes,
+        manifest,
         failure,
     })
+}
+
+/// The manifest that sits beside a Rust lock, relative to the repository root.
+fn manifest_rel(lock: &str) -> String {
+    match lock.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/Cargo.toml"),
+        None => "Cargo.toml".to_string(),
+    }
 }
 
 /// Moves one lock and proves it. `Ok(Some(step))` is a failed check, held with that step name.
@@ -379,13 +423,35 @@ fn run_candidate(
     wt: &Path,
     runner: &dyn Runner,
     candidate: &Candidate,
-    to: &str,
+    versions: (&str, &str),
     lanes: &mut Vec<Lane>,
+    manifest_moved: &mut Option<String>,
 ) -> Result<Option<String>, String> {
+    let (from, to) = versions;
     let lock_dir = lock_dir(wt, &candidate.lock);
     match candidate.ecosystem {
         Ecosystem::Crates => {
-            let manifest = path_text(&lock_dir.join("Cargo.toml"))?;
+            let manifest_path = lock_dir.join("Cargo.toml");
+            let manifest = path_text(&manifest_path)?;
+            let text = read_text(&manifest_path, MANIFEST_MAX_BYTES).map_err(|e| {
+                format!(
+                    "could not read {} in the worktree: {e}",
+                    manifest_rel(&candidate.lock)
+                )
+            })?;
+            match move_exact_pin(&text, &candidate.id, from, to) {
+                Err(reason) => {
+                    return Ok(Some(format!(
+                        "the exact pin in {} cannot be moved: {reason}",
+                        manifest_rel(&candidate.lock)
+                    )))
+                }
+                Ok(None) => {}
+                Ok(Some(new_text)) => {
+                    write_atomic(&manifest_path, &new_text)?;
+                    *manifest_moved = Some(manifest_rel(&candidate.lock));
+                }
+            }
             let update = Step {
                 label: format!("update-{}", candidate.name),
                 program: req.cargo[0].clone(),
@@ -400,13 +466,34 @@ fn run_candidate(
                 ],
                 cwd: wt.to_path_buf(),
             };
-            if !runner.run(&update)?.success {
-                return Ok(Some("lock update failed".to_string()));
+            let done = runner.run(&update)?;
+            if !done.success {
+                return Ok(Some(format!("lock update failed: {}", explain(&done))));
+            }
+            for triple in req.stage_triples {
+                let stage = Step {
+                    label: format!("stage-uv-{triple}"),
+                    program: "bash".into(),
+                    args: vec![
+                        path_text(&wt.join(STAGE_UV_SCRIPT))?,
+                        triple.clone(),
+                        path_text(&wt.join(STAGE_UV_OUTPUT))?,
+                    ],
+                    cwd: wt.to_path_buf(),
+                };
+                let done = runner.run(&stage)?;
+                if !done.success {
+                    return Ok(Some(format!(
+                        "the bundled uv could not be staged for {triple}: {}",
+                        explain(&done)
+                    )));
+                }
             }
             let total = req.cargo.len();
             for (index, cargo) in req.cargo.iter().enumerate() {
                 let lane = index + 1;
-                let target = path_text(&req.scratch.join(format!("target-lane-{lane}")))?;
+                // Relative to the worktree, which is the working directory. A Windows cargo cannot read
+                // a Linux absolute path such as /mnt/c/..., so the lane paths stay relative.
                 let build = Step {
                     label: format!("build-{}-lane-{lane}", candidate.name),
                     program: cargo.clone(),
@@ -414,9 +501,9 @@ fn run_candidate(
                         "build".into(),
                         "--locked".into(),
                         "--manifest-path".into(),
-                        manifest.clone(),
+                        manifest_rel(&candidate.lock),
                         "--target-dir".into(),
-                        target,
+                        format!("target-lane-{lane}"),
                     ],
                     cwd: wt.to_path_buf(),
                 };
@@ -427,7 +514,8 @@ fn run_candidate(
                 });
                 if !done.success {
                     return Ok(Some(format!(
-                        "cargo build failed on lane {lane} of {total}"
+                        "cargo build failed on lane {lane} of {total}: {}",
+                        explain(&done)
                     )));
                 }
             }
@@ -447,8 +535,9 @@ fn run_candidate(
                 ],
                 cwd: lock_dir.clone(),
             };
-            if !runner.run(&update)?.success {
-                return Ok(Some("lock update failed".to_string()));
+            let done = runner.run(&update)?;
+            if !done.success {
+                return Ok(Some(format!("lock update failed: {}", explain(&done))));
             }
             let check = Step {
                 label: format!("check-{}", candidate.name),
@@ -462,7 +551,7 @@ fn run_candidate(
                 passed: done.success,
             });
             if !done.success {
-                return Ok(Some("uv lock --check failed".to_string()));
+                return Ok(Some(format!("uv lock --check failed: {}", explain(&done))));
             }
             Ok(None)
         }
@@ -475,6 +564,64 @@ fn run_candidate(
 
 fn lock_dir(wt: &Path, lock: &str) -> PathBuf {
     wt.join(Path::new(lock).parent().unwrap_or(Path::new("")))
+}
+
+/// Moves an exact `=` pin on `dependency` from `from` to `to`, and nothing else. The pin stays exact,
+/// so it is never widened to a range. `Ok(None)` means the manifest does not pin the dependency
+/// exactly, and the lock update alone moves it. A pin on another version, or a dependency written as
+/// a table, is refused rather than guessed at.
+fn move_exact_pin(
+    manifest: &str,
+    dependency: &str,
+    from: &str,
+    to: &str,
+) -> Result<Option<String>, String> {
+    let from_pin = format!("\"={from}\"");
+    let to_pin = format!("\"={to}\"");
+    let table_suffix = format!(".{dependency}]");
+    let mut out = String::with_capacity(manifest.len());
+    let mut moved = 0usize;
+    for piece in manifest.split_inclusive('\n') {
+        let line = piece.trim_start();
+        if line.starts_with('[') && line.trim_end().ends_with(&table_suffix) {
+            return Err(format!(
+                "{dependency} is written as a table, which this job does not rewrite"
+            ));
+        }
+        let key = line.split('=').next().unwrap_or("").trim();
+        if key == dependency && line.contains('=') && line.contains("\"=") {
+            if piece.contains(&from_pin) {
+                out.push_str(&piece.replacen(&from_pin, &to_pin, 1));
+                moved += 1;
+                continue;
+            }
+            return Err(format!(
+                "{dependency} is pinned exactly to another version on this line: {}",
+                line.trim_end()
+            ));
+        }
+        out.push_str(piece);
+    }
+    Ok((moved > 0).then_some(out))
+}
+
+/// The cargo or uv line that explains a failed step, with the log that holds the rest. The last
+/// error line is the one a reader needs; without one, the last line of output is the best there is.
+fn explain(done: &Finished) -> String {
+    let lines: Vec<&str> = done
+        .tail
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let line = lines
+        .iter()
+        .rev()
+        .find(|l| l.starts_with("error"))
+        .or_else(|| lines.last())
+        .copied()
+        .unwrap_or("no output was written");
+    format!("{line}; output in {}", done.log.display())
 }
 
 /// The uv on the command line must be the version the repository pins, because a lock written by
@@ -622,6 +769,14 @@ fn render_report(
             ));
         }
         out.push('\n');
+        for a in attempts.iter().filter(|a| a.failure.is_none()) {
+            if let Some(manifest) = &a.manifest {
+                out.push_str(&format!(
+                    "The exact pin of {} in {manifest} moved from ={} to ={}.\n\n",
+                    a.name, a.from, a.to
+                ));
+            }
+        }
     }
 
     out.push_str("## Held this run\n\n");
@@ -674,10 +829,18 @@ fn commit_message(today: Day, attempts: &[Attempt], reserved: &[(String, String)
     );
     for a in attempts {
         match &a.failure {
-            None => out.push_str(&format!(
-                "{}: {} to {}, released {}\n",
-                a.name, a.from, a.to, a.released
-            )),
+            None => {
+                out.push_str(&format!(
+                    "{}: {} to {}, released {}\n",
+                    a.name, a.from, a.to, a.released
+                ));
+                if let Some(manifest) = &a.manifest {
+                    out.push_str(&format!(
+                        "{}: exact pin in {manifest} moved from ={} to ={}\n",
+                        a.name, a.from, a.to
+                    ));
+                }
+            }
             Some(step) => out.push_str(&format!("{}: {} held, {step}\n", a.name, a.to)),
         }
     }
@@ -733,7 +896,10 @@ mod tests {
             self.calls.borrow_mut().push(step.clone());
             let line = format!("{} {}", step.program, step.args.join(" "));
             let first = step.args.first().map(String::as_str);
-            let text = if first == Some("--version") {
+            let success = !self.fail.iter().any(|f| line.contains(f));
+            let text = if !success {
+                format!("warning: noise\nerror: {} failed on purpose\n", step.label)
+            } else if first == Some("--version") {
                 format!("uv {}\n", self.uv_version)
             } else {
                 format!("output of {}\n", step.label)
@@ -741,9 +907,14 @@ mod tests {
             fs::create_dir_all(&self.logs).expect("fake logs folder");
             let log = self.logs.join(format!("{}.log", step.label));
             fs::write(&log, &text).expect("fake log");
-            if first == Some("worktree") {
+            if first == Some("worktree") && step.args.get(1).map(String::as_str) == Some("add") {
                 let dest = PathBuf::from(&step.args[3]);
-                for rel in ["desktop/src-tauri/Cargo.lock", "uv.lock", "pyproject.toml"] {
+                for rel in [
+                    "desktop/src-tauri/Cargo.lock",
+                    "desktop/src-tauri/Cargo.toml",
+                    "uv.lock",
+                    "pyproject.toml",
+                ] {
                     let to = dest.join(rel);
                     fs::create_dir_all(to.parent().expect("parent")).expect("worktree folder");
                     fs::copy(self.repo.join(rel), &to).expect("copy base file");
@@ -756,7 +927,6 @@ mod tests {
             if step.args.get(1).map(String::as_str) == Some("--upgrade-package") {
                 fs::write(step.cwd.join("uv.lock"), "[bumped]\n").expect("marker");
             }
-            let success = !self.fail.iter().any(|f| line.contains(f));
             Ok(Finished {
                 success,
                 log,
@@ -765,10 +935,13 @@ mod tests {
         }
     }
 
+    const RUSTLS_MANIFEST: &str = "[dependencies]\nrustls = { version = \"=0.23.46\", default-features = false, features = [\"ring\", \"std\"] }\nrustls-webpki = \"=0.103.0\"\n";
+
     fn base_repo(tag: &str) -> PathBuf {
         let repo = scratch_dir(tag).join("repo");
         fs::create_dir_all(repo.join("desktop/src-tauri")).unwrap();
         fs::write(repo.join("desktop/src-tauri/Cargo.lock"), "lock-v1\n").unwrap();
+        fs::write(repo.join("desktop/src-tauri/Cargo.toml"), RUSTLS_MANIFEST).unwrap();
         fs::write(repo.join("uv.lock"), "uv-lock-v1\n").unwrap();
         fs::write(
             repo.join("pyproject.toml"),
@@ -847,6 +1020,7 @@ mod tests {
             scratch,
             uv: "uv",
             cargo,
+            stage_triples: &[],
             holds_rel: "tools/fast-movers/holds.json",
             today: today(),
             candidates,
@@ -901,6 +1075,23 @@ mod tests {
             "{message}"
         );
         assert!(message.ends_with("Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>\n"));
+        let manifest =
+            fs::read_to_string(scratch.join("worktree/desktop/src-tauri/Cargo.toml")).unwrap();
+        assert!(manifest.contains("version = \"=0.23.48\""), "{manifest}");
+        assert!(!manifest.contains("=0.23.46"), "{manifest}");
+        assert!(
+            fake.commands().iter().any(|c| c
+                .contains("git add -- desktop/src-tauri/Cargo.lock desktop/src-tauri/Cargo.toml")),
+            "{:?}",
+            fake.commands()
+        );
+        assert!(
+            message.contains(
+                "rustls: exact pin in desktop/src-tauri/Cargo.toml moved from =0.23.46 to =0.23.48"
+            ),
+            "{message}"
+        );
+        assert!(summary.report.contains("The exact pin of rustls in desktop/src-tauri/Cargo.toml moved from =0.23.46 to =0.23.48."));
     }
 
     #[test]
@@ -916,10 +1107,19 @@ mod tests {
         let summary = run(&req, &fake).unwrap();
 
         let attempt = &summary.attempts[0];
-        assert_eq!(
-            attempt.failure.as_deref(),
-            Some("cargo build failed on lane 2 of 2")
+        let step = attempt.failure.clone().unwrap_or_default();
+        assert!(
+            step.starts_with(
+                "cargo build failed on lane 2 of 2: error: build-rustls-lane-2 failed"
+            ),
+            "{step}"
         );
+        assert_eq!(
+            fs::read_to_string(scratch.join("worktree/desktop/src-tauri/Cargo.toml")).unwrap(),
+            RUSTLS_MANIFEST,
+            "a held pin is written back exactly as it was"
+        );
+        assert!(attempt.manifest.is_none());
         assert_eq!(
             attempt.lanes.iter().map(|l| l.passed).collect::<Vec<_>>(),
             vec![true, false]
@@ -931,7 +1131,14 @@ mod tests {
         );
         assert_eq!(summary.holds.len(), 1);
         assert_eq!(summary.holds[0].version, "0.23.48");
-        assert_eq!(summary.holds[0].step, "cargo build failed on lane 2 of 2");
+        assert!(
+            summary.holds[0].step.starts_with(
+                "cargo build failed on lane 2 of 2: error: build-rustls-lane-2 failed on purpose; output in "
+            ),
+            "{}",
+            summary.holds[0].step
+        );
+        assert!(summary.holds[0].step.ends_with("build-rustls-lane-2.log"));
         assert_eq!(
             summary.branch.as_deref(),
             Some("auto/fast-movers-2026-12-17")
@@ -953,9 +1160,12 @@ mod tests {
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["cargo-a update"];
         let summary = run(&req, &fake).unwrap();
-        assert_eq!(
-            summary.attempts[0].failure.as_deref(),
-            Some("lock update failed")
+        let step = summary.attempts[0].failure.clone().unwrap_or_default();
+        assert!(
+            step.starts_with(
+                "lock update failed: error: update-rustls failed on purpose; output in "
+            ),
+            "{step}"
         );
         assert!(summary.attempts[0].lanes.is_empty());
         assert!(!fake.commands().iter().any(|c| c.contains("build")));
@@ -1052,9 +1262,10 @@ mod tests {
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["lock --check"];
         let summary = run(&req, &fake).unwrap();
-        assert_eq!(
-            summary.attempts[0].failure.as_deref(),
-            Some("uv lock --check failed")
+        let step = summary.attempts[0].failure.clone().unwrap_or_default();
+        assert!(
+            step.starts_with("uv lock --check failed: error: check-setuptools-rust failed on purpose; output in "),
+            "{step}"
         );
         assert_eq!(
             fs::read_to_string(scratch.join("worktree/uv.lock")).unwrap(),
@@ -1293,6 +1504,165 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_uv_is_staged_for_each_triple_before_any_lane_builds() {
+        let repo = base_repo("bump-stage");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let triples = vec![
+            "x86_64-unknown-linux-gnu".to_string(),
+            "x86_64-pc-windows-msvc".to_string(),
+        ];
+        let candidates = vec![rustls()];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let mut req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        req.stage_triples = &triples;
+        let fake = Fake::new(repo.clone(), scratch.join("logs"));
+        let summary = run(&req, &fake).unwrap();
+        assert!(summary.all_passed());
+        let commands = fake.commands();
+        let position = |needle: &str| {
+            commands
+                .iter()
+                .position(|c| c.contains(needle))
+                .unwrap_or_else(|| panic!("no step containing {needle}: {commands:?}"))
+        };
+        let stage_linux = position("stage-uv.sh x86_64-unknown-linux-gnu");
+        let stage_windows = position("stage-uv.sh x86_64-pc-windows-msvc");
+        let first_build = position("cargo-a build");
+        assert!(
+            stage_linux < stage_windows && stage_windows < first_build,
+            "{commands:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_uv_stage_holds_the_candidate_and_names_the_triple() {
+        let repo = base_repo("bump-stage-fail");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let triples = vec!["x86_64-pc-windows-msvc".to_string()];
+        let candidates = vec![rustls()];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let mut req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        req.stage_triples = &triples;
+        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
+        fake.fail = vec!["x86_64-pc-windows-msvc"];
+        let summary = run(&req, &fake).unwrap();
+        let step = summary.attempts[0].failure.clone().unwrap_or_default();
+        assert!(
+            step.starts_with(
+                "the bundled uv could not be staged for x86_64-pc-windows-msvc: error: "
+            ),
+            "{step}"
+        );
+        assert!(!fake.commands().iter().any(|c| c.contains("build")));
+    }
+
+    #[test]
+    fn an_exact_pin_moves_to_the_new_version_and_stays_exact() {
+        let moved = move_exact_pin(RUSTLS_MANIFEST, "rustls", "0.23.46", "0.23.48")
+            .unwrap()
+            .expect("a moved pin");
+        assert!(
+            moved.contains("rustls = { version = \"=0.23.48\", default-features = false, features = [\"ring\", \"std\"] }"),
+            "{moved}"
+        );
+        assert!(
+            !moved.contains("\"0.23.48\""),
+            "the pin must not lose its =: {moved}"
+        );
+        assert!(!moved.contains("0.23.46"), "{moved}");
+        assert!(
+            moved.contains("rustls-webpki = \"=0.103.0\""),
+            "a similar name is untouched: {moved}"
+        );
+        assert!(moved.ends_with('\n'), "the final newline survives");
+    }
+
+    #[test]
+    fn a_range_or_an_absent_dependency_leaves_the_manifest_alone() {
+        assert_eq!(
+            move_exact_pin("rustls = \"0.23\"\n", "rustls", "0.23.46", "0.23.48").unwrap(),
+            None
+        );
+        assert_eq!(
+            move_exact_pin("serde = \"1\"\n", "rustls", "0.23.46", "0.23.48").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn an_exact_pin_on_another_version_is_refused_with_the_line() {
+        let err =
+            move_exact_pin("rustls = \"=0.23.40\"\n", "rustls", "0.23.46", "0.23.48").unwrap_err();
+        assert!(err.contains("pinned exactly to another version"), "{err}");
+        assert!(err.contains("=0.23.40"), "{err}");
+    }
+
+    #[test]
+    fn a_dependency_written_as_a_table_is_refused() {
+        let plain = "[dependencies.rustls]\nversion = \"=0.23.46\"\n";
+        let err = move_exact_pin(plain, "rustls", "0.23.46", "0.23.48").unwrap_err();
+        assert!(err.contains("written as a table"), "{err}");
+        let target = "[target.'cfg(unix)'.dependencies.rustls]\nversion = \"=0.23.46\"\n";
+        assert!(move_exact_pin(target, "rustls", "0.23.46", "0.23.48").is_err());
+    }
+
+    #[test]
+    fn a_pin_that_cannot_be_moved_holds_the_candidate_and_names_the_manifest() {
+        let repo = base_repo("bump-pin-refused");
+        fs::write(
+            repo.join("desktop/src-tauri/Cargo.toml"),
+            "rustls = \"=0.23.40\"\n",
+        )
+        .unwrap();
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let candidates = vec![rustls()];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let fake = Fake::new(repo.clone(), scratch.join("logs"));
+        let summary = run(&req, &fake).unwrap();
+        let step = summary.attempts[0].failure.clone().unwrap_or_default();
+        assert!(
+            step.starts_with("the exact pin in desktop/src-tauri/Cargo.toml cannot be moved: "),
+            "{step}"
+        );
+        assert!(!fake.commands().iter().any(|c| c.contains("update")));
+    }
+
+    #[test]
+    fn the_held_step_names_the_cargo_error_and_its_log() {
+        let done = Finished {
+            success: false,
+            log: PathBuf::from("/logs/003-update-rustls.log"),
+            tail: "    Updating crates.io index\nerror: failed to select a version\n  required by package x\n".into(),
+        };
+        assert_eq!(
+            explain(&done),
+            "error: failed to select a version; output in /logs/003-update-rustls.log"
+        );
+        let silent = Finished {
+            success: false,
+            log: PathBuf::from("/logs/x.log"),
+            tail: "\n   \n".into(),
+        };
+        assert_eq!(
+            explain(&silent),
+            "no output was written; output in /logs/x.log"
+        );
+        let no_error_line = Finished {
+            success: false,
+            log: PathBuf::from("/logs/y.log"),
+            tail: "something went wrong\n".into(),
+        };
+        assert_eq!(
+            explain(&no_error_line),
+            "something went wrong; output in /logs/y.log"
+        );
+    }
+
+    #[test]
     fn the_pin_and_the_uv_version_are_read_from_their_text() {
         assert_eq!(
             uv_version_of("uv 0.11.28 (abc 2026-11-01)\n").as_deref(),
@@ -1386,6 +1756,7 @@ mod tests {
                 label: "cargo build, lane 1 of 1".into(),
                 passed: true,
             }],
+            manifest: None,
             failure: None,
         }];
         let report = render_report(today(), &attempts, &[], &[]);
