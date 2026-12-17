@@ -13,13 +13,16 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match dispatch(&args) {
-        Some(code) => code,
-        None => {
-            eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
-            ExitCode::from(2)
-        }
-    }
+    run_cli(&args)
+}
+
+/// The whole command line, returning the exit code. Split from `main` so the usage path is
+/// testable without starting a process.
+fn run_cli(args: &[String]) -> ExitCode {
+    dispatch(args).unwrap_or_else(|| {
+        eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
+        ExitCode::from(2)
+    })
 }
 
 /// Runs the named task, or returns `None` when no task has that name.
@@ -43,5 +46,11 @@ mod tests {
         assert!(dispatch(&["fast-movers".to_string()]).is_some());
         assert!(dispatch(&["no-such-task".to_string()]).is_none());
         assert!(dispatch(&[]).is_none());
+    }
+
+    #[test]
+    fn a_missing_or_unknown_task_prints_usage_and_exits_two() {
+        assert_eq!(run_cli(&[]), ExitCode::from(2));
+        assert_eq!(run_cli(&["no-such-task".to_string()]), ExitCode::from(2));
     }
 }
