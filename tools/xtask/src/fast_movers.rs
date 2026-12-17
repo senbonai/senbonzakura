@@ -415,11 +415,76 @@ mod tests {
 
     impl Drop for Fixture {
         fn drop(&mut self) {
-            if let Some(root) = self.repo.parent() {
-                if let Err(e) = fs::remove_dir_all(root) {
-                    eprintln!("could not clean up {}: {e}", root.display());
-                }
-            }
+            discard(self.repo.parent().unwrap_or(self.repo.as_path()));
+        }
+    }
+
+    fn discard(root: &Path) {
+        if let Err(e) = fs::remove_dir_all(root) {
+            eprintln!("could not clean up {}: {e}", root.display());
+        }
+    }
+
+    #[test]
+    fn a_scratch_folder_is_removed_and_a_missing_one_is_reported_not_panicked() {
+        let dir = scratch_dir("discard");
+        fs::write(dir.join("file"), b"x").unwrap();
+        discard(&dir);
+        assert!(!dir.exists());
+        discard(&dir);
+    }
+
+    #[test]
+    fn a_temporary_file_already_gone_leaves_no_note_and_one_that_cannot_go_is_named() {
+        let dir = scratch_dir("remove-note");
+        assert!(remove_note(&dir.join("never-written.tmp")).is_empty());
+        fs::create_dir_all(dir.join("stuck")).unwrap();
+        let note = remove_note(&dir.join("stuck"));
+        assert!(note.contains("could not be removed"), "{note}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_flag_given_twice_is_refused_for_every_kind_of_option() {
+        let mut text: Option<String> = None;
+        once(&mut text, "a".to_string(), "--today").unwrap();
+        let err = once(&mut text, "b".to_string(), "--today").unwrap_err();
+        assert!(err.contains("--today is given twice"), "{err}");
+        let mut path: Option<PathBuf> = None;
+        once(&mut path, PathBuf::from("a"), "--report").unwrap();
+        assert!(once(&mut path, PathBuf::from("b"), "--report").is_err());
+        let mut os: Option<OsString> = None;
+        once(&mut os, OsString::from("a"), "--curl").unwrap();
+        assert!(once(&mut os, OsString::from("b"), "--curl").is_err());
+    }
+
+    #[test]
+    fn git_settings_that_hold_credentials_are_named_by_the_probe() {
+        for (key, value) in [
+            ("user.signingkey", "ABC123"),
+            ("credential.helper", "store"),
+            ("commit.gpgsign", "true"),
+        ] {
+            let repo = scratch_dir(&format!("probe-{}", key.replace('.', "-")));
+            let init = std::process::Command::new("git")
+                .arg("init")
+                .arg("-q")
+                .arg(&repo)
+                .status()
+                .expect("git must be installed for the probe tests");
+            assert!(init.success(), "git init failed for {key}");
+            let set = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["config", key, value])
+                .status()
+                .expect("git must be installed for the probe tests");
+            assert!(set.success(), "git config failed for {key}");
+            let home = scratch_dir("probe-home");
+            let found = probe_with(&repo, strings(&["PATH"]), Some(home.clone())).unwrap();
+            assert!(found.iter().any(|f| f.contains(key)), "{key}: {found:?}");
+            fs::remove_dir_all(&repo).unwrap();
+            fs::remove_dir_all(&home).unwrap();
         }
     }
 
@@ -735,11 +800,11 @@ mod tests {
             .arg("init")
             .arg("-q")
             .arg(&repo)
-            .status();
-        if matches!(init, Ok(s) if s.success()) {
-            let found = probe_with(&repo, strings(&["PATH"]), Some(home.clone()));
-            assert!(found.is_ok(), "{found:?}");
-        }
+            .status()
+            .expect("git must be installed for the probe tests");
+        assert!(init.success(), "git init failed for the probe test");
+        let found = probe_with(&repo, strings(&["PATH"]), Some(home.clone()));
+        assert!(found.is_ok(), "{found:?}");
         fs::remove_dir_all(&repo).unwrap();
         fs::remove_dir_all(&home).unwrap();
     }

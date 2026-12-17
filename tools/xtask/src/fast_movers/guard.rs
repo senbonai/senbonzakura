@@ -195,10 +195,20 @@ pub fn remote_refusals(repo: &Path) -> Result<Vec<String>, String> {
             ))
         }
     };
+    remote_text_refusals(&text)
+}
+
+/// Reads `git config --get-regexp` output, one `key value` pair per line. A line with no value is
+/// refused rather than skipped, because a skipped remote is a credential nobody checked. The
+/// message never repeats the line, since the line may carry the credential itself.
+fn remote_text_refusals(text: &str) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     for line in text.lines() {
         let Some((key, url)) = line.split_once(' ') else {
-            continue;
+            return Err(
+                "git printed a remote line with no value; refusing rather than guessing"
+                    .to_string(),
+            );
         };
         if url_has_userinfo(url) {
             found.push(format!("{key} carries a password or token in its URL"));
@@ -317,12 +327,10 @@ mod tests {
         ];
         let found = env_refusals(names);
         assert_eq!(found.len(), 5, "{found:?}");
-        assert!(found
-            .iter()
-            .all(|f| f.starts_with("environment variable ") && f.ends_with(" is set")));
-        assert!(!found
-            .iter()
-            .any(|f| f.contains("PATH") || f.contains("HOME")));
+        assert!(found.iter().all(|f| f.starts_with("environment variable ")));
+        assert!(found.iter().all(|f| f.ends_with(" is set")));
+        assert!(!found.iter().any(|f| f.contains("PATH")));
+        assert!(!found.iter().any(|f| f.contains("HOME")));
     }
 
     #[test]
@@ -339,6 +347,49 @@ mod tests {
         assert!(!url_has_userinfo("https://host.example/repo.git"));
         assert!(!url_has_userinfo("git@host.example:repo.git"));
         assert!(!url_has_userinfo("https://host.example/path@with-at.git"));
+    }
+
+    #[test]
+    fn remote_lines_are_checked_and_a_line_without_a_value_is_refused() {
+        let found = remote_text_refusals(
+            "remote.origin.url https://user:secret@example.invalid/r.git\nremote.mirror.url git@example.invalid:r.git\n",
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("remote.origin.url"), "{found:?}");
+        assert!(!found[0].contains("secret"), "{found:?}");
+        assert!(remote_text_refusals("").unwrap().is_empty());
+        let err = remote_text_refusals("remote.origin.url\n").unwrap_err();
+        assert!(err.contains("refusing"), "{err}");
+    }
+
+    #[test]
+    fn a_repository_with_a_credential_in_its_remote_is_refused_by_the_real_probe() {
+        let repo = scratch_dir("remote-probe");
+        let init = std::process::Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .arg(&repo)
+            .status()
+            .expect("git must be installed for the remote tests");
+        assert!(init.success());
+        assert!(remote_refusals(&repo).unwrap().is_empty());
+        let added = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "remote",
+                "add",
+                "origin",
+                "https://user:secret@example.invalid/r.git",
+            ])
+            .status()
+            .expect("git must be installed for the remote tests");
+        assert!(added.success());
+        let found = remote_refusals(&repo).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(!found[0].contains("secret"), "{found:?}");
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[test]
@@ -444,9 +495,8 @@ mod tests {
         std::fs::remove_dir_all(&home).expect("clean up the scratch directory");
         assert_eq!(found.len(), 6, "{found:#?}");
         assert!(found.iter().any(|f| f.contains("id_ed25519")));
-        assert!(!found
-            .iter()
-            .any(|f| f.contains("known_hosts") || f.contains(".pub")));
+        assert!(!found.iter().any(|f| f.contains("known_hosts")));
+        assert!(!found.iter().any(|f| f.contains(".pub")));
         assert!(found.iter().any(|f| f.contains("npm auth token")));
     }
 
