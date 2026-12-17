@@ -1223,6 +1223,76 @@ mod tests {
     }
 
     #[test]
+    fn a_worktree_that_will_not_be_removed_is_named_after_a_good_bump() {
+        let repo = base_repo("bump-remove");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let candidates = vec![rustls()];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
+        fake.fail = vec!["worktree remove"];
+        let err = run(&req, &fake).unwrap_err();
+        assert!(
+            err.contains("the bump finished, but its worktree could not be removed"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_failed_bump_and_a_failed_cleanup_are_both_named() {
+        let repo = base_repo("bump-both");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let mut missing = rustls();
+        missing.lock = "nowhere/Cargo.lock".into();
+        let candidates = vec![missing];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
+        fake.fail = vec!["worktree remove"];
+        let err = run(&req, &fake).unwrap_err();
+        assert!(err.contains("could not read nowhere/Cargo.lock"), "{err}");
+        assert!(err.contains("could not be removed either"), "{err}");
+    }
+
+    #[test]
+    fn a_commit_that_fails_is_an_error_and_names_the_git_command() {
+        let repo = base_repo("bump-commit");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let candidates = vec![rustls()];
+        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
+        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
+        fake.fail = vec!["commit -F"];
+        let err = run(&req, &fake).unwrap_err();
+        assert!(err.contains("git commit -F"), "{err}");
+    }
+
+    #[test]
+    fn a_candidate_with_nothing_aged_is_left_alone_and_makes_no_branch() {
+        let repo = base_repo("bump-aged");
+        let scratch = repo.parent().unwrap().join("scratch");
+        let cargo = cargo_lanes();
+        let candidates = vec![rustls()];
+        let decisions = vec![Decision {
+            name: "rustls".into(),
+            ecosystem: Ecosystem::Crates,
+            id: "rustls".into(),
+            current: "0.23.46".into(),
+            lanes: vec!["0.23.46".into()],
+            outcome: Outcome::NothingAged,
+        }];
+        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let fake = Fake::new(repo.clone(), scratch.join("logs"));
+        let summary = run(&req, &fake).unwrap();
+        assert!(summary.branch.is_none());
+        assert!(summary.attempts.is_empty());
+        assert!(!fake.commands().iter().any(|c| c.contains("update")));
+    }
+
+    #[test]
     fn the_pin_and_the_uv_version_are_read_from_their_text() {
         assert_eq!(
             uv_version_of("uv 0.11.28 (abc 2026-11-01)\n").as_deref(),
