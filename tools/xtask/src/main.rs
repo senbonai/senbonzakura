@@ -13,18 +13,35 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.split_first() {
-        Some((task, rest)) if task.as_str() == "check-action-pins" => check_action_pins::run(rest),
-        Some((task, rest)) if task.as_str() == "check-pickle-loads" => {
-            check_pickle_loads::run(rest)
-        }
-        Some((task, rest)) if task.as_str() == "check-user-wording" => {
-            check_user_wording::run(rest)
-        }
-        Some((task, rest)) if task.as_str() == "fast-movers" => fast_movers::run(rest),
-        _ => {
+    match dispatch(&args) {
+        Some(code) => code,
+        None => {
             eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Runs the named task, or returns `None` when no task has that name.
+fn dispatch(args: &[String]) -> Option<ExitCode> {
+    let (task, rest) = args.split_first()?;
+    match task.as_str() {
+        "check-action-pins" => Some(check_action_pins::run(rest)),
+        "check-pickle-loads" => Some(check_pickle_loads::run(rest)),
+        "check-user-wording" => Some(check_user_wording::run(rest)),
+        "fast-movers" => Some(fast_movers::run(rest)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_movers_is_routed_and_unknown_or_missing_tasks_are_not() {
+        assert!(dispatch(&["fast-movers".to_string()]).is_some());
+        assert!(dispatch(&["no-such-task".to_string()]).is_none());
+        assert!(dispatch(&[]).is_none());
     }
 }
