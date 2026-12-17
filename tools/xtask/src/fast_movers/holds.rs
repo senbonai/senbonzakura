@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Daniel Iwugo <ops@themalwarefiles.com>
+// Author:  Daniel Iwugo
+// Comment: Christ is King
+
+//! Holds: a release that failed a check is set aside so the others can still ship.
+//!
+//! A hold lasts until a newer release clears the cooldown (then the newer one is what the job
+//! plans next, and the old hold has nothing left to block) or until 90 days have passed. The 90
+//! days match the stale window `vendor/pins.json` uses, so a hold cannot hide a fix forever.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use super::dates::Day;
+use super::json::{self, Value};
+
+/// The file format tag. A file with any other tag is refused, not read on a best guess.
+pub const SCHEMA: &str = "senbonzakura-fast-mover-holds/1";
+/// Days a hold lasts before it lapses on its own.
+pub const HOLD_DAYS: i64 = 90;
+/// Largest holds file read. A few entries is the normal size.
+const HOLDS_MAX_BYTES: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    /// The candidate's label, as in `fast-movers.toml`.
+    pub name: String,
+    /// The version that failed.
+    pub version: String,
+    /// The step that failed, such as `cpu-tests`.
+    pub step: String,
+    pub held_on: Day,
+}
+
+/// The holds in a file, or none when the file does not exist yet.
+pub fn load(path: &Path) -> Result<Vec<Hold>, String> {
+    match super::read_text(path, HOLDS_MAX_BYTES) {
+        Ok(text) => parse(&text).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("could not read {}: {e}", path.display())),
+    }
+}
+
+/// Reads the holds document. Every entry must have exactly the four known keys.
+pub fn parse(text: &str) -> Result<Vec<Hold>, String> {
+    let doc = json::parse(text)?;
+    match doc.get("schema").and_then(Value::as_str) {
+        Some(SCHEMA) => {}
+        other => return Err(format!("schema is {other:?}, expected {SCHEMA:?}")),
+    }
+    let entries = doc
+        .get("holds")
+        .and_then(Value::as_array)
+        .ok_or("the holds document has no \"holds\" list")?;
+    let mut out: Vec<Hold> = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let hold = hold_from(entry).map_err(|e| format!("holds[{index}]: {e}"))?;
+        if out
+            .iter()
+            .any(|h| h.name == hold.name && h.version == hold.version)
+        {
+            return Err(format!(
+                "holds[{index}]: {} {} is held twice",
+                hold.name, hold.version
+            ));
+        }
+        out.push(hold);
+    }
+    Ok(out)
+}
+
+const HOLD_KEYS: [&str; 4] = ["name", "version", "step", "held_on"];
+
+fn hold_from(entry: &Value) -> Result<Hold, String> {
+    let pairs = entry.as_object().ok_or("is not an object")?;
+    if let Some((key, _)) = pairs.iter().find(|(k, _)| !HOLD_KEYS.contains(&k.as_str())) {
+        return Err(format!("has an unknown key {key:?}"));
+    }
+    let text = |key: &str| -> Result<String, String> {
+        entry
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| format!("has no string {key:?}"))
+    };
+    let held_on = Day::parse(&text("held_on")?).map_err(|e| format!("held_on: {e}"))?;
+    Ok(Hold {
+        name: text("name")?,
+        version: text("version")?,
+        step: text("step")?,
+        held_on,
+    })
+}
+
+/// Whether the hold still blocks `best_version`, the version the job would otherwise bump to.
+pub fn is_active(hold: &Hold, best_version: &str, today: Day) -> bool {
+    best_version == hold.version && today.days_since(hold.held_on) < HOLD_DAYS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hold(version: &str, on: &str) -> Hold {
+        Hold {
+            name: "rustls".into(),
+            version: version.into(),
+            step: "cpu-tests".into(),
+            held_on: Day::parse(on).unwrap(),
+        }
+    }
+
+    const GOOD: &str = r#"{"schema":"senbonzakura-fast-mover-holds/1","holds":[
+        {"name":"rustls","version":"0.23.47","step":"cpu-tests","held_on":"2026-12-10"}
+    ]}"#;
+
+    #[test]
+    fn a_good_document_reads() {
+        assert_eq!(parse(GOOD).unwrap(), vec![hold("0.23.47", "2026-12-10")]);
+        assert_eq!(
+            parse(r#"{"schema":"senbonzakura-fast-mover-holds/1","holds":[]}"#).unwrap(),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn a_wrong_or_missing_schema_is_refused() {
+        assert!(parse(r#"{"holds":[]}"#)
+            .unwrap_err()
+            .contains("schema is None"));
+        assert!(parse(r#"{"schema":"other/1","holds":[]}"#)
+            .unwrap_err()
+            .contains("expected"));
+    }
+
+    #[test]
+    fn a_missing_holds_list_is_refused() {
+        assert!(parse(r#"{"schema":"senbonzakura-fast-mover-holds/1"}"#)
+            .unwrap_err()
+            .contains("no \"holds\""));
+    }
+
+    #[test]
+    fn each_entry_must_be_exactly_the_known_shape() {
+        let prefix = r#"{"schema":"senbonzakura-fast-mover-holds/1","holds":["#;
+        let cases = [
+            r#"{"name":"a","version":"1","step":"s"}"#,
+            r#"{"name":"a","version":"1","step":"s","held_on":"2026-12-10","extra":1}"#,
+            r#"{"name":"a","version":1,"step":"s","held_on":"2026-12-10"}"#,
+            r#"{"name":"a","version":"1","step":"s","held_on":"not a date"}"#,
+            r#"5"#,
+        ];
+        for entry in cases {
+            let text = format!("{prefix}{entry}]}}");
+            assert!(parse(&text).is_err(), "{entry} should be refused");
+        }
+    }
+
+    #[test]
+    fn the_same_version_held_twice_is_refused() {
+        let text = GOOD.replace("]}", ",{\"name\":\"rustls\",\"version\":\"0.23.47\",\"step\":\"x\",\"held_on\":\"2026-12-11\"}]}");
+        assert!(parse(&text).unwrap_err().contains("held twice"));
+    }
+
+    #[test]
+    fn a_hold_lapses_on_the_ninetieth_day() {
+        let h = hold("0.23.47", "2026-09-01");
+        assert!(
+            is_active(&h, "0.23.47", Day::parse("2026-11-29").unwrap()),
+            "day 89 is still held"
+        );
+        assert!(
+            !is_active(&h, "0.23.47", Day::parse("2026-11-30").unwrap()),
+            "day 90 has lapsed"
+        );
+    }
+
+    #[test]
+    fn a_newer_best_release_lifts_the_hold() {
+        let h = hold("0.23.47", "2026-12-10");
+        assert!(!is_active(&h, "0.23.48", Day::parse("2026-12-17").unwrap()));
+        assert!(is_active(&h, "0.23.47", Day::parse("2026-12-17").unwrap()));
+    }
+
+    #[test]
+    fn a_missing_file_is_no_holds_and_an_unreadable_one_is_an_error() {
+        let missing = std::env::temp_dir().join("sbz-xtask-no-holds-file-for-a-test.json");
+        assert_eq!(load(&missing), Ok(Vec::new()));
+        let dir = super::super::guard::testutil::scratch_dir("holds-dir");
+        let err = load(&dir).unwrap_err();
+        std::fs::remove_dir_all(&dir).expect("clean up the scratch directory");
+        assert!(err.contains("could not read"), "{err}");
+    }
+}

@@ -7,6 +7,7 @@
 mod check_action_pins;
 mod check_pickle_loads;
 mod check_user_wording;
+mod fast_movers;
 
 use std::process::ExitCode;
 
@@ -20,8 +21,9 @@ fn main() -> ExitCode {
         Some((task, rest)) if task.as_str() == "check-user-wording" => {
             check_user_wording::run(rest)
         }
+        Some((task, rest)) if task.as_str() == "fast-movers" => fast_movers::run(rest),
         _ => {
-            eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>]");
+            eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
             ExitCode::from(2)
         }
     }

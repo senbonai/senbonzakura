@@ -1,0 +1,12 @@
+# The fast moving dependencies the bump job follows.
+#
+# One [[package]] table per candidate. Only packages that the named lock pins at exactly one
+# version are listed: a package locked at two versions (windows-sys, torch with its CPU variant)
+# is refused by the plan rather than guessed, so it stays out until the job can tell them apart.
+
+[[package]]
+name = "setuptools-rust"
+ecosystem = "pypi"
+id = "setuptools-rust"
+lock = "uv.lock"
+lock_format = "uv"
