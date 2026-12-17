@@ -164,6 +164,21 @@ mod tests {
     }
 
     #[test]
+    fn one_package_may_be_held_at_two_versions_and_two_packages_may_share_one() {
+        let base = parse(GOOD).unwrap().len();
+        let other_version = GOOD.replace(
+            "]}",
+            ",{\"name\":\"rustls\",\"version\":\"0.23.99\",\"step\":\"x\",\"held_on\":\"2026-12-11\"}]}",
+        );
+        assert_eq!(parse(&other_version).unwrap().len(), base + 1);
+        let other_name = GOOD.replace(
+            "]}",
+            ",{\"name\":\"zz-other\",\"version\":\"0.23.47\",\"step\":\"x\",\"held_on\":\"2026-12-11\"}]}",
+        );
+        assert_eq!(parse(&other_name).unwrap().len(), base + 1);
+    }
+
+    #[test]
     fn a_hold_lapses_on_the_ninetieth_day() {
         let h = hold("0.23.47", "2026-09-01");
         assert!(

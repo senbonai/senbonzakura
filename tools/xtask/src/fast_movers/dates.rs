@@ -217,6 +217,66 @@ mod tests {
     }
 
     #[test]
+    fn every_way_a_date_can_be_misshapen_is_refused() {
+        for text in [
+            "2026/12/17",
+            "2026-12/17",
+            "2026-1217-",
+            "2026-12-1x",
+            "x026-12-17",
+            "2026-x2-17",
+            "2026-1-1",
+            "2026-12-17Tx",
+            "2026-12-17T",
+            "2026-12-17Q12:00",
+            "2026-12-17T12-00",
+            "2026-12-17Tx2:00",
+            "2026-12-17T12:00:6",
+            "2026-12-17T12:00:xx",
+            "2026-12-17T12:00.",
+            "2026-12-17T12:00.x",
+            "2026-12-17T12:00+0100",
+            "2026-12-17T12:00+01:0x",
+            "2026-12-17T12:00X",
+        ] {
+            assert!(Day::parse(text).is_err(), "{text} should be refused");
+        }
+    }
+
+    #[test]
+    fn every_legal_time_suffix_resolves_to_its_day() {
+        for text in [
+            "2026-12-17",
+            "2026-12-17T12:00",
+            "2026-12-17 12:00",
+            "2026-12-17T12:00:30",
+            "2026-12-17T12:00.5",
+            "2026-12-17T12:00:30.123",
+            "2026-12-17T12:00Z",
+            "2026-12-17T12:00+01:00",
+            "2026-12-17T12:00:30.5-05:30",
+        ] {
+            assert_eq!(
+                Day::parse(text).unwrap(),
+                Day::from_ymd(2026, 12, 17).unwrap(),
+                "{text}"
+            );
+        }
+        assert!(!is_time_suffix(b""));
+    }
+
+    #[test]
+    fn the_civil_calendar_round_trips_across_the_year_zero_boundary() {
+        for days in (-1_000_000_i64..1_000_000).step_by(7) {
+            let (y, m, d) = civil_from_days(days);
+            assert_eq!(days_from_civil(y, m, d), days, "{y}-{m}-{d}");
+        }
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        assert_eq!(civil_from_days(-719_468), (0, 3, 1));
+    }
+
+    #[test]
     fn malformed_dates_are_refused() {
         for text in [
             "",
