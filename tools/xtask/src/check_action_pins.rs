@@ -1407,8 +1407,8 @@ mod tests {
 
     impl TempTree {
         fn new(name: &str) -> TempTree {
-            let dir = std::env::temp_dir()
-                .join(format!("xtask-pins-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("xtask-pins-{name}-{}", std::process::id()));
             if dir.exists() {
                 fs::remove_dir_all(&dir)
                     .unwrap_or_else(|e| panic!("cannot clear {}: {e}", dir.display()));
@@ -1572,8 +1572,7 @@ mod tests {
     fn discover_refuses_a_symlink_inside_a_workflow_directory() {
         let tree = TempTree::new("symlink-workflow");
         tree.write("elsewhere.yml", "name: t\n");
-        fs::create_dir_all(tree.root().join(".github/workflows"))
-            .unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir_all(tree.root().join(".github/workflows")).unwrap_or_else(|e| panic!("{e}"));
         std::os::unix::fs::symlink(
             tree.root().join("elsewhere.yml"),
             tree.root().join(".github/workflows/link.yml"),
@@ -1602,11 +1601,10 @@ mod tests {
             read_text(&tree.root().join("ok.yml")).unwrap_or_else(|e| panic!("{e}")),
             "name: t\n"
         );
-        let missing = read_text(&tree.root().join("absent.yml"))
-            .expect_err("a missing file cannot be read");
+        let missing =
+            read_text(&tree.root().join("absent.yml")).expect_err("a missing file cannot be read");
         assert!(missing.contains("cannot stat"), "{missing}");
-        fs::write(tree.root().join("binary.yml"), [0xffu8, 0xfe])
-            .unwrap_or_else(|e| panic!("{e}"));
+        fs::write(tree.root().join("binary.yml"), [0xffu8, 0xfe]).unwrap_or_else(|e| panic!("{e}"));
         let binary = read_text(&tree.root().join("binary.yml"))
             .expect_err("bytes that are not UTF-8 are refused");
         assert!(binary.contains("as UTF-8 text"), "{binary}");
@@ -1660,8 +1658,14 @@ mod tests {
     #[test]
     fn scan_orders_violations_by_file() {
         let tree = TempTree::new("scan-order");
-        tree.write(".github/workflows/b.yml", &yaml("      - uses: actions/checkout@v7\n"));
-        tree.write(".github/workflows/a.yml", &yaml("      - uses: actions/checkout@v7\n"));
+        tree.write(
+            ".github/workflows/b.yml",
+            &yaml("      - uses: actions/checkout@v7\n"),
+        );
+        tree.write(
+            ".github/workflows/a.yml",
+            &yaml("      - uses: actions/checkout@v7\n"),
+        );
         let report = scan(tree.root()).unwrap_or_else(|e| panic!("{e}"));
         let files: Vec<&str> = report.violations.iter().map(|f| f.file.as_str()).collect();
         assert_eq!(
