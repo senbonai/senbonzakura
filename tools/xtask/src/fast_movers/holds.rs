@@ -93,6 +93,58 @@ fn hold_from(entry: &Value) -> Result<Hold, String> {
     })
 }
 
+/// Adds a hold unless one already covers the same package and version. An existing hold keeps its
+/// step and its date, so re-running the job does not move a hold forward.
+pub fn upsert(holds: &mut Vec<Hold>, hold: Hold) -> bool {
+    if holds
+        .iter()
+        .any(|h| h.name == hold.name && h.version == hold.version)
+    {
+        return false;
+    }
+    holds.push(hold);
+    true
+}
+
+/// The file text for `holds`, sorted by name and then version, so the same holds always write the
+/// same bytes.
+pub fn render(holds: &[Hold]) -> String {
+    let mut sorted: Vec<&Hold> = holds.iter().collect();
+    sorted.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
+    let mut out = format!("{{\n  \"schema\": {},\n  \"holds\": [", json_string(SCHEMA));
+    for (index, hold) in sorted.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "\n    {{\"name\": {}, \"version\": {}, \"step\": {}, \"held_on\": {}}}",
+            json_string(&hold.name),
+            json_string(&hold.version),
+            json_string(&hold.step),
+            json_string(&hold.held_on.to_string()),
+        ));
+    }
+    if !sorted.is_empty() {
+        out.push_str("\n  ");
+    }
+    out.push_str("]\n}\n");
+    out
+}
+
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Whether the hold still blocks `best_version`, the version the job would otherwise bump to.
 pub fn is_active(hold: &Hold, best_version: &str, today: Day) -> bool {
     best_version == hold.version && today.days_since(hold.held_on) < HOLD_DAYS
@@ -114,6 +166,48 @@ mod tests {
     const GOOD: &str = r#"{"schema":"senbonzakura-fast-mover-holds/1","holds":[
         {"name":"rustls","version":"0.23.47","step":"cpu-tests","held_on":"2026-12-10"}
     ]}"#;
+
+    fn entry(name: &str, version: &str, on: &str) -> Hold {
+        Hold {
+            name: name.to_string(),
+            version: version.to_string(),
+            step: "cpu-tests".to_string(),
+            held_on: Day::parse(on).unwrap(),
+        }
+    }
+
+    #[test]
+    fn what_is_written_reads_back_unchanged_and_in_a_fixed_order() {
+        let mut torch = entry("torch", "2.15.0", "2026-12-17");
+        torch.step = "reserved: lane \"t526\" owns this\n".to_string();
+        let mut holds = vec![torch];
+        holds.push(entry("rustls", "0.23.48", "2026-12-17"));
+        let text = render(&holds);
+        let back = parse(&text).unwrap();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].name, "rustls", "{text}");
+        assert_eq!(
+            back[1].step, "reserved: lane \"t526\" owns this\n",
+            "{text}"
+        );
+        assert_eq!(render(&back), text, "rendering is stable");
+        assert_eq!(
+            render(&[]),
+            "{\n  \"schema\": \"senbonzakura-fast-mover-holds/1\",\n  \"holds\": []\n}\n"
+        );
+    }
+
+    #[test]
+    fn an_existing_hold_is_kept_and_a_new_one_is_added() {
+        let mut holds = vec![entry("rustls", "0.23.48", "2026-12-10")];
+        assert!(!upsert(
+            &mut holds,
+            entry("rustls", "0.23.48", "2026-12-17")
+        ));
+        assert_eq!(holds[0].held_on.to_string(), "2026-12-10");
+        assert!(upsert(&mut holds, entry("rustls", "0.23.49", "2026-12-17")));
+        assert_eq!(holds.len(), 2);
+    }
 
     #[test]
     fn a_good_document_reads() {

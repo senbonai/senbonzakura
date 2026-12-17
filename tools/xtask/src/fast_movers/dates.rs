@@ -60,6 +60,10 @@ impl Day {
     }
 
     /// Whole days from `earlier` to `self`. Negative when `self` is the earlier of the two.
+    pub fn minus_days(self, days: i64) -> Day {
+        Day(self.0 - days)
+    }
+
     pub fn days_since(self, earlier: Day) -> i64 {
         self.0 - earlier.0
     }

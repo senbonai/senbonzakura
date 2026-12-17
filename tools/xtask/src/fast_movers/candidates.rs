@@ -17,7 +17,10 @@ pub const MAX_BYTES: usize = 64 * 1024;
 /// Most candidates one file may name. A limit, so a runaway list cannot fan out without bound.
 pub const MAX_PACKAGES: usize = 256;
 
-const KEYS: [&str; 5] = ["name", "ecosystem", "id", "lock", "lock_format"];
+const KEYS: [&str; 6] = ["name", "ecosystem", "id", "lock", "lock_format", "reserved"];
+
+/// The longest reason a package may be reserved for. It is copied into the hold file and the report.
+const MAX_REASON_BYTES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ecosystem {
@@ -72,6 +75,8 @@ pub struct Candidate {
     /// The lock file that pins this package, relative to the repository root.
     pub lock: String,
     pub lock_format: LockFormat,
+    /// Why this package is never bumped by the job. The plan still checks it and reports it.
+    pub reserved: Option<String>,
 }
 
 /// Reads the candidate list. Every field is validated here, at the boundary, so nothing downstream
@@ -133,18 +138,39 @@ pub fn parse(text: &str) -> Result<Vec<Candidate>, String> {
         validate_relative_path(&lock).map_err(|e| format!("{name}: {e}"))?;
         let lock_format =
             LockFormat::parse(field(table, "lock_format")?).map_err(|e| format!("{name}: {e}"))?;
+        let reserved = match table.iter().find(|(k, _)| k == "reserved") {
+            None => None,
+            Some((_, reason)) => Some(validate_reason(reason).map_err(|e| format!("{name}: {e}"))?),
+        };
         out.push(Candidate {
             name,
             ecosystem,
             id,
             lock,
             lock_format,
+            reserved,
         });
     }
     if out.is_empty() {
         return Err("the candidate list names no packages".to_string());
     }
     Ok(out)
+}
+
+fn validate_reason(reason: &str) -> Result<String, String> {
+    if reason.trim().is_empty() {
+        return Err("reserved is empty; say why the package is reserved".to_string());
+    }
+    if reason.len() > MAX_REASON_BYTES {
+        return Err(format!(
+            "reserved is {} bytes, over the {MAX_REASON_BYTES} byte limit",
+            reason.len()
+        ));
+    }
+    if reason.chars().any(char::is_control) {
+        return Err("reserved contains a control character".to_string());
+    }
+    Ok(reason.to_string())
 }
 
 fn field<'t>(table: &'t [(String, String)], key: &str) -> Result<&'t str, String> {
@@ -267,6 +293,26 @@ mod tests {
         assert!(parse("# nothing here\n")
             .unwrap_err()
             .contains("no packages"));
+    }
+
+    #[test]
+    fn a_reserved_reason_is_read_and_must_be_said_plainly() {
+        let base = "[[package]]\nname = \"torch\"\necosystem = \"pypi\"\nid = \"torch\"\nlock = \"uv.lock\"\nlock_format = \"uv\"\n";
+        let reserved = parse(&format!(
+            "{base}reserved = \"lane-t526 owns this upgrade\"\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            reserved[0].reserved.as_deref(),
+            Some("lane-t526 owns this upgrade")
+        );
+        assert!(parse(base).unwrap()[0].reserved.is_none());
+        let empty = parse(&format!("{base}reserved = \"\"\n")).unwrap_err();
+        assert!(empty.contains("reserved is empty"), "{empty}");
+        let long = parse(&format!("{base}reserved = \"{}\"\n", "x".repeat(513))).unwrap_err();
+        assert!(long.contains("byte limit"), "{long}");
+        let control = parse(&format!("{base}reserved = \"a\u{7}b\"\n")).unwrap_err();
+        assert!(control.contains("control character"), "{control}");
     }
 
     #[test]
