@@ -726,6 +726,25 @@ fn discover(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(found)
 }
 
+/// The path of `path` inside `root`, joined with `/` on every platform. Allowances and the
+/// report name files this way, so a backslash from Windows would silently match nothing.
+fn repo_name(root: &Path, path: &Path) -> Result<String, String> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|e| format!("{} is outside {}: {e}", path.display(), root.display()))?;
+    let mut parts = Vec::new();
+    for part in relative.components() {
+        let text = part.as_os_str().to_str().ok_or_else(|| {
+            format!(
+                "{} is not valid UTF-8, so it cannot be named",
+                path.display()
+            )
+        })?;
+        parts.push(text);
+    }
+    Ok(parts.join("/"))
+}
+
 fn read_text(path: &Path) -> Result<String, String> {
     let meta = fs::metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
     if meta.len() > MAX_FILE_BYTES {
@@ -753,11 +772,7 @@ pub fn scan(root: &Path) -> Result<Report, String> {
     let mut report = Report::default();
     let mut used = vec![false; ALLOWANCES.len()];
     for path in files {
-        let name = path
-            .strip_prefix(root)
-            .map_err(|e| format!("{} is outside {}: {e}", path.display(), root.display()))?
-            .display()
-            .to_string();
+        let name = repo_name(root, &path)?;
         let text = read_text(&path)?;
         for finding in check_file(&name, &text) {
             match allowance_for(&finding) {
@@ -1305,6 +1320,18 @@ mod tests {
             1,
         );
         assert!(rules(&check_file(".github/workflows/ci.yml", &text)).contains(&Rule::PipeToShell));
+    }
+
+    #[test]
+    fn a_nested_file_is_named_with_forward_slashes_on_every_platform() {
+        let root = Path::new("/repo");
+        let nested = root.join(".github").join("workflows").join("ci.yml");
+        assert_eq!(
+            repo_name(root, &nested).unwrap(),
+            ".github/workflows/ci.yml"
+        );
+        assert_eq!(repo_name(root, &root.join("top.yml")).unwrap(), "top.yml");
+        assert!(repo_name(root, Path::new("/elsewhere/ci.yml")).is_err());
     }
 
     #[test]
