@@ -166,9 +166,9 @@ def test_the_notebook_installs_the_release_and_uses_the_track_that_comes_with_it
     doc = json.loads(NOTEBOOK.read_text(encoding="utf-8"))
     code = "\n".join("".join(c["source"]) for c in doc["cells"] if c["cell_type"] == "code")
 
-    assert "%pip install --quiet senbonzakura" in code, (
-        "the notebook no longer installs the published package. From 0.4.0 that is the whole "
-        "install and it is what a reader in a browser should be running")
+    assert "%pip install --quiet ./senbonzakura" in code, (
+        "the notebook no longer installs the checkout it clones. That is the install a reader runs "
+        "when no release is needed")
     assert "git+https://github.com/elementmerc/senbonzakura" not in code, (
         "the notebook installs from a branch. That was required while the index could not serve "
         "this project and is now a way to hand a stranger unreleased code")
