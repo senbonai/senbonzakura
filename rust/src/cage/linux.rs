@@ -386,7 +386,6 @@ fn probe_namespaces(bwrap: &Path) -> Result<(), CageRefusal> {
         .args(["--ro-bind", "/", "/"])
         .args(["--size", "1048576", "--tmpfs", "/tmp"])
         .args(argv::UNSHARE_FLAGS)
-        .arg(argv::AS_PID_ONE)
         .args(["--die-with-parent", "--", "true"])
         .env_clear()
         .stdin(Stdio::null())

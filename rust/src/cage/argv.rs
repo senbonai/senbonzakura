@@ -19,9 +19,9 @@
 //!   5. `/dev` is a RAM tmpfs made by `--dev`, and the Python wall has no cap on it. Here `/dev/shm` is a
 //!      nested tmpfs with its own size cap (`DEV_SHM_BYTES`), and `/dev` is read only once its device
 //!      nodes exist. The Python wall lacks both, so it is still uncapped until it is retired.
-//!   6. The command runs as the PID namespace's first process (`--as-pid-1`), with no reaper in front of
-//!      it, so the launcher's wait reports the processor time the model used (`AS_PID_ONE`). The Python
-//!      wall has the reaper, so its children's time is not reported.
+//!   6. bubblewrap is the PID namespace's init, and the command runs under it. When bubblewrap dies for
+//!      any reason, the kernel ends every process inside the namespace, so a killed launcher cannot leave
+//!      the command running.
 //!
 //! WHAT IS NOT AN ARGUMENT. Resource limits are set by the scope (`limits.rs`), not as flags. The
 //! seccomp filter arrives on file descriptor 3, which the launcher sets up (`linux.rs`), so the argv
@@ -87,14 +87,6 @@ pub const UNSHARE_FLAGS: &[&str] = &[
     "--unshare-uts",
     "--unshare-cgroup-try",
 ];
-
-/// Runs the command as the PID namespace's first process, with no reaper process in front of it. With
-/// the default reaper, the processor time the model used is never credited to the launcher's wait for
-/// the bubblewrap process (measured on the GPU machine with bubblewrap 0.9.0: 0.0 seconds against 2.0 seconds
-/// for a spinning child), so a time limit could not be told from a kill. Without the reaper the command
-/// is waited for directly, and the namespace still ends with it: when the first process exits, the
-/// kernel kills everything left inside.
-pub const AS_PID_ONE: &str = "--as-pid-1";
 
 /// The most the child's shared memory folder (`/dev/shm`) may hold, in bytes. Shared memory is RAM and
 /// the parent does not measure it, so this cap is the only bound on it. 256 MiB is far more than the
@@ -176,7 +168,6 @@ pub fn linux_argv(bwrap: &str, spec: &CageSpec, gpu_nodes: &[PathBuf]) -> Vec<St
     argv.push("--remount-ro".into());
     argv.push("/".into());
     argv.extend(UNSHARE_FLAGS.iter().map(|flag| flag.to_string()));
-    argv.push(AS_PID_ONE.into());
     argv.push("--die-with-parent".into());
     argv.push("--new-session".into());
     argv.push("--seccomp".into());
@@ -347,18 +338,11 @@ mod tests {
     }
 
     #[test]
-    fn test_the_command_runs_as_pid_one_without_a_reaper() {
+    fn test_bubblewrap_is_the_namespace_init_and_dies_with_the_launcher() {
         let argv = linux_argv("/usr/bin/bwrap", &spec(), &[]);
-        let pid_ns = argv
-            .iter()
-            .position(|a| a == "--unshare-pid")
-            .expect("the pid namespace is named");
-        let as_pid_one = argv
-            .iter()
-            .position(|a| a == AS_PID_ONE)
-            .expect("the command runs as pid one");
-        let separator = argv.iter().position(|a| a == "--").expect("separator");
-        assert!(pid_ns < as_pid_one && as_pid_one < separator);
+        assert!(!argv.iter().any(|a| a == "--as-pid-1"));
+        assert!(argv.iter().any(|a| a == "--die-with-parent"));
+        assert!(argv.iter().any(|a| a == "--unshare-pid"));
     }
 
     #[test]
@@ -620,11 +604,6 @@ mod tests {
             .position(|a| a == "--size")
             .expect("the Rust argv caps the shared memory folder");
         got.drain(shm..shm + 4);
-        let as_pid_one = got
-            .iter()
-            .position(|a| a == AS_PID_ONE)
-            .expect("the Rust argv runs the command as pid one");
-        got.remove(as_pid_one);
         let dev_read_only = got
             .windows(2)
             .position(|pair| pair[0] == "--remount-ro" && pair[1] == "/dev")
