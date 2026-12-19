@@ -140,7 +140,7 @@ def test_an_unknown_dependency_still_gets_a_usable_line(monkeypatch):
     # No hint recorded for this one, so it must fall back rather than produce "None".
     message = _dispatch_with(monkeypatch, ImportError("boom", name="some_new_dep"))
     assert "some_new_dep" in message
-    assert "pip install senbonzakura" in message
+    assert "pip install ." in message
     assert "None" not in message
 
 

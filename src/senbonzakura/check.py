@@ -7,7 +7,7 @@
 WHY THIS SHIM EXISTS
 
 Decision Q-29 ships the checker as its own distribution so that `pip install senbonzakura-check`
-costs seconds and pulls nothing, while `pip install senbonzakura` keeps meaning "I want to
+costs seconds and pulls nothing, while `pip install .` keeps meaning "I want to
 abliterate a model" (Q-27). Two distributions cannot both own files inside one import package,
 so the checker owns `senbonzakura_check` and this package depends on it.
 

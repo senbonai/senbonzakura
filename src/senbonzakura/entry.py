@@ -171,27 +171,27 @@ RETIRED = {
 #: Telling that person to install an extra sends them to a command that changes nothing, which is
 #: the same failure the note above records, one release later.
 _INSTALL_HINT = {
-    "torch": "pip install --force-reinstall senbonzakura"
+    "torch": "pip install --force-reinstall ."
              "   (then: senbonzakura setup, to get the build your hardware can use)",
-    "transformers": "pip install --force-reinstall senbonzakura",
-    "optuna": "pip install --force-reinstall senbonzakura",
-    "accelerate": "pip install --force-reinstall senbonzakura",
-    "gguf": "pip install --force-reinstall senbonzakura",
-    "sentencepiece": "pip install --force-reinstall senbonzakura",
-    "pyarrow": "pip install --force-reinstall senbonzakura",
+    "transformers": "pip install --force-reinstall .",
+    "optuna": "pip install --force-reinstall .",
+    "accelerate": "pip install --force-reinstall .",
+    "gguf": "pip install --force-reinstall .",
+    "sentencepiece": "pip install --force-reinstall .",
+    "pyarrow": "pip install --force-reinstall .",
     # Only the Hub reader and a couple of local shapes need it; local tracks do not.
-    "datasets": "pip install 'senbonzakura[hub]'",
+    "datasets": "pip install '.[hub]'",
     # NOT A PACKAGE ANYBODY HERE IMPORTS. It reaches an install through datasets -> aiohttp ->
     # multidict and is named in the `hub` extra only to hold a security floor on it (see
     # pyproject.toml). The hint is the same as datasets' because the way to get a conforming
     # multidict is to install the extra that declares the floor; `pip install multidict` would
     # satisfy the import and leave the version unconstrained, which is the thing the floor exists
     # to stop.
-    "multidict": "pip install 'senbonzakura[hub]'",
-    "bitsandbytes": "pip install 'senbonzakura[quant]'",
-    "shtab": "pip install 'senbonzakura[completion]'",
+    "multidict": "pip install '.[hub]'",
+    "bitsandbytes": "pip install '.[quant]'",
+    "shtab": "pip install '.[completion]'",
     # Only `tamper --method lora` needs it; `--method full` trains without it.
-    "peft": "pip install 'senbonzakura[finetune]'",
+    "peft": "pip install '.[finetune]'",
 }
 
 
@@ -269,9 +269,9 @@ def _cannot_run(command, module_name, error):
             f"senbonzakura: cannot run '{command}': part of senbonzakura itself is missing "
             f"({missing}).\n"
             f"  The installation is damaged rather than incomplete. Reinstall it:\n"
-            f"    pip install --force-reinstall senbonzakura\n"
+            f"    pip install --force-reinstall .\n"
             f"  Then run 'senbonzakura doctor' to confirm.")
-    hint = _INSTALL_HINT.get(missing.split(".")[0], "pip install senbonzakura")
+    hint = _INSTALL_HINT.get(missing.split(".")[0], "pip install .")
     return SystemExit(
         f"senbonzakura: cannot run '{command}': it needs {missing}, which is not installed.\n"
         f"  Install it with:\n"

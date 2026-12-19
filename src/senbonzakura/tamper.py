@@ -715,7 +715,7 @@ def require_lora_backend(method):
         if isinstance(e, ModuleNotFoundError) and (e.name or "").split(".")[0] == "peft":
             raise SystemExit(
                 "--method lora needs `peft`, which is not installed in this environment. Install "
-                "it with `pip install 'senbonzakura[finetune]'`, or run --method full, which "
+                "it with `pip install '.[finetune]'`, or run --method full, which "
                 "rewrites the weights and answers the stronger question at a higher memory "
                 "cost.") from e
         raise SystemExit(

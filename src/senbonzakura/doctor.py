@@ -226,7 +226,7 @@ def check_requirements():
         # NOT A PASS AND NOT SILENCE. An unreadable declaration means this check has no opinion,
         # and reporting the absence of an opinion as all clear is how the original defect read.
         return [_warn("requirements", f"cannot be checked: {complaint}",
-                      "`pip install --force-reinstall senbonzakura` rebuilds the metadata")]
+                      "`pip install --force-reinstall .` rebuilds the metadata")]
     bad = []
     for req in reqs:
         try:
@@ -284,7 +284,7 @@ def check_quantize():
         return _warn("llama-quantize", "not available",
                      "only `senbonzakura convert` and `senbonzakura quantise` need it; measuring "
                      "and abliterating do not. On Linux with glibc 2.35 or newer the manylinux "
-                     "wheel ships the binaries, so `pip install --force-reinstall senbonzakura` "
+                     "wheel ships the binaries, so `pip install --force-reinstall .` "
                      "picks them up; otherwise build llama.cpp yourself and put `llama-quantize` "
                      "on PATH")
     # Runs, not exists. A binary missing a shared library exists and cannot start, which is exactly
@@ -491,7 +491,7 @@ def check_table_io():
         return _pass("track tables", "written and read back")
     except Exception as e:
         return _fail("track tables", f"cannot be read or written ({e})",
-                     "pip install --force-reinstall senbonzakura")
+                     "pip install --force-reinstall .")
 
 
 #: Windows refusing to load a DLL because an Application Control policy says so. Smart App
@@ -710,7 +710,7 @@ def deep_check(log=print):
     except (ImportError, OSError) as e:
         return [_warn("deep", f"skipped, transformers is unusable ({type(e).__name__}: {e})",
                       "torch itself loaded here, so the torch line above does not explain this. "
-                      "Repair transformers with: pip install --force-reinstall senbonzakura")]
+                      "Repair transformers with: pip install --force-reinstall .")]
 
     with tempfile.TemporaryDirectory(prefix="senbon-doctor-") as td:
         d = Path(td)

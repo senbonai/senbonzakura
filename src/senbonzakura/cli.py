@@ -2491,7 +2491,7 @@ def _refuse_without_the_checker():
         f"  Refusing now rather than after the model loads: on a processor that wait is minutes, "
         f"and the answer at the end of it would be this same sentence.\n"
         f"  Install it with:\n"
-        f"    pip install senbonzakura\n"
+        f"    pip install .\n"
         f"  `senbonzakura doctor` lists everything this install is missing in one go, and it runs "
         f"without any of it.")
 
