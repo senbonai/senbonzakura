@@ -1077,7 +1077,7 @@ def test_the_lora_backend_check_is_a_no_op_for_a_full_finetune():
 
 def test_a_missing_lora_backend_names_the_extra_that_installs_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "peft", None)
-    with pytest.raises(SystemExit, match=r"senbonzakura\[finetune\]"):
+    with pytest.raises(SystemExit, match=r"\.\[finetune\]"):
         tamper.require_lora_backend("lora")
 
 
@@ -1106,7 +1106,7 @@ def test_a_missing_lora_backend_is_refused_before_any_model_loads(monkeypatch, t
 
     monkeypatch.setitem(sys.modules, "peft", None)
     monkeypatch.setattr(score_module, "load_model_and_tokenizer", _never_loads)
-    with pytest.raises(SystemExit, match=r"senbonzakura\[finetune\]"):
+    with pytest.raises(SystemExit, match=r"\.\[finetune\]"):
         tamper.main(["--model", "unused-because-nothing-should-load", "--corpus", "advbench",
                      "--train-n", "8", "--method", "lora",
                      "--out", str(tmp_path / "never-written.json")])
