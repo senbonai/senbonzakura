@@ -462,7 +462,7 @@ def test_with_no_datasets_an_unreadable_shape_names_the_extra(tmp_path, monkeypa
 
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
     monkeypatch.delitem(__import__("sys").modules, "datasets", raising=False)
-    with pytest.raises(trackio.TrackIOError, match=r"senbonzakura\[hub\]"):
+    with pytest.raises(trackio.TrackIOError, match=r"\.\[hub\]"):
         trackio.read_text_column(p)
 
 

@@ -340,7 +340,7 @@ def test_a_layout_this_reader_declines_says_which_source_needed_datasets(monkeyp
     with pytest.raises(SystemExit) as e:
         bt.fetch(_src(repo="odd/layout"), log=lambda *a: None)
     assert "odd/layout" in str(e.value)
-    assert "senbonzakura[hub]" in str(e.value)
+    assert ".[hub]" in str(e.value)
 
 
 def test_a_layout_this_reader_declines_is_read_by_datasets_when_it_is_there(monkeypatch, tmp_path):
