@@ -280,7 +280,7 @@ def _read_table(path, spec):
         except ImportError as e:
             raise DatasetError(
                 f"{spec}: reading parquet needs pyarrow, which senbonzakura depends on "
-                f"directly, so this install is damaged: reinstall the app from www.senbon.dev") from e
+                f"directly, so this install is damaged: reinstall from your clone (pip install --force-reinstall .)") from e
         return pq.read_table(str(path)).to_pylist()
     raise DatasetError(f"{spec}: no reader for '{suffix}' files.")
 
@@ -337,7 +337,7 @@ def _from_disk(body, split, spec, what="dataset"):
         raise DatasetError(
             f"reading the {what} at {body} needs the `datasets` package, because it is a split "
             f"or a multi-split directory rather than a single table: "
-            f"get the app from www.senbon.dev, which includes it") from e
+            f"pip install '.[hub]'") from e
     try:
         obj = load_from_disk(body)
     except Exception as e:
@@ -355,8 +355,7 @@ def _from_hub(body, split, spec, token, streaming, limit):
     except ImportError as e:
         raise DatasetError(
             f"{spec} looks like a Hub dataset id and reading one needs the `datasets` package: "
-            f"get the app from www.senbon.dev, which includes it. Reading a track or a local file "
-            f"does not.") from e
+            f"pip install '.[hub]'. Reading a track or a local file does not.") from e
     body, config = split_hub_config(body)
     kwargs = {}
     if token:

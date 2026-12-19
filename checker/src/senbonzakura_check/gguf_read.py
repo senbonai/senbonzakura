@@ -8,7 +8,7 @@ WHY THIS IS A SECOND READER AND NOT AN IMPORT, WHICH IS THE DECISION THIS FILE R
 `senbonzakura/gguf_io.py` already reads GGUF headers and imports no torch, so importing it would
 be the obvious move. It is not available to us. `checker/pyproject.toml` declares
 `dependencies = []`, and the whole point of the `senbonzakura-check` distribution is that
-`pip install senbonzakura-check` pulls nothing: no torch, no CUDA, no model, no corpus. A user who
+`pip install ./checker` pulls nothing: no torch, no CUDA, no model, no corpus. A user who
 installs only the checker does not have `senbonzakura` on the path at all, so an import across the
 boundary would be an `ImportError` on the machine of exactly the person this subpackage exists to
 serve.

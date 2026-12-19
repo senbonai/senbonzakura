@@ -219,7 +219,7 @@ def test_a_command_that_genuinely_needs_the_stack_says_so_rather_than_crashing(s
     assert proc.returncode != 0, "running the measurement with no stack at all reported success"
     said = proc.stderr + proc.stdout
     assert "Traceback" not in proc.stderr, f"a missing dependency reached the user as a crash:\n{said}"
-    assert "www.senbon.dev" in said, "the message must name what to install"
+    assert "pip install" in said, "the message must name what to install"
 
 
 @pytest.mark.parametrize("command", sorted(NEEDS_THE_STACK))
@@ -266,7 +266,7 @@ def test_the_abliterate_path_refuses_in_words_rather_than_a_traceback(stripped):
         # Since the editor's dependencies are BASE dependencies, so the remedy is a
         # reinstall rather than an extra. What is asserted is unchanged: the message names
         # a command the reader can actually type.
-        assert "www.senbon.dev" in said, \
+        assert "pip install --force-reinstall ." in said, \
             f"'{word}' did not name what to install"
         assert f"'{word}'" in said, f"the message did not name the command typed: {said}"
         assert "'True'" not in said
@@ -281,9 +281,8 @@ def test_the_checker_runs_with_no_deep_learning_stack(stripped, tmp_path):
     work, which is to say occasionally; one that installs in seconds gets run constantly, and
     "runs constantly" is the property this project most clearly fails.
 
-    This is also what makes the CI check honest before the second distribution exists
-    `pip install senbonzakura --no-deps` yields a working `senbonzakura check`
-    today, and this test is the evidence for that claim rather than an assumption behind it.
+    This is also what makes it true today that `pip install . --no-deps` yields a working
+    `senbonzakura check`, and this test is the evidence for that claim rather than an assumption behind it.
     """
     artefact = tmp_path / "run.json"
     artefact.write_text(json.dumps({

@@ -9,11 +9,13 @@ Every figure this project quotes falls into one of three groups.
 ## Setup
 
 ```sh
-git clone https://github.com/elementmerc/senbonzakura     # the committed artefacts
+git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
+pip install ./checker
+pip install .
 ```
 
-You need the clone. `evidence/` is not in the app, so the checks below fail with `FileNotFoundError` without it. You need the app's bundled track as well, because a source build lacks the two `.bin` blobs, which are generated rather than committed. Use the app version that matches the figure you are checking, because a figure can only be retaken against the code that produced it. Get the app from [www.senbon.dev](https://www.senbon.dev).
+You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. You need the evaluation track as well: a clone lacks the two `.bin` blobs, which are generated rather than committed, so build the track first with `tools/packaging/pack_track.py`. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
 
 To stand exactly where the numbers were taken, use the locked set. It needs Python 3.12 or newer. Install [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` names, then, from the clone:
 

@@ -71,7 +71,7 @@ def test_no_writer_is_a_refusal_rather_than_a_traceback(prompts, tmp_path, monke
         track.main(_argv(prompts, tmp_path))
     message = str(exit_info.value)
     assert "pyarrow" in message and "datasets" in message
-    assert "www.senbon.dev" in message
+    assert "pip install" in message
     # The exception type's own name is the tell that a traceback escaped rather than a refusal
     # being raised, because `SystemExit(str)` is how every other refusal in this module exits.
     assert "TrackIOError" not in message
