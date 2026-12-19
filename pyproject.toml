@@ -396,6 +396,13 @@ Issues = "https://github.com/elementmerc/senbonzakura/issues"
 # `senbonzakura --help` after `pip install .`  (also works: `python -m senbonzakura`)
 senbonzakura = "senbonzakura.entry:main"
 
+# The checker is built from checker/ in this repository. uv resolves it from that path, so a
+# checkout installs the checker it was tested with and never waits on a PyPI release.
+# pip ignores this table. From source, install the checker first (pip install ./checker);
+# the requirement above is then already satisfied.
+[tool.uv.sources]
+senbonzakura-check = { path = "checker", editable = true }
+
 [tool.setuptools]
 package-dir = { "" = "src" }
 
