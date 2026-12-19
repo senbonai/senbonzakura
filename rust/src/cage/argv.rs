@@ -29,7 +29,7 @@
 //! folders are also bound here read only at their own paths.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{CageSpec, Mount, MountKind};
 
@@ -44,6 +44,16 @@ pub const SCRATCH_DIR: &str = "/scratch";
 /// The home folder inside the wall, and the working directory the child starts in. It is the scratch
 /// folder, not a tmpfs, so anything the model writes there is counted against the scratch cap.
 pub const HOME_DIR: &str = SCRATCH_DIR;
+
+/// Where a coverage build's profile folder appears inside the wall. It is outside the scratch folder on
+/// purpose: the file set the converter's parent checks is the scratch folder, and the coverage runtime
+/// would otherwise leave a `.profraw` file there.
+#[cfg(coverage)]
+pub const PROFILE_DIR: &str = "/senbonzakura-profile";
+/// The profile file's name inside the wall. `%p` is the process id and `%m` the binary's signature, so
+/// a child that forks, or two different binaries, never write the same file.
+#[cfg(coverage)]
+pub const PROFILE_FILE: &str = "/senbonzakura-profile/child-%p-%m.profraw";
 
 /// The environment a child starts with. Nothing else reaches it, so no credential in the parent's
 /// environment can reach the model's code. Every path points into scratch; the values differ from
@@ -106,6 +116,7 @@ pub fn linux_argv(bwrap: &str, spec: &CageSpec, gpu_nodes: &[PathBuf]) -> Vec<St
         spec.scratch_dir.to_string_lossy().into_owned(),
         SCRATCH_DIR.into(),
     ];
+    push_profile_bind(&mut argv, spec);
     for mount in spec
         .mounts
         .iter()
@@ -173,7 +184,7 @@ pub fn linux_argv(bwrap: &str, spec: &CageSpec, gpu_nodes: &[PathBuf]) -> Vec<St
     argv.push("--clearenv".into());
     argv.push("--chdir".into());
     argv.push(HOME_DIR.into());
-    for (name, value) in sorted_env(&spec.pythonpath) {
+    for (name, value) in sorted_env(&spec.pythonpath, spec.profile_dir.as_deref()) {
         argv.push("--setenv".into());
         argv.push(name);
         argv.push(value);
@@ -189,10 +200,26 @@ fn push_mount(argv: &mut Vec<String>, mount: &Mount) {
     argv.push(mount.dst.clone());
 }
 
+/// Binds the spec's profile folder, writable, at `PROFILE_DIR`. Only a coverage build binds anything;
+/// the release build has no such folder in its argument list.
+#[cfg(coverage)]
+fn push_profile_bind(argv: &mut Vec<String>, spec: &CageSpec) {
+    if let Some(dir) = &spec.profile_dir {
+        argv.push("--bind".into());
+        argv.push(dir.to_string_lossy().into_owned());
+        argv.push(PROFILE_DIR.into());
+    }
+}
+
+#[cfg(not(coverage))]
+fn push_profile_bind(_argv: &mut Vec<String>, _spec: &CageSpec) {}
+
 /// The environment as a sorted map, so the order of the `--setenv` flags never depends on the order
 /// the constants were written in. PYTHONPATH is the only entry a spec can add: it names the folders
 /// in `pythonpath`, which are already checked and canonical, so this never reads a value from the model.
-pub fn sorted_env(pythonpath: &[PathBuf]) -> BTreeMap<String, String> {
+/// A coverage build adds `LLVM_PROFILE_FILE` when the spec has a profile folder; a release build never
+/// does, whatever `profile_dir` holds.
+pub fn sorted_env(pythonpath: &[PathBuf], profile_dir: Option<&Path>) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = SANDBOX_ENV
         .iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -205,10 +232,22 @@ pub fn sorted_env(pythonpath: &[PathBuf]) -> BTreeMap<String, String> {
             .join(":");
         env.insert("PYTHONPATH".to_string(), joined);
     }
+    add_profile_env(&mut env, profile_dir);
     env
 }
 
+#[cfg(coverage)]
+fn add_profile_env(env: &mut BTreeMap<String, String>, profile_dir: Option<&Path>) {
+    if profile_dir.is_some() {
+        env.insert("LLVM_PROFILE_FILE".to_string(), PROFILE_FILE.to_string());
+    }
+}
+
+#[cfg(not(coverage))]
+fn add_profile_env(_env: &mut BTreeMap<String, String>, _profile_dir: Option<&Path>) {}
+
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use crate::cage::json::{self, Value};
@@ -441,7 +480,7 @@ mod tests {
     fn without_a_pythonpath_no_variable_or_bind_is_added() {
         let argv = linux_argv("/usr/bin/bwrap", &spec(), &[]);
         assert!(!argv.iter().any(|arg| arg == "PYTHONPATH"));
-        assert_eq!(sorted_env(&[]).len(), SANDBOX_ENV.len());
+        assert_eq!(sorted_env(&[], None).len(), SANDBOX_ENV.len());
     }
 
     #[test]
@@ -462,7 +501,7 @@ mod tests {
 
     #[test]
     fn sorted_env_adds_only_pythonpath_to_the_fixed_environment() {
-        let env = sorted_env(&[PathBuf::from("/fixture/a")]);
+        let env = sorted_env(&[PathBuf::from("/fixture/a")], None);
         assert_eq!(env.len(), SANDBOX_ENV.len() + 1);
         assert_eq!(
             env.get("PYTHONPATH").map(String::as_str),
@@ -684,6 +723,69 @@ mod tests {
             dev < shm && shm < read_only && read_only < separator,
             "the nodes and the capped folder exist before /dev goes read only, and before the command"
         );
+    }
+
+    fn profiled_spec() -> CageSpec {
+        let mut s = spec();
+        s.profile_dir = Some(PathBuf::from("/fixture/results/child-run"));
+        s
+    }
+
+    #[cfg(not(coverage))]
+    #[test]
+    fn a_release_argv_has_no_profile_variable_and_no_profile_bind_even_when_the_spec_names_a_folder(
+    ) {
+        let with = linux_argv("/usr/bin/bwrap", &profiled_spec(), &[]);
+        let without = linux_argv("/usr/bin/bwrap", &spec(), &[]);
+        assert_eq!(
+            with, without,
+            "the profile folder must not change a release argv"
+        );
+        assert!(with.iter().all(|a| !a.contains("LLVM_PROFILE_FILE")));
+        assert!(with.iter().all(|a| !a.contains("/fixture/results")));
+        assert!(with.iter().all(|a| !a.contains("senbonzakura-profile")));
+        let env = sorted_env(&[], Some(Path::new("/fixture/results/child-run")));
+        assert_eq!(env.len(), SANDBOX_ENV.len());
+        assert!(!env.contains_key("LLVM_PROFILE_FILE"));
+    }
+
+    #[cfg(coverage)]
+    #[test]
+    fn a_coverage_argv_binds_the_profile_folder_outside_scratch_and_names_the_profile_file() {
+        let argv = linux_argv("/usr/bin/bwrap", &profiled_spec(), &[]);
+        assert!(has_run(
+            &argv,
+            &["--bind", "/fixture/results/child-run", PROFILE_DIR]
+        ));
+        assert!(has_run(
+            &argv,
+            &["--setenv", "LLVM_PROFILE_FILE", PROFILE_FILE]
+        ));
+        assert!(PROFILE_FILE.starts_with(PROFILE_DIR) && !PROFILE_DIR.starts_with(SCRATCH_DIR));
+        assert!(PROFILE_FILE.contains("%p") && PROFILE_FILE.contains("%m"));
+        let bind = argv
+            .iter()
+            .position(|a| a == PROFILE_DIR)
+            .expect("the profile bind");
+        let read_only = argv
+            .windows(2)
+            .position(|w| w[0] == "--remount-ro" && w[1] == "/")
+            .expect("the root is remounted read only");
+        assert!(
+            bind < read_only,
+            "the bind must exist before the root goes read only"
+        );
+        let env = sorted_env(&[], Some(Path::new("/fixture/results/child-run")));
+        assert_eq!(env.len(), SANDBOX_ENV.len() + 1);
+    }
+
+    #[cfg(coverage)]
+    #[test]
+    fn a_coverage_argv_without_a_profile_folder_equals_the_release_shape() {
+        let argv = linux_argv("/usr/bin/bwrap", &spec(), &[]);
+        assert!(argv.iter().all(|a| !a.contains("LLVM_PROFILE_FILE")));
+        assert!(argv.iter().all(|a| a != PROFILE_DIR));
+        assert!(!sorted_env(&[], None).contains_key("LLVM_PROFILE_FILE"));
     }
 
     #[test]
