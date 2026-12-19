@@ -47,7 +47,7 @@ EXTRAS = PYPROJECT["project"].get("optional-dependencies", {})
 
 #: Every page that tells a reader how to install this. README.md is the PyPI project page.
 # docs/guide/install.md left this list on 2026-11-06 (CLI-C): it is a "no public install" page now.
-INSTALL_SURFACES = ["README.md", "docs/guide/quickstart.md"]
+INSTALL_SURFACES = ["README.md", "docs/guide/install.md", "docs/guide/quickstart.md"]
 
 INSTALL_PAGE_RETIRED = (
     'On 2026-11-06 docs/guide/install.md became a short "no public install" page, '
@@ -105,17 +105,15 @@ def test_no_install_page_tells_the_reader_to_add_an_extra_that_is_an_alias(page)
 
 
 @pytest.mark.parametrize("page", INSTALL_SURFACES)
-def test_install_instructions_name_the_package_not_a_checkout(page):
-    """`pip install .` and `pip install '.[hub]'` only work for somebody who already cloned.
-
-    That is the contributor-shaped instruction `a7cd0bb` set out to remove from the user pages,
-    and it survived in the extras sections.
+def test_a_from_source_install_names_the_clone_and_its_branch(page):
     """
-    for line in _text(page).splitlines():
-        if "pip install" not in line or "senbonzakura" in line:
-            continue
-        assert not re.search(r"pip install\s+['\"]?\.(\[|['\"]|$)", line), (
-            f"{page} tells a stranger to install from a checkout they do not have: {line.strip()}")
+    A from-source install only works after a clone, and an unnamed clone takes the default
+    branch, which does not hold the code the page describes. So a page that tells the reader
+    to install from a checkout must also give the clone command with its branch.
+    """
+    text = _text(page)
+    assert "pip install ./checker" in text, f"{page} does not give the from-source install"
+    assert "git clone --branch dev https://github.com/senbonai/senbonzakura" in text, (f"{page} installs from a clone but does not say how to get one with a named branch")
 
 
 @pytest.mark.parametrize("page", INSTALL_SURFACES)
@@ -306,10 +304,10 @@ def test_the_pinned_set_states_the_python_it_needs():
         "3.12 or newer, so a reader on a supported 3.10 meets an unresolvable pin with no reason")
 
 
-def test_the_install_surfaces_name_the_app_and_carry_no_stale_warning():
-    """The install is the app, from www.senbon.dev (D17, 2026-12-16).
+def test_the_install_surfaces_give_the_clone_install_and_carry_no_stale_warning():
+    """The install is a build from a clone (2026-12-19).
 
-    Every install surface must send the reader there, and none may carry the old install text
+    Every install surface must give the from-source install, and none may carry the old install text
     back: the "not on PyPI yet" warning, or a `git+` route that resolves to `dev`, which is not a
     release. The guard against pip instructions itself lives in test_no_bare_command_in_user_text.py.
     """
@@ -317,7 +315,8 @@ def test_the_install_surfaces_name_the_app_and_carry_no_stale_warning():
     root = pathlib.Path(__file__).resolve().parent.parent
     for name in INSTALL_SURFACES:
         text = " ".join((root / name).read_text(encoding="utf-8").split())
-        assert "www.senbon.dev" in text, f"{name} is an install surface and does not name the app"
+        assert "pip install ./checker" in text, (
+            f"{name} is an install surface and does not give the from-source install")
         assert "is not on PyPI yet" not in text, (
             f"{name} still says the checker is not on PyPI, which is a stale warning")
         assert "subdirectory=checker" not in text, (

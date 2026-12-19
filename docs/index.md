@@ -41,6 +41,6 @@ features:
 
 A model that will answer requests the original refused, including harmful ones. The change is permanent in the weights. The base model's licence still governs the result.
 
-A released wheel carries roughly 6,200 harmful prompts so it runs offline. The repository and a build from a clone carry none of them. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
+A clone carries none of the roughly 6,200 harmful prompts until you build the track, which then runs offline. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
 
 [What it is](/guide/what-it-is) explains the tool. The [guide](/guide/) covers the rest.

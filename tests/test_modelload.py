@@ -67,7 +67,7 @@ def test_on_the_fly_without_bitsandbytes_names_the_package_and_the_command(monke
     with pytest.raises(modelload.LoadRefusedError) as e:
         modelload.plan("m", load_in_4bit=True)
     said = str(e.value)
-    assert "bitsandbytes" in said and "www.senbon.dev" in said
+    assert "bitsandbytes" in said and "pip install" in said
     assert "Traceback" not in said
 
 
@@ -114,7 +114,7 @@ def test_each_missing_backend_is_one_sentence(monkeypatch, backends, qc, missing
     with pytest.raises(modelload.LoadRefusedError) as e:
         modelload.plan("m")
     said = str(e.value)
-    assert missing in said and "www.senbon.dev" in said
+    assert missing in said and "pip install" in said
     assert said.count("\n") == 0
 
 
@@ -227,7 +227,7 @@ def test_a_gguf_with_a_load_flag_the_editor_or_no_package_is_refused(tmp_path, b
     backends.discard("gguf")
     with pytest.raises(modelload.LoadRefusedError) as e:
         modelload.plan(str(f))
-    assert "gguf" in str(e.value) and "www.senbon.dev" in str(e.value)
+    assert "gguf" in str(e.value) and "pip install" in str(e.value)
 
 
 # --------------------------------------------------------------------------- what is handed on and recorded
@@ -332,13 +332,13 @@ def test_the_block_probe_accepts_a_tensor_or_a_tuple_and_refuses_anything_else()
 
 def test_the_gguf_tokenizer_sentence_names_the_cause_and_both_fixes():
     said = modelload.gguf_tokenizer_refusal("/m", "a.gguf", ValueError("x"))
-    assert "www.senbon.dev" in said and "tokenizer.json" in said and "/m" in said
+    assert "pip install" in said and "tokenizer.json" in said and "/m" in said
 
 
 def test_a_backend_that_fails_on_use_is_one_sentence_with_the_install_command():
     p = modelload.Plan(source="m", kind="awq")
     said = modelload.import_refusal(p, ImportError("needs gptqmodel>=7\nsecond line"))
-    assert "needs gptqmodel>=7" in said and "second line" not in said and "www.senbon.dev" in said
+    assert "needs gptqmodel>=7" in said and "second line" not in said and "pip install" in said
     assert "senbonzakura[" not in modelload.import_refusal(modelload.Plan(source="m", kind="other"), ImportError())
 
 
@@ -440,7 +440,7 @@ def test_a_gguf_whose_tokenizer_cannot_be_built_is_one_sentence_with_the_fix(
     with pytest.raises(SystemExit) as stop:
         cli.load_model_and_tokenizer(str(f), device="cpu")
     said = str(stop.value.code)
-    assert "carries its tokenizer inside it" in said and "www.senbon.dev" in said
+    assert "carries its tokenizer inside it" in said and "pip install" in said
     assert "Traceback" not in said
 
 

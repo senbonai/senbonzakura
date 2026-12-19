@@ -248,7 +248,7 @@ def _extras() -> set[str]:
     return set(data["project"].get("optional-dependencies") or {})
 
 
-def test_every_install_hint_points_at_the_app():
+def test_every_install_hint_names_an_extra_that_exists():
     """THE DEAD HINT. `torch` was advertised as `senbonzakura[cuda]` for months.
 
     That extra has never existed in any version of this package. The one line whose entire
@@ -256,14 +256,22 @@ def test_every_install_hint_points_at_the_app():
     invisible from the inside: the message prints, it looks helpful, and it only fails on the
     machine of a person who is already stuck.
 
-    Since D17 (2026-12-16) the hints name no package and no extra: they send the reader to the
-    app, from www.senbon.dev. So the check is that each hint says so, and names no extra at all.
+    The hints are pip installs from the clone (`pip install .`, `pip install '.[hub]'`). Each must
+    be one, and anything inside square brackets must be a real extra.
     """
     from senbonzakura import entry
 
+    extras = _extras()
+    wrong = {}
     for package, hint in entry._INSTALL_HINT.items():
-        assert "www.senbon.dev" in hint, f"the {package} hint does not point at the app: {hint}"
-        assert "[" not in hint, f"the {package} hint names an extra, which no longer exists: {hint}"
+        assert "pip install" in hint, f"the {package} hint does not say how to install: {hint}"
+        for named in re.findall(r"\.\[([a-z,]+)\]", hint):
+            for extra in named.split(","):
+                if extra not in extras:
+                    wrong[package] = extra
+    assert not wrong, (
+        f"install hints name extras that do not exist: {wrong}. Declared extras are "
+        f"{sorted(extras)}.")
 
 
 def test_the_hint_table_covers_every_dependency_a_partial_install_can_lose():

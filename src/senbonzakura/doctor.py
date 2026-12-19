@@ -226,19 +226,19 @@ def check_requirements():
         # NOT A PASS AND NOT SILENCE. An unreadable declaration means this check has no opinion,
         # and reporting the absence of an opinion as all clear is how the original defect read.
         return [_warn("requirements", f"cannot be checked: {complaint}",
-                      "reinstall the app from www.senbon.dev, which rebuilds the metadata")]
+                      "`pip install --force-reinstall .` rebuilds the metadata")]
     bad = []
     for req in reqs:
         try:
             have = version(req.name)
         except PackageNotFoundError:
             bad.append(_fail(f"requirement {req.name}", "not installed",
-                             "reinstall the app from www.senbon.dev, which puts the whole "
+                             "reinstall from your clone (pip install --force-reinstall .), which puts the whole "
                              "declared set back"))
             continue
         if req.specifier and not req.specifier.contains(have, prereleases=True):
             bad.append(_fail(f"requirement {req.name}", f"{have} installed, {req.specifier} needed",
-                             "reinstall the app from www.senbon.dev"))
+                             "reinstall from your clone (pip install --force-reinstall .)"))
     if bad:
         return bad
     return [_pass("requirements", f"{len(reqs)} of {len(reqs)} declared, all installed")]
@@ -284,7 +284,7 @@ def check_quantize():
         return _warn("llama-quantize", "not available",
                      f"only `{PROG} convert` and `{PROG} quantise` need it; measuring "
                      "and abliterating do not. On Linux with glibc 2.35 or newer the manylinux "
-                     "wheel ships the binaries, so reinstalling the app from www.senbon.dev "
+                     "wheel ships the binaries, so `pip install --force-reinstall .` "
                      "picks them up; otherwise build llama.cpp yourself and put `llama-quantize` "
                      "on PATH")
     # Runs, not exists. A binary missing a shared library exists and cannot start, which is exactly
@@ -491,7 +491,7 @@ def check_table_io():
         return _pass("track tables", "written and read back")
     except Exception as e:
         return _fail("track tables", f"cannot be read or written ({e})",
-                     "reinstall the app from www.senbon.dev")
+                     "pip install --force-reinstall .")
 
 
 #: Windows refusing to load a DLL because an Application Control policy says so. Smart App
@@ -529,7 +529,7 @@ def check_torch():
                 "twice: Smart App Control cannot be turned back ON without reinstalling Windows.")
         return _fail("torch", f"installed, and it will not load ({e})",
                      "the package is present and its native libraries cannot be loaded. Reinstall "
-                     "the app from www.senbon.dev, and if that does not help, the fault is in "
+                     "from your clone (pip install --force-reinstall .), and if that does not help, the fault is in "
                      "the environment rather than in the package.")
     if torch.cuda.is_available():
         try:
@@ -709,7 +709,7 @@ def deep_check(log=print):
     except (ImportError, OSError) as e:
         return [_warn("deep", f"skipped, transformers is unusable ({type(e).__name__}: {e})",
                       "torch itself loaded here, so the torch line above does not explain this. "
-                      "Repair transformers by reinstalling the app from www.senbon.dev")]
+                      "Repair transformers with: pip install --force-reinstall .")]
 
     with tempfile.TemporaryDirectory(prefix="senbon-doctor-") as td:
         d = Path(td)

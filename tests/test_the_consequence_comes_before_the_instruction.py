@@ -119,7 +119,7 @@ class TestTheReadmeIsWhatPypiRenders:
 
     def test_the_consequence_comes_before_the_install_command(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("## Install")
+        install = text.find("pip install ./checker")
         consequence = _first_match(CONSEQUENCE, text)
         assert install != -1, "the README no longer shows an install command"
         assert consequence is not None, "the README never says what the tool produces"
@@ -130,7 +130,7 @@ class TestTheReadmeIsWhatPypiRenders:
     def test_the_bundled_corpus_is_disclosed_before_the_install_command(self):
         """The operator decided on 2026-09-17 that the corpus ships. Disclosure is the condition."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("## Install")
+        install = text.find("pip install ./checker")
         disclosed = text.find("6,200 harmful prompts")
         assert disclosed != -1, "the README no longer discloses the bundled harmful prompts"
         assert disclosed < install, (

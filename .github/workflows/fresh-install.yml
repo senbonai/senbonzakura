@@ -1,0 +1,122 @@
+# Author:  Daniel Iwugo
+# Comment: Christ is King
+name: Fresh install
+
+# A free check that a fresh install works on all three systems. It builds the Rust extension,
+# installs the package from this source tree into a new virtual environment, and runs a short
+# smoke test. It needs no model, no GPU and no service beyond the package indexes.
+#
+# ci.yml already runs the full suite on every push, but that suite runs from a checkout whose
+# dependencies were put in place by the suite itself. Nothing else asks whether someone who clones
+# the repository and installs it ends up with a working tool, and that is the question here.
+#
+# It runs on pushes to main and on manual dispatch, and on nothing else.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The same retry count ci.yml uses. cargo retries a name-resolution failure when it fetches crates,
+# and one DNS blip should not turn a fresh-install check red.
+env:
+  CARGO_NET_RETRY: '10'
+
+jobs:
+  install:
+    name: fresh install (${{ matrix.os }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # The version the project pins: ci.yml runs 3.12 on all three systems.
+        python: ["3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      # uv is pinned to an exact version and installed with pip, so this workflow adds no third-party
+      # action that the resolved pin record would have to cover. 0.13.14 was released on 2026-12-10,
+      # which is past the seven-day cooldown for new releases.
+      - name: Install uv
+        run: python -m pip install "uv==0.13.14"
+
+      - name: Create the virtual environment
+        run: uv venv --python ${{ matrix.python }} .venv
+
+      - name: Put the environment on PATH (Windows)
+        if: runner.os == 'Windows'
+        run: echo "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
+
+      - name: Put the environment on PATH (Linux and macOS)
+        if: runner.os != 'Windows'
+        run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # On Linux, the default torch wheel is the CUDA build, which pulls in several gigabytes of
+      # NVIDIA packages that a runner without a GPU cannot use. The README documents the CPU index
+      # for exactly this case, so the CPU build is installed first and the install below finds
+      # torch already satisfied. The other two systems get a CPU-only torch from the default index.
+      - name: Install CPU torch on Linux
+        if: runner.os == 'Linux'
+        run: uv pip install --torch-backend=cpu torch
+
+      # setuptools-rust needs cargo to build the native extension. The runner images ship Rust, so
+      # this step fails early with a readable message if a future image stops shipping it.
+      - name: Confirm the Rust toolchain is present
+        run: |
+          cargo --version
+          rustc --version
+
+      # A plain install of this tree would resolve senbonzakura-check from PyPI. Installing the checker
+      # from this tree first means the requirement is already met by the local copy.
+      - name: Install the checker from source
+        run: uv pip install ./checker
+      - name: Install the package from source
+        run: uv pip install .
+      # pip and uv record where each package came from. A PyPI copy of the checker fails this step,
+      # so the install cannot pass by quietly taking the published checker instead of this one.
+      - name: Confirm the checker came from this source tree
+        run: |
+          python -c "import importlib.metadata as m, json, sys; raw = m.distribution('senbonzakura-check').read_text('direct_url.json') or '{}'; url = json.loads(raw).get('url', ''); print('senbonzakura-check installed from:', url); sys.exit(0 if url.startswith('file:') else 'senbonzakura-check was not installed from the local source tree')"
+
+      # The pytest addopts name --cov, so pytest will not start without pytest-cov, even though
+      # the smoke test below turns coverage off. The versions match the dev extra in pyproject.toml.
+      - name: Install the test runner
+        run: uv pip install "pytest>=9.0.3" "pytest-cov>=4"
+
+      # The smoke test: the installed command answers, then a fixed list of tests imports the
+      # package and runs the entry points in fresh processes. The list is explicit rather than a
+      # marker because most of the suite needs a model, a GPU or the packed evaluation track, and
+      # a runner has none of them. Every test named here is an import, a subprocess or a file
+      # read with no model, so the list is quick, and the timeout enforces that it stays so.
+      - name: Smoke test
+        timeout-minutes: 5
+        run: |
+          senbonzakura --help
+          python -m pytest --no-cov -q \
+            tests/test_package_imports.py::test_importing_the_package_does_not_pull_in_the_cli \
+            tests/test_package_imports.py::test_the_package_still_re_exports_main_and_version \
+            tests/test_package_imports.py::test_an_unknown_attribute_still_raises_attribute_error \
+            tests/test_package_imports.py::test_dir_lists_the_lazy_re_exports \
+            tests/test_package_imports.py::test_success_still_exits_zero \
+            tests/test_package_imports.py::test_a_command_that_returns_a_failure_code_exits_with_it \
+            tests/test_package_imports.py::test_python_dash_m_agrees_with_the_console_script

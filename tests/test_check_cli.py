@@ -15,6 +15,7 @@ has to be able to branch on, and both of those are where a checker quietly becom
 import io
 import json
 import re
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -944,3 +945,19 @@ class TestOurOwnEvidenceIsNotCalledForeign:
                        for k, v in doc.items()), (
             "the artefact now carries a top-level numeric metric, so an adapter may claim it and "
             "this whole class needs re-reading")
+
+
+def test_the_install_text_installs_the_checker_first():
+    """A bare `pip install .` resolves senbonzakura-check from the package index, not from this clone.
+
+    So each page that tells a reader to install from source must install the checker from the
+    clone before the package, and must say which clone it comes from.
+    """
+    root = Path(__file__).resolve().parents[1]
+    for page in ("README.md", "docs/guide/install.md", "docs/guide/quickstart.md"):
+        text = (root / page).read_text(encoding="utf-8")
+        checker = text.find("pip install ./checker")
+        package = text.find("pip install .\n")
+        assert checker != -1, f"{page} does not install the checker from the clone"
+        assert package != -1 and checker < package, f"{page} installs the package before the checker"
+        assert "git clone" in text, f"{page} does not say where the clone comes from"

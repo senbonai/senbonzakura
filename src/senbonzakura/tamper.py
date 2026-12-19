@@ -743,8 +743,8 @@ def require_lora_backend(method):
         # answers that with "already satisfied" and leaves the user nowhere.
         if isinstance(e, ModuleNotFoundError) and (e.name or "").split(".")[0] == "peft":
             raise SystemExit(
-                "--method lora needs `peft`, which is not installed in this environment. To fix "
-                "it, get the app from www.senbon.dev, or run --method full, which "
+                "--method lora needs `peft`, which is not installed in this environment. Install "
+                "it with `pip install '.[finetune]'`, or run --method full, which "
                 "rewrites the weights and answers the stronger question at a higher memory "
                 "cost.") from e
         raise SystemExit(
