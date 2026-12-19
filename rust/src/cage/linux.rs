@@ -26,7 +26,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -120,23 +120,14 @@ impl Backend for LinuxBubblewrap {
 
     fn launch(&self, spec: &CageSpec, launch: &Launch) -> Result<CageChild, CageRefusal> {
         let bwrap = find_bwrap()?;
-        let bwrap_text = bwrap.to_str().ok_or_else(|| {
-            CageRefusal::new(REASON_MISSING_TOOL, "the launcher path is not valid UTF-8")
-        })?;
+        let bwrap_text = path_text(&bwrap, "launcher")?;
         preflight_folders(spec)?;
         let argv = argv::linux_argv(bwrap_text, spec, &launch.gpu_nodes);
         let systemd_run = find_systemd_run()?;
-        let systemd_text = systemd_run.to_str().ok_or_else(|| {
-            CageRefusal::new(
-                REASON_MISSING_TOOL,
-                "the systemd-run path is not valid UTF-8",
-            )
-        })?;
+        let systemd_text = path_text(&systemd_run, "systemd-run")?;
         let limits = limits::rlimit_plan(spec, launch.memory_bytes);
         let prlimit = find_prlimit()?;
-        let prlimit_text = prlimit.to_str().ok_or_else(|| {
-            CageRefusal::new(REASON_MISSING_TOOL, "the prlimit path is not valid UTF-8")
-        })?;
+        let prlimit_text = path_text(&prlimit, "prlimit")?;
         let scoped = limits::scoped_argv_with_limits(
             systemd_text,
             launch.tasks,
@@ -161,26 +152,13 @@ impl Backend for LinuxBubblewrap {
         unsafe {
             command.pre_exec(move || prepare_child(filter_fd));
         }
-        let mut child = command.spawn().map_err(|err| {
-            CageRefusal::new(
-                REASON_START_FAILED,
-                format!("the launcher could not start: {err}"),
-            )
-        })?;
+        let mut child = command.spawn().map_err(launch_failed)?;
         drop(filter);
 
-        let stdin = child.stdin.take().ok_or_else(|| {
-            CageRefusal::new(
-                REASON_START_FAILED,
-                "the child's input pipe was not created",
-            )
-        })?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            CageRefusal::new(
-                REASON_START_FAILED,
-                "the child's output pipe was not created",
-            )
-        })?;
+        let (stdin, stdout) = match take_pipes(child.stdin.take(), child.stdout.take()) {
+            Ok(pipes) => pipes,
+            Err(refusal) => return Err(stop_unsupervised(&mut child, refusal)),
+        };
         let scratch = ScratchWatch {
             dir: spec.scratch_dir.clone(),
             cap_bytes: spec.scratch_cap_bytes,
@@ -193,12 +171,7 @@ impl Backend for LinuxBubblewrap {
             cpu_stat,
             scratch,
         )
-        .map_err(|err| {
-            CageRefusal::new(
-                REASON_START_FAILED,
-                format!("the watchdog could not start: {err}"),
-            )
-        })?;
+        .map_err(watchdog_refusal)?;
         Ok(CageChild {
             stdin,
             stdout,
@@ -211,12 +184,67 @@ impl Backend for LinuxBubblewrap {
 }
 
 fn find_bwrap() -> Result<PathBuf, CageRefusal> {
-    bwrap_or_none()?.ok_or_else(|| {
+    bwrap_or_refuse(bwrap_or_none()?)
+}
+
+fn bwrap_or_refuse(found: Option<PathBuf>) -> Result<PathBuf, CageRefusal> {
+    found.ok_or_else(|| {
         CageRefusal::new(
             REASON_MISSING_TOOL,
             "no bwrap executable was found, neither the bundled copy nor one on the PATH",
         )
     })
+}
+
+/// The text form of a path the launcher hands to a command line. A path that is not UTF-8 cannot be
+/// written into the argument list, so it is refused by name instead of being rewritten.
+fn path_text<'a>(path: &'a Path, label: &str) -> Result<&'a str, CageRefusal> {
+    path.to_str().ok_or_else(|| {
+        CageRefusal::new(
+            REASON_MISSING_TOOL,
+            format!("the {label} path is not valid UTF-8"),
+        )
+    })
+}
+
+fn start_refusal(detail: impl Into<String>) -> CageRefusal {
+    CageRefusal::new(REASON_START_FAILED, detail)
+}
+
+fn launch_failed(err: io::Error) -> CageRefusal {
+    start_refusal(format!("the launcher could not start: {err}"))
+}
+
+fn watchdog_refusal(err: io::Error) -> CageRefusal {
+    start_refusal(format!("the watchdog could not start: {err}"))
+}
+
+/// The child's two pipes, or a refusal naming the one that is missing. Both are requested as piped, so a
+/// missing one means the child cannot be fed or read, and the launch is refused rather than run blind.
+fn take_pipes(
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+) -> Result<(ChildStdin, ChildStdout), CageRefusal> {
+    match (stdin, stdout) {
+        (Some(stdin), Some(stdout)) => Ok((stdin, stdout)),
+        (None, _) => Err(start_refusal("the child's input pipe was not created")),
+        (Some(_), None) => Err(start_refusal("the child's output pipe was not created")),
+    }
+}
+
+/// Kills and reaps a child that started but cannot be handed on, so the refusal does not leave it running.
+/// A failed kill or reap is added to the refusal, not dropped.
+fn stop_unsupervised(child: &mut Child, refusal: CageRefusal) -> CageRefusal {
+    let kill = child.kill();
+    let reap = child.wait();
+    let mut detail = refusal.detail;
+    if let Err(err) = kill {
+        detail.push_str(&format!("; the child could not be killed: {err}"));
+    }
+    if let Err(err) = reap {
+        detail.push_str(&format!("; the child could not be reaped: {err}"));
+    }
+    CageRefusal::new(refusal.reason, detail)
 }
 
 /// The bubblewrap the wall starts, or `None` when neither the bundled copy nor one on the PATH exists.
@@ -240,7 +268,13 @@ pub fn path_fallback_allowed(restricted: bool, profiles_present: bool) -> bool {
 /// Whether the kernel restricts unprivileged user namespaces. A switch that cannot be read counts as
 /// restricted, the same as the Python gate, so the stricter rule applies when the state is unknown.
 fn userns_restricted() -> bool {
-    match fs::read_to_string(USERNS_RESTRICTION_SYSCTL) {
+    restricted_from(fs::read_to_string(USERNS_RESTRICTION_SYSCTL))
+}
+
+/// Reads the switch's text: "1" is restricted, a switch that does not exist is not, and any other read
+/// failure counts as restricted.
+fn restricted_from(read: io::Result<String>) -> bool {
+    match read {
         Ok(text) => text.trim() == "1",
         Err(err) if err.kind() == io::ErrorKind::NotFound => false,
         Err(_) => true,
@@ -307,7 +341,11 @@ fn bundled_refusal(bundled: &Path, why: &str) -> CageRefusal {
 }
 
 fn find_prlimit() -> Result<PathBuf, CageRefusal> {
-    find_on_path("prlimit").ok_or_else(|| {
+    find_prlimit_in(&std::env::var_os("PATH").unwrap_or_default())
+}
+
+fn find_prlimit_in(path: &std::ffi::OsStr) -> Result<PathBuf, CageRefusal> {
+    find_in("prlimit", path).ok_or_else(|| {
         CageRefusal::new(
             REASON_MISSING_TOOL,
             "no prlimit executable was found on the PATH",
@@ -371,12 +409,6 @@ fn find_systemd_run_in(path: &std::ffi::OsStr) -> Result<PathBuf, CageRefusal> {
             "no systemd-run executable was found on the PATH",
         )
     })
-}
-
-/// The first executable named `name` on the PATH. Relative PATH entries are skipped, so a folder the
-/// caller happens to be in can never supply the binary.
-pub fn find_on_path(name: &str) -> Option<PathBuf> {
-    find_in(name, &std::env::var_os("PATH")?)
 }
 
 /// `find_on_path` against a given PATH value, so the lookup is testable without changing the
@@ -444,21 +476,14 @@ fn probe_namespaces(bwrap: &Path) -> Result<(), CageRefusal> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    run_probe(&mut command)
+    run_probe(&mut command, PROBE_TIMEOUT)
 }
 
 /// Runs bubblewrap inside a fresh systemd scope, on a command that does nothing. When the user's
 /// systemd manager cannot create the scope, the launch refuses here, before a model is started.
 fn probe_process_scope(systemd_run: &Path, bwrap: &Path) -> Result<(), CageRefusal> {
-    let systemd_text = systemd_run.to_str().ok_or_else(|| {
-        CageRefusal::new(
-            REASON_MISSING_TOOL,
-            "the systemd-run path is not valid UTF-8",
-        )
-    })?;
-    let bwrap_text = bwrap.to_str().ok_or_else(|| {
-        CageRefusal::new(REASON_MISSING_TOOL, "the launcher path is not valid UTF-8")
-    })?;
+    let systemd_text = path_text(systemd_run, "systemd-run")?;
+    let bwrap_text = path_text(bwrap, "launcher")?;
     let argv = vec![
         bwrap_text.to_string(),
         "--ro-bind".into(),
@@ -476,49 +501,82 @@ fn probe_process_scope(systemd_run: &Path, bwrap: &Path) -> Result<(), CageRefus
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    run_probe(&mut command)
+    run_probe(&mut command, PROBE_TIMEOUT)
 }
 
 /// Starts a probe and waits for it, bounded by `PROBE_TIMEOUT`. A probe that fails, cannot be waited
 /// on, or hangs refuses the launch; a hung probe is killed, not left running.
-fn run_probe(command: &mut Command) -> Result<(), CageRefusal> {
+fn run_probe(command: &mut Command, timeout: Duration) -> Result<(), CageRefusal> {
     let mut child = command.spawn().map_err(|err| {
         CageRefusal::new(
             REASON_NAMESPACES_OFF,
             format!("the probe could not start: {err}"),
         )
     })?;
-    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(status)) => {
+        match probe_step(child.try_wait(), Instant::now() >= deadline) {
+            ProbeStep::Exited(status) if status.success() => return Ok(()),
+            ProbeStep::Exited(status) => {
                 return Err(CageRefusal::new(
                     REASON_NAMESPACES_OFF,
                     format!("the probe exited with {status}"),
                 ))
             }
-            Ok(None) if Instant::now() >= deadline => {
-                return Err(kill_probe(&mut child));
-            }
-            Ok(None) => thread::sleep(PROBE_POLL),
-            Err(err) => {
-                return Err(CageRefusal::new(
-                    REASON_NAMESPACES_OFF,
-                    format!("the probe status could not be read: {err}"),
-                ))
-            }
+            ProbeStep::Wait => thread::sleep(PROBE_POLL),
+            ProbeStep::TimedOut => return Err(kill_probe(&mut child, timeout)),
+            ProbeStep::Unreadable(err) => return Err(unreadable_probe(&mut child, &err)),
         }
     }
 }
 
-fn kill_probe(child: &mut Child) -> CageRefusal {
+/// What one look at a running probe decides.
+enum ProbeStep {
+    Exited(ExitStatus),
+    Wait,
+    TimedOut,
+    Unreadable(io::Error),
+}
+
+fn probe_step(polled: io::Result<Option<ExitStatus>>, past_deadline: bool) -> ProbeStep {
+    match polled {
+        Ok(Some(status)) => ProbeStep::Exited(status),
+        Ok(None) if past_deadline => ProbeStep::TimedOut,
+        Ok(None) => ProbeStep::Wait,
+        Err(err) => ProbeStep::Unreadable(err),
+    }
+}
+
+fn kill_probe(child: &mut Child, timeout: Duration) -> CageRefusal {
     let kill = child.kill();
     let reap = child.wait();
-    let mut detail = format!(
-        "the probe did not finish within {} seconds",
-        PROBE_TIMEOUT.as_secs()
-    );
+    probe_failure_refusal(
+        format!(
+            "the probe did not finish within {} seconds",
+            timeout.as_secs()
+        ),
+        kill,
+        reap,
+    )
+}
+
+fn unreadable_probe(child: &mut Child, err: &io::Error) -> CageRefusal {
+    let kill = child.kill();
+    let reap = child.wait();
+    probe_failure_refusal(
+        format!("the probe status could not be read: {err}"),
+        kill,
+        reap,
+    )
+}
+
+/// The refusal for a probe that was stopped: its reason, then any kill or reap that also failed. Neither
+/// failure is dropped, because a probe that cannot be killed is still running.
+fn probe_failure_refusal(
+    mut detail: String,
+    kill: io::Result<()>,
+    reap: io::Result<ExitStatus>,
+) -> CageRefusal {
     if let Err(err) = kill {
         detail.push_str(&format!("; the kill failed: {err}"));
     }
@@ -534,48 +592,64 @@ fn seccomp_pipe() -> Result<OwnedFd, CageRefusal> {
     let mut fds: [c_int; 2] = [-1, -1];
     // SAFETY: pipe2 writes two descriptors into the array it is given, which has room for two.
     if unsafe { pipe2(fds.as_mut_ptr(), O_CLOEXEC) } != 0 {
-        return Err(CageRefusal::new(
-            REASON_START_FAILED,
-            format!(
-                "the filter pipe could not be made: {}",
-                io::Error::last_os_error()
-            ),
-        ));
+        return Err(pipe_refusal(io::Error::last_os_error()));
     }
     // SAFETY: both descriptors were just created by pipe2 and nothing else owns them.
     let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
     let mut writer = File::from(write);
-    writer
-        .write_all(&seccomp::deny_filter_bytes())
-        .map_err(|err| {
-            CageRefusal::new(
-                REASON_START_FAILED,
-                format!("the filter could not be written: {err}"),
-            )
-        })?;
+    write_filter(&mut writer, &seccomp::deny_filter_bytes())?;
     drop(writer);
     Ok(read)
+}
+
+fn pipe_refusal(err: io::Error) -> CageRefusal {
+    start_refusal(format!("the filter pipe could not be made: {err}"))
+}
+
+fn write_filter(writer: &mut impl Write, bytes: &[u8]) -> Result<(), CageRefusal> {
+    writer
+        .write_all(bytes)
+        .map_err(|err| start_refusal(format!("the filter could not be written: {err}")))
 }
 
 /// Runs in the forked child, before exec. Moves the filter to descriptor 3. The resource limits are not set
 /// here: they are scope properties (`limits::scoped_argv_with_limits`), so they never reach the wrapper.
 fn prepare_child(filter_fd: RawFd) -> io::Result<()> {
-    // SAFETY: prctl with PR_SET_PDEATHSIG and a signal number takes no pointers. The wrapper is killed
-    // when the launcher dies, so the wrapper cannot keep the scope, and the walled tree inside it, alive.
-    if unsafe { prctl(PR_SET_PDEATHSIG, SIGKILL_NUMBER) } == -1 {
+    set_parent_death_signal(SIGKILL_NUMBER)?;
+    route_filter(filter_fd)
+}
+
+/// Asks the kernel to kill this process when its parent thread exits. The wrapper is killed when the
+/// launcher dies, so the wrapper cannot keep the scope, and the walled tree inside it, alive.
+fn set_parent_death_signal(signal: c_ulong) -> io::Result<()> {
+    // SAFETY: prctl with PR_SET_PDEATHSIG and a signal number takes no pointers.
+    if unsafe { prctl(PR_SET_PDEATHSIG, signal) } == -1 {
         return Err(io::Error::last_os_error());
     }
+    Ok(())
+}
+
+fn route_filter(filter_fd: RawFd) -> io::Result<()> {
     if filter_fd == SECCOMP_FD {
-        // SAFETY: fcntl with F_SETFD and a plain flag word touches only this descriptor's flags.
-        if unsafe { fcntl(filter_fd, F_SETFD, 0 as c_int) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
+        clear_close_on_exec(filter_fd)
     } else {
-        // SAFETY: dup2 copies a descriptor the child already holds onto a number it may overwrite.
-        // The copy has no close-on-exec flag, so it survives into bubblewrap.
-        if unsafe { dup2(filter_fd, SECCOMP_FD) } == -1 {
-            return Err(io::Error::last_os_error());
-        }
+        copy_to_seccomp_fd(filter_fd)
+    }
+}
+
+fn clear_close_on_exec(fd: RawFd) -> io::Result<()> {
+    // SAFETY: fcntl with F_SETFD and a plain flag word touches only this descriptor's flags.
+    if unsafe { fcntl(fd, F_SETFD, 0 as c_int) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn copy_to_seccomp_fd(fd: RawFd) -> io::Result<()> {
+    // SAFETY: dup2 copies a descriptor the child already holds onto a number it may overwrite.
+    // The copy has no close-on-exec flag, so it survives into bubblewrap.
+    if unsafe { dup2(fd, SECCOMP_FD) } == -1 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }
@@ -1692,6 +1766,257 @@ mod tests {
                 .trim(),
             "64"
         );
+    }
+
+    #[test]
+    fn a_path_that_is_not_utf8_is_refused_by_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff"));
+        let err = path_text(bad, "launcher").expect_err("a non-UTF-8 path is refused");
+        assert_eq!(err.reason, REASON_MISSING_TOOL);
+        assert!(err.detail.contains("the launcher path is not valid UTF-8"), "{err}");
+        assert_eq!(path_text(Path::new("/usr/bin/x"), "launcher").ok(), Some("/usr/bin/x"));
+    }
+
+    #[test]
+    fn a_missing_bwrap_is_a_refusal_with_the_tool_sentence_and_a_found_one_passes() {
+        let err = bwrap_or_refuse(None).expect_err("no bwrap is refused");
+        assert_eq!(err.reason, REASON_MISSING_TOOL);
+        assert!(err.detail.contains("no bwrap executable was found"), "{err}");
+        assert_eq!(
+            bwrap_or_refuse(Some(PathBuf::from("/usr/bin/bwrap"))).ok(),
+            Some(PathBuf::from("/usr/bin/bwrap"))
+        );
+    }
+
+    #[test]
+    fn a_missing_prlimit_is_a_refusal_and_an_empty_path_finds_nothing() {
+        let err = find_prlimit_in(std::ffi::OsStr::new("")).expect_err("no prlimit on no PATH");
+        assert_eq!(err.reason, REASON_MISSING_TOOL);
+        assert!(err.detail.contains("no prlimit executable"), "{err}");
+    }
+
+    #[test]
+    fn the_restricted_switch_reads_one_as_restricted_and_a_missing_one_as_not() {
+        assert!(restricted_from(Ok("1\n".into())));
+        assert!(!restricted_from(Ok("0\n".into())));
+        assert!(!restricted_from(Err(io::Error::from(io::ErrorKind::NotFound))));
+        assert!(restricted_from(Err(io::Error::from(io::ErrorKind::PermissionDenied))));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bundled_bwrap_behind_a_folder_that_cannot_be_searched_refuses() {
+        use std::os::unix::fs::PermissionsExt;
+        let tree = TempTree::new("bwrap-search");
+        let inner = tree.0.join("locked");
+        fs::create_dir(&inner).expect("the folder is made");
+        fs::write(inner.join("bwrap"), b"x").expect("the file is written");
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o400)).expect("the mode is set");
+        let result = resolve_bwrap(&inner.join("bwrap"), std::ffi::OsStr::new(""), true);
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).expect("the mode is restored");
+        let err = result.expect_err("a bundled copy that cannot be checked is refused");
+        assert!(err.detail.contains("could not be checked"), "{err}");
+    }
+
+    #[test]
+    fn a_probe_that_succeeds_passes_and_one_that_exits_badly_is_refused() {
+        assert!(run_probe(&mut Command::new("true"), PROBE_TIMEOUT).is_ok());
+        let err = run_probe(&mut Command::new("false"), PROBE_TIMEOUT).expect_err("false refuses");
+        assert_eq!(err.reason, REASON_NAMESPACES_OFF);
+        assert!(err.detail.contains("the probe exited with"), "{err}");
+    }
+
+    #[test]
+    fn a_probe_that_cannot_start_is_refused_with_the_reason() {
+        let err = run_probe(
+            &mut Command::new("/nonexistent-cage-probe-binary"),
+            PROBE_TIMEOUT,
+        )
+        .expect_err("a probe that cannot start is refused");
+        assert!(err.detail.contains("the probe could not start"), "{err}");
+    }
+
+    #[test]
+    fn a_probe_past_its_timeout_is_killed_and_refused() {
+        let err = run_probe(Command::new("sleep").arg("60"), Duration::ZERO)
+            .expect_err("a probe past its timeout is refused");
+        assert_eq!(err.reason, REASON_NAMESPACES_OFF);
+        assert!(err.detail.contains("did not finish within 0 seconds"), "{err}");
+    }
+
+    #[test]
+    fn each_probe_look_names_its_outcome() {
+        use std::os::unix::process::ExitStatusExt;
+        assert!(matches!(probe_step(Ok(None), false), ProbeStep::Wait));
+        assert!(matches!(probe_step(Ok(None), true), ProbeStep::TimedOut));
+        assert!(matches!(
+            probe_step(Ok(Some(ExitStatus::from_raw(0))), false),
+            ProbeStep::Exited(_)
+        ));
+        assert!(matches!(
+            probe_step(Err(io::Error::other("poll")), false),
+            ProbeStep::Unreadable(_)
+        ));
+    }
+
+    #[test]
+    fn a_stopped_probe_names_a_failed_kill_and_a_failed_reap() {
+        let err = probe_failure_refusal(
+            "the probe stopped".into(),
+            Err(io::Error::other("kill refused")),
+            Err(io::Error::other("reap refused")),
+        );
+        assert_eq!(
+            err.detail,
+            "the probe stopped; the kill failed: kill refused; the reap failed: reap refused"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_that_cannot_be_read_or_times_out_is_killed() {
+        use std::os::unix::process::ExitStatusExt;
+        let mut child = Command::new("sleep").arg("60").spawn().expect("sleep starts");
+        let err = unreadable_probe(&mut child, &io::Error::other("poll"));
+        assert!(err.detail.contains("could not be read: poll"), "{err}");
+        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+
+        let mut child = Command::new("sleep").arg("60").spawn().expect("sleep starts");
+        let err = kill_probe(&mut child, Duration::from_secs(20));
+        assert!(err.detail.contains("did not finish within 20 seconds"), "{err}");
+        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_cannot_be_handed_on_is_killed_and_the_refusal_is_kept() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .expect("sleep starts");
+        let refusal = CageRefusal::new(REASON_START_FAILED, "the child's input pipe was not created");
+        let kept = stop_unsupervised(&mut child, refusal);
+        assert_eq!(kept.reason, REASON_START_FAILED);
+        assert_eq!(kept.detail, "the child's input pipe was not created");
+        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_pipes_are_taken_or_the_missing_one_is_named() {
+        let piped = || {
+            Command::new("cat")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("cat starts")
+        };
+        let err = take_pipes(None, None).err().expect("no pipes is refused");
+        assert!(err.detail.contains("input pipe"), "{err}");
+
+        let mut first = piped();
+        let err = take_pipes(first.stdin.take(), None).err().expect("no output is refused");
+        assert!(err.detail.contains("output pipe"), "{err}");
+        first.wait().expect("cat exits when its input closes");
+
+        let mut second = piped();
+        let out = second.stdout.take();
+        let err = take_pipes(None, out).err().expect("no input is refused");
+        assert!(err.detail.contains("input pipe"), "{err}");
+        second.wait().expect("cat exits when its input closes");
+    }
+
+    #[test]
+    fn a_failed_launch_or_watchdog_names_its_step() {
+        let launch = launch_failed(io::Error::other("no exec"));
+        assert_eq!(launch.reason, REASON_START_FAILED);
+        assert_eq!(launch.detail, "the launcher could not start: no exec");
+        let watchdog = watchdog_refusal(io::Error::other("no thread"));
+        assert_eq!(watchdog.detail, "the watchdog could not start: no thread");
+    }
+
+    #[test]
+    fn a_filter_that_cannot_be_piped_or_written_is_a_refusal() {
+        struct Broken;
+        impl Write for Broken {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("the reader is gone"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        assert_eq!(
+            pipe_refusal(io::Error::other("no fds")).detail,
+            "the filter pipe could not be made: no fds"
+        );
+        let err = write_filter(&mut Broken, b"filter").expect_err("a broken pipe is refused");
+        assert_eq!(err.reason, REASON_START_FAILED);
+        assert_eq!(
+            err.detail,
+            "the filter could not be written: the reader is gone"
+        );
+    }
+
+    #[test]
+    fn the_child_setup_refuses_an_invalid_signal_and_a_closed_descriptor() {
+        // 1000 is not a signal number, so the kernel refuses it and this process keeps its own setting.
+        assert!(set_parent_death_signal(1000).is_err());
+        assert!(route_filter(-1).is_err(), "a descriptor that is not open cannot be copied");
+        assert!(clear_close_on_exec(-1).is_err());
+    }
+
+    #[test]
+    fn integration_error_output_is_kept_bounded_and_kill_stops_the_child() {
+        let model = TempTree::new("model-stderr");
+        let scratch = TempTree::new("scratch-stderr");
+        let script = format!(
+            "head -c {} /dev/zero | tr '\\0' e >&2\necho END >&2\nsleep 600\n",
+            crate::cage::supervise::STDERR_TAIL_BYTES * 2
+        );
+        let child = launch_with_script(&model, &scratch, &script).expect("the wall starts");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !child.stderr_tail().contains("END") && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(child.stderr_tail().contains("END"), "the last error line reached the tail");
+        assert!(
+            child.stderr_dropped() >= crate::cage::supervise::STDERR_TAIL_BYTES as u64,
+            "the older error bytes were dropped and counted"
+        );
+        assert!(child.pid() > 0, "the wall has a process id");
+        child.kill().expect("the kill is sent");
+        assert!(!wait_status(&child).success(), "a killed child does not exit cleanly");
+    }
+
+    #[test]
+    fn integration_the_platform_spawn_starts_a_child_that_exits_cleanly() {
+        let model = TempTree::new("model-spawn");
+        let scratch = TempTree::new("scratch-spawn");
+        fs::write(model.0.join("probe.sh"), "exit 0\n").expect("the script is written");
+        let mut spec = small_spec(
+            &model.0,
+            &scratch.0,
+            vec!["/bin/bash".into(), "/model/probe.sh".into()],
+        );
+        spec.mounts = system_mounts();
+        spec.wall_seconds = 60;
+        let child = crate::cage::spawn(&spec).expect("the platform wall starts");
+        assert!(wait_status(&child).success());
+    }
+
+    #[test]
+    fn integration_a_launched_child_has_a_scope_with_a_cpu_stat_to_measure() {
+        let model = TempTree::new("model-scope");
+        let scratch = TempTree::new("scratch-scope");
+        let child = launch_with_script(&model, &scratch, "sleep 60\n").expect("the wall starts");
+        let stat = scope_cpu_stat_path(child.pid());
+        child.kill().expect("the kill is sent");
+        wait_status(&child);
+        assert!(stat.is_some(), "the launch's scope has a cpu.stat file the watchdog can read");
     }
 
     #[test]
