@@ -291,6 +291,7 @@ const SPEC_KEYS: &[&str] = &[
     "entry",
     "mounts",
     "pythonpath",
+    "profile_dir",
 ];
 
 /// Builds a spec from the JSON the Python caller sends. Unknown keys are refused, so a typo in a
@@ -333,6 +334,11 @@ pub fn spec_from_json(text: &str) -> Result<CageSpec, String> {
             .into_iter()
             .map(PathBuf::from)
             .collect(),
+    };
+    spec.profile_dir = match map.get("profile_dir") {
+        None | Some(Value::Null) => None,
+        Some(Value::Str(path)) => Some(PathBuf::from(path)),
+        Some(_) => return Err("profile_dir must be a string".into()),
     };
     Ok(spec)
 }
@@ -394,6 +400,7 @@ fn mounts_from(value: Option<&Value>) -> Result<Vec<Mount>, String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
 
@@ -484,6 +491,22 @@ mod tests {
                 src: "usr/bin".into(),
                 dst: "/bin".into()
             }]
+        );
+    }
+
+    #[test]
+    fn spec_from_json_reads_the_profile_folder_and_refuses_a_non_string() {
+        let base = r#""model_dir":"/m","scratch_dir":"/s","entry":["/x"]"#;
+        let spec = spec_from_json(&format!("{{{base}}}")).expect("builds");
+        assert_eq!(spec.profile_dir, None);
+        let spec = spec_from_json(&format!(r#"{{{base},"profile_dir":null}}"#)).expect("builds");
+        assert_eq!(spec.profile_dir, None);
+        let spec = spec_from_json(&format!(r#"{{{base},"profile_dir":"/r/p"}}"#)).expect("builds");
+        assert_eq!(spec.profile_dir, Some(PathBuf::from("/r/p")));
+        let refusal = spec_from_json(&format!(r#"{{{base},"profile_dir":3}}"#));
+        assert_eq!(
+            refusal.err().as_deref(),
+            Some("profile_dir must be a string")
         );
     }
 

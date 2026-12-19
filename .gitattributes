@@ -1,0 +1,4 @@
+# Golden answers and fixtures are compared by hash, so no machine may rewrite their line endings.
+rust/src/cage/testdata/** -text
+rust/crates/*/tests/golden/** binary
+tests/fixtures/** -text

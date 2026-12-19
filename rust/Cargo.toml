@@ -41,6 +41,11 @@ pyo3 = { version = "0.29.0", features = ["extension-module", "abi3-py310"] }
 # src/bind/, so the same one `_native` wheel carries it.
 sz-scan = { path = "crates/sz-scan" }
 
+[lints.rust]
+# cargo-llvm-cov sets `coverage` on every toolchain and `coverage_nightly` on a nightly. The cage's
+# coverage-only argument list (argv.rs) keys on the first; the test modules key on the second.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(coverage_nightly)'] }
+
 [workspace]
 members = ["crates/sz-scan"]
 

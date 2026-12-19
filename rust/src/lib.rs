@@ -25,6 +25,8 @@
 //! `abi3-py310` is what keeps that cost flat: one wheel per platform covers 3.10 and everything
 //! after, which is the same cardinality `setup.py` already produces for the vendored binaries.
 
+#![cfg_attr(coverage_nightly, feature(coverage_attribute))]
+
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};

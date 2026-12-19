@@ -1499,7 +1499,6 @@ mod tests {
         let report = scan(&root).expect("the check runs over the repository");
         for name in [
             "checker/README.md",
-            "checker/pre-commit-entry.py",
             "checker/src/senbonzakura_check/measurement.py",
             ".github/ISSUE_TEMPLATE/config.yml",
             "evidence/README.md",

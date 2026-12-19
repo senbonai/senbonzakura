@@ -684,7 +684,9 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # `--dist loadgroup` is what makes the `gpu` xdist_group in test_model_formats_real.py mean anything:
 # the default `load` mode ignores groups, and the four-worker run without it failed three real-model
 # tests on GPU memory shared between workers.
-addopts = "--cov=senbonzakura --cov-branch --cov-report=term-missing -W error::ResourceWarning -rs --strict-markers --dist loadgroup -m 'not journey and not slow'"
+# `-n auto` runs one worker per core by default. The Linux runs of this suite matched the serial counts
+# exactly, so it is order-independent. `-n 0` restores a single process for anyone who needs one.
+addopts = "--cov=senbonzakura --cov-branch --cov-report=term-missing -W error::ResourceWarning -rs --strict-markers --dist loadgroup -n auto -m 'not journey and not slow'"
 # WHERE THE SUITE LOOKS, which until 2026-10-13 was "everywhere below the root". A bare `pytest`
 # collected the private tree, so a design prototype's `lightdark_test.py` matched the default
 # `*_test.py` pattern, ran its argv parsing at import time and ended four workers with
