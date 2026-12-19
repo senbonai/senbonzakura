@@ -1,0 +1,6 @@
+{
+  "journeys": 19,
+  "surfaces": 16,
+  "updated": "2026-10-08",
+  "why": "High-water marks for the journey suite. Each may only rise. Raised by `python tools/ci/check_journeys.py --update`; lowering one needs --force and a reason in the commit message."
+}

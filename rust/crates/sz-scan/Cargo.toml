@@ -1,0 +1,25 @@
+[package]
+name = "sz-scan"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Daniel Iwugo <info@senbon.dev>"]
+description = "Pure pickle-scanning core for senbonzakura: reads opcodes, never runs them. No Python."
+publish = false
+
+# Every dependency here is a recorded decision, not an incidental addition. Each pin is exact so a
+# newer release cannot arrive through the lock without going through this file again.
+#
+# Ruling D18 (operator, 2026-12-16). Publish dates from crates.io, as fetched by the coordinator:
+#   flate2 1.1.11  published 2026-11-06 (default miniz_oxide backend, pure Rust)
+#   bzip2  0.6.1   published 2025-10-16 (default features, pure Rust libbz2-rs-sys; not bzip2-sys)
+#   sha2   0.10.9  published 2025-04-30 (already in the desktop lock; 0.11 not taken)
+# All three are before the 2026-12-09 cut-off. Advisory check, 2026-12-16, against the advisory db
+# on the build machine: bzip2 RUSTSEC-2023-0004 applies below 0.4.4 and sha2 RUSTSEC-2021-0100
+# applies to 0.9.7 only, so neither touches the pinned versions; no advisory is recorded for
+# flate2, miniz_oxide or libbz2-rs-sys.
+[dependencies]
+flate2 = "=1.1.11"
+bzip2 = "=0.6.1"
+sha2 = "=0.10.9"
