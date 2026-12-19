@@ -40,6 +40,8 @@ pyo3 = { version = "0.29.0", features = ["extension-module", "abi3-py310"] }
 # A pure crate with no PyO3 and no dependencies (see crates/sz-scan). Bindings for it live in
 # src/bind/, so the same one `_native` wheel carries it.
 sz-scan = { path = "crates/sz-scan" }
+# The link rule every model-folder reader asks (see crates/sz-cachepaths). std only, no dependencies of its own.
+sz-cachepaths = { path = "crates/sz-cachepaths" }
 
 [lints.rust]
 # cargo-llvm-cov sets `coverage` on every toolchain and `coverage_nightly` on a nightly. The cage's
@@ -47,7 +49,7 @@ sz-scan = { path = "crates/sz-scan" }
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(coverage_nightly)'] }
 
 [workspace]
-members = ["crates/sz-scan"]
+members = ["crates/sz-scan", "crates/sz-cachepaths"]
 
 [profile.release]
 # A parser over attacker-controlled bytes must not wrap on overflow in release when it would have
