@@ -24,6 +24,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::scopes;
+
 #[cfg(unix)]
 use std::os::raw::{c_int, c_long};
 
@@ -246,6 +248,7 @@ mod cpu_exit_tests {
                 dir: dir.clone(),
                 cap_bytes: 1 << 20,
             },
+            None,
         )
         .expect("the watchdog starts");
         let status = supervised.wait().expect("the child is waited for");
@@ -290,6 +293,7 @@ mod cpu_exit_tests {
                 dir: dir.clone(),
                 cap_bytes: 1 << 20,
             },
+            None,
         )
         .expect("the watchdog starts");
         assert!(supervised.wait().expect("waited").success());
@@ -448,6 +452,7 @@ pub struct Supervised {
     exit: Arc<Mutex<Option<Reaped>>>,
     cpu_limit: Duration,
     cpu_stat: Option<PathBuf>,
+    scope: Option<PathBuf>,
     cpu_sample: Arc<Mutex<Option<Duration>>>,
     timed_out: Arc<AtomicBool>,
     kill_error: Arc<Mutex<Option<String>>>,
@@ -461,6 +466,7 @@ struct Watch {
     child: Arc<Mutex<Child>>,
     exit: Arc<Mutex<Option<Reaped>>>,
     cpu_stat: Option<PathBuf>,
+    scope: Option<PathBuf>,
     cpu_sample: Arc<Mutex<Option<Duration>>>,
     timed_out: Arc<AtomicBool>,
     kill_error: Arc<Mutex<Option<String>>>,
@@ -473,7 +479,8 @@ impl Supervised {
     /// any other. `cpu_stat` is the scope's processor-time file, or None when the scope could not be
     /// found; without it no processor time is measured, and an end is never called a time limit. The
     /// child's stdin and stdout must already be taken by the caller; its stderr is drained here into a
-    /// bounded tail.
+    /// bounded tail. `scope` is the child's systemd scope folder, which every kill ends through
+    /// `cgroup.kill`; None means the kill falls back to the process group, and says so in the log.
     ///
     /// When a helper thread cannot start, the child is killed before the error is returned, because
     /// a child without a deadline must not be left running.
@@ -483,6 +490,7 @@ impl Supervised {
         cpu_limit: Duration,
         cpu_stat: Option<PathBuf>,
         scratch: ScratchWatch,
+        scope: Option<PathBuf>,
     ) -> io::Result<Supervised> {
         let pid = child.id();
         let stderr_pipe = child.stderr.take();
@@ -501,7 +509,7 @@ impl Supervised {
                 .name("cage-stderr".into())
                 .spawn(move || drain_stderr(pipe, &tail));
             if let Err(err) = drain {
-                return Err(stop_after_failed_start(&child, &exit, err));
+                return Err(stop_after_failed_start(&child, &exit, scope.as_deref(), err));
             }
         }
         {
@@ -509,6 +517,7 @@ impl Supervised {
                 child: Arc::clone(&child),
                 exit: Arc::clone(&exit),
                 cpu_stat: cpu_stat.clone(),
+                scope: scope.clone(),
                 cpu_sample: Arc::clone(&cpu_sample),
                 timed_out: Arc::clone(&timed_out),
                 kill_error: Arc::clone(&kill_error),
@@ -518,7 +527,7 @@ impl Supervised {
                 .name("cage-watchdog".into())
                 .spawn(move || watch_child(&watch, &stop_rx, wall, &scratch));
             if let Err(err) = watchdog {
-                return Err(stop_after_failed_start(&child, &exit, err));
+                return Err(stop_after_failed_start(&child, &exit, scope.as_deref(), err));
             }
         }
         Ok(Supervised {
@@ -527,6 +536,7 @@ impl Supervised {
             exit,
             cpu_limit,
             cpu_stat,
+            scope,
             cpu_sample,
             timed_out,
             kill_error,
@@ -541,7 +551,7 @@ impl Supervised {
     }
 
     pub fn kill(&self) -> io::Result<()> {
-        kill_if_running(&self.child, &self.exit).map(|_| ())
+        kill_if_running(&self.child, &self.exit, self.scope.as_deref()).map(|_| ())
     }
 
     pub fn wait(&self) -> io::Result<ExitStatus> {
@@ -655,7 +665,7 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
         let remaining = wall.saturating_sub(started.elapsed());
         match stop_rx.recv_timeout(remaining.min(CPU_SAMPLE_TICK)) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                if let Err(err) = kill_if_running(&watch.child, &watch.exit) {
+                if let Err(err) = kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref()) {
                     record(
                         &watch.kill_error,
                         format!("the kill on release failed: {err}"),
@@ -672,7 +682,7 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
                     }
                 }
                 if started.elapsed() >= wall {
-                    match kill_if_running(&watch.child, &watch.exit) {
+                    match kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref()) {
                         Ok(true) => watch.timed_out.store(true, Ordering::SeqCst),
                         Ok(false) => {}
                         Err(err) => record(
@@ -688,7 +698,7 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
                 last_scratch_check = Instant::now();
                 if let Some(cause) = scratch_cause(scratch) {
                     set_once(&watch.stop, cause);
-                    if let Err(err) = kill_if_running(&watch.child, &watch.exit) {
+                    if let Err(err) = kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref()) {
                         record(
                             &watch.kill_error,
                             format!("the scratch space kill failed: {err}"),
@@ -784,7 +794,11 @@ pub fn check_scratch_bounded(
 /// Kills the child's whole session if it is still running. Returns whether a kill was sent. The check,
 /// the reap and the kill all happen under the child's lock, and a reaped child is never signalled, so a
 /// pid that has been reaped is never reused for a signal.
-fn kill_if_running(child: &Mutex<Child>, exit: &Mutex<Option<Reaped>>) -> io::Result<bool> {
+fn kill_if_running(
+    child: &Mutex<Child>,
+    exit: &Mutex<Option<Reaped>>,
+    scope: Option<&Path>,
+) -> io::Result<bool> {
     let mut guard = lock(child);
     if lock(exit).is_some() {
         return Ok(false);
@@ -793,27 +807,35 @@ fn kill_if_running(child: &Mutex<Child>, exit: &Mutex<Option<Reaped>>) -> io::Re
         *lock(exit) = Some(reaped);
         return Ok(false);
     }
-    kill_session(&mut guard)?;
+    kill_session(&mut guard, scope)?;
     Ok(true)
 }
 
+/// Ends the child's whole tree. The scope's `cgroup.kill` reaches every process in it, whatever its
+/// parent, so it is the kill. Without a scope, or when the scope cannot be written, only the process
+/// group is signalled, and the log says so.
 #[cfg(unix)]
-fn kill_session(child: &mut Child) -> io::Result<()> {
-    extern "C" {
-        fn killpg(pgrp: i32, sig: i32) -> i32;
-    }
-    const SIGKILL: i32 = 9;
-    const ESRCH: i32 = 3;
-    let pid = i32::try_from(child.id())
-        .map_err(|_| io::Error::other("the child's process id does not fit in a signal target"))?;
-    // SAFETY: killpg takes a process group id and a signal number, with no pointers. The group is
-    // the child's own session (bwrap runs with --new-session), so the signal reaches only its tree.
-    let rc = unsafe { killpg(pid, SIGKILL) };
-    if rc != 0 {
-        let err = io::Error::last_os_error();
-        if err.raw_os_error() != Some(ESRCH) {
-            return Err(err);
+fn kill_session(child: &mut Child, scope: Option<&Path>) -> io::Result<()> {
+    let ended_by_scope = match scope {
+        Some(folder) => match scopes::kill_scope(folder) {
+            Ok(()) => true,
+            Err(err) => {
+                eprintln!(
+                    "senbonzakura-cage: the scope {} could not be killed ({err}), so only the process group is signalled",
+                    folder.display()
+                );
+                false
+            }
+        },
+        None => {
+            eprintln!(
+                "senbonzakura-cage: this child has no scope, so only the process group is signalled"
+            );
+            false
         }
+    };
+    if !ended_by_scope {
+        signal_process_group(child)?;
     }
     match child.kill() {
         Ok(()) => Ok(()),
@@ -822,8 +844,31 @@ fn kill_session(child: &mut Child) -> io::Result<()> {
     }
 }
 
+/// Signals the child's process group. This does not reach the wall: bwrap runs with --new-session,
+/// which moves it into a session of its own, so the group holds only the wrapper. It is the fallback
+/// for a child with no scope, and the scope is what ends the wall.
+#[cfg(unix)]
+fn signal_process_group(child: &Child) -> io::Result<()> {
+    extern "C" {
+        fn killpg(pgrp: i32, sig: i32) -> i32;
+    }
+    const SIGKILL: i32 = 9;
+    const ESRCH: i32 = 3;
+    let pid = i32::try_from(child.id())
+        .map_err(|_| io::Error::other("the child's process id does not fit in a signal target"))?;
+    // SAFETY: killpg takes a process group id and a signal number, with no pointers.
+    let rc = unsafe { killpg(pid, SIGKILL) };
+    if rc != 0 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(ESRCH) {
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(not(unix))]
-fn kill_session(child: &mut Child) -> io::Result<()> {
+fn kill_session(child: &mut Child, _scope: Option<&Path>) -> io::Result<()> {
     match child.kill() {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::InvalidInput => Ok(()),
@@ -865,9 +910,10 @@ fn drain_stderr(mut pipe: ChildStderr, tail: &Mutex<StderrTail>) {
 fn stop_after_failed_start(
     child: &Mutex<Child>,
     exit: &Mutex<Option<Reaped>>,
+    scope: Option<&Path>,
     cause: io::Error,
 ) -> io::Error {
-    match kill_if_running(child, exit) {
+    match kill_if_running(child, exit, scope) {
         Ok(_) => cause,
         Err(kill) => io::Error::other(format!(
             "{cause}; and the child could not be stopped afterwards ({kill})"
@@ -1034,7 +1080,12 @@ mod tests {
             .expect("sleep starts");
         let child = Mutex::new(child);
         let exit = Mutex::new(None);
-        let err = stop_after_failed_start(&child, &exit, io::Error::other("no thread for the reader"));
+        let err = stop_after_failed_start(
+            &child,
+            &exit,
+            None,
+            io::Error::other("no thread for the reader"),
+        );
         assert_eq!(err.to_string(), "no thread for the reader");
         // SIGKILL cannot be ignored, so this blocking wait returns at once; try_wait could race it.
         let status = lock(&child).wait().expect("the child is reaped");

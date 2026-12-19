@@ -60,12 +60,14 @@ pub fn rlimit_plan(spec: &CageSpec, memory_bytes: u64) -> RlimitPlan {
 /// and the child cannot exceed `tasks` threads or processes. `--scope` runs the command in place, so
 /// its exit status and signals reach the launcher unchanged. `--quiet` keeps systemd's notice off
 /// standard error.
-pub fn scoped_argv(systemd_run: &str, tasks: u64, argv: &[String]) -> Vec<String> {
+pub fn scoped_argv(systemd_run: &str, tasks: u64, unit: &str, argv: &[String]) -> Vec<String> {
     let mut wrapped = vec![
         systemd_run.to_string(),
         "--user".into(),
         "--scope".into(),
         "--quiet".into(),
+        "--unit".into(),
+        unit.to_string(),
         "-p".into(),
         format!("TasksMax={tasks}"),
         "--".into(),
@@ -83,6 +85,7 @@ pub fn scoped_argv(systemd_run: &str, tasks: u64, argv: &[String]) -> Vec<String
 pub fn scoped_argv_with_limits(
     systemd_run: &str,
     tasks: u64,
+    unit: &str,
     prlimit: &str,
     plan: &RlimitPlan,
     argv: &[String],
@@ -97,7 +100,7 @@ pub fn scoped_argv_with_limits(
         "--".into(),
     ];
     inner.extend(argv.iter().cloned());
-    scoped_argv(systemd_run, tasks, &inner)
+    scoped_argv(systemd_run, tasks, unit, &inner)
 }
 
 /// The environment the scope wrapper runs with. systemd-run reaches the user's manager through the
@@ -149,12 +152,14 @@ mod tests {
         assert_eq!(spec.nproc, crate::cage::host_task_limit());
         let bwrap: Vec<String> = vec!["/usr/bin/bwrap".into(), "--die-with-parent".into()];
         assert_eq!(
-            scoped_argv("/usr/bin/systemd-run", 64, &bwrap),
+            scoped_argv("/usr/bin/systemd-run", 64, "sbz-cage-1-2-3", &bwrap),
             vec![
                 "/usr/bin/systemd-run",
                 "--user",
                 "--scope",
                 "--quiet",
+                "--unit",
+                "sbz-cage-1-2-3",
                 "-p",
                 "TasksMax=64",
                 "--",
@@ -164,7 +169,7 @@ mod tests {
         );
         spec.nproc = 17;
         assert!(
-            scoped_argv("/usr/bin/systemd-run", spec.nproc, &bwrap)
+            scoped_argv("/usr/bin/systemd-run", spec.nproc, "sbz-cage-1-2-3", &bwrap)
                 .contains(&"TasksMax=17".to_string()),
             "the task limit comes from the spec"
         );
@@ -173,7 +178,7 @@ mod tests {
     #[test]
     fn the_scope_argv_separates_its_own_options_from_the_command_it_runs() {
         let bwrap: Vec<String> = vec!["/usr/bin/bwrap".into(), "--".into(), "/x".into()];
-        let wrapped = scoped_argv("/usr/bin/systemd-run", 64, &bwrap);
+        let wrapped = scoped_argv("/usr/bin/systemd-run", 64, "sbz-cage-1-2-3", &bwrap);
         let separator = wrapped
             .iter()
             .position(|arg| arg == "--")
@@ -195,6 +200,7 @@ mod tests {
         let wrapped = scoped_argv_with_limits(
             "/usr/bin/systemd-run",
             64,
+            "sbz-cage-1-2-3",
             "/usr/bin/prlimit",
             &plan,
             &bwrap,
@@ -243,6 +249,7 @@ mod tests {
         let wrapped = scoped_argv_with_limits(
             "/usr/bin/systemd-run",
             64,
+            "sbz-cage-1-2-3",
             "/usr/bin/prlimit",
             &plan,
             &bwrap,
@@ -256,7 +263,9 @@ mod tests {
                 matches!(
                     arg.as_str(),
                     "/usr/bin/systemd-run" | "--user" | "--scope" | "--quiet" | "-p"
-                ) || arg.starts_with("TasksMax="),
+                ) || arg.starts_with("TasksMax=")
+                    || arg == "--unit"
+                    || arg.starts_with("sbz-cage-"),
                 "{arg} is not a scope option"
             );
         }

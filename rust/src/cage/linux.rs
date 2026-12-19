@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 use super::argv::{self, SECCOMP_FD};
 use super::limits;
+use super::scopes;
 use super::seccomp;
 use super::supervise::{ScratchWatch, Supervised};
 use super::{
@@ -108,6 +109,7 @@ impl Backend for LinuxBubblewrap {
     }
 
     fn check_wall(&self) -> Result<(), CageRefusal> {
+        scopes::sweep_orphans();
         let bwrap = find_bwrap()?;
         probe_namespaces(&bwrap)?;
         let systemd_run = find_systemd_run()?;
@@ -128,9 +130,14 @@ impl Backend for LinuxBubblewrap {
         let limits = limits::rlimit_plan(spec, launch.memory_bytes);
         let prlimit = find_prlimit()?;
         let prlimit_text = path_text(&prlimit, "prlimit")?;
+        scopes::sweep_orphans();
+        let launcher = scopes::this_launcher().map_err(launch_failed)?;
+        let unit = scopes::unit_name(launcher, scopes::next_serial());
+        let scope = scopes::scope_path_for(&unit);
         let scoped = limits::scoped_argv_with_limits(
             systemd_text,
             launch.tasks,
+            &unit,
             prlimit_text,
             &limits,
             &argv,
@@ -170,6 +177,7 @@ impl Backend for LinuxBubblewrap {
             Duration::from_secs(spec.cpu_seconds),
             cpu_stat,
             scratch,
+            scope,
         )
         .map_err(watchdog_refusal)?;
         Ok(CageChild {
@@ -492,7 +500,9 @@ fn probe_process_scope(systemd_run: &Path, bwrap: &Path) -> Result<(), CageRefus
         "--".into(),
         "true".into(),
     ];
-    let wrapped = limits::scoped_argv(systemd_text, crate::cage::host_task_limit(), &argv);
+    let launcher = scopes::this_launcher().map_err(launch_failed)?;
+    let unit = scopes::unit_name(launcher, scopes::next_serial());
+    let wrapped = limits::scoped_argv(systemd_text, crate::cage::host_task_limit(), &unit, &argv);
     let mut command = Command::new(&wrapped[0]);
     command
         .args(&wrapped[1..])
@@ -1237,8 +1247,9 @@ mod tests {
 
     /// Killing the launcher must take the whole walled tree with it. The victim is this test binary
     /// run again with a token in its environment; the test SIGKILLs it while the busy child runs,
-    /// then asserts no process with the token survives a bounded wait. The victim never runs the
-    /// watchdog's kill, because a SIGKILL skips every destructor, so only the kernel can end the child.
+    /// then runs the sweep an engine start makes, and asserts no process with the token survives a
+    /// bounded wait. A SIGKILL skips every destructor, so the launcher cannot end its own tree: the next
+    /// engine start ends it by the scope's name, and the bound is the time that takes.
     #[test]
     fn integration_killing_the_launcher_takes_the_child_tree_down() {
         if let Some(token) = std::env::var_os("SBZ_CAGE_VICTIM_TOKEN") {
@@ -1271,6 +1282,7 @@ mod tests {
         }
         victim.kill().expect("the victim is killed");
         victim.wait().expect("the victim is reaped");
+        scopes::sweep_orphans();
         let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
         let described: Vec<String> = survivors
             .iter()
@@ -2045,29 +2057,74 @@ mod tests {
         assert!(stat.is_some(), "the launch's scope has a cpu.stat file the watchdog can read");
     }
 
-    #[test]
-    fn integration_dropping_the_handle_kills_a_running_child() {
-        let model = TempTree::new("model-drop");
-        let scratch = TempTree::new("scratch-drop");
-        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nsleep 600\n").expect("write");
+    /// How long a supervised kill may take to reach every process of the tree before the test calls it
+    /// a survivor. Set from the measured worst case on atlas, with margin.
+    const SUPERVISOR_KILL_BOUND: Duration = Duration::from_secs(5);
+
+    /// A token no other test or process shares, so the processes it finds are this test's.
+    fn unique_token(prefix: &str) -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        format!("{prefix}-{}-{nanos}", std::process::id())
+    }
+
+    /// Starts a busy child whose command carries `token`, so every process of its tree can be found by
+    /// the token. Waits until the child is running before it returns.
+    fn spawn_busy_tree(model: &TempTree, scratch: &TempTree, token: &str) -> crate::cage::CageChild {
+        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nwhile :; do :; done\n").expect("write");
         let mut spec = small_spec(
             &model.0,
             &scratch.0,
-            vec!["/bin/bash".into(), "/model/probe.sh".into()],
+            vec!["/bin/bash".into(), "/model/probe.sh".into(), token.into()],
         );
         spec.mounts = system_mounts();
         spec.wall_seconds = 600;
         let child = crate::cage::spawn_with(&LinuxBubblewrap, &spec, limits::free_ram_bytes)
             .expect("the wall starts");
-        let pid = child.pid();
-        drop(child);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < deadline {
+        let appeared = Instant::now() + Duration::from_secs(60);
+        while processes_with_token(token).is_empty() {
+            assert!(
+                Instant::now() < appeared,
+                "the busy child never started, so the test cannot say anything"
+            );
             thread::sleep(Duration::from_millis(50));
         }
-        let state = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let alive = !state.is_empty() && !state.contains(") Z ") && !state.contains(") X ");
-        assert!(!alive, "the child must not outlive its handle");
+        child
+    }
+
+    /// Dropping the handle must end the whole walled tree, not only the wrapper. Every process of the
+    /// tree carries the token, so any survivor is found by it.
+    #[test]
+    fn integration_dropping_the_handle_takes_the_whole_tree_down() {
+        let model = TempTree::new("model-drop");
+        let scratch = TempTree::new("scratch-drop");
+        let token = unique_token("sbz-drop");
+        let child = spawn_busy_tree(&model, &scratch, &token);
+        drop(child);
+        let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
+        for pid in &survivors {
+            let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+        assert!(survivors.is_empty(), "the handle's tree outlived it: {survivors:?}");
+    }
+
+    /// Killing through the supervisor takes the whole tree down at once. The bound is the time a
+    /// `cgroup.kill` needs to reach every process, measured on atlas, with margin for a loaded machine.
+    #[test]
+    fn integration_killing_through_the_supervisor_takes_the_tree_down_at_once() {
+        let model = TempTree::new("model-kill");
+        let scratch = TempTree::new("scratch-kill");
+        let token = unique_token("sbz-kill");
+        let child = spawn_busy_tree(&model, &scratch, &token);
+        child.kill().expect("the kill is sent");
+        let survivors = wait_for_no_survivors(&token, SUPERVISOR_KILL_BOUND);
+        for pid in &survivors {
+            let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+        assert!(survivors.is_empty(), "the supervisor's kill left {survivors:?} running");
+        wait_status(&child);
     }
 }
 
