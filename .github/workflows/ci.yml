@@ -599,7 +599,7 @@ jobs:
             exit 1
           fi
           git config user.name  "senbonzakura-ci"
-          git config user.email ""
+          git config user.email "121883945+elementmerc@users.noreply.github.com"
           # `[skip ci]` because the tree this describes has just been tested by the run that
           # measured it. Re-running the whole matrix to confirm a four-digit number in a README
           # would double CI on every test somebody adds, which is the cost this change exists to

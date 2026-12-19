@@ -35,7 +35,7 @@ representing the project.
 
 ## Reporting
 
-Email ****. Reports are read by the maintainer and are not shared further
+Email **info@senbon.dev**. Reports are read by the maintainer and are not shared further
 without your agreement, except where the law requires it.
 
 There is one maintainer, so there is no committee and no appeals board, and it would be dishonest

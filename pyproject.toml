@@ -40,7 +40,7 @@ license = "AGPL-3.0-or-later AND CC-BY-NC-4.0"
 # Documenting the obligation in docs/ did not satisfy it: docs/ does not ship.
 license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "THIRD-PARTY-CORPORA.md",
                  "APACHE-2.0.txt", "ACCEPTABLE-USE.md"]
-authors = [{ name = "Daniel Iwugo", email = "" }]
+authors = [{ name = "Daniel Iwugo", email = "info@senbon.dev" }]
 keywords = ["uncensored", "uncensoring", "abliteration", "refusal-direction", "interpretability", "ai-safety", "llm"]
 classifiers = [
   "Development Status :: 4 - Beta",
