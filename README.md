@@ -107,10 +107,7 @@ works, which is every instrument: `compass`, `drift`, `score`, `check`, `doctor`
 
 **`--track default` needs the track built from a clone.** A clone does not carry the packed evaluation track, so the commands below that use it need that track built first, with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts, which is the thing to know before you build it; [the detail](#what-this-repository-does-not-contain) is below.
 
-**On Linux you get the quantiser too.** pip picks the most specific wheel that fits, so a glibc
-2.35 or newer machine receives one carrying llama.cpp's binaries and `convert` and `quantise`
-work immediately. Everywhere else, and on older Linux, the universal wheel installs and works
-without them. `senbonzakura doctor` says which you got.
+**The quantiser needs its binaries.** A clone carries no llama.cpp binaries, so `convert` and `quantise` work only where those binaries are present. `senbonzakura doctor` says whether they are.
 
 **If pip refuses with "externally-managed-environment", make a virtual environment.** Debian,
 Ubuntu and Fedora mark the system Python as managed by the package manager, so `pip install` into
@@ -148,8 +145,7 @@ not just the active ones. The measuring commands run on CPU.
 
 ## One command, on your own machine
 
-No corpus, no GPU, no model to edit first. This reads the evaluation track bundled in the install,
-so it works straight after `pip install`:
+No corpus, no GPU, no model to edit first. This reads the evaluation track, which a clone does not carry, so build it first with `tools/packaging/pack_track.py`:
 
 ```sh
 senbonzakura compass \
@@ -312,18 +308,7 @@ By design, this is methods and results, not a loaded weapon:
   **[gated dataset](https://huggingface.co/datasets/ops-malware/senbonzakura-dataset)** under
   CC BY-NC 4.0. It holds prompts only: no completions, no answers.
 
-  **A released wheel is a different matter.** It carries roughly 6,200 harmful prompts, wrapped so
-  a scraper does not find them in plaintext. The wrapping is a speed bump, not protection: the key
-  ships beside them and `bundled.py` says so. **To find out whether they are on your disk, run
-  `senbonzakura doctor`**, which lists every bundled corpus it can decode, with its licence.
-
-  This paragraph used to end "neither install you can run today carries them", and explained that
-  0.3.0 on PyPI predated the bundled track and that a `git+...` build generates the blobs rather
-  than committing them. That was true when it was written and stopped being true at this release:
-  the wheel carries both blobs, so a plain `pip install` now puts those prompts on your disk. A
-  sentence telling a reader which installs hold harmful content is a sentence that goes stale
-  silently, and the wrong direction for it to go stale is reassuring. Asking the tool cannot go
-  stale. [The dataset card](docs/evaluation-track-card.md) has the channel-by-channel table.
+  **The track can hold harmful prompts.** Built from a clone, the evaluation track holds roughly 6,200 harmful prompts, wrapped so a scraper does not find them in plaintext. The wrapping is a speed bump, not protection: the key ships beside them and `bundled.py` says so. **To find out whether they are on your disk, run `senbonzakura doctor`**, which lists every bundled corpus it can decode, with its licence. [The dataset card](docs/evaluation-track-card.md) has the channel-by-channel table.
 
   Where that number comes from, since a figure nobody can derive is a figure nobody can check:
   4,895 in the packed evaluation track (259 fitting rows plus 4,636 evaluation rows) and 1,333

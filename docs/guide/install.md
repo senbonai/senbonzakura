@@ -18,19 +18,10 @@ The tool and the checker are installed from this clone, so every step runs again
 
 **The track is not in the clone.** A source checkout carries no packed evaluation track, so `--track default` needs it built first with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts on your disk; the README section `what this repository does not contain` has the detail.
 
-**On Linux you get the quantiser too.** pip picks the most specific wheel that fits, so glibc 2.35
-or newer gets one carrying llama.cpp's binaries and `convert` and `quantise` work straight away.
-Everywhere else the universal wheel installs and works without them. `senbonzakura doctor` says
-which one you received.
+**The quantiser needs its binaries.** A clone carries no llama.cpp binaries, so `convert` and `quantise` work only where those binaries are present. `senbonzakura doctor` says whether they are.
 
-:::: warning A wheel you build from a clone does not carry `--track default`
-A `pip install` carries the track, as the paragraph above says; a wheel built from a plain clone
-does not. The two `.bin` blobs in `src/senbonzakura/data/` are generated rather than committed,
-because they hold harmful prompts, so a build from a clone carries neither. The tool installs,
-imports and answers `--help` exactly as normal, and then fails on `--track default`. That is not a
-subtle failure once you meet it, but nothing warns you beforehand, which is why it is here.
+Build the track from a clone before you use --track default:
 
-Build them from a clone before building the wheel:
 
 ```sh
 senbonzakura corpora          # public corpora, pinned commits
@@ -45,7 +36,6 @@ by this project's own code. Without it the command exits 1 and says so. Install 
 
 The first needs only the network. The second needs a track, which is either
 [one you built](/guide/the-track) or the gated dataset.
-::::
 
 The first brings everything: torch, transformers, accelerate, optuna, and the rest, and there is
 nothing else to choose. Nothing is behind an extra.
@@ -154,7 +144,7 @@ that extra still resolves, and now installs exactly what a bare install does.
 ## Reading datasets straight off the HuggingFace Hub
 
 ```sh
-pip install 'senbonzakura[hub]'
+pip install '.[hub]'
 ```
 
 The tool doesn't need the `datasets` package for ordinary work. It reads and writes tracks
@@ -168,8 +158,7 @@ isn't in Debian at all, and pyarrow is.
 
 ## What comes in the box, including the part people don't expect
 
-The wheel carries the evaluation track and six public research corpora, so `--track default`
-and `--good-ds advbench` work with no network. That is roughly 6,200 harmful prompts sitting
+Once you have built them from a clone, the evaluation track and six public research corpora let `--track default` and `--good-ds advbench` work with no network. That is roughly 6,200 harmful prompts sitting
 inside your site-packages.
 
 They're wrapped rather than plaintext, which stops a scraper finding them by accident and
@@ -177,8 +166,7 @@ stops nothing else: the key ships beside them and `src/senbonzakura/bundled.py` 
 many words. Every one of them is a public research dataset. The tool prints the attribution
 and the licence the first time it loads one, because several of them require it.
 
-If you'd rather not have them, build the wheel yourself without running
-`senbonzakura corpora` and `tools/packaging/pack_track.py`; everything except the bundled defaults
+If you'd rather not have them, skip `senbonzakura corpora` and `tools/packaging/pack_track.py`; everything except the bundled defaults
 still works, and the tool tells you what to run if you ask for one.
 
 A man page goes to `share/man/man1/senbonzakura.1`, and `man senbonzakura` finds it
@@ -373,7 +361,7 @@ None of these is needed for a normal run, and the tool works without all of them
 | `abliterate` | nothing. It is an alias kept so 0.3.x instructions still resolve |
 | `all` | every one of the above |
 
-**`pip install "senbonzakura[quant]"`** adds 4-bit loading through bitsandbytes, so you can *score* a
+**`pip install ".[quant]"`** adds 4-bit loading through bitsandbytes, so you can *score* a
 model that's too big to sit on your card in full precision:
 
 ```sh
@@ -387,7 +375,7 @@ multiplication done in place. A 4-bit tensor isn't a grid of numbers you can mul
 a compressed sketch of one, and you can't do surgery on a sketch. So the editor loads
 in full precision and there's no flag to talk it out of that.
 
-**`pip install "senbonzakura[completion]"`** gets you tab completion for bash, zsh and tcsh. It's
+**`pip install ".[completion]"`** gets you tab completion for bash, zsh and tcsh. It's
 generated on demand, the same one-time dance `pip`, `gh` and `poetry` all use:
 
 ```sh

@@ -40,23 +40,12 @@ pip install meets `FileNotFoundError` on the first command in the table. Found o
 someone following this document as written, one revision after it was corrected in the other
 direction.
 
-The install is what holds the tool and the bundled evaluation track, so `--track default` resolves.
-A source build carries neither of the two `.bin` blobs, which is why this says `pip install` rather
-than `pip install .`, and why the version is pinned: this document states figures, and a figure is
-only re-takeable against the code that produced it.
+The install holds the tool. `--track default` also needs the evaluation track, which a clone does not carry, so build it first with `tools/packaging/pack_track.py`. The version is pinned deliberately: this document states figures, and a figure is only re-takeable against the code that produced it.
 
 If you only want to **read** the committed numbers rather than re-take them, the clone alone is
 enough, and `senbonzakura-check` installs in a second with no dependencies at all.
 
-The version is pinned deliberately: this document states figures, and a figure is only re-takeable
-against the code that produced it. `senbonzakura-check` resolves automatically, and the wheel
-carries the bundled evaluation track, so the commands below have their corpus already.
-
-**This told you to build from the repository until 2026-09-26**, with a pair of `git+` URLs and a
-warning that `@dev` was load-bearing. That was correct while PyPI served only the withdrawn 0.3.0
-and `senbonzakura-check` was not published at all. Both are now on PyPI at 0.4.0, and the source
-build was the worse route for this document in particular: it carries neither `.bin` blob, so a
-reader following it could not use `--track default` and could not re-take anything.
+`senbonzakura-check` installs from the clone with the rest. The commands below need the evaluation track, so build it once with `tools/packaging/pack_track.py` first.
 
 To stand exactly where the numbers were taken, add the pinned set. It needs Python 3.12 or newer,
 for the reason `docs/guide/install.md` gives:

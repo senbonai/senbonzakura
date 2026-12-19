@@ -88,58 +88,9 @@ standard output stays machine readable while it does.
 
 ### Running it without choosing to
 
-A checker somebody remembers to run is a checker that runs occasionally. Neither of these pulls
-torch into your CI or your commit hook, and they get there by different routes. The Action
-installs `senbonzakura-check`, a separate package that declares no dependencies at all, so an
-ordinary install resolves to one small wheel. The hook installs nothing: it runs the checker out
-of the clone pre-commit already made, on the `python3` already on your PATH.
+A checker somebody remembers to run is a checker that runs occasionally. The hook below runs it on every commit, and it installs nothing: it runs the checker out of the clone pre-commit already made, on the `python3` already on your PATH, so it never pulls torch into your commit hook.
 
-That is worth saying because the obvious shortcut is wrong. Both of these used to reach for
-`--no-deps`, which suppresses dependency resolution, and suppressing it is what once hid a broken
-install: the package arrived, the command could not run, and the step reported success.
-
-::: tip These work from v0.4.0, which is out
-The `v0.4.0` tag exists, `action.yml` and `.pre-commit-hooks.yaml` are on the default branch that
-Actions and pre-commit read, and `senbonzakura-check` is on PyPI. Until 2026-09-26 none of that
-was true and this box said so, because the snippets had been documented before any of it was and
-had never been run.
-:::
-
-**In GitHub Actions:**
-
-```yaml
-- uses: elementmerc/senbonzakura@v0.4.0      # pin it
-  with:
-    path: results/
-    version: "==0.4.0"
-    fail-on-findings: true                    # false to report without blocking
-```
-
-It exposes `checked`, `findings`, `unchecked` and `report` as outputs, so a later step can act on
-each count separately. Read `checked` as well as `findings`: zero findings over zero files is
-arithmetically identical to a clean sweep, so a path that drifts reports green for ever.
-`fail-on-unchecked` is true by default and is worth leaving that way: a gate that ignores a file
-it could not read goes green on the day your result format changes.
-
-**Failing the build on a behavioural regression.** Give the same step a baseline and a
-measurement and it also runs `gate`, so a model change that moves a property outside its interval
-fails before anything is promoted.
-
-```yaml
-- uses: elementmerc/senbonzakura@v0.4.0      # pin it
-  with:
-    path: results/
-    baseline: baselines/refusal-rate.json     # written by `senbonzakura baseline`
-    measurement: out/this-run.json            # the same shape, from this run
-```
-
-It reports what it concluded as `gate-status`: `0` the property stayed inside its interval, `1` it
-regressed, `2` the two measurements were never comparable. The last one fails the build too, with
-a different message, because a refusal means nothing was shown about the model at all and reading
-that as either a pass or a regression teaches you to ignore the difference. Pass one of the two
-inputs without the other and the step stops rather than quietly skipping the comparison: a
-workflow whose author believes their numbers are gated and whose build has never compared them is
-worse than no gate.
+That is worth saying because the obvious shortcut is wrong. Installing with `--no-deps` suppresses dependency resolution, and suppressing it is what once hid a broken install: the package arrived, the command could not run, and the step reported success.
 
 **As a pre-commit hook:**
 
@@ -191,7 +142,7 @@ is not a checkpoint it can read. Two of its figures are worth knowing about:
 
 | Command | What it does |
 |---|---|
-| `corpora` | Fetch and pack the refusal corpora this tool measures with, from public sources at pinned commits. A released wheel already carries them; an install made straight from the repository does not, because they are generated rather than committed. Needs the GitHub CLI. |
+| `corpora` | Fetch and pack the refusal corpora this tool measures with, from public sources at pinned commits. A clone does not carry them, because they are generated rather than committed. Needs the GitHub CLI. |
 | `track build` | Fetch the harmful and harmless prompt pools, at pinned revisions, and write the two text files the next command splits. It refuses to run if any upstream's declared licence has moved since the recipe was written. |
 | `track` | Build an evaluation split, audit an existing one, or check it against a public benchmark for contamination. |
 
