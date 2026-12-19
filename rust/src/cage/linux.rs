@@ -357,6 +357,14 @@ fn preflight_folders(spec: &CageSpec) -> Result<(), CageRefusal> {
             ));
         }
     }
+    if let Some(profile) = spec.profile_dir.as_ref().filter(|_| cfg!(coverage)) {
+        if !profile.is_dir() {
+            return Err(CageRefusal::new(
+                REASON_SPEC_INVALID,
+                format!("the profile folder {} is not a folder", profile.display()),
+            ));
+        }
+    }
     for mount in &spec.mounts {
         if mount.kind == MountKind::RoBind && !Path::new(&mount.src).exists() {
             return Err(CageRefusal::new(
@@ -516,6 +524,7 @@ fn prepare_child(filter_fd: RawFd) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use crate::cage::{CageSpec, Mount};
@@ -830,6 +839,66 @@ mod tests {
         }];
         let refusal = preflight_folders(&spec).expect_err("refuses");
         assert!(refusal.detail.contains("nonexistent-cage-lib"));
+    }
+
+    #[cfg(coverage)]
+    #[test]
+    fn a_missing_profile_folder_is_refused_before_anything_starts_in_a_coverage_build() {
+        let model = TempTree::new("model-missing-profile");
+        let scratch = TempTree::new("scratch-missing-profile");
+        let mut spec = small_spec(&model.0, &scratch.0, vec!["/bin/true".into()]);
+        spec.profile_dir = Some(std::env::temp_dir().join("senbonzakura-no-such-profile-folder"));
+        let refusal = preflight_folders(&spec).expect_err("refuses");
+        assert_eq!(refusal.reason, REASON_SPEC_INVALID);
+        assert!(refusal.detail.contains("no-such-profile-folder"));
+    }
+
+    #[cfg(not(coverage))]
+    #[test]
+    fn a_profile_folder_is_not_checked_in_a_release_build() {
+        let model = TempTree::new("model-release-profile");
+        let scratch = TempTree::new("scratch-release-profile");
+        let mut spec = small_spec(&model.0, &scratch.0, vec!["/bin/true".into()]);
+        spec.profile_dir = Some(std::env::temp_dir().join("senbonzakura-no-such-profile-folder"));
+        preflight_folders(&spec).expect("a release build never reads the profile folder");
+    }
+
+    /// In a coverage build the wall's child sees the profile variable and can write into the bound
+    /// folder, and the scratch folder, the one the converter's parent checks, stays free of the file.
+    #[cfg(coverage)]
+    #[test]
+    fn integration_a_coverage_child_writes_its_profile_outside_scratch() {
+        let model = TempTree::new("model-profile");
+        let scratch = TempTree::new("scratch-profile");
+        let profile = TempTree::new("profile-folder");
+        fs::write(
+            model.0.join("probe.sh"),
+            "#!/bin/bash\nprintf '%s' \"$LLVM_PROFILE_FILE\" > /senbonzakura-profile/seen.txt\n",
+        )
+        .expect("the probe script is written");
+        let mut spec = small_spec(
+            &model.0,
+            &scratch.0,
+            vec!["/bin/bash".into(), "/model/probe.sh".into()],
+        );
+        spec.mounts = system_mounts();
+        spec.wall_seconds = 60;
+        spec.profile_dir = Some(profile.0.clone());
+        let child = crate::cage::spawn_with(&LinuxBubblewrap, &spec, limits::free_ram_bytes)
+            .expect("the wall starts");
+        let status = wait_status(&child);
+        assert!(
+            status.success(),
+            "{status}, stderr: {}",
+            child.stderr_tail()
+        );
+        let seen = fs::read_to_string(profile.0.join("seen.txt")).expect("the child wrote there");
+        assert_eq!(seen, crate::cage::argv::PROFILE_FILE);
+        assert_eq!(
+            fs::read_dir(&scratch.0).expect("scratch reads").count(),
+            0,
+            "nothing reaches the scratch folder"
+        );
     }
 
     #[test]
