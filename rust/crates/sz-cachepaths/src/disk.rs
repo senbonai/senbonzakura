@@ -131,6 +131,11 @@ const MAX_REAL_HOPS: usize = 40;
 
 fn real_at<D: Disk>(disk: &D, path: &str, windows: bool, hops: usize) -> io::Result<String> {
     let path = if path.is_empty() { "." } else { path };
+    // Windows `realpath` returns a verbatim (`\\?\`) path as it was given. A link's target is read in
+    // that form, so an inside target compares as outside, which is the answer the Python rule gave.
+    if windows && path.starts_with(r"\\?\") {
+        return Ok(path.to_string());
+    }
     match disk.canonicalize(path) {
         Ok(resolved) => Ok(resolved),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -155,5 +160,37 @@ fn real_at<D: Disk>(disk: &D, path: &str, windows: bool, hops: usize) -> io::Res
         }
         Err(err) if is_loop(&err) => Ok(path.to_string()),
         Err(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_verbatim_path_is_returned_as_given_on_the_windows_rules() {
+        let verbatim = r"\\?\C:\models\missing.bin";
+        assert_eq!(real_path(&OsDisk, verbatim, true).expect("verbatim"), verbatim);
+    }
+
+    #[test]
+    fn a_verbatim_prefix_is_an_ordinary_name_on_the_unix_rules() {
+        let resolved = real_path(&OsDisk, r"\\?\missing-name.bin", false).expect("unix name");
+        assert!(resolved.ends_with(r"\\?\missing-name.bin"), "{resolved}");
+    }
+
+    #[test]
+    fn a_dangling_link_is_followed_to_its_target_name() {
+        let base = std::env::temp_dir().join(format!("sz-cachepaths-disk-{}", std::process::id()));
+        std::fs::create_dir_all(&base).expect("base");
+        let link = base.join("dangling.bin");
+        let _ = std::fs::remove_file(&link);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(base.join("gone.bin"), &link).expect("link");
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(base.join("gone.bin"), &link).expect("link");
+        let resolved = real_path(&OsDisk, &link.to_string_lossy(), cfg!(windows)).expect("dangling");
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(resolved.ends_with("gone.bin"), "{resolved}");
     }
 }
