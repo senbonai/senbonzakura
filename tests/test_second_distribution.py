@@ -315,7 +315,7 @@ def test_the_checker_has_a_readme_that_says_what_it_costs():
     that it pulls nothing.
     """
     readme = (CHECKER / "README.md").read_text(encoding="utf-8")
-    assert "pip install senbonzakura-check" in readme
+    assert "pip install ." in readme
     assert "No torch" in readme or "no torch" in readme
 
 

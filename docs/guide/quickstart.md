@@ -20,15 +20,15 @@ You need a GPU with 6 GB or more, and Python 3.10 or newer. No card? Jump to
 ## Install
 
 ```sh
-pip install senbonzakura
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura
+pip install ./checker
+pip install .
 ```
 
-That pulls `senbonzakura-check` with it, because the uncensoring tool depends on it by name.
+Install the checker first, from the same clone, because the uncensoring tool depends on `senbonzakura-check` by name.
 
-**The prompts come with it.** The wheel carries six research corpora and the packed evaluation
-track, so `--track default` works with nothing else to fetch or build. That is roughly 6,200
-harmful prompts written to your disk, which is worth knowing before you install rather than
-after.
+**The prompts are not in the clone.** A source checkout carries no packed evaluation track, so `--track default` needs it built first. The track holds roughly 6,200 harmful prompts, which is worth knowing before you build it.
 
 **What follows builds a track you pass by name, and does NOT restore `--track default`.** That
 one needs the packed blob, which is written by `tools/packaging/pack_track.py`, and `tools/`

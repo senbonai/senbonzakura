@@ -27,9 +27,11 @@ implying there is only one.
 **Both of these, and each carries something the other does not.**
 
 ```sh
-git clone https://github.com/elementmerc/senbonzakura     # the artefacts
+git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install senbonzakura==0.4.0                           # the tool and the track
+git checkout v0.4.0
+pip install ./checker
+pip install .
 ```
 
 The clone is what holds `evidence/` and `head-to-head/`, and every verification command below

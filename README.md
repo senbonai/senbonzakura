@@ -76,7 +76,10 @@ sounds.
 
 <!-- documented-first-run: install -->
 ```sh
-pip install senbonzakura
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura
+pip install ./checker
+pip install .
 senbonzakura setup
 ```
 
@@ -100,11 +103,7 @@ works, which is every instrument: `compass`, `drift`, `score`, `check`, `doctor`
 > out. [What we got wrong](https://elementmerc.github.io/senbonzakura/guide/what-we-got-wrong) has
 > that one and every other correction, kept rather than deleted.
 
-**`--track default` works from it.** The wheel carries the packed evaluation track and six
-research corpora, so the commands below run straight after installing, with no corpus to fetch
-and nothing to build. That is also roughly 6,200 harmful prompts written to your disk, which is
-the thing to know before you install rather than after;
-[the detail](#what-this-repository-does-not-contain) is below.
+**`--track default` needs the track built from a clone.** A clone does not carry the packed evaluation track, so the commands below that use it need that track built first, with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts, which is the thing to know before you build it; [the detail](#what-this-repository-does-not-contain) is below.
 
 **On Linux you get the quantiser too.** pip picks the most specific wheel that fits, so a glibc
 2.35 or newer machine receives one carrying llama.cpp's binaries and `convert` and `quantise`
@@ -120,7 +119,8 @@ documentation:
 
 ```sh
 python3 -m venv ~/senbonzakura
-~/senbonzakura/bin/pip install senbonzakura
+~/senbonzakura/bin/pip install ./checker
+~/senbonzakura/bin/pip install .
 ~/senbonzakura/bin/senbonzakura doctor
 ```
 
