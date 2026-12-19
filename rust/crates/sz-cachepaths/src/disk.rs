@@ -102,7 +102,8 @@ fn strip_verbatim(resolved: &str) -> String {
 #[cfg(windows)]
 fn readlink_text(target: String) -> String {
     let bytes = target.as_bytes();
-    let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    let drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
     if drive {
         format!(r"\\?\{target}")
     } else {
