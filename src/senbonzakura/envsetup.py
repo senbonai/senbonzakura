@@ -10,7 +10,7 @@ the machine architecture, and there is no marker for "has an NVIDIA GPU". A whee
 at install time, so it cannot look. And PyPI forbids depending on an external index, which is where
 every CUDA-variant and CPU-variant build of torch actually lives.
 
-So what installing senbonzakura gets you is decided by platform alone, and platform is a poor
+So what `pip install .` gets you is decided by platform alone, and platform is a poor
 proxy for hardware:
 
     Linux x86_64    torch's CUDA build, plus 15 nvidia-* packages, whether or not a card exists
@@ -575,8 +575,8 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
     if torch_version is None:
         reason = ("torch is not installed at all, so nothing here can run. It is a base "
                   "dependency, so this is a damaged install or one made with --no-deps: "
-                  "reinstall the app from www.senbon.dev, then run this again to get the build "
-                  "your hardware can use.")
+                  "`pip install --force-reinstall .`, then run this again to get the "
+                  "build your hardware can use.")
         return ("blocked", reason, None)
 
     def swap(channel):

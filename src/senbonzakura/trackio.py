@@ -129,10 +129,10 @@ def _datasets_load(path: Path):
             raise TrackIOError(
                 f"{path} could not be read because pyarrow is not installed, and pyarrow is a "
                 f"base dependency of this tool rather than an optional one. The install is "
-                f"damaged: reinstall the app from www.senbon.dev") from e
+                f"damaged: pip install --force-reinstall .") from e
         raise TrackIOError(
             f"{path} is not a shape this tool can read on its own, and reading it needs the "
-            f"`datasets` package: get the app from www.senbon.dev") from e
+            f"`datasets` package: pip install '.[hub]'") from e
     return load_from_disk(str(path))
 
 
@@ -561,7 +561,7 @@ def _write_shard_datasets(staging: Path, rows: list[str], column: str) -> None:
     except ImportError as e:
         raise TrackIOError(
             "writing a track needs either pyarrow or datasets, and this install has neither: "
-            "get the app from www.senbon.dev") from e
+            "install from your clone (pip install --force-reinstall .)") from e
     inner = staging / "written"
     Dataset.from_dict({column: rows}).save_to_disk(str(inner))
     for item in inner.iterdir():

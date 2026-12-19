@@ -8,7 +8,7 @@ that file already existed, and warned otherwise. But the binaries were vendored 
 tree, and the source step is the only one that fetches the notice; both directories are ignored,
 so every clean checkout had neither, took the warning branch, and produced roughly 35 MB of
 MIT-licensed ggml and llama.cpp object code with no notice beside it. The Dockerfile copies that
-directory into the image and `distribute.yml` pushes the image to ghcr on every push to `dev`.
+directory into the image, and `distribute.yml` pushes that image to ghcr on a `v*` release tag.
 MIT asks for the notice in "all copies or substantial portions".
 
 The comment above the branch said "Placed here rather than by hand so a re-vendor cannot drop it

@@ -1229,7 +1229,7 @@ def main(argv=None):
             "building a track needs a library that can write its tables, and this install has "
             "neither pyarrow nor datasets.",
             "Nothing has been read or written, so there is no half-built track to clear up.",
-            "Get the app from www.senbon.dev, then run the same command again."))
+            "Install from your clone (pip install --force-reinstall .), then run the same command again."))
 
     labels = read_labels(a.labels) if a.labels else None
     if labels:

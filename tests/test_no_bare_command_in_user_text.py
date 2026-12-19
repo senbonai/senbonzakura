@@ -9,9 +9,9 @@ that is not on their path. Every user-facing string builds its program name from
 literals of the open package, the checker and the companion package, and fails on any that still name the
 bare command.
 
-The install story is the app, from www.senbon.dev (D17, 2026-12-16). No user-facing string and no
-user-facing document tells anybody to run `pip install`, `pipx install` or `uv pip install`. The
-clone route lives in CONTRIBUTING.md and is the only place `uv sync` appears.
+The install story is a build from a clone (2026-12-19). No user-facing string and no
+user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or `uv pip install`;
+only the clone forms (`pip install .`, `pip install ./checker`, `pip install ".[extra]"`) are allowed.
 
 Docstrings and comments are not user-facing and are not scanned. Package names, metadata keys, the
 product name in the banner and the version line are not commands, so they do not match.
@@ -52,8 +52,14 @@ BARE_CHECKER = re.compile(r"(?<![\w./-])senbonzakura-check(?=[ \t]+(?:-|<|\[|[a-
 INSTALL_CONTEXT = re.compile(r"pip install\s+\S*$")
 DYNAMIC_NAMES = frozenset({"name", "word", "command", "cmd", "sub", "given", "RETIRED[word]"})
 
-#: Any of the three ways to tell somebody to install a Python package with pip.
-PIP_INSTALL = re.compile(r"(?<![\w-])(?:pip3?|pipx|uv\s+pip)\s+install\b")
+#: What a pip install may point at without being a package index install: this clone (`.`, with or
+#: without extras) or its checker folder, after at most `--force-reinstall` and `--no-deps`.
+CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\./checker|\.)"
+                r"(?:\[[\w,]+\])?['\"]?(?![\w/.-])")
+
+#: Any of the three ways to tell somebody to install a Python package with pip, other than from
+#: this clone.
+PIP_INSTALL = re.compile(r"(?<![\w-])(?:pip3?|pipx|uv\s+pip)\s+install\b(?!" + CLONE_TARGET + ")")
 
 #: Internal files may name pip, because a builder, a runner or a maintainer needs the exact command.
 #: Each exception says why it is internal. A user never reads these as instructions.
@@ -190,8 +196,8 @@ def test_no_user_facing_string_tells_anybody_to_run_pip():
                     continue
                 offenders.append(f"{rel}:{line}: {matched!r}")
     assert not offenders, (
-        "These messages tell the user to run pip. The install is the app, from www.senbon.dev, "
-        "so say that instead:\n  " + "\n  ".join(offenders))
+        "These messages tell the user to install from the package index. The install is a build from a clone, "
+        "so name the clone form instead (pip install .):\n  " + "\n  ".join(offenders))
 
 
 def test_no_user_facing_document_tells_anybody_to_run_pip():
@@ -205,7 +211,7 @@ def test_no_user_facing_document_tells_anybody_to_run_pip():
             for number, line in enumerate(text.splitlines(), start=1)
             for matched in _pip_violations_in(line))
     assert not offenders, (
-        "These documents tell the reader to run pip. Point them at www.senbon.dev, or at "
+        "These documents tell the reader to install from the package index. Point them at the clone install, or at "
         "CONTRIBUTING.md for a clone:\n  " + "\n  ".join(offenders))
 
 
@@ -250,7 +256,11 @@ def test_the_guard_flags_the_bare_form_and_passes_the_rest(text, flagged):
     ("pipx install senbonzakura", True),
     ("%pip install --quiet senbonzakura", True),
     ("!pip install senbonzakura", True),
-    ("get the app from www.senbon.dev", False),
+    ("pip install --force-reinstall .", False),
+    ("pip install ./checker", False),
+    ("pip install '.[hub]'", False),
+    ("pip install .", False),
+    ("pip install ..\\evil", True),
     ("uv sync --extra dev", False),
     ("pip installs happily on a Mac", False),
     ("the tip install is fine", False),
@@ -266,7 +276,8 @@ def test_the_guard_flags_every_way_of_telling_somebody_to_pip_install(text, flag
 #: so the only pip runs left are prose quotations of history, and each is listed below with its
 #: count. The guard fails on any new mention, and a count that falls must be lowered here.
 PIP_RUN = re.compile(
-    r"(?<![\w.-])(?<!uv )(?:pip3?|pipx)\s+install\b|python3?\s+-m\s+pip\s+install\b")
+    r"(?<![\w.-])(?<!uv )(?:pip3?|pipx)\s+install\b(?!" + CLONE_TARGET + r")"
+    r"|python3?\s+-m\s+pip\s+install\b(?!" + CLONE_TARGET + ")")
 #: The file kinds a tracked command can live in. Vendored code, fixtures and build output are skipped
 #: by DOC_SKIP_DIRS, the same walk the documentation guard uses.
 RUN_SUFFIXES = (".py", ".rs", ".sh", ".ps1", ".md", ".yml", ".yaml", ".toml", ".txt", ".lock",

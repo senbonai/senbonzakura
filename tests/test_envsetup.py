@@ -635,7 +635,7 @@ def test_no_torch_at_all_is_not_the_same_as_the_wrong_torch():
                             torch_version=None, variant=None)
         assert got[0] == "blocked", f"{system} did not notice torch was absent"
         assert "not installed at all" in got[1]
-        assert "www.senbon.dev" in got[1]
+        assert "pip install" in got[1]
         assert got[2] is None, "a channel cannot fix a missing package"
 
 

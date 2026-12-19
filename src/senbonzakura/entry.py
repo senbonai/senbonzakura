@@ -196,13 +196,30 @@ NO_LONGER_TYPED = {
 #: means "you skipped an extra"; it means the install is damaged or was made with `--no-deps`.
 #: Telling that person to install an extra sends them to a command that changes nothing, which is
 #: the same failure the note above records, one release later.
-_GET_THE_APP = "get the app from www.senbon.dev"
 _INSTALL_HINT = {
-    "torch": f"{_GET_THE_APP} (then run {PROG} setup, to get the build your hardware can use)",
-    **dict.fromkeys((
-        "transformers", "optuna", "accelerate", "gguf", "sentencepiece", "pyarrow", "datasets",
-        "multidict", "bitsandbytes", "gptqmodel", "optimum", "shtab", "peft",
-    ), _GET_THE_APP),
+    "torch": "pip install --force-reinstall ."
+             f"   (then: {PROG} setup, to get the build your hardware can use)",
+    "transformers": "pip install --force-reinstall .",
+    "optuna": "pip install --force-reinstall .",
+    "accelerate": "pip install --force-reinstall .",
+    "gguf": "pip install --force-reinstall .",
+    "sentencepiece": "pip install --force-reinstall .",
+    "pyarrow": "pip install --force-reinstall .",
+    # Only the Hub reader and a couple of local shapes need it; local tracks do not.
+    "datasets": "pip install '.[hub]'",
+    # NOT A PACKAGE ANYBODY HERE IMPORTS. It reaches an install through datasets -> aiohttp ->
+    # multidict and is named in the `hub` extra only to hold a security floor on it (see
+    # pyproject.toml). The hint is the same as datasets' because the way to get a conforming
+    # multidict is to install the extra that declares the floor; `pip install multidict` would
+    # satisfy the import and leave the version unconstrained, which is the thing the floor exists
+    # to stop.
+    "multidict": "pip install '.[hub]'",
+    "bitsandbytes": "pip install '.[quant]'",
+    "shtab": "pip install '.[completion]'",
+    # Only `tamper --method lora` needs it; `--method full` trains without it.
+    "peft": "pip install '.[finetune]'",
+    "gptqmodel": "pip install '.[gptq]'",
+    "optimum": "pip install '.[gptq]'",
 }
 
 
@@ -280,9 +297,9 @@ def _cannot_run(command, module_name, error):
             f"{PROG}: cannot run '{command}': part of senbonzakura itself is missing "
             f"({missing}).\n"
             f"  The installation is damaged rather than incomplete. Reinstall it:\n"
-            f"    reinstall the app from www.senbon.dev\n"
+            f"    pip install --force-reinstall .\n"
             f"  Then run '{PROG} doctor' to confirm.")
-    hint = _INSTALL_HINT.get(missing.split(".")[0], _GET_THE_APP)
+    hint = _INSTALL_HINT.get(missing.split(".")[0], "pip install .")
     return SystemExit(
         f"{PROG}: cannot run '{command}': it needs {missing}, which is not installed.\n"
         f"  To fix it, {hint}.\n"

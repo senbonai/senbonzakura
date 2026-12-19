@@ -591,7 +591,7 @@ def ensure_chat_template(tok, template_path=None, log=None):
                 raise SystemExit(
                     f"--chat-template {template_path} is a template this build advertises and "
                     f"cannot open at {resolved} ({e}). That is a packaging fault rather than "
-                    f"anything you typed: reinstall the app from www.senbon.dev, or pass a "
+                    f"anything you typed: reinstall from your clone (pip install --force-reinstall .), or pass a "
                     f"path to a Jinja template of your own.") from e
             raise SystemExit(f"could not read --chat-template {template_path}: {e}. It should be "
                              f"a path to a Jinja template, or one of the names this tool ships: "

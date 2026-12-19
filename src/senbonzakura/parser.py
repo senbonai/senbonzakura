@@ -370,8 +370,9 @@ class _CompletionNotInstalled(argparse.Action):
         super().__init__(option_strings, dest, nargs="?", default=argparse.SUPPRESS, **kw)
 
     def __call__(self, parser, _namespace, _values, _option_string=None):
-        parser.exit(2, "shell completion is not in this install.\n"
-                       "  Get the app from www.senbon.dev, then run the same command again.\n")
+        parser.exit(2, 'shell completion needs an extra this install does not have.\n'
+                       '  pip install ".[completion]"\n'
+                       "  then run the same command again.\n")
 
 
 class _HelpAll(argparse.Action):
@@ -529,8 +530,8 @@ def build_parser(full=False):
         # arguments", which reads as "there is no such flag" rather than "one install away". An
         # optional feature that degrades into a denial of its own existence is not graceful.
         ap.add_argument("--print-completion", action=_CompletionNotInstalled,
-                        help="print a shell completion script and exit. If this install lacks "
-                             "it, get the app from www.senbon.dev")
+                        help='print a shell completion script and exit. Needs the '
+                             'completion extra: pip install ".[completion]"')
     ap.add_argument("--out", default="abliterated", help="directory to write the abliterated model to")
     ap.add_argument("--dir-prompts", type=argresolve.whole_number("--dir-prompts", minimum=1), default=256,
                     help="contrast prompts per side for direction extraction")

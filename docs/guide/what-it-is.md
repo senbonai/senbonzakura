@@ -89,9 +89,9 @@ which is AGPL.
 
 ### The bundled evaluation track: CC BY-NC 4.0
 
-The prompt sets under `senbonzakura/data/` are a separate work aggregated into the same wheel, and they
+The prompt sets under `senbonzakura/data/` are a separate work aggregated into the same package, and they
 are non-commercial. The package metadata carries one licence expression, and that expression describes
-the code. You get the track through the app, which includes the prompt sets, so you never have to fetch them yourself.
+the code. You build the track from a clone with `tools/packaging/pack_track.py`, or you fetch the gated dataset.
 
 **If you are using this commercially, supply your own corpus in place of the bundled
 default.** Full attribution is in `THIRD-PARTY-NOTICES.md`, installed beside the package, and the
