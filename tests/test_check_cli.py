@@ -421,7 +421,10 @@ def test_each_arm_is_still_checked_on_its_own_under_pair(tmp_path):
     assert "metric-reported-without-its-estimator" in text
 
 
-# ── the pre-commit hook ──────────────────────────────────────────────────────────────────────
+# ── --skip-unknown ──────────────────────────────────────────────────────────────────────────
+# The pre-commit hook tests that were here (its registration, its file patterns, its dependencies,
+# and its entry script) were removed on 2026-12-17 with the hook (Q-548: no public command line).
+# This flag still exists, and these two tests still pin what it changes.
 
 def test_skip_unknown_turns_a_named_unreadable_file_into_a_report(tmp_path):
     """A PATTERN CHOSE THESE PATHS, NOT A PERSON.
@@ -448,57 +451,6 @@ def test_skip_unknown_does_not_hide_a_finding(tmp_path):
     code, text = _run(["--skip-unknown", str(_write(tmp_path, "bad.json", BAD))])
     assert code == 1
     assert "metric-reported-without-its-estimator" in text
-
-
-def _hooks():
-    from pathlib import Path
-
-    import yaml
-    return yaml.safe_load(
-        (Path(__file__).resolve().parents[1] / ".pre-commit-hooks.yaml").read_text(
-            encoding="utf-8"))
-
-
-def test_the_pre_commit_hook_passes_skip_unknown():
-    """The hook's paths come from a regex, so it must not treat them as claims."""
-    hook = _hooks()[0]
-    assert hook["id"] == "senbonzakura-check"
-    assert "--skip-unknown" in hook["entry"]
-
-
-def test_the_pre_commit_hook_only_fires_on_plausible_results():
-    """A hook that runs on every commit regardless is a hook that gets skipped with
-    `--no-verify`, and a skipped hook is worth nothing at all.
-    """
-    import re
-
-    hook = _hooks()[0]
-    assert hook["always_run"] is False
-    pattern = re.compile(hook["files"])
-    for path in ("results/run.json", "evals/log.json", "a/b/logs/x.json"):
-        assert pattern.search(path), f"{path} should match"
-    for path in ("package.json", "src/config.json", "docs/data.json"):
-        assert not pattern.search(path), f"{path} should not match"
-
-
-def test_the_pre_commit_hook_needs_no_extra_dependencies():
-    """Nothing may be added to an environment the hook deliberately does not build.
-
-    THIS TEST USED TO ASSERT `language == "python"`, and its docstring gave the reason as "a hook
-    that pulls torch into it is a hook people remove after a week". The concern was exactly right
-    and the assertion pinned the configuration that causes it: pre-commit's python language runs
-    `pip install .` at this repository's root, which IS torch. The docstring reasoned about the
-    checker's imports; pip reads the root distribution's dependencies. So the test described the
-    risk and then required it. `test_the_pre_commit_hook_installs_nothing` now holds the language.
-
-    What remains here is still worth asserting. `additional_dependencies` is the one way to put
-    something back into a hook that installs nothing, and under `language: script` it would also be
-    silently ineffective, so a declaration here is either a mistake or a misunderstanding.
-    """
-    hook = _hooks()[0]
-    assert not hook.get("additional_dependencies"), (
-        "the hook declares extra dependencies. It installs nothing by design, so these either do "
-        "nothing or reintroduce the weight the script language exists to avoid.")
 
 
 class TestNothingWasChecked:
@@ -804,46 +756,6 @@ class TestTheEmptyFooterNamesWhatItWouldHaveAccepted:
             if str(tmp_path) in line:
                 continue
             assert len(line) <= 79, f"{len(line)} columns: {line!r}"
-
-
-def test_the_pre_commit_hook_installs_nothing():
-    """pre-commit's `python` language would install this repository's ROOT, which is the big one.
-
-    Measured against pre-commit 4.6.2: `languages/python.py` runs `pip install .` in a clone of the
-    hook repository, and this repository's root distribution depends on torch, transformers,
-    accelerate, optuna, pyarrow and sentencepiece. There is no way to name a subdirectory. So a
-    `language: python` hook here puts roughly a gigabyte into somebody's commit hook, whatever the
-    manifest says about the checker importing nothing.
-
-    `script` installs nothing at all, which is correct rather than merely cheaper: the checker
-    declares `dependencies = []`, so there is no dependency for an isolated environment to hold.
-    """
-    hook = _hooks()[0]
-    assert hook["language"] == "script", (
-        f"the hook language is {hook['language']!r}. `python` installs this repository's root "
-        "distribution, and that is the deep-learning stack.")
-
-
-def test_the_pre_commit_entry_point_exists_and_can_be_executed():
-    """`language: script` runs a FILE out of the clone, so the file has to be there and runnable.
-
-    A path that does not resolve, or a file committed without its executable bit, fails at the
-    stranger's machine and nowhere else. Git tracks the mode, so this is checkable here.
-    """
-    import os
-    from pathlib import Path
-
-    hook = _hooks()[0]
-    entry = Path(hook["entry"].split()[0])
-    target = Path(__file__).resolve().parents[1] / entry
-    assert target.is_file(), (
-        f"the hook entry {entry} does not exist, so the hook cannot run from a clone")
-    assert os.access(target, os.X_OK), (
-        f"{entry} is not executable. `language: script` runs it directly, so a missing mode bit "
-        "breaks the hook for everyone who installs it and for nobody who develops it.")
-    assert target.read_text(encoding="utf-8").startswith("#!"), (
-        f"{entry} has no shebang. pre-commit parses it itself on Windows, so without one the hook "
-        "is POSIX-only at best.")
 
 
 def test_the_report_says_how_many_checks_actually_ran(tmp_path):
