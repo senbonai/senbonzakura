@@ -338,7 +338,7 @@ def _from_disk(body, split, spec, what="dataset"):
         raise DatasetError(
             f"reading the {what} at {body} needs the `datasets` package, because it is a split "
             f"or a multi-split directory rather than a single table: "
-            f"pip install 'senbonzakura[hub]'") from e
+            f"pip install '.[hub]'") from e
     try:
         obj = load_from_disk(body)
     except Exception as e:
@@ -356,7 +356,7 @@ def _from_hub(body, split, spec, token, streaming, limit):
     except ImportError as e:
         raise DatasetError(
             f"{spec} looks like a Hub dataset id and reading one needs the `datasets` package: "
-            f"pip install 'senbonzakura[hub]'. Reading a track or a local file does not.") from e
+            f"pip install '.[hub]'. Reading a track or a local file does not.") from e
     body, config = split_hub_config(body)
     kwargs = {}
     if token:

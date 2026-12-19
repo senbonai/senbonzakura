@@ -130,10 +130,10 @@ def _datasets_load(path: Path):
             raise TrackIOError(
                 f"{path} could not be read because pyarrow is not installed, and pyarrow is a "
                 f"base dependency of this tool rather than an optional one. The install is "
-                f"damaged: pip install --force-reinstall senbonzakura") from e
+                f"damaged: pip install --force-reinstall .") from e
         raise TrackIOError(
             f"{path} is not a shape this tool can read on its own, and reading it needs the "
-            f"`datasets` package: pip install 'senbonzakura[hub]'") from e
+            f"`datasets` package: pip install '.[hub]'") from e
     return load_from_disk(str(path))
 
 

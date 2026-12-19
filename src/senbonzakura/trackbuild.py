@@ -257,7 +257,7 @@ def _repo_files(src):
         raise SystemExit(
             "build-track: huggingface_hub is not installed, and it is a base dependency of this "
             "tool rather than an optional one. The install is damaged: "
-            "pip install --force-reinstall senbonzakura") from e
+            "pip install --force-reinstall .") from e
     try:
         return list(list_repo_files(
             src["repo"], repo_type="dataset", revision=src["revision"]))
@@ -321,7 +321,7 @@ def _read_parquet(src, shards, log=print):
         raise SystemExit(
             "build-track: pyarrow is not installed, and it is a base dependency of this tool "
             "rather than an optional one. The install is damaged: "
-            "pip install --force-reinstall senbonzakura") from e
+            "pip install --force-reinstall .") from e
     rows = []
     for name in shards:
         path = _download(src, name)
@@ -369,7 +369,7 @@ def _read_with_datasets(src, files):
         raise SystemExit(
             f"build-track: {src['repo']} does not keep its '{src['split']}' split as parquet in "
             f"a layout this tool reads on its own, so reading it needs the `datasets` package: "
-            f"pip install 'senbonzakura[hub]'. It holds {sorted(files)[:10]}.") from e
+            f"pip install '.[hub]'. It holds {sorted(files)[:10]}.") from e
     try:
         ds = load_dataset(src["repo"], split=src["split"], revision=src["revision"])
     except Exception as e:
