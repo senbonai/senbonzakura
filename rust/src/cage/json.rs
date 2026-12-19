@@ -450,6 +450,98 @@ mod tests {
     }
 
     #[test]
+    fn each_malformed_input_names_its_own_reason() {
+        let cases: &[(&str, &str)] = &[
+            ("", "ends too early"),
+            ("[", "ends too early"),
+            ("@", "an unexpected character"),
+            ("tru", "an unknown word"),
+            ("nul", "an unknown word"),
+            ("-", "a number has no digits"),
+            ("-x", "a number has no digits"),
+            ("1.", "a decimal or exponent"),
+            ("\"abc", "a string never closes"),
+            ("\"abc\\", "a string ends in a backslash"),
+            ("\"\\u12\"", "a \\u escape is cut short"),
+            ("\"\\uzzzz\"", "a \\u escape is not hex"),
+            ("\"\\u123\u{20ac}\"", "a \\u escape is not hex"),
+            ("\"\u{1}\"", "a control character"),
+            ("[1 2]", "an array is not closed"),
+            ("[1", "an array is not closed"),
+            ("{1:2}", "an object key must be a string"),
+            ("{\"a\" 1}", "an object key has no colon"),
+            ("{\"a\":1 \"b\":2}", "an object is not closed"),
+            ("{\"a\":1,}", "an object key must be a string"),
+            ("99999999999999999999", "out of range"),
+        ];
+        for (text, reason) in cases {
+            let err = parse(text).expect_err(text);
+            assert!(err.contains(reason), "{text:?} gave {err:?}, wanted {reason:?}");
+        }
+    }
+
+    #[test]
+    fn an_object_over_the_key_limit_is_refused() {
+        let keys: Vec<String> = (0..=MAX_ITEMS).map(|i| format!("\"k{i}\":0")).collect();
+        let text = format!("{{{}}}", keys.join(","));
+        assert!(text.len() < MAX_INPUT_BYTES, "the fixture must fit the byte cap");
+        let err = parse(&text).expect_err("too many keys");
+        assert!(err.contains("too many keys"), "{err}");
+    }
+
+    #[test]
+    fn spec_from_json_names_each_bad_field() {
+        let base = r#""model_dir":"/m","scratch_dir":"/s","entry":["/bin/true"]"#;
+        let cases: Vec<(String, &str)> = vec![
+            ("[]".into(), "must be a JSON object"),
+            (
+                r#"{"scratch_dir":"/s","entry":["/bin/true"]}"#.into(),
+                "the spec has no model_dir",
+            ),
+            (
+                r#"{"model_dir":1,"scratch_dir":"/s","entry":["/bin/true"]}"#.into(),
+                "model_dir must be a string",
+            ),
+            (
+                r#"{"model_dir":"/m","entry":["/bin/true"]}"#.into(),
+                "the spec has no scratch_dir",
+            ),
+            (
+                r#"{"model_dir":"/m","scratch_dir":"/s"}"#.into(),
+                "the spec has no entry",
+            ),
+            (
+                r#"{"model_dir":"/m","scratch_dir":"/s","entry":"x"}"#.into(),
+                "entry must be a list of strings",
+            ),
+            (
+                r#"{"model_dir":"/m","scratch_dir":"/s","entry":[1]}"#.into(),
+                "every item of entry must be a string",
+            ),
+            (format!("{{{base},\"device\":1}}"), "the device must be"),
+            (format!("{{{base},\"mounts\":1}}"), "mounts must be a list"),
+            (format!("{{{base},\"mounts\":[1]}}"), "every mount must be an object"),
+            (
+                format!("{{{base},\"mounts\":[{{\"src\":\"a\",\"dst\":\"b\"}}]}}"),
+                "every mount needs a string kind",
+            ),
+            (
+                format!("{{{base},\"mounts\":[{{\"kind\":\"ro-bind\",\"dst\":\"b\"}}]}}"),
+                "the spec has no src",
+            ),
+            (format!("{{{base},\"pythonpath\":1}}"), "pythonpath must be a list of strings"),
+            (format!("{{{base},\"wall_seconds\":-1}}"), "wall_seconds must be a whole number"),
+            (format!("{{{base},\"memory_bytes\":\"x\"}}"), "memory_bytes must be a whole number"),
+        ];
+        for (text, reason) in &cases {
+            let Err(err) = spec_from_json(text) else {
+                panic!("{text} was accepted");
+            };
+            assert!(err.contains(reason), "{text} gave {err:?}, wanted {reason:?}");
+        }
+    }
+
+    #[test]
     fn writes_arrays_with_escapes_that_read_back() {
         let items = vec!["plain".to_string(), "quo\"te\\back\nline\u{1}".to_string()];
         let text = string_array(&items);
