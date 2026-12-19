@@ -13,8 +13,10 @@ use super::ipc::decode_frame;
 
 const GOLDENS: &str = include_str!("testdata/wire_goldens.tsv");
 
-/// Rows where Python accepts and Rust refuses. A Python string can hold a lone surrogate, a Rust string cannot,
-/// so the Rust reader refuses the escape rather than losing it. Any new divergence needs a row here and a reason.
+/// Intended divergences: rows where Python accepts a body and the Rust wall refuses it. This is the stricter
+/// behaviour a wall should have. A Python string can hold a lone surrogate escape, a Rust string cannot, so the
+/// Rust reader refuses the escape rather than losing it. The seam parity test must treat these names as expected
+/// differences, not failures. Any new divergence needs a row here and a reason.
 const DIVERGENCES: [&str; 2] = [
     "divergence-lone-high-surrogate-escape",
     "divergence-lone-low-surrogate-escape",
