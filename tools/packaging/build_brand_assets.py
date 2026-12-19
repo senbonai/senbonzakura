@@ -90,6 +90,9 @@ TAGLINE = "The world's top open-weight AI model workshop."
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MARK = ROOT / "assets" / "brand" / "mark.svg"
+#: The kit's outlined name for light grounds, Outfit Medium tracked 0.24em, copied from the closed
+#: repository's `design/brand/logos/senbonzakura-wordmark-light.svg` without change.
+WORDMARK = ROOT / "assets" / "brand" / "wordmark.svg"
 WORDMARK_SOURCE = ROOT / "docs" / "public" / "social-card.png"
 OUT_DIR = ROOT / "assets" / "brand" / "social"
 
@@ -296,6 +299,23 @@ def _draw_tracked(draw, text, font, tracking, fill, x, y):
         x += draw.textlength(c, font=font) + tracking
 
 
+def render_wordmark(width):
+    """The kit's outlined wordmark (`assets/brand/wordmark.svg`), cropped to its ink and `width` wide.
+
+    It is outlined in the kit, so it needs no font and is never retyped.
+    """
+    import io
+
+    Image = __import__("PIL.Image", fromlist=["Image"])
+    out = subprocess.run(
+        ["rsvg-convert", "-w", str(width * 4), str(WORDMARK)],
+        capture_output=True, check=True, timeout=120).stdout
+    full = Image.open(io.BytesIO(out)).convert("RGBA")
+    ink = full.crop(full.getchannel("A").getbbox())
+    height = max(1, round(ink.height * width / ink.width))
+    return ink.resize((width, height), Image.LANCZOS)
+
+
 def compose(width, height):
     """One card. Every proportion is stated against the canvas so each size composes the same.
 
@@ -338,15 +358,10 @@ def _compose_wide(card, draw, width, height):
     col_x = pad + blob + round(width * 0.045)
     avail = width - col_x - pad
 
-    # The name fills the column on ONE line. Tracked, because the wordmark it replaces was.
-    t_px = round(height * 0.115)
-    track = round(t_px * 0.14)
-    f_title = brand_face(700, t_px)
-    while _tracked(draw, "SENBONZAKURA", f_title, track) > avail and t_px > 20:
-        t_px -= 1
-        track = round(t_px * 0.14)
-        f_title = brand_face(700, t_px)
-    t_w = _tracked(draw, "SENBONZAKURA", f_title, track)
+    # The name fills the column on ONE line, as the kit's outlined wordmark.
+    word = render_wordmark(avail)
+    t_px = word.height
+    t_w = word.width
 
     s_px = round(height * 0.055)
     f_sub = brand_face(500, s_px)
@@ -359,7 +374,7 @@ def _compose_wide(card, draw, width, height):
     block = t_px + gap + leading * len(TAGLINE_LINES)
     top = (height - block) // 2
 
-    _draw_tracked(draw, "SENBONZAKURA", f_title, track, INK, col_x, top)
+    card.paste(word, (col_x, top), word)
     # The tagline is centred on the NAME rather than ranged left with it: two short lines hanging
     # off a long tracked word read as an afterthought, centred they read as a unit.
     centre = col_x + t_w / 2
@@ -385,14 +400,9 @@ def _compose_square(card, draw, width, height):
     card.paste(mark, (cx - mark.width // 2, cy - mark.height // 2), mark)
 
     avail = width - pad * 2
-    t_px = round(height * 0.082)
-    track = round(t_px * 0.14)
-    f_title = brand_face(700, t_px)
-    while _tracked(draw, "SENBONZAKURA", f_title, track) > avail and t_px > 18:
-        t_px -= 1
-        track = round(t_px * 0.14)
-        f_title = brand_face(700, t_px)
-    t_w = _tracked(draw, "SENBONZAKURA", f_title, track)
+    word = render_wordmark(avail)
+    t_px = word.height
+    t_w = word.width
 
     s_px = round(height * 0.042)
     f_sub = brand_face(500, s_px)
@@ -404,7 +414,7 @@ def _compose_square(card, draw, width, height):
     gap = round(height * 0.040)
     top = cy + blob // 2 - round(height * 0.03)
 
-    _draw_tracked(draw, "SENBONZAKURA", f_title, track, INK, cx - t_w / 2, top)
+    card.paste(word, (round(cx - t_w / 2), top), word)
     y = top + t_px + gap
     for line in TAGLINE_LINES:
         w = draw.textlength(line, font=f_sub)
@@ -475,7 +485,7 @@ def main(argv=None):
         measure(a.measure)
         return 0
 
-    for path in (MARK, WORDMARK_SOURCE):
+    for path in (MARK, WORDMARK):
         if not path.is_file():
             sys.exit(f"missing kit asset: {path}")
 
