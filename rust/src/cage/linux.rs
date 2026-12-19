@@ -1277,9 +1277,29 @@ mod tests {
                 .args(["-9", &pid.to_string()])
                 .status();
         }
+        let described: Vec<String> = survivors
+            .iter()
+            .map(|pid| {
+                let status = fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+                let line = |key: &str| {
+                    status
+                        .lines()
+                        .find(|l| l.starts_with(key))
+                        .unwrap_or("?")
+                        .to_string()
+                };
+                let cmd = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                format!(
+                    "pid {pid} [{} {}] {}",
+                    line("State:"),
+                    line("PPid:"),
+                    String::from_utf8_lossy(&cmd).replace('\0', " ")
+                )
+            })
+            .collect();
         assert!(
             survivors.is_empty(),
-            "processes outlived the killed launcher, pids {survivors:?}, carrying the token {token}"
+            "processes outlived the killed launcher, carrying the token {token}: {described:?}"
         );
     }
 
@@ -1328,9 +1348,13 @@ mod tests {
             .expect("the wall starts");
         let status = wait_status(&child);
         assert_eq!(status.code(), Some(152), "the fake child really exits 152");
+        // The child exits before its scope can be measured, so a stop reason may be the unreadable one.
+        // What must never happen is a time-limit claim, because no processor time was measured.
         if let Some(cause) = child.stop_cause() {
-            panic!(
-                "a 152 exit with no processor time must not be reported as a time limit: {}",
+            assert_ne!(
+                cause.reason,
+                crate::cage::REASON_TIME_LIMIT,
+                "a 152 exit must not be reported as a time limit: {}",
                 cause.detail
             );
         }
