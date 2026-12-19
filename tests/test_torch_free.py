@@ -240,9 +240,8 @@ def test_the_checker_runs_with_no_deep_learning_stack(stripped, tmp_path):
     work, which is to say occasionally; one that installs in seconds gets run constantly, and
     "runs constantly" is the property this project most clearly fails.
 
-    This is also what makes the CI action honest before the second distribution exists
-    `pip install . --no-deps` yields a working `senbonzakura check`
-    today, and this test is the evidence for that claim rather than an assumption behind it.
+    This is also what makes it true today that `pip install . --no-deps` yields a working
+    `senbonzakura check`, and this test is the evidence for that claim rather than an assumption behind it.
     """
     artefact = tmp_path / "run.json"
     artefact.write_text(json.dumps({
