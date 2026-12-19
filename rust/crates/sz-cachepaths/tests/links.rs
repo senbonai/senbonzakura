@@ -205,6 +205,25 @@ fn a_symlink_escaping_the_cache_root_is_refused() {
 
 #[test]
 #[cfg(unix)]
+fn a_link_into_a_sibling_folder_whose_name_extends_the_model_is_refused() {
+    let scratch = Scratch::new();
+    let (hub, snapshot) = hf_layout(scratch.path(), false, true);
+    let sibling = hub.join("models--org--name-extra").join("blobs");
+    fs::create_dir_all(&sibling).expect("sibling");
+    fs::write(sibling.join("wtsha"), SENTINEL).expect("sibling blob");
+    let link = snapshot.join("model.safetensors");
+    let root = model_folder(&s(&snapshot));
+    fs::remove_file(&link).expect("remove");
+    link_file(
+        Path::new("../../../models--org--name-extra/blobs/wtsha"),
+        &link,
+    );
+    let text = refusal_text(resolve_within(&s(&link), &root));
+    assert!(text.contains("outside the model's folder"), "{text}");
+}
+
+#[test]
+#[cfg(unix)]
 fn a_link_to_another_models_blob_is_refused() {
     let scratch = Scratch::new();
     let cache = scratch.path().join("hub");
