@@ -86,10 +86,17 @@ jobs:
           cargo --version
           rustc --version
 
-      # The repository has no uv.lock, so uv sync would resolve dependencies afresh on every run.
-      # Installing the source tree as a plain package resolves them the way a user's install does.
+      # A plain install of this tree would resolve senbonzakura-check from PyPI. Installing the checker
+      # from this tree first means the requirement is already met by the local copy.
+      - name: Install the checker from source
+        run: uv pip install ./checker
       - name: Install the package from source
         run: uv pip install .
+      # pip and uv record where each package came from. A PyPI copy of the checker fails this step,
+      # so the install cannot pass by quietly taking the published checker instead of this one.
+      - name: Confirm the checker came from this source tree
+        run: |
+          python -c "import importlib.metadata as m, json, sys; raw = m.distribution('senbonzakura-check').read_text('direct_url.json') or '{}'; url = json.loads(raw).get('url', ''); print('senbonzakura-check installed from:', url); sys.exit(0 if url.startswith('file:') else 'senbonzakura-check was not installed from the local source tree')"
 
       # The pytest addopts name --cov, so pytest will not start without pytest-cov, even though
       # the smoke test below turns coverage off. The versions match the dev extra in pyproject.toml.
