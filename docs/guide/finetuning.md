@@ -77,7 +77,7 @@ Being clear about this saves you time:
 The adapter path needs one extra package:
 
 ```sh
-pip install 'senbonzakura[finetune]'
+pip install '.[finetune]'
 ```
 
 Without it, `--method lora` stops immediately and tells you this, rather than loading the model and

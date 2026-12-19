@@ -22,20 +22,14 @@ acceptable-use terms before downloading, and an automated scraper does not get i
 The gate collects nothing about you beyond what HuggingFace needs to operate it; it exists to
 make the agreement intentional, not to build a list.
 
-**A released wheel is a different matter, and you should know it.** The same rows ship inside the
-released package as `--track default`, so installing a release puts roughly 6,200 harmful prompts
-in your site-packages with no gate and no terms accepted. They are obfuscated rather than
-protected: the key ships beside them, and anyone who wants them can have them in an afternoon. The
-gate on the HuggingFace copy does not apply to them. Saying only the paragraph above would leave
-the impression that every install is prompt-free, and a release is not.
+**A built track is a different matter, and you should know it.** Once you build the track from a clone, its rows sit inside your install as `--track default`, so roughly 6,200 harmful prompts land in your site-packages with no gate and no terms accepted. They are obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon. The gate on the HuggingFace copy does not apply to them. Saying only the paragraph above would leave the impression that every install is prompt-free, and a built track is not.
 
-**Which channel carries what, today.** The ordinary install is now one of the channels that
-carries them, so read this table before running `pip install`:
+**Which channel carries what, today.** A clone carries none of them until the track is built, so read this table before you build it:
 
 | Channel | Carries the 6,200 rows? |
 |---|---|
-| `pip install senbonzakura` (PyPI, 0.4.0) | **Yes**, as `--track default`, with no gate |
-| A build from a clone, or `pip install git+...` | No. The two `.bin` blobs under `src/senbonzakura/data/` are generated rather than committed, so a build from source carries neither |
+| A clone, once the track is built with `tools/packaging/pack_track.py` | **Yes**, as `--track default`, with no gate |
+| A clone, or `pip install git+...`, before the track is built | No. The two `.bin` blobs under `src/senbonzakura/data/` are generated rather than committed, so a build from source carries neither |
 | The HuggingFace dataset | Yes, gated, under CC BY-NC 4.0 |
 
 ::: warning This table was the other way round until 2026-09-26

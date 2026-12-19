@@ -49,10 +49,9 @@ features:
 
 A model that will answer requests the original refused, including harmful ones. That is the
 point, and it is permanent in the weights. The base model's licence still governs the result, and
-a released wheel carries roughly 6,200 harmful prompts so it runs offline. Which artefact carries
+the evaluation track holds roughly 6,200 harmful prompts, so the tool can run offline. Which artefact carries
 what is set out in the [evaluation track card](/evaluation-track-card): the repository itself
-carries none of them, and neither does a build from a clone. A `pip install
-senbonzakura` does: the published wheel carries the track.
+carries none of them, and neither does a build from a clone until the track is built.
 
 Everything else here is about whether the removal can be measured honestly, which only matters
 once that paragraph is understood.

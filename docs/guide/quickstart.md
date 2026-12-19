@@ -50,8 +50,7 @@ by this project's own code. Without it the command exits 1 and says so. Install 
 <https://cli.github.com>, run `gh auth login`, then run this again.
 :::
 
-Or bring your own; [the track page](/guide/the-track) has both routes. A released wheel carries
-all of it and none of this is needed.
+Or bring your own; [the track page](/guide/the-track) has both routes. A built track carries all of it, and none of this is needed.
 
 ```sh
 senbonzakura setup
