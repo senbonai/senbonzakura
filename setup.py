@@ -126,6 +126,31 @@ def _write_build_stamp():
 
 _write_build_stamp()
 
+#: What `cargo llvm-cov show-env` exports, and the crate list its rustc wrapper reads.
+COVERAGE_CRATES_ENV = "__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"
+#: The `rustc --crate-name` of everything `rust/Cargo.toml` builds: the library and its path crate.
+NATIVE_CRATE_NAMES = ("_native", "sz_scan", "build_script_build")
+
+
+def add_native_crates_to_coverage(environ):
+    """Let the coverage wrapper instrument `senbonzakura._native`, and do nothing outside coverage.
+
+    `show-env` never sets RUSTFLAGS. It exports the flags inside a rustc wrapper, which applies them only to crates
+    named in `COVERAGE_CRATES_ENV`, and that list holds the members of the workspace `show-env` ran in. The
+    extension is built here, from another workspace, so the wrapper passed it over and the child that loaded it
+    wrote no profile. Naming its crates in the same list is the whole fix; the flags stay show-env's own.
+
+    With the variable absent (every release build) nothing is touched.
+    """
+    current = environ.get(COVERAGE_CRATES_ENV)
+    if not current:
+        return
+    names = current.split(",")
+    environ[COVERAGE_CRATES_ENV] = ",".join(names + [n for n in NATIVE_CRATE_NAMES if n not in names])
+
+
+add_native_crates_to_coverage(os.environ)
+
 
 def vendored_platforms():
     """Platform directories that actually hold an executable, not merely exist."""

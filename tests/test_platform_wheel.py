@@ -701,3 +701,27 @@ def test_the_unpublished_flag_still_requires_the_bundled_data_of_a_published_whe
     out = capsys.readouterr().out
     assert rc != 0
     assert "default-track.bin" in out, "the bundled-data requirement is gone for published wheels too"
+
+
+# ── the coverage build reaches the compiled extension ────────────────────────────
+SHOW_ENV_CRATES = "sz_trust,sz_trust_py,_trust"
+
+
+def test_a_release_build_leaves_the_environment_alone(monkeypatch, tmp_path):
+    monkeypatch.delenv("__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES", raising=False)
+    mod = load_setup(monkeypatch, tmp_path)
+    env = {"RUSTFLAGS": "-C opt-level=3"}
+    mod.add_native_crates_to_coverage(env)
+    assert env == {"RUSTFLAGS": "-C opt-level=3"}
+    mod.add_native_crates_to_coverage({"__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES": ""})
+
+
+def test_a_coverage_build_names_the_extension_crates_beside_the_show_env_ones(monkeypatch, tmp_path):
+    monkeypatch.delenv("__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES", raising=False)
+    mod = load_setup(monkeypatch, tmp_path)
+    env = {"__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES": SHOW_ENV_CRATES + ",_native"}
+    mod.add_native_crates_to_coverage(env)
+    names = env["__CARGO_LLVM_COV_RUSTC_WRAPPER_CRATE_NAMES"].split(",")
+    assert names[:4] == ["sz_trust", "sz_trust_py", "_trust", "_native"], "show-env's own list was reordered"
+    assert sorted(names) == sorted(set(names)), "a name was listed twice"
+    assert {"_native", "sz_scan"} <= set(names)
