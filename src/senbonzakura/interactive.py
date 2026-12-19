@@ -504,7 +504,7 @@ def pick_device(ask_fn=input, log=print):
         # do nothing and was no closer to a working card.
         _say("NOTE: PyTorch is not installed here, so this cannot check what the machine has. "
              "cpu is the default for that reason alone. Choose cuda if you know there is a card. "
-             "`pip install .` brings torch, and `senbonzakura setup` fits it to this "
+             f"`pip install .` brings torch, and `{PROG} setup` fits it to this "
              "machine.",
              log=log, indent="        ")
     index = choose("Where should it run?", marked, default=first_usable,

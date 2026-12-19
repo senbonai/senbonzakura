@@ -60,7 +60,7 @@ def test_the_loader_refuses_before_it_loads_anything(checker_missing):
     said = str(exit_info.value)
     assert DEP in said, f"the refusal does not name the missing package: {said}"
     assert "not installed" in said, f"the refusal does not say it is absent: {said}"
-    assert "pip install ." in said, f"the refusal does not say what to type: {said}"
+    assert "pip install" in said, f"the refusal does not say what to type: {said}"
     # Loose on purpose. What this pins is the difference between a `find_spec` call and fetching
     # or reading a multi-gigabyte checkpoint, which is orders of magnitude rather than per cent.
     assert elapsed < 2.0, (

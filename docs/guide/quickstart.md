@@ -41,7 +41,7 @@ The setup step reads the machine and picks the build that matches it, so the car
 
 ## Edit a model
 
-Start the edit with `python -m senbonzakura --model <id>`. The model is the only thing you have to supply.
+Start the edit with `python -m senbonzakura interactive`, which asks for the model. The model is the only thing you have to supply.
 
 Then go and make a cup of tea.
 

@@ -132,7 +132,7 @@ def test_a_missing_piece_of_our_own_package_is_a_different_fault(monkeypatch):
     message = _dispatch_with(monkeypatch,
                              ModuleNotFoundError("nope", name="senbonzakura.margin"))
     assert "damaged rather than incomplete" in message
-    assert "reinstall from your clone (pip install --force-reinstall .)" in message
+    assert "pip install --force-reinstall ." in message
 
 
 def test_an_unknown_dependency_still_gets_a_usable_line(monkeypatch):

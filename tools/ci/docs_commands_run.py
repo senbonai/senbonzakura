@@ -74,6 +74,10 @@ RULES: list[tuple[str, str, str]] = [
      ("the harness installs the checkout under test itself; re-running the sync from a page "
       "would measure uv rather than this project")),
 
+    (r"^pip install (\./checker|\.)( |$)|^(python -m )?pip install --force-reinstall \.$", SKIP,
+     ("the install from a clone, which the fresh-install job runs on three platforms; the harness "
+      "installs the checkout under test itself")),
+
     # ── templates, which are not commands anybody can run literally ──────────────────
     # `--model my-abliterated-model` and `--harmful mytrack/bad_eval_ds` are placeholders standing
     # in for something the reader made earlier. Running them tests the placeholder. They are named
