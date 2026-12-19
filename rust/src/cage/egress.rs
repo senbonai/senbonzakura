@@ -168,7 +168,8 @@ mod tests {
     fn an_event_with_a_missing_or_extra_field_is_refused() {
         let missing = "{\"type\":\"egress\",\"kind\":\"lookup\",\"count\":1}";
         assert!(refusal(missing).contains("exactly its type, kind, target and count"));
-        let extra = "{\"type\":\"egress\",\"kind\":\"lookup\",\"target\":\"x\",\"count\":1,\"pid\":2}";
+        let extra =
+            "{\"type\":\"egress\",\"kind\":\"lookup\",\"target\":\"x\",\"count\":1,\"pid\":2}";
         assert!(refusal(extra).contains("exactly its type, kind, target and count"));
     }
 
@@ -197,8 +198,10 @@ mod tests {
     fn a_count_frame_is_accepted_and_carries_only_its_type_and_count() {
         assert!(validate_egress("{\"type\":\"egress_more\",\"count\":5}").is_ok());
         assert!(refusal("{\"type\":\"egress_more\",\"count\":0}").contains("whole number"));
-        assert!(refusal("{\"type\":\"egress_more\",\"count\":5,\"kind\":\"fork\"}")
-            .contains("only its type and its count"));
+        assert!(
+            refusal("{\"type\":\"egress_more\",\"count\":5,\"kind\":\"fork\"}")
+                .contains("only its type and its count")
+        );
         assert!(refusal("{\"type\":\"egress_more\"}").contains("only its type and its count"));
     }
 
