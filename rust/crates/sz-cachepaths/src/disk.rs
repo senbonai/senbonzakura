@@ -170,7 +170,10 @@ mod tests {
     #[test]
     fn a_verbatim_path_is_returned_as_given_on_the_windows_rules() {
         let verbatim = r"\\?\C:\models\missing.bin";
-        assert_eq!(real_path(&OsDisk, verbatim, true).expect("verbatim"), verbatim);
+        assert_eq!(
+            real_path(&OsDisk, verbatim, true).expect("verbatim"),
+            verbatim
+        );
     }
 
     #[test]
@@ -189,7 +192,8 @@ mod tests {
         std::os::unix::fs::symlink(base.join("gone.bin"), &link).expect("link");
         #[cfg(windows)]
         std::os::windows::fs::symlink_file(base.join("gone.bin"), &link).expect("link");
-        let resolved = real_path(&OsDisk, &link.to_string_lossy(), cfg!(windows)).expect("dangling");
+        let resolved =
+            real_path(&OsDisk, &link.to_string_lossy(), cfg!(windows)).expect("dangling");
         let _ = std::fs::remove_dir_all(&base);
         assert!(resolved.ends_with("gone.bin"), "{resolved}");
     }
