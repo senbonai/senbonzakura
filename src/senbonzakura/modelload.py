@@ -103,7 +103,7 @@ def _version(dist):
 
 
 def fix_hint():
-    return "get the app from www.senbon.dev, which includes the packages a model format needs"
+    return "install from your clone (pip install --force-reinstall .), which includes the packages a model format needs"
 
 
 def require_backend(kind):
@@ -446,7 +446,7 @@ def gguf_tokenizer_refusal(source, name, error):
     """
     return (f"{PROG}: the GGUF '{name}' carries its tokenizer inside it, and building it "
             f"failed ({type(error).__name__}).\n"
-            f"  Either get the app from www.senbon.dev, which includes the converters\n"
+            f"  Either install from your clone (pip install --force-reinstall .), which includes the converters\n"
             f"  or put the original model's tokenizer.json (or tokenizer.model) in {source} "
             f"beside the GGUF.")
 
@@ -924,7 +924,7 @@ def _refuse_without_the_checker():
         f"through it.\n"
         f"  Refusing now rather than after the model loads: on a processor that wait is minutes, "
         f"and the answer at the end of it would be this same sentence.\n"
-        f"  To fix it, get the app from www.senbon.dev.\n"
+        f"  To fix it, install from your clone (pip install --force-reinstall .).\n"
         f"  `{PROG} doctor` lists everything this install is missing in one go, and it runs "
         f"without any of it.")
 

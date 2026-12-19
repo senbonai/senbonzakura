@@ -848,7 +848,7 @@ def test_a_missing_declared_requirement_fails_rather_than_passing(monkeypatch):
     assert [c.status for c in checks] == ["fail"]
     assert checks[0].name == "requirement senbonzakura-check"
     assert checks[0].detail == "not installed"
-    assert "www.senbon.dev" in checks[0].fix
+    assert "pip install" in checks[0].fix
 
 
 def test_a_requirement_installed_at_a_version_the_install_rejects_fails(monkeypatch):

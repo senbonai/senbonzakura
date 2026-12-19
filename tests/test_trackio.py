@@ -61,8 +61,8 @@ def _need_datasets():
             raise
         pytest.skip(
             "`datasets` is not installed, so the cross-backend claim (the on-disk format did not "
-            "change) was NOT checked on this run. It comes with the app from "
-            "www.senbon.dev. The pyarrow-only tests below still ran.")
+            "change) was NOT checked on this run. It comes with `pip install .[hub]` from "
+            "the clone. The pyarrow-only tests below still ran.")
     return datasets
 
 
@@ -439,7 +439,7 @@ def test_with_neither_backend_the_writer_says_what_to_install(tmp_path, monkeypa
 
     monkeypatch.setattr(trackio, "_pyarrow", lambda: None)
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
-    with pytest.raises(trackio.TrackIOError, match=r"www\.senbon\.dev"):
+    with pytest.raises(trackio.TrackIOError, match=r"pip install"):
         trackio.write_text_column(tmp_path / "t", ROWS)
 
 
@@ -461,7 +461,7 @@ def test_with_no_datasets_an_unreadable_shape_names_the_extra(tmp_path, monkeypa
 
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
     monkeypatch.delitem(__import__("sys").modules, "datasets", raising=False)
-    with pytest.raises(trackio.TrackIOError, match=r"needs the `datasets` package"):
+    with pytest.raises(trackio.TrackIOError, match=r"\.\[hub\]"):
         trackio.read_text_column(p)
 
 

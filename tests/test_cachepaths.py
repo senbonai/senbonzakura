@@ -36,7 +36,7 @@ SENTINEL = b"OUTSIDE-SENTINEL-BYTES"
 #: pinned by test_cachepaths_parity.py), so a followed-link test does not describe that platform.
 _LINKS_FOLLOWED = pytest.mark.skipif(
     sys.platform == "win32",
-    reason="on Windows the link rule refuses every link, so this followed-link case does not apply there",
+    reason="the followed-link cases are not yet run on Windows after the link-rule fix; enable them after a Windows run passes",
 )
 MECHANISM_WORDS = (
     "sandbox",

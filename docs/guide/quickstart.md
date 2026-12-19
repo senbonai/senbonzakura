@@ -15,16 +15,16 @@ You need a GPU with 6 GB or more, and Python 3.11 or newer. No card? Jump to
 
 ## Install
 
-Get the app from [www.senbon.dev](https://www.senbon.dev). The app is the way to use Senbonzakura. The engine
-underneath it is a Python library, and you don't need to install or import it yourself to edit or measure a
-model.
+Build it from a clone of the repository. Install the checker first, because the engine depends on `senbonzakura-check` by name:
 
-**The prompts come with it.** The install carries six research corpora and the packed evaluation track, so
-the bundled track works with nothing else to fetch. That's roughly 6,200 harmful prompts on your disk.
+```sh
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura
+pip install ./checker
+pip install .
+```
 
-If you build the engine from a clone instead (see `CONTRIBUTING.md`), the track isn't in the clone. Build the
-one you want, and give the engine that track by name. [The track](/guide/the-track) says how a track is built
-and what it has to contain.
+**The prompts are not in the clone.** A source checkout carries no packed evaluation track, so `--track default` needs it built first with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts, which is worth knowing before you build it. [The track](/guide/the-track) says how a track is built and what it has to contain; you can also build your own and give the engine that track by name.
 
 The install brings torch, transformers, accelerate and optuna: 70 packages, 5.9 GB.
 
@@ -41,7 +41,7 @@ The setup step reads the machine and picks the build that matches it, so the car
 
 ## Edit a model
 
-Start the edit from the app's window. The model is the only thing you have to supply.
+Run the edit from a terminal in the clone. The model is the only thing you have to supply.
 
 Then go and make a cup of tea.
 
@@ -75,7 +75,7 @@ per prompt rows.
 ## Without a graphics card {#without-a-graphics-card}
 
 You can't edit a model on a processor in any useful time, but the instruments run. This scores a stock model on
-the track bundled in your install, and it runs from the app's window.
+the track you built, and it runs from the command line.
 
 **Measured: 3 minutes 44 seconds on sixteen cores**, with the compass at 0.9872 (95% interval 0.9722 to 0.9972)
 against a length-only ruler's 0.6853. The artefact and environment are in

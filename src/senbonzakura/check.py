@@ -5,8 +5,8 @@
 
 WHY THIS SHIM EXISTS
 
-The checker ships as its own distribution so that `pip install senbonzakura-check`
-costs seconds and pulls nothing, while `pip install senbonzakura` keeps meaning "I want to
+The checker ships as its own distribution so that `pip install ./checker`
+costs seconds and pulls nothing, while `pip install .` keeps meaning "I want to
 abliterate a model". Two distributions cannot both own files inside one import package,
 so the checker owns `senbonzakura_check` and this package depends on it.
 

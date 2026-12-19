@@ -9,9 +9,9 @@ that is not on their path. Every user-facing string builds its program name from
 literals of the open package, the checker and the companion package, and fails on any that still name the
 bare command.
 
-The install story is the app, from www.senbon.dev (D17, 2026-12-16). No user-facing string and no
-user-facing document tells anybody to run `pip install`, `pipx install` or `uv pip install`. The
-clone route lives in CONTRIBUTING.md and is the only place `uv sync` appears.
+The install story is a build from a clone (2026-12-19). No user-facing string and no
+user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or `uv pip install`;
+only the clone forms (`pip install .`, `pip install ./checker`, `pip install ".[extra]"`) are allowed.
 
 Docstrings and comments are not user-facing and are not scanned. Package names, metadata keys, the
 product name in the banner and the version line are not commands, so they do not match.
@@ -52,8 +52,14 @@ BARE_CHECKER = re.compile(r"(?<![\w./-])senbonzakura-check(?=[ \t]+(?:-|<|\[|[a-
 INSTALL_CONTEXT = re.compile(r"pip install\s+\S*$")
 DYNAMIC_NAMES = frozenset({"name", "word", "command", "cmd", "sub", "given", "RETIRED[word]"})
 
-#: Any of the three ways to tell somebody to install a Python package with pip.
-PIP_INSTALL = re.compile(r"(?<![\w-])(?:pip3?|pipx|uv\s+pip)\s+install\b")
+#: What a pip install may point at without being a package index install: this clone (`.`, with or
+#: without extras) or its checker folder, after at most `--force-reinstall` and `--no-deps`.
+CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\./checker|\.)"
+                r"(?:\[[\w,]+\])?['\"]?(?![\w/.-])")
+
+#: Any of the three ways to tell somebody to install a Python package with pip, other than from
+#: this clone.
+PIP_INSTALL = re.compile(r"(?<![\w-])(?:pip3?|pipx|uv\s+pip)\s+install\b(?!" + CLONE_TARGET + ")")
 
 #: Internal files may name pip, because a builder, a runner or a maintainer needs the exact command.
 #: Each exception says why it is internal. A user never reads these as instructions.
@@ -190,8 +196,8 @@ def test_no_user_facing_string_tells_anybody_to_run_pip():
                     continue
                 offenders.append(f"{rel}:{line}: {matched!r}")
     assert not offenders, (
-        "These messages tell the user to run pip. The install is the app, from www.senbon.dev, "
-        "so say that instead:\n  " + "\n  ".join(offenders))
+        "These messages tell the user to install from the package index. The install is a build from a clone, "
+        "so name the clone form instead (pip install .):\n  " + "\n  ".join(offenders))
 
 
 def test_no_user_facing_document_tells_anybody_to_run_pip():
@@ -205,7 +211,7 @@ def test_no_user_facing_document_tells_anybody_to_run_pip():
             for number, line in enumerate(text.splitlines(), start=1)
             for matched in _pip_violations_in(line))
     assert not offenders, (
-        "These documents tell the reader to run pip. Point them at www.senbon.dev, or at "
+        "These documents tell the reader to install from the package index. Point them at the clone install, or at "
         "CONTRIBUTING.md for a clone:\n  " + "\n  ".join(offenders))
 
 
@@ -250,7 +256,11 @@ def test_the_guard_flags_the_bare_form_and_passes_the_rest(text, flagged):
     ("pipx install senbonzakura", True),
     ("%pip install --quiet senbonzakura", True),
     ("!pip install senbonzakura", True),
-    ("get the app from www.senbon.dev", False),
+    ("pip install --force-reinstall .", False),
+    ("pip install ./checker", False),
+    ("pip install '.[hub]'", False),
+    ("pip install .", False),
+    ("pip install ..\\evil", True),
     ("uv sync --extra dev", False),
     ("pip installs happily on a Mac", False),
     ("the tip install is fine", False),
@@ -266,7 +276,8 @@ def test_the_guard_flags_every_way_of_telling_somebody_to_pip_install(text, flag
 #: so the only pip runs left are prose quotations of history, and each is listed below with its
 #: count. The guard fails on any new mention, and a count that falls must be lowered here.
 PIP_RUN = re.compile(
-    r"(?<![\w.-])(?<!uv )(?:pip3?|pipx)\s+install\b|python3?\s+-m\s+pip\s+install\b")
+    r"(?<![\w.-])(?<!uv )(?:pip3?|pipx)\s+install\b(?!" + CLONE_TARGET + r")"
+    r"|python3?\s+-m\s+pip\s+install\b(?!" + CLONE_TARGET + ")")
 #: The file kinds a tracked command can live in. Vendored code, fixtures and build output are skipped
 #: by DOC_SKIP_DIRS, the same walk the documentation guard uses.
 RUN_SUFFIXES = (".py", ".rs", ".sh", ".ps1", ".md", ".yml", ".yaml", ".toml", ".txt", ".lock",
@@ -276,6 +287,9 @@ RUN_SUFFIXES = (".py", ".rs", ".sh", ".ps1", ".md", ".yml", ".yaml", ".toml", ".
 #: runbook, a docstring or comment that explains a past defect, a test that quotes a user's command.
 #: Each count is a ceiling, and it only goes down: an entry above what the file now holds fails.
 PIP_RUN_QUOTED = {
+    # The fresh install job bootstraps uv through the Python on the runner, which is the one place a
+    # package index install is wanted: it checks that a bare machine can reach the clone install.
+    ".github/workflows/fresh-install.yml": 1,
     # One live pip run, kept on purpose. supply-chain.yml asks pip for a dry run with --no-index over the
     # downloaded wheels, as a second, independent check of the lock hashes beside uv. It installs
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
@@ -283,42 +297,44 @@ PIP_RUN_QUOTED = {
     "CHANGELOG.md": 4,
     "RELEASING.md": 6,
     "checker/pyproject.toml": 1,
-    "checker/src/senbonzakura_check/__init__.py": 1,
-    "checker/src/senbonzakura_check/gguf_read.py": 1,
-    "constraints.txt": 1,
     "constraints/README.md": 2,
     "constraints/floors.txt": 1,
     "constraints/loaders.lock": 1,
+    "constraints.txt": 1,
     "pyproject.toml": 7,
     "setup.py": 2,
-    "src/senbonzakura/check.py": 2,
     "src/senbonzakura/cli.py": 1,
     "src/senbonzakura/doctor.py": 1,
+    "src/senbonzakura/entry.py": 1,
     "src/senbonzakura/interactive.py": 2,
     "src/senbonzakura/livedisplay.py": 2,
     "src/senbonzakura/trackbuild.py": 1,
-    "tests/test_check_cli.py": 2,
+    "tests/test_a_missing_dependency_is_found_before_the_model_loads.py": 1,
     "tests/test_dataset_preflight.py": 1,
     "tests/test_declared_floors.py": 1,
-    "tests/test_docs_match_the_package.py": 13,
-    "tests/test_doctor.py": 2,
+    "tests/test_docs_match_the_package.py": 7,
+    "tests/test_doctor.py": 3,
     "tests/test_doctor_survives_a_torch_that_will_not_load.py": 1,
+    "tests/test_envsetup.py": 1,
     "tests/test_model_formats_real.py": 1,
-    "tests/test_no_bare_command_in_user_text.py": 15,
+    "tests/test_modelload.py": 6,
+    "tests/test_no_bare_command_in_user_text.py": 17,
     "tests/test_package_imports.py": 1,
     "tests/test_platform_wheel.py": 2,
     "tests/test_say_wraps_prose_and_nothing_else.py": 1,
     "tests/test_second_distribution.py": 2,
-    "tests/test_startup_cost.py": 1,
+    "tests/test_startup_cost.py": 2,
     "tests/test_the_bundled_prompt_count_is_derivable.py": 1,
     "tests/test_the_consequence_comes_before_the_instruction.py": 2,
     "tests/test_the_dashboard_says_what_it_measured.py": 4,
     "tests/test_the_gates_are_actually_wired_into_ci.py": 1,
     "tests/test_the_man_synopsis_names_real_flags.py": 1,
     "tests/test_torch_free.py": 2,
-    "tests/test_track_preflights_the_writer.py": 2,
+    "tests/test_track_preflights_the_writer.py": 3,
+    "tests/test_trackio.py": 1,
     "tools/ci/audit_env.py": 2,
     "tools/ci/check_wheel.py": 1,
+    "tools/ci/docs_commands_run.py": 2,
 }
 
 

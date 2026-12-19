@@ -25,7 +25,7 @@ one unforgivable behaviour is modifying it.
 WHERE THIS IS GOING
 
 The checker ships as a SECOND DISTRIBUTION rather than
-as an extra on this one, so that `pip install senbonzakura` keeps meaning "I want to abliterate
+as an extra on this one, so that `pip install .` keeps meaning "I want to abliterate
 a model" while the checker installs in seconds on any machine. This subpackage is laid
 out to be lifted out whole when that happens: it depends on nothing above it, and its data lives
 beside it rather than in the parent package's `data/`.

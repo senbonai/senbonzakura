@@ -19,17 +19,26 @@ Measure, uncensor and audit.
 
 </div>
 
-Senbonzakura is the open research tool behind the Senbonzakura app, which you can download from [www.senbon.dev](https://www.senbon.dev). This repository holds the open research code behind the app. It removes refusal behaviour from an open-weight language model and measures what that removal cost.
+Senbonzakura is the open research tool behind the Senbonzakura app. This repository holds the open research code, and you build it from a clone. It removes refusal behaviour from an open-weight language model and measures what that removal cost.
 
-> **What it makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. The package carries roughly 6,200 harmful prompts so it runs offline: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. The [guide](https://elementmerc.github.io/senbonzakura/guide/what-it-is) explains the rest.
+> **What it makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts so it runs offline: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. The [guide](https://elementmerc.github.io/senbonzakura/guide/what-it-is) explains the rest.
 
 ## Install
 
-Get the app from [www.senbon.dev](https://www.senbon.dev). The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details. To run the research code from a clone instead, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Build it from a clone of this repository. The checker installs first, because the tool depends on it by name:
+
+```sh
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura
+pip install ./checker
+pip install .
+```
+
+`pip install .` on its own would look for `senbonzakura-check` on the package index instead of in this clone, which is why the checker goes first. The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details, and [CONTRIBUTING.md](CONTRIBUTING.md) has the developer setup.
 
 ## Try it
 
-Senbonzakura is used from its window in the desktop app, which you can get from [www.senbon.dev](https://www.senbon.dev).
+Once it is installed, the engine runs as a Python module from the clone.
 
 On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length-only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](https://elementmerc.github.io/senbonzakura/guide/compass) explains the result.
 

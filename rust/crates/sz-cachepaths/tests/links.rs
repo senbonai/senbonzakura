@@ -552,27 +552,14 @@ fn a_deep_chain_of_dangling_folder_links_is_bounded() {
 }
 
 #[test]
-fn a_windows_shortcut_or_junction_is_refused_on_the_windows_rules() {
+fn a_symlink_is_followed_under_the_windows_shortcut_rule() {
     let scratch = Scratch::new();
     let folder = scratch.path().join("model");
     fs::create_dir_all(&folder).expect("folder");
     fs::write(folder.join("real.bin"), b"x").expect("real");
     link_file(&folder.join("real.bin"), &folder.join("link.bin"));
-    let text = refusal_text(resolve_within_on(
-        &OsDisk,
-        &s(&folder.join("link.bin")),
-        &s(&folder),
-        true,
-    ));
-    // On Windows the answer is the "outside" sentence, not the junction one: the link's target is read in
-    // verbatim form, which fails the inside check before the shortcut check is reached. The Windows golden
-    // records the same answer from the Python module, so the port keeps it.
-    let expected = if cfg!(windows) {
-        "is a link to somewhere outside the model's folder, so it wasn't read"
-    } else {
-        "is a shortcut or junction, which this doesn't follow, so it wasn't read"
-    };
-    assert!(text.contains(expected), "{text}");
+    let followed = resolve_within_on(&OsDisk, &s(&folder.join("link.bin")), &s(&folder), true);
+    assert_eq!(followed.expect("followed"), real(&folder.join("real.bin")));
     let resolved =
         resolve_within_on(&OsDisk, &s(&folder.join("real.bin")), &s(&folder), true).expect("plain");
     assert_eq!(resolved, real(&folder.join("real.bin")));
@@ -591,6 +578,9 @@ impl Disk for Failing<'_> {
     }
     fn is_dir(&self, path: &str) -> bool {
         self.inner.is_dir(path)
+    }
+    fn is_file_link(&self, path: &str) -> bool {
+        self.inner.is_file_link(path)
     }
     fn read_link(&self, path: &str) -> io::Result<String> {
         if self.fail == "read_link" && path == self.path {
@@ -721,8 +711,8 @@ fn refusal_messages_have_no_mechanism_words_or_hyphens() {
     }
 }
 
-/// On Windows the link target is read in its verbatim form, as the Python runtime reads it. An inside
-/// target then compares as outside, so the answer does not depend on where the target really is.
+/// On Windows the link target is read in its verbatim form. The walk strips that prefix before it compares
+/// the target with the model folder, so an inside target is found inside.
 #[cfg(windows)]
 #[test]
 fn on_windows_a_link_target_keeps_the_verbatim_prefix() {
@@ -746,4 +736,131 @@ fn on_windows_a_missing_file_is_refused_as_unchecked() {
     fs::create_dir_all(&folder).expect("folder");
     let text = refusal_text(resolve_within(&s(&folder.join("missing.bin")), &s(&folder)));
     assert_eq!(text, "missing.bin could not be checked, so it wasn't read.");
+}
+
+/// On Windows a symlink whose target is inside the model folder is followed to that target.
+#[cfg(windows)]
+#[test]
+fn on_windows_an_inside_link_is_followed_to_its_target() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    fs::write(folder.join("real.bin"), b"x").expect("real");
+    link_file(&folder.join("real.bin"), &folder.join("link.bin"));
+    let resolved = resolve_within(&s(&folder.join("link.bin")), &s(&folder)).expect("inside link");
+    assert_eq!(resolved, real(&folder.join("real.bin")));
+}
+
+/// On Windows a link whose target is written with forward slashes is followed, as Python writes it.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_forward_slash_link_target_is_followed() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(folder.join("sub")).expect("sub");
+    fs::write(folder.join("sub").join("real.bin"), b"x").expect("real");
+    link_file(Path::new("sub/real.bin"), &folder.join("link.bin"));
+    let resolved = resolve_within(&s(&folder.join("link.bin")), &s(&folder)).expect("inside link");
+    assert_eq!(resolved, real(&folder.join("sub").join("real.bin")));
+}
+
+/// On Windows a symlink whose target is outside the model folder is refused.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_link_outside_the_model_is_refused() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    fs::write(scratch.path().join("outside.bin"), SENTINEL).expect("outside");
+    link_file(&scratch.path().join("outside.bin"), &folder.join("link.bin"));
+    let text = refusal_text(resolve_within(&s(&folder.join("link.bin")), &s(&folder)));
+    assert!(
+        text.ends_with("is a link to somewhere outside the model's folder, so it wasn't read."),
+        "{text}"
+    );
+}
+
+/// A disk on which every path is a junction that is not a symlink, so the shortcut rule is reached on any OS.
+struct JunctionDisk;
+
+impl Disk for JunctionDisk {
+    fn is_symlink(&self, _path: &str) -> bool {
+        false
+    }
+    fn is_dir(&self, path: &str) -> bool {
+        OsDisk.is_dir(path)
+    }
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        OsDisk.read_link(path)
+    }
+    fn canonicalize(&self, path: &str) -> io::Result<String> {
+        OsDisk.canonicalize(path)
+    }
+    fn has_reparse_attribute(&self, _path: &str) -> io::Result<bool> {
+        Ok(true)
+    }
+    fn is_file_link(&self, _path: &str) -> bool {
+        false
+    }
+    fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>> {
+        OsDisk.read_capped(path, cap)
+    }
+}
+
+#[test]
+fn a_junction_is_refused_as_a_shortcut_under_the_windows_rule() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    let text = refusal_text(resolve_within_on(
+        &JunctionDisk,
+        &s(&folder.join("junction")),
+        &s(&folder),
+        true,
+    ));
+    assert!(
+        text.ends_with("is a shortcut or junction, which this doesn't follow, so it wasn't read."),
+        "{text}"
+    );
+}
+
+/// On Windows a symlink to a directory is refused as a shortcut too. The rule follows links to files only,
+/// because a directory link and a junction cannot be told apart with the standard library.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_directory_link_is_refused_as_a_shortcut() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    let target = folder.join("real_dir");
+    fs::create_dir_all(&target).expect("target");
+    link_dir(&target, &folder.join("dir_link"));
+    let text = refusal_text(resolve_within(&s(&folder.join("dir_link")), &s(&folder)));
+    assert!(
+        text.ends_with("is a shortcut or junction, which this doesn't follow, so it wasn't read."),
+        "{text}"
+    );
+}
+
+/// On Windows a junction is refused as a shortcut, even when its target is inside the model folder.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_junction_is_refused_as_a_shortcut() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    let target = folder.join("real_dir");
+    fs::create_dir_all(&target).expect("target");
+    fs::write(target.join("file.bin"), b"x").expect("file");
+    let junction = folder.join("junction");
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&junction)
+        .arg(&target)
+        .status()
+        .expect("mklink");
+    assert!(status.success(), "mklink /J failed: {status}");
+    let text = refusal_text(resolve_within(&s(&junction), &s(&folder)));
+    assert!(
+        text.ends_with("is a shortcut or junction, which this doesn't follow, so it wasn't read."),
+        "{text}"
+    );
 }

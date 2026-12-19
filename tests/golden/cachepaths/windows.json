@@ -2,23 +2,23 @@
  "chain_8": {
   "model": "<root>/chain8",
   "open": [
-   "refused",
-   "l7.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "78"
   ],
   "resolve": [
-   "refused",
-   "l7.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/chain8/end.bin"
   ]
  },
  "chain_9": {
   "model": "<root>/chain9",
   "open": [
    "refused",
-   "l8.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "l8.bin is linked through too many other files to follow, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "l8.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "l8.bin is linked through too many other files to follow, so it wasn't read."
   ]
  },
  "dangling_link": {
@@ -79,67 +79,67 @@
  "hf_crlf_other_models": {
   "model": "<root>/hf_crlf_other_models/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/hf_crlf_other_models/hub/blobs/ab/wtsha"
   ]
  },
  "hf_plain": {
   "model": "<root>/hf_plain/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/hf_plain/hub/models--org--name/blobs/wtsha"
   ]
  },
  "hf_shared": {
   "model": "<root>/hf_shared/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/hf_shared/hub/blobs/ab/wtsha"
   ]
  },
  "hf_shared_tagged": {
   "model": "<root>/hf_shared_tagged/hub/models--org--name",
   "open": [
-   "refused",
-   "config.json is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "7b7d"
   ],
   "resolve": [
-   "refused",
-   "config.json is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/hf_shared_tagged/hub/blobs/ab/cfgsha"
   ]
  },
  "hub_outside_store": {
   "model": "<root>/hub_outside_store/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ]
  },
  "loop": {
   "model": "<root>/loop",
   "open": [
    "refused",
-   "a.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "a.bin links back to itself, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "a.bin is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "a.bin links back to itself, so it wasn't read."
   ]
  },
  "other_model_blob": {
@@ -178,12 +178,12 @@
  "plain_link_in_plain_folder": {
   "model": "<root>/plain_link",
   "open": [
-   "refused",
-   "link.bin is a link to somewhere outside the model's folder, so it wasn't read."
+   "read",
+   "78"
   ],
   "resolve": [
-   "refused",
-   "link.bin is a link to somewhere outside the model's folder, so it wasn't read."
+   "resolved",
+   "<root>/plain_link/real.bin"
   ]
  },
  "plain_real_in_plain_folder": {
@@ -201,143 +201,143 @@
   "model": "<root>/record_bom/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ]
  },
  "record_directory": {
   "model": "<root>/record_directory/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ]
  },
  "record_exact_limit": {
   "model": "<root>/record_exact_limit/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/record_exact_limit/hub/blobs/ab/wtsha"
   ]
  },
  "record_not_utf8": {
   "model": "<root>/record_not_utf8/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ]
  },
  "record_other_entry": {
   "model": "<root>/record_other_entry/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ]
  },
  "record_oversized": {
   "model": "<root>/record_oversized/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ]
  },
  "record_python_breaks": {
   "model": "<root>/record_python_breaks/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/record_python_breaks/hub/blobs/ab/wtsha"
   ]
  },
  "root_is_symlink": {
   "model": "<root>/root_symlink",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ]
  },
  "root_model_folder": {
   "model": "<root>/root_model_folder/hub/models--org--name",
   "open": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "read",
+   "77656967687473"
   ],
   "resolve": [
-   "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "resolved",
+   "<root>/root_model_folder/hub/blobs/ab/wtsha"
   ]
  },
  "root_trailing_separator": {
   "model": "<root>/root_model_folder/hub/models--org--name/snapshots/rev1/",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ]
  },
  "shared_no_record": {
   "model": "<root>/shared_no_record/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file whose record could not be read, so it wasn't read."
   ]
  },
  "shared_other_owner": {
   "model": "<root>/shared_other_owner/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ]
  },
  "store_direct": {
   "model": "<root>/store_direct/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors is a shortcut or junction, which this doesn't follow, so it wasn't read."
+   "model.safetensors is a link to a shared file that this model's own record doesn't list, so it wasn't read."
   ]
  },
  "stray_not_model": {
@@ -352,4 +352,3 @@
   ]
  }
 }
-

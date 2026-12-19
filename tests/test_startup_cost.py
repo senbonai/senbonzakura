@@ -122,7 +122,7 @@ def test_a_missing_dependency_names_itself_and_what_to_type(monkeypatch):
                              ModuleNotFoundError("No module named 'torch'", name="torch"))
     assert "cannot run 'compass'" in message
     assert "torch" in message
-    assert "www.senbon.dev" in message
+    assert "pip install" in message
     assert "doctor" in message, "the one command that works without the missing piece"
     assert "Traceback" not in message
 
@@ -132,14 +132,14 @@ def test_a_missing_piece_of_our_own_package_is_a_different_fault(monkeypatch):
     message = _dispatch_with(monkeypatch,
                              ModuleNotFoundError("nope", name="senbonzakura.margin"))
     assert "damaged rather than incomplete" in message
-    assert "reinstall the app from www.senbon.dev" in message
+    assert "pip install --force-reinstall ." in message
 
 
 def test_an_unknown_dependency_still_gets_a_usable_line(monkeypatch):
     # No hint recorded for this one, so it must fall back rather than produce "None".
     message = _dispatch_with(monkeypatch, ImportError("boom", name="some_new_dep"))
     assert "some_new_dep" in message
-    assert "www.senbon.dev" in message
+    assert "pip install ." in message
     assert "None" not in message
 
 

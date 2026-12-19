@@ -161,7 +161,7 @@ class TestCompletionSaysItIsOneInstallAway:
         assert e.value.code == 2
         assert "unrecognized" not in said, (
             f"the flag still reads as nonexistent rather than uninstalled: {said}")
-        assert "www.senbon.dev" in said, "the way to get the completion is not named"
+        assert ".[completion]" in said, "the install command is not named"
 
     def test_it_is_still_offered_in_the_full_help_so_the_flag_is_discoverable(self, monkeypatch):
         """`--help-all`, not `--help`: the short help is a curated handful and always has been.
@@ -171,7 +171,7 @@ class TestCompletionSaysItIsOneInstallAway:
         """
         built = self._parser_without_shtab(monkeypatch, full=True)
         assert "--print-completion" in built.format_help()
-        assert "www.senbon.dev" in built.format_help()
+        assert ".[completion]" in built.format_help()
 
     def test_the_audit_does_not_count_it_as_a_dead_flag(self):
         """It is handled at parse time, so nothing reads the dest, which is the audit's own signal.
