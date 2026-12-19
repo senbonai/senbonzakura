@@ -9,7 +9,7 @@ refused. The goldens in `tests/golden/cachepaths/` were written by the Python mo
 on a Linux machine and `windows.json` on a Windows machine. This test compares the current answer with the
 golden for the machine it runs on, so one record checks both the Python-era rule and the Rust-era rule.
 
-A golden is never regenerated to make this test pass. If an answer changes, the change is a finding.
+A golden changes only in a commit that says why the recorded answer was wrong and why the new one is right.
 """
 
 from __future__ import annotations
@@ -246,6 +246,8 @@ def _outcome(path: str, root: str, base: Path) -> dict:
 
 def collect(base: Path) -> dict[str, dict]:
     """The answer for every case, keyed by case name. `base` must be an empty folder."""
+    if base.exists() and any(base.iterdir()):
+        raise ValueError(f"{base} is not empty, so the cases would be built over an old layout")
     return {name: _outcome(path, root, base) for name, (path, root) in sorted(_cases(base).items())}
 
 
@@ -266,3 +268,9 @@ def test_the_answer_for_each_case_matches_the_recorded_one(tmp_path, name):
 
 def test_every_recorded_case_is_built_and_no_case_is_missing(tmp_path):
     assert sorted(collect(tmp_path)) == sorted(_recorded())
+
+
+def test_collect_refuses_a_base_that_already_holds_files(tmp_path):
+    (tmp_path / "stale.txt").write_text("from an earlier run", encoding="utf-8")
+    with pytest.raises(ValueError, match="is not empty"):
+        collect(tmp_path)

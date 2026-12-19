@@ -250,7 +250,8 @@ struct Hop<'a> {
 impl Hop<'_> {
     fn check<D: Disk>(&self, disk: &D, current: &str) -> Walk<()> {
         if self.shortcuts_refused
-            && (disk.is_symlink(current) || disk.has_reparse_attribute(current)?)
+            && !disk.is_file_link(current)
+            && disk.has_reparse_attribute(current)?
         {
             return Err(refusal(self.name, JUNCTION));
         }

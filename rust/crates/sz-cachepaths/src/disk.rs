@@ -25,6 +25,9 @@ pub trait Disk {
     /// True when `path` carries the Windows reparse-point attribute (junctions and other mount points).
     /// Always false off Windows.
     fn has_reparse_attribute(&self, path: &str) -> io::Result<bool>;
+    /// True when `path` is a symbolic link to a file. On Windows a directory symlink and a junction both
+    /// answer `is_symlink`, so this is the test that tells the followed kind from the refused ones.
+    fn is_file_link(&self, path: &str) -> bool;
     /// The first `cap + 1` bytes of a file, so the caller can tell "exactly at the limit" from "over it".
     fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>>;
 }
@@ -74,6 +77,19 @@ impl Disk for OsDisk {
         Ok(false)
     }
 
+    #[cfg(windows)]
+    fn is_file_link(&self, path: &str) -> bool {
+        use std::os::windows::fs::FileTypeExt;
+        fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_symlink_file())
+            .unwrap_or(false)
+    }
+
+    #[cfg(not(windows))]
+    fn is_file_link(&self, path: &str) -> bool {
+        self.is_symlink(path)
+    }
+
     fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>> {
         let mut data = Vec::new();
         fs::File::open(path)?
@@ -101,6 +117,9 @@ fn strip_verbatim(resolved: &str) -> String {
 /// is put back for a drive target. A relative target is returned as it was written.
 #[cfg(windows)]
 fn readlink_text(target: String) -> String {
+    // A forward slash in a link target is accepted when the link is made, but canonicalizing a link
+    // that has one fails with "the filename syntax is incorrect", so the target is written with backslashes.
+    let target = target.replace('/', r"\");
     let bytes = target.as_bytes();
     let drive =
         bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
@@ -149,16 +168,30 @@ pub fn real_path<D: Disk>(disk: &D, path: &str, windows: bool) -> io::Result<Str
 
 const MAX_REAL_HOPS: usize = 40;
 
+/// A verbatim (`\\?\`) path is resolved in its plain form. Windows does not resolve `..` inside a verbatim
+/// path, so a link target joined onto one would otherwise fail to resolve.
+fn plain_form(path: &str, windows: bool) -> String {
+    if !windows {
+        return path.to_string();
+    }
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+}
+
 fn real_at<D: Disk>(disk: &D, path: &str, windows: bool, hops: usize) -> io::Result<String> {
     let path = if path.is_empty() { "." } else { path };
-    // Windows `realpath` returns a verbatim (`\\?\`) path as it was given. A link's target is read in
-    // that form, so an inside target compares as outside, which is the answer the Python rule gave.
-    if windows && path.starts_with(r"\\?\") {
-        return Ok(path.to_string());
-    }
+    let plain = plain_form(path, windows);
+    let path = plain.as_str();
     match disk.canonicalize(path) {
         Ok(resolved) => Ok(resolved),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+        // Windows cannot always resolve a symlink through the filesystem (a forward slash in its target
+        // fails), so a symlink is followed by hand, as Python's realpath does.
+        Err(err)
+            if err.kind() == io::ErrorKind::NotFound
+                || (!is_loop(&err) && disk.is_symlink(path)) =>
+        {
             if disk.is_symlink(path) {
                 if hops >= MAX_REAL_HOPS {
                     return Ok(path.to_string());
@@ -188,12 +221,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_verbatim_path_is_returned_as_given_on_the_windows_rules() {
-        let verbatim = r"\\?\C:\models\missing.bin";
+    fn a_verbatim_path_is_given_in_plain_form_on_the_windows_rules() {
+        assert_eq!(plain_form(r"\\?\C:\a\b", true), r"C:\a\b");
         assert_eq!(
-            real_path(&OsDisk, verbatim, true).expect("verbatim"),
-            verbatim
+            plain_form(r"\\?\UNC\server\share\x", true),
+            r"\\server\share\x"
         );
+        assert_eq!(plain_form(r"C:\a", true), r"C:\a");
+        assert_eq!(plain_form(r"\\?\C:\a", false), r"\\?\C:\a");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_path_is_resolved_to_its_plain_form() {
+        let resolved =
+            real_path(&OsDisk, r"\\?\C:\models\missing.bin", true).expect("verbatim");
+        assert!(!resolved.starts_with(r"\\?\"), "{resolved}");
+        assert!(resolved.ends_with(r"models\missing.bin"), "{resolved}");
     }
 
     #[test]
