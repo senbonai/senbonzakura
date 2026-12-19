@@ -1,0 +1,157 @@
+# Author:  Daniel Iwugo
+# Publish the documentation site to GitHub Pages.
+#
+# WHY THIS EXISTS, AND WHY IT DEPLOYS `main` AND NOT `dev`
+#
+# The docs were built and link-checked by CI on every push and then thrown away: the site was
+# never deployed, GitHub Pages was never enabled, and the eleven links in the README pointing at
+# https://elementmerc.github.io/senbonzakura returned 404 for the life of the project. The same
+# README is the PyPI project page, so those dead links met every stranger who found the tool.
+# `docs/.vitepress/config.mjs` said at the top that the site "deploys to GitHub Pages"; a build
+# whose output reaches no consequence is the failure shape this project keeps finding.
+#
+# Pages serves one site per repository, so `dev` and `main` cannot both own the root. This
+# publishes `main`, because the README's links are a promise made to people who install the
+# RELEASED tool from PyPI, and they should land on the documentation for the version they can
+# actually install. Publishing `dev` would put pages for unreleased work at a public URL, which
+# is what baseline section 16 exists to prevent. Documentation on `dev` is still built and
+# link-checked by the `docs` job in ci.yml on every push; it just is not published until it is
+# released.
+#
+# `workflow_dispatch` is here so a documentation correction can be published without waiting for
+# a release. It runs from the default branch only, which is a GitHub constraint on manual runs,
+# so it publishes whatever `main` holds.
+name: Documentation site
+
+on:
+  push:
+    branches: [main]
+  # A DAILY DEPLOY, because a push to `main` is not reliably a trigger.
+  #
+  # `main` moves by fast-forward from `dev`, so its tip is whatever commit `dev` ended on. The
+  # tests-badge job commits a one-line README correction marked `[skip ci]`, correctly, since the
+  # tree it describes was just tested. When a promotion lands on that commit, GitHub honours the
+  # marker for the WHOLE push and skips every workflow, this one included.
+  #
+  # Measured 2026-09-26: `main` was promoted to a badge commit and NOTHING ran. No failed job, no
+  # red tick, no notification. The site went on serving the previous release while the branch it
+  # is built from had moved, which is the worst shape of failure in this project's list: a
+  # published artefact quietly disagreeing with its source, with no signal that it does.
+  #
+  # `[skip ci]` suppresses `push`. It does not suppress `schedule`. So the site converges on its
+  # own within a day whatever happened to the trigger, and that also covers the deploy that failed
+  # for some unrelated reason and the Pages setting somebody changed. `workflow_dispatch` below is
+  # still the way to publish a correction immediately.
+  #
+  # The cost is one 40-second build a day against a repository that is pushed to most days.
+  #
+  # LOAD-BEARING: a scheduled run checks out the DEFAULT branch, which is `main` here. Were the
+  # default ever changed to `dev`, this trigger would start publishing unreleased documentation to
+  # the public URL, which is the thing baseline section 16 exists to prevent. A test pins it.
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time, and never cancel one in flight: a cancelled deploy can leave the
+# published site mid-swap, and the queued run that follows would publish the same content anyway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  action-pins:
+    name: action-pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as pinned in ci.yml
+      - name: Every action pinned by commit, every image by digest, every download checked
+        run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-action-pins
+
+  build:
+    name: Build the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # `lastUpdated` in the VitePress config reads each page's git history. A shallow clone
+          # gives every file the tip commit's date, so the whole site would claim to have been
+          # updated on the day it was built.
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0, released 2026-07-14
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - name: Install, from the lockfile only
+        working-directory: docs
+        run: npm ci
+      - name: Build, which fails on a dead link
+        # `ignoreDeadLinks` is unset in the config, so a link from one page of the site to
+        # another cannot break without failing here.
+        working-directory: docs
+        run: npm run build
+      - name: Every documentation link in the README resolves to a built page
+        # The build checks links from inside the site. This checks the ones pointing INTO it,
+        # which is the direction that was broken, and the direction a reader arrives from.
+        run: python3 tools/ci/readme_links_resolve.py docs/.vitepress/dist
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    name: Publish to Pages
+    needs: build
+    runs-on: ubuntu-latest
+    # Scoped to this job alone. `pages: write` and `id-token: write` are what the deployment
+    # needs; the build job that runs `npm ci` over the dependency tree gets neither.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+
+      # NOTHING MEASURED THE DEPLOYMENT until 2026-09-10. `tools/ci/readme_links_resolve.py` checks
+      # the README's links against `docs/.vitepress/dist` on the runner, so it stays green whether
+      # or not anything is actually served, and the eleven dead links it was written for stayed
+      # dead behind it. A build whose output reaches no consequence is this project's recurring
+      # failure shape; so is a check that cannot see the thing it is about.
+      #
+      # Fetches the URLs a reader would actually click, from the site that was just published.
+      - name: The README's own links resolve on the published site
+        run: |
+          set -uo pipefail
+          base="${{ steps.deployment.outputs.page_url }}"
+          base="${base%/}"
+          rc=0
+          for path in "" "/guide/quickstart" "/guide/install" "/guide/compass"; do
+            url="$base$path"
+            # FOLLOW REDIRECTS, and report the code the reader ends on.
+            #
+            # The line above strips the trailing slash, so the first URL in this list is the bare
+            # site root, and GitHub Pages answers that with a 301 to the canonical trailing-slash
+            # form. Without -L this check called a link dead that works perfectly in every browser,
+            # which it did on the first deployment after `main` was promoted for v0.4.0: three real
+            # pages returned 200 and the site root failed the job at 301.
+            #
+            # -L is stricter rather than looser, which is the only direction this check may move.
+            # `%{http_code}` reports the FINAL response, so a redirect that lands on a 404 still
+            # fails here; what it stops doing is failing on a redirect that lands on the page.
+            code="$(curl -sSL -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 5 "$url" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "  ok   $code  $url"
+            else
+              echo "::error::$url returned $code, so a link in the README is dead for every reader"
+              rc=1
+            fi
+          done
+          exit "$rc"

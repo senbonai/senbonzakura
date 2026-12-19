@@ -1,0 +1,42 @@
+# Allow list for `xtask check-pickle-loads`. Two sections, each opened by its header line.
+#
+# [user-supplied] lists the files on a user supplied model load path: the code a person's own model
+# folder or model id reaches in this app. One entry per line: `path | reason`. An unlisted load in one
+# of these files fails the gate. An unlisted load anywhere else is a warning.
+#
+# [entries] lists the reviewed loads. One entry per line: `path | text the flagged line must contain | reason`.
+# An entry with no reason fails the gate, and so does an entry that matches no flagged line.
+# Tokenizer and config loads read JSON files (tokenizer.json, config.json), not pickles, so nothing
+# here can run code on open. A tokenizer or config that ships pickle-only is a separate question
+# for trust_remote_code, not for weights.
+
+[user-supplied]
+# Not listed, and so only warned on: quantloss.py, bakedvector.py,
+# drift.py and learneddirection.py, and the open/tools research and dev scripts. They are research or
+# maintenance entry points rather than the open path a person's model takes, and the operator confirms
+# the line. A listed file that gains an unlisted load fails the gate at once.
+src/senbonzakura/modelload.py | the app's open path: load_model_and_tokenizer loads the model a person names, a local folder or a Hub id, through the shared safe helper
+../workbench/src/senbonzakura_workbench/engine/cli.py | the workbench's own open path for the model a person chose, with model_id from the command line or the app
+../workbench/src/senbonzakura_workbench/engine/host.py | the engine host process the app starts on a person's model directory with trust_remote_code=True, so a load here runs the model's own code
+../workbench/src/senbonzakura_workbench/engine/multimodal_loader.py | registered into modelload's open path by the engine entry point, so it receives the same person's source
+../workbench/src/senbonzakura_workbench/engine/neuronsteer.py | the steering tool's model, a folder or Hub id a person names on the command line, loaded through the shared safe helper; its tokenizer is read from JSON
+../workbench/src/senbonzakura_workbench/engine/unpack.py | unpacks the GGUF file or folder a person gives: the tokenizer comes from the GGUF's own metadata and the model is read by the GGUF reader, never unpickled
+
+[entries]
+# The helper itself. It sets use_safetensors=True in kwargs on the line above, which a text rule cannot
+# see, and it refuses any caller who tries to switch it off.
+src/senbonzakura/safeweights.py | cls.from_pretrained(path, **kwargs) | the one place weights are loaded; use_safetensors=True is set in kwargs just above
+# The tokenizer and config loads in the app and the companion package now go through the safe helpers in
+# safeweights.py, which take the class as an argument, so no line names `AutoTokenizer.from_pretrained(`
+# or `AutoConfig.from_pretrained(` any more and no entry is needed for them.
+# The converter child. It is the only process that unpickles a weights file, and it runs inside the
+# research wall, started by sandbox/quarantine.py through runpy. Nothing in the in-process engine imports
+# it; test_converter_stays_in_the_child.py holds that.
+../workbench/src/senbonzakura_workbench/engine/convert.py | torch.load(inside, map_location="cpu", weights_only=False) | the converter child reads a user's pickle only inside the research wall, never in the app process
+# The companion package's own loads are listed below.
+../workbench/src/senbonzakura_workbench/engine/host.py | AutoConfig.from_pretrained(model_dir, trust_remote_code=True) | runs only inside the research wall, where the model's own code is allowed by design; the model folder is mounted as a read only volume at a fixed path, and the weights load forces safetensors
+../workbench/src/senbonzakura_workbench/engine/host.py | AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True) | runs only inside the research wall, where the model's own code is allowed by design; the model folder is mounted as a read only volume at a fixed path, and the tokenizer is read from its JSON files
+tools/dev/inspect_model.py | AutoConfig.from_pretrained(a.model, trust_remote_code=a.trust_remote_code) | config.json is JSON, read before the weights to size the placement
+tools/research/audit_token_positions.py | AutoTokenizer.from_pretrained(args.model) | a tokenizer read from its JSON files, never a weights file
+tools/research/measure_separation.py | AutoTokenizer.from_pretrained(a.model) | a tokenizer read from its JSON files, never a weights file
+tools/research/parity_check.py | AutoTokenizer.from_pretrained("sshleifer/tiny-gpt2") | a tokenizer read from its JSON files, never a weights file

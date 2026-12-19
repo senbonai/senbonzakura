@@ -1,0 +1,34 @@
+# Exemptions for `xtask check-user-wording`.
+#
+# One entry per line: `path | text | reason`. The path is as the check names the file (for example
+# a file in the companion package). The text is matched against the trimmed
+# source line that holds the word, and it must not contain `|`. The reason says why no person can read the
+# line. An entry with no reason fails the check, and so does an entry that matches no finding (stale).
+#
+# Only a legitimately internal string belongs here: a module name, an identifier, a key the code reads
+# back, a URL. A user visible message is reworded, never exempted.
+
+# A minified third-party React DOM library. The line holds the XML namespace URI it writes into SVG attributes.
+../workbench/src/senbonzakura_workbench/core/static/workbench-ui.js | http://www.w3.org/XML/1998/namespace | the XML namespace URI the bundled React DOM library writes into SVG attributes; a URL, never shown
+
+# Program and module names the app starts or looks up. They are never printed to the person.
+../workbench/src/senbonzakura_workbench/sandbox/__init__.py | senbonzakura_workbench.sandbox.measure_host | a module path passed to the interpreter on the command line; never shown
+../workbench/src/senbonzakura_workbench/sandbox/backend.py | bwrap = "bwrap" | the program name the app runs; never shown
+# The permission file paths the app checks for and writes to its log only; the person is told the plain reason instead.
+../workbench/src/senbonzakura_workbench/sandbox/backend.py | "/etc/apparmor.d/senbonzakura-bwrap" | a file path the app checks and logs; never shown
+
+# An environment variable name the app reads. It is never printed to the person.
+../workbench/src/senbonzakura_workbench/jobs/scheduler.py | "SANDBOX_PROGRESS_TIMEOUT_S" | an environment variable name the app reads; never shown
+
+# The metadata key prefix written into a model file and read back by the marker reader. Never shown.
+../workbench/src/senbonzakura_workbench/engine/marker.py | {NAMESPACE}. | the metadata key prefix written into the model file and read back by the marker reader; never shown
+src/senbonzakura/marker.py | {NAMESPACE}. | the metadata key prefix written into the model file and read back by the marker reader; never shown
+
+# A check identifier used by the code and the rules table. It is a machine name, not copy.
+../workbench/src/senbonzakura_workbench/core/observations.py | "namespace_reuse" | the check identifier the code and the rules table use; a machine name, not copy
+
+# The research cage launcher's Python face. The launcher module exports these attribute names, and the code
+# reads them back by name; a rename would have to change the native module too. The line that carries them
+# only feeds the log, which the person never sees.
+../workbench/src/senbonzakura_workbench/sandbox/mode.py | getattr(launcher, "cage_spawn", None) | an attribute name the native launcher module exports and the code reads back; a code identifier, never shown
+../workbench/src/senbonzakura_workbench/sandbox/mode.py | ("cage_spawn", spawn) | the same attribute name, listed in a log message the person never sees; a code identifier

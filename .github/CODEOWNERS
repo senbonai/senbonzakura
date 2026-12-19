@@ -1,0 +1,3 @@
+# The private submodule pointer and its declaration change only on the operator's say so.
+/.gitmodules @elementmerc
+/proprietary @elementmerc

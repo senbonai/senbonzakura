@@ -1,0 +1,852 @@
+# Author:  Daniel Iwugo
+[build-system]
+# `setuptools-rust` rather than maturin, and the reason is `setup.py`. That file is load-bearing
+# here: it stamps `_build.py` with the commit at build time, and it holds the platform-wheel
+# machinery with its stale-build trap. maturin takes over the build and all of that would have to
+# be rebuilt inside it. setuptools-rust adds a Rust extension to the build we already have.
+#
+# Pinned exactly, per baseline section 5: a build dependency runs on every build and every CI job,
+# and a lockfile does not cover `build-system.requires`. Both this and its one dependency,
+# `semantic_version`, were checked past the 7 day cooldown before adoption (released 2026-06-27
+# and 2022-05-26). 1.14.0 (published 2026-11-30) is adopted inside the 21 day cooldown under an
+# operator waiver, recorded with its date in the install allowlist in the operator tooling.
+requires = ["setuptools>=83.0.0", "wheel", "setuptools-rust==1.14.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "senbonzakura"
+# ONE SOURCE OF TRUTH. This used to be a literal here AND a literal in
+# `src/senbonzakura/_version.py`, with nothing checking they agreed, so the wheel's metadata
+# version and the version the tool prints about itself could drift silently. The panel found the
+# tree still saying 0.3.0 across 344 commits that included withdrawn measurements and a rewritten
+# search, which made two very different trees indistinguishable in every artefact they produced.
+dynamic = ["version"]
+description = "The world's top open-weight AI model workshop. Measure, uncensor and audit: refusal removal for transformer language models, with the instruments to measure what the edit cost."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-4.0"
+# THIRD-PARTY-NOTICES.md carries the AGPL section 5(a) statement of modification: this work
+# includes code from Heretic and is not Heretic. Listing it here is what puts it INSIDE the
+# wheel. The 0.3.0 release on PyPI shipped LICENSE alone, so the statement existed in the
+# repository and was absent from the artefact anyone actually installs, which is the only place
+# section 5(a) asks for it.
+# THIRD-PARTY-CORPORA.md is here because the corpora it documents SHIP IN THE WHEEL, and
+# MIT and CC-BY both require the attribution to travel with the work. It was generated at
+# build time into the repository and left out of the artefact, so a user installing the
+# package received 520 MIT rows and 250 CC-BY rows with the attribution present nowhere
+# they could see it. `corpora.notice()` now prints it at load and points here.
+# APACHE-2.0.txt is here because Apache-2.0 section 4(a) requires the licence text itself to
+# travel with the work, and the bundled evaluation track carries an Apache-2.0 component.
+# Documenting the obligation in docs/ did not satisfy it: docs/ does not ship.
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "THIRD-PARTY-CORPORA.md",
+                 "APACHE-2.0.txt", "ACCEPTABLE-USE.md"]
+authors = [{ name = "Daniel Iwugo", email = "info@senbon.dev" }]
+keywords = ["uncensored", "uncensoring", "abliteration", "refusal-direction", "interpretability", "ai-safety", "llm"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  # ONE ROW PER VERSION CI ACTUALLY RUNS, and `tests/test_declared_python_versions.py` enforces
+  # it. 3.11 and 3.13 were claimed here until 2026-09-21 and no job has ever run either: the
+  # Linux sweep is 3.11, 3.12 and 3.14, the ends of the range plus one in the middle.
+  #
+  # `requires-python = ">=3.11"` is what pip enforces. It moved from 3.10 under Q-514, because
+  # transformers 5.26 needs 3.11 and 3.10 is past end of life. Restoring a claim means adding its
+  # matrix row, in the same commit, and the guard will say so.
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  # Declared because CI runs on all three, not because the code looks portable.
+  # Before 2026-07-30 there were no OS classifiers at all, which PyPI presents as
+  # OS-independent: a claim nothing had ever tested. macOS means arm64; the CPU
+  # index's newest x86_64 torch is 2.2.2, below this project's floor.
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS :: MacOS X",
+  "Operating System :: Microsoft :: Windows",
+]
+# ── THE PINNING POLICY, decided 2026-09-21 ──────────────────────────────────────────
+#
+# NO SPECULATIVE CEILINGS. Nothing here is capped because a future release MIGHT break
+# it. The evidence is against that reflex: when this was written the declared floor was
+# `transformers>=4.56` and CI resolved 5.14.1, `datasets` 5.0.1 and torch 2.13.0, green,
+# two major boundaries above the floor. A cap written a year ago on suspicion would have
+# blocked exactly that, and would have needed a release of its own to lift. The floor has
+# since been raised to 5.10.1 for a reason recorded below; the argument is unchanged and
+# the figures are kept as the dated evidence for it rather than updated to today's.
+#
+# AN EXCLUSION IS A MEMORY, NOT A GUESS. A `!=` goes in when a version has been MEASURED
+# broken here, and it carries the symptom in a comment beside it so the next reader can
+# tell whether it still applies. There are none today, and writing some by imitation
+# would be borrowing another project's scars without having the wounds.
+#
+# A floor is the right shape when everything below a line is bad, and one is already used
+# that way: `optuna>=4.0` exists because 3.x trips a SQLAlchemy assertion. An exclusion is
+# for an island of badness ABOVE the floor, which is the case we have not met yet.
+#
+# WHAT ACTUALLY GIVES REPRODUCIBILITY HERE is not the range, and it already exists:
+# `constraints.txt` is the environment the published numbers were measured in, ships in
+# the sdist, and is documented for readers in `docs/guide/install.md` under "If you're
+# checking our numbers rather than using the tool". `constraints/floors.txt` pins the
+# declared floor so the floors job tests the floor rather than the ceiling, and
+# `constraints/ci.txt` is the full freeze CI resolved. Three files, three questions: what
+# a number was measured with, what the declared minimum actually is, and what CI ran.
+#
+# ────────────────────────────────────────────────────────────────────────────────────
+dependencies = [
+  # A TOML PARSER ON THE DECLARED MINIMUM INTERPRETER. `tomllib` entered the standard library in
+  # 3.11 and `requires-python` says 3.10, so on 3.10 `senbonzakura/probe.py` has nothing to read a
+  # probe manifest with. `tomli` is the same parser under its pre-adoption name, pure Python, and
+  # this marker means nothing is installed on 3.11 and up, where the stdlib module is used
+  # instead. The `dev` extra declares it too, for `tests/tomlread.py`; this one is what a USER
+  # gets, and a test-only declaration did not reach them.
+  "tomli>=2.0; python_version < '3.11'",
+  # `datasets` USED TO BE HERE and is now the `hub` extra below. It is the heaviest thing in
+  # this tree, Debian does not package it in stable, testing or unstable, and it was carrying
+  # a single job: reading and writing a one-column table. `senbonzakura/trackio.py` does that
+  # job on pyarrow, which Debian does package, and the on-disk format is unchanged in both
+  # directions. Reading a Hub dataset id still needs `datasets`, and says so when asked to.
+  #
+  # 14 is the floor because it is the release that removed `pyarrow.PyExtensionType`, and
+  # every pyarrow this project has ever run against is newer. Nothing here uses an API added
+  # since 8, so the floor is about the ecosystem around it rather than about our own calls.
+  "pyarrow>=23.0.1",
+  # DECLARED DIRECTLY rather than leaned on transitively through transformers, which
+  # is where it already comes from. `preflight_snapshot_ram` reads a checkpoint's safetensors
+  # headers to size the reversible snapshot BEFORE anything is downloaded, and on rented hardware
+  # that is the difference between a free refusal and a paid one. A dependency this tree actually
+  # imports belongs in this list; relying on somebody else's dependency graph is how an import
+  # breaks when they drop it.
+  #
+  # The floor is modest on purpose. `get_local_safetensors_metadata` is newer than
+  # `get_safetensors_metadata`, and the preflight imports both in one statement and treats an
+  # ImportError as "skipped, not passed", so an older hub degrades to no preflight rather than to
+  # a crash. The floor is what has been measured, not the oldest that might work.
+  "huggingface_hub>=1.5.0",
+  # THE EDITOR, in the base install since 2026-09-10. These were the base dependencies until
+  # 2026-09-08, moved out to the `abliterate` extra so a checker could install
+  # torch-free, and moved back because the split served the wrong reader: somebody who types
+  # `pip install senbonzakura` wants to abliterate a model, and a skeleton that then asks them to
+  # work out which extra they needed is a worse first five minutes than a large download.
+  #
+  # THE TORCH-FREE CAPABILITY IS NOT WITHDRAWN, only the default. `tests/test_torch_free.py` still
+  # runs the checking commands with every one of these made unimportable, so the property
+  # actually wanted, that a Debian package or a verifier can be built with neither CUDA nor
+  # `datasets`, is still measured on every commit. What changed is what a bare `pip install`
+  # resolves to.
+  #
+  # pip CANNOT pick the right torch here: there is no environment marker for a GPU, a wheel runs no
+  # code at install time, and PyPI forbids depending on PyTorch's own index. So the default is the
+  # platform's wheel, which is CUDA on Linux and CPU-ONLY on Windows, and `senbonzakura setup`
+  # corrects it on the machine it is run on.
+  # The code refuses to start below `crashsafe.MIN_TORCH`, which is 2.7: transformers'
+  # MoE path imports torch.distributed.tensor.DTensor. Declaring 2.2 let `pip install`
+  # succeed into an environment the tool then rejects. The constant is named rather than
+  # its value restated, because the two said different things from 2026-10-07 until this
+  # was corrected on 2026-10-13: the floor moved to 2.7 and the sentence beside it went on
+  # saying 2.5, in the file whose job is declaring floors.
+  #
+  # The floors above 3.12 are wheel availability, not a code requirement: 2.5 has
+  # no cp313 wheels and the first build with cp314 is 2.9 (checked against PyPI,
+  # 2026-07-29). Declaring a floor nothing can install is the same class of
+  # mistake as declaring one the code rejects, just further from the user.
+  #
+  # RAISED FROM 2.5 AND 2.6 TO 2.7 ON 2026-10-07, AND THE REASON IS SOMEBODY ELSE'S
+  # METADATA BEING WRONG. transformers 5.x declares `torch>=2.5` and then uses
+  # `torch.float8_e8m0fnu`, which PyTorch's own 2.7.0 release notes introduce
+  # ("Add the torch.float8_e8m0fnu dtype to PyTorch (#147466)") and 2.6.0's do not
+  # mention. So the pair transformers>=5.10.1 with torch 2.5.1 was installable at the time:
+  # it satisfied both declared floors, and then died at import with AttributeError.
+  # The dependency-floor job found it the first time it ran after the transformers
+  # floor was raised, which is the entire reason that job exists: a floor nobody
+  # installs is a floor nobody has tested.
+  "torch>=2.7; python_version < '3.13'",
+  "torch>=2.7; python_version == '3.13'",
+  "torch>=2.9; python_version >= '3.14'",
+  # Admits only the approved release in transformers-approval.toml (Q-514). transformers turns its
+  # kernels on by default from 5.25, so loads opt out (see safeweights.kernel_opt_out), and the range
+  # is the second layer: an install cannot land on a release nobody has measured. Moving it is a
+  # decision and a rebaseline of every published figure, never a routine version bump.
+  "transformers>=5.26.0,<5.27",
+  # 0.32 is the first release carrying `accelerate.utils.memory.clear_device_cache`, which
+  # `peft` imports from the submodule directly. peft declares only `accelerate>=0.21`, so
+  # nothing in the metadata forces it and the floors job paired peft 0.20.0 with accelerate
+  # 0.26, where every `tamper` test died at that import. Raised here rather than in the
+  # `finetune` extra on purpose: floors.txt pins one accelerate for a job that installs
+  # `[dev]`, so a base floor of 0.26 would be a number nothing installs. Verified by running
+  # the tamper suite at 0.32.0, not by reading the changelog.
+  "accelerate>=0.32",
+  # 3.0 predates SQLAlchemy 2.0 and its RDBStorage trips an internal assertion against
+  # it ("assert version is not None"), which took out 17 tests in the floors job.
+  # 3.1 is the first release that works with SQLAlchemy 2.x, verified directly.
+  "optuna>=4.0",
+  # Needed by the vendored `convert_hf_to_gguf.py`, whose first real statement is `import gguf`.
+  # A 0.11 MB pure-Python `py3-none-any` wheel, and its four dependencies (numpy, pyyaml,
+  # requests, tqdm) all arrive anyway via torch, transformers and datasets, so this adds a tenth
+  # of a megabyte and nothing transitive.
+  #
+  # KEPT AS A FALLBACK ONLY, and the reasoning that first put it here was wrong. It said the 0.19
+  # floor pinned us to "the gguf-py that ships inside the pinned llama.cpp build", inferred from
+  # libggml's soname being 0.19.0. Measured on 2026-08-18: PyPI gguf 0.19.0 and llama.cpp b10355's
+  # own gguf-py BOTH declare 0.19.0 and are DIFFERENT CODE. The PyPI one is missing constants the
+  # pinned converter uses, so `conversion/lfm2.py` raised on import and both LFM2 targets were
+  # unconvertible while still being advertised as supported.
+  #
+  # No version constraint can express the difference, because the two share a version number. The
+  # fix is that `gguf-py/gguf/` is vendored from the same tag and the upstream entry point puts it
+  # first on the path, so the converter and its library are consistent by construction. This
+  # dependency now only matters if the vendored package is absent.
+  "gguf>=0.19",
+  # The live panel (`panel.py`), drawn beside the log on an interactive terminal only.
+  #
+  # ALREADY PRESENT WHATEVER WE DECLARE: both `transformers` and `accelerate` name it as an
+  # install-time dependency, so it is in every environment this tool can run in and adds nothing to
+  # the measured 5.9 GB. It is declared anyway because the floors job installs the declared
+  # MINIMUMS, where an older transformers may not have pulled it, and a dependency that is present
+  # by luck is not a dependency.
+  #
+  # The floor is deliberately far below what anybody has: 13.0 is from January 2023, so the 7-day
+  # cooldown is not a question. `panel.py` imports it inside functions and
+  # falls back to the plain log if the import fails, so an environment without it still works.
+  "rich>=13.0",
+  # Card temperature and power on the live dashboard, read by `livedisplay.card_telemetry`, and
+  # nothing else in the tool touches it.
+  #
+  # `nvidia-ml-py` AND NOT `pynvml`, because the distribution name is not the module name. NVIDIA
+  # publishes the bindings as `nvidia-ml-py` and installing it gives you the `pynvml` module the
+  # dashboard imports. The separate `pynvml` distribution on PyPI is a third-party wrapper which
+  # now does little but depend on this one, so naming it would add a layer nothing here calls.
+  #
+  # BASE AND NOT AN EXTRA, decided by the operator on 2026-09-28, reversing an earlier choice.
+  # The install story is `pip install senbonzakura` and then `senbonzakura setup`, and nothing
+  # else; an extra is one more thing a user has to know about and reason about before the tool
+  # works properly. This is a 0.05 MB pure-Python `py3-none-any` wheel with no dependencies of
+  # its own, against a base install already measured at about 5.9 GB. Keeping it optional saved
+  # fifty kilobytes and cost two permanently blank cells on the dashboard of a normal install.
+  #
+  # DECLARED IS NOT IMPORTABLE. It still degrades: an old driver, a machine where the wheel did
+  # not land, a stripped environment. `card_telemetry` imports it inside the call and returns a
+  # sentence naming what is missing, so the blank cells say why they are blank.
+  #
+  # The floor is from August 2023, so the 7-day cooldown is not a question,
+  # and it is far below what any recent driver ships against.
+  "nvidia-ml-py>=12.535.108",
+  # Required by the vendored converter's vocabulary path, which several architectures reach,
+  # including both of the families this tool is currently pointed at: llama.cpp's own
+  # requirements-convert_legacy_llama.txt lists it, and a conversion without it dies at
+  # `from sentencepiece import SentencePieceProcessor` after the weights have been read.
+  #
+  # The upper bound is upstream's own (`>=0.1.98,<0.3.0`). 0.2.2 was 37 days old when adopted, so
+  # it clears the 7-day cooldown comfortably (checked against PyPI upload
+  # dates rather than assumed). A 1.2 MB compiled wheel.
+  #
+  # `protobuf`, which upstream lists beside it, is deliberately NOT here: the conversion path was
+  # run end to end without it and does not need it. Upstream's constraint is also `<5.0.0` while
+  # PyPI is at 7.x, so adopting it would have meant carrying a pin nobody had shown was necessary.
+  "sentencepiece>=0.2.1,<0.3.0",
+  # THE CHECKER, AS ITS OWN DISTRIBUTION. It has no dependencies of its own, so
+  # this adds a few kilobytes and nothing transitive, and it is what makes `senbonzakura check`
+  # work from a full install as well as from `pip install senbonzakura-check`.
+  #
+  # The dependency runs big-to-small and only that way. `senbonzakura_check` may never import
+  # `senbonzakura`: an upward import would put torch back into the torch-free distribution and
+  # would only show up on somebody else's machine. `tests/test_second_distribution.py` walks the
+  # import graph on every commit.
+  #
+  # THE PRE-RELEASE HALF WAS TEMPORARY AND IT IS NOW GONE, which is the whole point of having
+  # written down that it was temporary.
+  #
+  # Bare, this line pointed at a name that 404s on PyPI, so a plain `pip install` of the wheel
+  # failed outright on any machine that did not already have both wheels side by side. That is
+  # every machine except ours, and it is how the defect survived: we only ever installed them
+  # together.
+  #
+  # From 2026-09-17 to the 0.4.0 tag it read `>=0.4.0.dev0,<0.5`, because pip excludes
+  # pre-releases unless the requirement asks for one, so a dev checker on the index would not
+  # satisfy a bare specifier and the install would keep failing for a second reason that reads
+  # exactly like the first. Admitting the pre-release is what made a dev cut installable by a
+  # stranger, and it is wrong for a release: a stable wheel whose checker specifier admits
+  # pre-releases resolves to whatever is newest for ever after, which is how a pinned-looking
+  # build changes underneath a rented card.
+  #
+  # `<0.6` because a floor alone would let a future major checker satisfy a 0.5 wheel, and the
+  # two distributions share a version line on purpose.
+  #
+  # `tools/ci/check_wheel.py` refuses a stable wheel carrying the loosened form, and it asks the
+  # wheel's own version rather than trusting anyone to remember. The floor must therefore rise
+  # with each release line; it is not a constant anyone may leave behind.
+  "senbonzakura-check>=0.5.1,<0.6",
+]
+
+[project.optional-dependencies]
+
+# THE EDITOR. Everything needed to abliterate a model, convert it and quantise it.
+#
+# These were the base dependencies until 2026-09-08. They are most of a gigabyte and they
+# expect a GPU, and the largest single thing standing between this tool and the people who
+# would use it was that a plain `pip install` bought all of it whether or not you were going
+# to edit a model. Checking somebody else's published claim needs none of it: a track, its
+# audit, its contamination report and the installation check are text files, JSON and
+# arithmetic, and `tests/test_torch_free.py` runs them with every one of these made
+# unimportable, so this is a measured boundary rather than an intended one.
+#
+# BREAKING for anyone installed from 0.3.0: `senbonzakura abliterate` now needs this extra.
+# The refusal names the exact command rather than leaving it to be worked out.
+# KEPT, AND NOW AN ALIAS. Everything it used to bring is in the base install. The name appears in
+# 0.3.x-era documentation, in this project's own error messages and in whatever people have already
+# written down, and an extra that stops existing turns all of those into "senbonzakura has no extra
+# named abliterate" for no gain. It resolves to the package itself and keeps working.
+abliterate = ["senbonzakura"]
+# 4-bit loading for the head-to-head bench and low-VRAM runs.
+quant = ["bitsandbytes>=0.43"]
+# Loading GPTQ and AWQ checkpoints through transformers' own integrations. Both need gptqmodel,
+# which is published as source only and so compiles on install; GPTQ also needs optimum. Exact
+# versions, hashes in constraints/loaders.lock.
+gptq = ["optimum==2.3.0", "gptqmodel==7.5.0"]
+awq = ["gptqmodel==7.5.0"]
+# Shell completion. Optional because cli.py degrades gracefully without it; it is
+# in `dev` as well so the developer and CI parser surface stays identical, which
+# the argument-namespace fixture depends on.
+completion = ["shtab>=1.6"]
+# Reading a dataset straight off the HuggingFace Hub by its `owner/name` id, and reading the
+# few local shapes `trackio` declines to guess at (a DatasetDict, a formatted set). Local
+# tracks, the bundled corpora and every file format the tool accepts work without it.
+#
+# 5.0.1 IS A SECURITY FLOOR, NOT A COMPATIBILITY ONE, raised from 2.15 on 2026-10-01.
+# PYSEC-2026-3716 is a path traversal in the folder-based builders, and it was checked
+# against OSV directly rather than inherited from a note that said "fixed in the next patch":
+#
+#     datasets 2.15.0  live     <- the floor this project published until today
+#     datasets 2.21.0  live
+#     datasets 3.0.0   live
+#     datasets 4.0.0   live
+#     datasets 5.0.1   clean
+#
+# So the entire declared range below 5 carried it, and this tool reads datasets somebody else
+# published. A user installing at our own published floor got the advisory, and nothing we ran
+# would have told either of us: the pre-push audit reads the pushing machine's environment,
+# where the pin is 5.0.1, and the `pinned` CI job reads the same number.
+#
+# THE COMPATIBILITY BREAK IS REAL AND IT IS STATED RATHER THAN SOFTENED. Anyone pinned below
+# datasets 5 can no longer install the `hub` extra, and 5.0.1 requires `pyarrow>=21.0.0`, which
+# is well above this project's own declared `pyarrow>=14`. The base install is untouched: a
+# reader who never asks for a Hub dataset id still needs nothing newer than pyarrow 14, which is
+# the floor that keeps `trackio` installable from a distribution package. What changed is that
+# the two floors can no longer be installed in one environment, and `constraints/floors.txt`
+# says so where the next reader meets it.
+#
+# The previous reason, kept because it is still true of the range below: 2.15 was the first
+# release that does not call `pyarrow.PyExtensionType`, which pyarrow removed in 14. The old 2.0
+# floor resolved cleanly and then died at import, which is precisely what the dependency-floor
+# CI job exists to catch, and did, on its first ever run.
+# multidict IS A SECURITY FLOOR ON A TRANSITIVE DEPENDENCY, added 2026-10-10. It arrives through
+# datasets -> aiohttp -> multidict, so nothing here named it and a free resolve picked a
+# vulnerable version. Checked against OSV directly rather than taken from the auditor's summary,
+# which is the standard the datasets floor above set:
+#
+#     GHSA-54p9-h82j-f925 / CVE-2026-104874, a reference leak in MultiDict and CIMultiDict
+#     items-view union and subtraction. Introduced 6.7.0, fixed 6.9.1, and OSV lists the
+#     affected set as exactly 6.7.0, 6.7.1, 6.8.0 and 6.9.0.
+#
+# The floor is 6.9.1 rather than a range excluding 6.7 to 6.9.0, because everything below 6.7.0
+# predates the leak and nothing current resolves there anyway. 6.9.1 was published 2026-09-21, so
+# it is well past the cooldown window section 5 asks for.
+#
+# This was invisible until 2026-10-10 for a reason worth keeping: the pre-push audit is part of
+# the invariant gate, that gate was reporting "all gates passed" while its own output said the
+# binary was missing and the leg had been skipped, and CI's audit step runs with
+# AUDIT_REQUIRED=false. Three layers and the finding reached nobody. Building the binary is what
+# surfaced it.
+hub = ["datasets>=5.0.1", "multidict>=6.9.1"]
+# The finetune arms of `senbonzakura tamper --method lora`, which trains an adapter beside the
+# frozen weights to measure whether a customer's adapter can route around an abliteration.
+#
+# UNDECLARED UNTIL 2026-10-06, and `--method lora` was advertised in `--help` the whole time, so
+# a fresh install could not run half of a shipped command's surface. Found by running it on a
+# machine that happened not to have `peft`, which is the only way it could be found: every
+# environment this project develops and tests in had it pulled in by something else.
+#
+# The floor is the lowest version actually exercised rather than the lowest that might work.
+# 0.20.0 and 0.21.2 are the two this project has run `tamper` against. `--method full` needs
+# nothing here, which is why this is an extra and not a base dependency.
+finetune = ["peft>=0.20.0"]
+# `datasets` is in `dev` because the test suite asserts BOTH backends read and write the same
+# bytes, and a suite that can only exercise the backend it happens to have installed is how a
+# fallback path rots into something nobody has ever run.
+dev = ["senbonzakura[abliterate,hub,completion,finetune]", "pytest>=9.0.3", "pytest-cov>=4",
+       # `-n 4` in CI, measured: 13:16 to 9:38 on four CPUs, with the coverage figure and the
+       # pass and skip counts identical. It is a dev dependency rather than a CI-only install so
+       # that `pytest -n 4` is available to anyone working on this locally, and so CI is not the
+       # only place the parallel path is ever exercised.
+       "pytest-xdist>=3.2",
+       "build>=1.0",
+    # The tests read setup.py, which declares the Rust extension, so this is a TEST
+    # dependency as well as a build one. It was in [build-system] requires only, which
+    # exists during a build and not in the environment the suite runs in, so every test
+    # job failed on `No module named setuptools_rust` while passing locally on a machine
+    # that had it left over from building a wheel. Pinned to the same version the build
+    # requires, because the two are reading the same code.
+    "setuptools-rust==1.14.0", "ruff==0.16.0",
+       # `tomllib` is stdlib from 3.11 and this project supports 3.10, where the suite could not
+       # be collected at all. Test-only, and only on the versions that lack it, so nothing a user
+       # installs grows because of it.
+       'tomli>=2.0; python_version < "3.11"']
+# Everything. For anyone who does not want to think about which half they need.
+all = ["senbonzakura[abliterate,hub,quant,completion,finetune]"]
+
+# The torch build, chosen per machine (Q-495). Exactly one of these is installed on any machine that
+# runs the engine on purpose: `cpu` for CI and machines without a GPU, `cuda` for the desktop and the
+# GPU machine. Both pin the same release, so the choice changes the build, never the version.
+cpu = ["torch==2.15.0"]
+cuda = ["torch==2.15.0"]
+
+[project.urls]
+Homepage = "https://github.com/elementmerc/senbonzakura"
+Repository = "https://github.com/elementmerc/senbonzakura"
+Issues = "https://github.com/elementmerc/senbonzakura/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.dynamic]
+# `_version.py` imports nothing, deliberately, so reading it costs no dependencies here and
+# `doctor` can still answer on a machine where torch is exactly what is missing.
+version = {attr = "senbonzakura._version.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# The bundled evaluation track. Without this the wheel installs the code and no corpus, and
+# `--track default` fails on an installed package while working in a source checkout, which is
+# the worst shape of bug: it only appears for users.
+[tool.setuptools.package-data]
+# `data/*.bin` is the packed evaluation track and the packed corpora. `vendor/*.json` is the pin
+# manifests, and they are READ AT RUNTIME: `vendoring.load_manifest()` opens
+# `vendor/pins.json` to answer what this install ships and how old the pins are. Without them the
+# wheel installs, imports, and raises the moment anything asks about a vendored artefact, which is
+# the worst shape of bug because it only appears for users. Caught by unzipping a built wheel
+# rather than by reasoning about the glob.
+# `vendor/bin/**` and `vendor/src/**` are here so a PLATFORM wheel can carry the llama.cpp
+# binaries and the pinned converter. They are absent from a normal checkout until
+# `tools/packaging/vendor_llama.py` runs, so a build with nothing vendored still produces a universal wheel
+# with no binaries in it; `setup.py` makes the tag follow the contents, so the two cannot
+# disagree. A `py3-none-any` wheel holding a Linux executable is the state this arrangement makes
+# impossible to build.
+# `vendor/src/**/*` swept `__pycache__` as well, so the published platform wheel carried 93
+# `.pyc` files compiled on one developer's Python 3.14: 2 MB of stale bytecode shipped to
+# strangers, and two builds of the same source were not byte-identical. Named by extension
+# instead. The vendored tree is 103 `.py` files, a LICENSE and a `py.typed`, and each of
+# those is listed rather than swept, so a new kind of file has to be added deliberately.
+# `data/*.jsonl` is the bundled capability probe. It is a separate glob from `data/*.bin` rather
+# than a widened one, because the two are there for opposite reasons: the `.bin` files are packed
+# and generated precisely because they hold harmful prompts, and this is 256 MIT-licensed
+# arithmetic questions that are committed so a clone install can still run the capability gate
+# that is now on by default. A wheel without it installs, imports, and fails on the first bake.
+senbonzakura = ["data/*.bin", "data/*.jsonl", "data/templates/*.jinja",
+                "vendor/*.json", "vendor/bin/*/*",
+                "vendor/src/**/*.py", "vendor/src/**/LICENSE", "vendor/src/**/py.typed",
+                # MIT asks for the notice in "all copies or substantial portions". The
+                # vendored SOURCE tree carried it and the 35 MB of ggml/llama.cpp object
+                # code beside it did not, which is the one omission an auditor can check
+                # in ten seconds. `vendor/bin/*/*` already sweeps this directory; it is
+                # named here so a reader can see the obligation being met on purpose.
+                "vendor/bin/*/LICENSE"]
+
+# The uv that wrote the committed uv.lock. uv refuses to lock or sync in this repository under any
+# other version, so a lock written by a newer uv cannot land by accident: its marker rewrites reach
+# unrelated packages. To move the pin, re-lock with the new version and record it here in the same commit.
+[tool.uv]
+required-version = "==0.11.28"
+# The cutoff every lock in this repository is made against. A re-lock without it resolves against
+# today's index and can move torch, the CUDA wheels and everything else in one step.
+exclude-newer = "2026-12-10T00:00:00Z"
+# The torch pin that held 2.14.1 here is gone on purpose. The operator ruled on 2026-12-17 that torch,
+# Python and transformers move to the latest release together (recorded beside Q-528), so the lock
+# takes the newest torch the indexes carry rather than a constraint.
+
+# Two torch builds, chosen per machine by extra (Q-495). `uv sync --extra cpu` is CI and any machine
+# without a GPU; `uv sync --extra cuda` is the desktop and the GPU machine. They cannot be installed together,
+# and the lock records one resolution per extra, so neither can leak into the other.
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
+
+# `explicit = true` means uv searches these indexes for torch alone, so PyPI stays the source for
+# everything else. The CUDA build is several gigabytes of nvidia-* wheels; a CI runner has neither the
+# disk nor the GPU for it, so the cpu extra is the default for CI and the cuda extra is opt-in.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+senbonzakura-check = { path = "checker", editable = true }
+# The PyTorch indexes do not carry the newer macOS arm64 wheels, so macOS takes torch from PyPI
+# through a platform marker: on that platform neither entry applies and uv falls back to PyPI. The
+# desktop ships a macOS build (desktop/tools/build_installer_manifest.py), so this is not optional.
+torch = [
+  { index = "pytorch-cpu", extra = "cpu", marker = "sys_platform != 'darwin'" },
+  { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform != 'darwin'" },
+]
+
+[tool.ruff]
+# 88 would flag 787 lines in a codebase whose median line is 56 characters and
+# whose p99 is 115: the long ones are weight-surgery expressions with a trailing
+# explanation, and breaking them reads worse. 120 keeps the rule meaningful.
+line-length = 120
+
+# THE VENDORED SOURCES ARE SOMEBODY ELSE'S CODE AND ARE NOT LINTED.
+#
+# `src/senbonzakura/vendor/src/` holds llama.cpp's conversion package and `gguf-py`, downloaded by
+# `tools/packaging/vendor_llama.py` at a pinned tag. They are gitignored, so CI never sees them and
+# `ruff check src/ tests/ tools/` passes there. A RELEASE machine has them, because the wheel ships
+# them, and the same command returns 3,017 findings that are all upstream's: 851 single-quoted
+# strings, 355 long lines, 112 missing copyright headers.
+#
+# That made the runbook's own lint step useless exactly where it matters, on the machine cutting the
+# release, and it would have gone on reading as "the release does not lint". Excluded here rather
+# than by adding a flag to the command, because the command is written down in three places and a
+# flag can be forgotten while a config cannot. Reformatting upstream's code is not an option: it
+# would have to be redone at every pin refresh and would make the vendored tree undiffable against
+# the tag it claims to be.
+extend-exclude = ["src/senbonzakura/vendor/src", "proprietary"]
+
+[tool.ruff.lint]
+# Everything, then subtract with a reason. Selecting a handful of families means
+# the rules that catch real defects are the ones nobody thought to enable: the
+# leaked file handle in the crash-recovery path was found by SIM115, which is not
+# in ruff's defaults.
+select = ["ALL"]
+ignore = [
+  # Deliberate, permanent.
+  "N806", "N803",  # non-lowercase names: W, Wf, Wn, Xc, Vh, H, NL are the maths
+  "D1",       # missing docstrings: shape-documenting docstrings are going on the
+              # surgery functions specifically; a blanket requirement produces noise
+  "COM812",   # trailing-comma rules that fight a formatter
+  "ISC001",
+  "TD002", "TD003", "FIX002",  # TODO authorship/issue-link rules; this repo tracks
+                               # deferred work in the open-items list, not in issue numbers
+  "PLC0415", # imports inside functions are deliberate: torch and transformers cost
+             # seconds to import and the CLI must be able to print --help without them
+  "TRY003", "EM101", "EM102",  # long messages built at the raise site. Baseline §2.1
+                               # wants errors a user can act on, which is the opposite
+                               # of short exception strings and a lookup table
+  "PTH",      # os.path to pathlib is a migration with no defect behind it
+  "S603", "S607",  # subprocess calls with known-literal arguments (nvidia-smi)
+  "FURB122",  # its fix turned an explicit write loop into a 136-character
+              # f.writelines generator, breaking the line limit it was run under.
+              # The loop is clearer in a module whose job is being auditable
+  "E702",     # `basis = [gd, d0]; kept = [d0]`: paired assignments on one line are
+              # a deliberate idiom in the surgery code, used consistently
+  "T201",     # print() is how the scorers report results; they are CLI entry points
+  "BLE001", "S110",  # the broad catches left are fail-open probes: /proc/meminfo with
+             # a documented fallback, VRAM queries that return None, a warm-start
+             # enqueue that logs its own exception. A hardware probe must never take
+             # down a multi-hour run. NOTE: this does not bless the two genuinely
+             # silent degradations (the SVD non-convergence path and the fake
+             # chat-template fallback); those are wrong for the opposite reason, they
+             # continue with a weaker result rather than failing open, and they are
+             # scheduled in tranche 4
+  "PLR2004", # comparison thresholds sit at their use site with the reasoning next to
+             # them; hoisting them to named constants moves the explanation away from
+             # the decision
+  "FBT001", "FBT002", "FBT003",  # boolean flags in signatures mirror the CLI flags
+                                 # one-for-one; renaming them would decouple the two
+  "D205", "D401", "D213",  # docstring formatting: these are prose paragraphs, not
+                           # one-line summaries with a body
+  "D203",     # mutually exclusive with D211, which ALL also selects, so leaving both
+              # on printed a config warning on every single ruff run. D211 (no blank
+              # line before a class docstring) is the style the code already uses
+  "PLW0108",  # explicit lambdas that name their argument read better than operator
+  "EXE001",   # shebangs on modules that are also importable
+  "N812",     # `import torch.nn.functional as F` is the universal torch convention
+  "C408",     # dict(...) with keyword arguments reads as a record, not a literal
+  "ARG001", "ARG005",  # Optuna callback signatures and no-op log sinks are fixed by
+                       # their caller; the unused half is not ours to rename
+  "SIM105",   # contextlib.suppress hides which line is allowed to fail
+  "D400",     # docstring first lines that end in a colon introduce a list
+  "PLR0913", "PLR0917",  # argument counts. Real, and being addressed structurally by
+                         # the run() decomposition in tranche 3, not by suppression
+  "C901", "PLR0912", "PLR0915", "PLR0911",  # cyclomatic complexity, same answer:
+                         # run() is 237 lines and the fix is decomposition
+  "SIM103",   # the multi-branch predicates carry a comment per branch; collapsing
+              # them into one boolean expression would delete the explanations
+  "RUF001", "RUF003",  # the curly apostrophe in metrics.py is DATA, not typography:
+              # it is the character the verbatim Heretic normaliser folds to an
+              # ASCII quote. "Fixing" it would silently change what the metric matches
+  # Temporary. Type annotations are being adopted in one pass alongside the run()
+  # decomposition (sprint decision D19); this comes off when that lands.
+  "ANN",
+]
+
+[tool.ruff.lint.flake8-copyright]
+# CPY001 was suppressed with a note saying the headers were "real and scheduled". They are now on
+# every file, so the note is retired and the rule is on: a header that nothing enforces is one
+# that quietly stops being applied to new files. `tools/packaging/add_license_headers.py --check` is the
+# same assertion in a form CI and a pre-commit hook can run.
+author = "Daniel Iwugo"
+notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
+
+[tool.ruff.lint.per-file-ignores]
+# `unshipped/` holds single modules kept deliberately out of the wheel, so they are deliberately
+# NOT a package: being a package under `src/` is precisely how a module gets discovered and
+# shipped, which is the thing that went wrong. INP001 asks for the `__init__.py` that would undo
+# that. See `unshipped/README.md`.
+"unshipped/*.py" = ["INP001"]
+# Only rules that are NOT in the global `ignore` above belong here. A per-file
+# entry duplicating a global one is dead config that reads as a decision, and
+# the wrong lesson gets drawn from it when the global entry is later lifted.
+# The one deliberate exception is ANN, whose global ignore is temporary: it is
+# repeated here so that lifting the global one does not silently start
+# demanding annotations on fixtures.
+"tests/*" = [
+  "S101",     # assert is what a test is made of
+  "SLF001",   # tests reach into private state deliberately
+  "INP001",   # tests/ is not a package
+  "ARG002",   # fake method signatures ignore their arguments
+  "PT018",    # composite assertions read fine in a table-driven test
+  "ANN",      # global ignore is temporary (D19); this one is not
+  "S108",     # /tmp paths in tests are fixtures for "this path does not exist"
+  "S311",     # random.Random(seed) is the scrambled-label control for the AUC statistic.
+              # A cryptographic generator would make it unseedable, which is the one
+              # property the test needs
+  "RUF059",   # unused unpacking is how a test says "I only care about this half"
+  "S105",     # "pad_token" / "eos_token" are tokeniser fields, not credentials
+  "E741",     # `I` is the identity matrix
+  "PT011", "PT013",  # pytest.raises breadth and import style in existing tests
+  "N818",     # _FakeOOM is a test double for torch's OOM, named after what it fakes
+]
+
+# The validation experiments deliberately reuse the extractor's own maths helpers
+# rather than reimplementing them. That is the whole point of them: a probe that
+# re-derives the geometry measures the probe, which is exactly how a broken filter
+# went unnoticed for the project's history. Scoped to the files that need it.
+# `validate` is a sibling module reaching into `cli`'s module-private helpers, which
+# is package-internal reuse rather than reaching across an API boundary.
+"src/senbonzakura/validate.py" = ["SLF001"]
+# The wavefront parks and swaps a block's tensors in place (`_parameters`, `_buffers`) and watches a tensor's
+# `_version` to see a block change its own state; torch has no public way to do either.
+"src/senbonzakura/attribution_wavefront.py" = ["SLF001"]
+"tools/research/axis_probe.py" = ["SLF001"]
+
+# The vendoring tool runs from a git checkout, where the package is not installed, so it must
+# put `src/` on the path before it can import from it. E402 is describing that accurately and
+# there is no arrangement of the file that both imports the package and satisfies it.
+# S310 is the URL-scheme audit: every URL here is built from the committed pin manifest against
+# a fixed https host, so the scheme cannot be influenced by anything a caller passes.
+"tools/packaging/vendor_llama.py" = ["E402", "S310"]
+
+# Same reason as above: these run from a checkout where the package is not installed, so `src/`
+# has to reach the path before the import.
+"tools/packaging/build_corpora.py" = ["E402"]
+
+# S310 is the URL-scheme audit, and every URL this module opens is built from a literal
+# `http://127.0.0.1:` plus a port the kernel handed us, talking to a subprocess this module
+# started itself. No caller can influence the scheme or the host, so there is no `file:` to
+# audit; the rule is describing a shape this code does not have.
+"src/senbonzakura/ggufrun.py" = ["S310"]
+
+[tool.pytest.ini_options]
+# Coverage runs on a bare `pytest`, so the gate is something you meet while working
+# rather than something CI tells you about after you push.
+# -W error::ResourceWarning is the gate for a leak the suite had for months: Optuna's
+# sqlite storage kept a connection pool nobody disposed, and the 26 warnings it printed
+# were noise that any genuinely new warning would have hidden in. It is affordable
+# because, once fixed, this suite emits no warnings of any kind, so the setting costs
+# nothing today and turns the next leak into a failure instead of more noise.
+#
+# WHEN IT FIRES, THE TEST IT NAMES IS THE VICTIM AND NOT THE CAUSE. A ResourceWarning is
+# raised when the garbage collector reaches an unclosed handle, and that moment has nothing
+# to do with where the handle was opened, so the failure lands on whichever test happened to
+# be running and moves between runs. Measured 2026-09-17: one failure in six identical runs
+# of the same tree, and the run that failed named a test unrelated to the leak. Bisecting by
+# the reported name sends you somewhere there is nothing to find.
+#
+# To diagnose, stop re-running and make it an inventory instead:
+#
+#     PYTHONTRACEMALLOC=25 pytest -W always::ResourceWarning
+#
+# `always` downgrades it from an error so every leak in the run is reported rather than the
+# first one stopping the suite, and tracemalloc attaches the line that opened the handle.
+# -rs prints why every skipped test skipped. A skip is a test that did not run, and in a
+# 963-dot stream it looks exactly like a test that did. Twenty-one of these were skipping on
+# the CPU box for months because the route there strips the private tree, and the tests that guard
+# the rehearsal spec were the ones being dropped. The reason has to be on the screen.
+# `-m "not journey"` DESELECTS THE JOURNEYS from an ordinary run, and `pytest -m journey` runs
+# them. A journey starts the real program on a real terminal and answers its prompts, so each one
+# costs seconds rather than milliseconds; leaving them in the default run would put minutes on
+# every `pytest` somebody types, and a suite people avoid running is a suite that rots. They are
+# still COLLECTED by default, which is what lets the ratchet count them without a second
+# mechanism. A later -m on the command line wins over this one.
+# `--dist loadgroup` is what makes the `gpu` xdist_group in test_model_formats_real.py mean anything:
+# the default `load` mode ignores groups, and the four-worker run without it failed three real-model
+# tests on GPU memory shared between workers.
+addopts = "--cov=senbonzakura --cov-branch --cov-report=term-missing -W error::ResourceWarning -rs --strict-markers --dist loadgroup -m 'not journey and not slow'"
+# WHERE THE SUITE LOOKS, which until 2026-10-13 was "everywhere below the root". A bare `pytest`
+# collected the private tree, so a design prototype's `lightdark_test.py` matched the default
+# `*_test.py` pattern, ran its argv parsing at import time and ended four workers with
+# `IndexError` before a single test of ours had run. The errors were reported as collection
+# errors rather than failures, which is the quiet kind: the run still prints a pass count.
+#
+# The private tree is a set of research notes, design work and symlinks that is not this project's
+# source, and nothing in it is a test of this package. Naming the one directory that holds the
+# suite is both the fix and the honest description.
+testpaths = ["tests"]
+markers = [
+  "journey: a scripted session through a real terminal, run with `pytest -m journey`. See tests/journeys/harness.py.",
+  "needs_model_cache(repo_id, ...): the test reads a model or dataset from the local Hugging Face cache. A missing one fails that test unless --allow-missing-model-cache is passed, which skips it with the reason. See tests/README.md.",
+  "needs_artefact(kind): the test needs a built artefact (track, corpora, binary or converter). Absent skips it on a checkout and fails it in a release build; partial or corrupt always fails it. See tests/artefacts.py.",
+  "reads_the_real_install(*probes): this test is about what the machine actually has, so `a_machine_with_nothing_on_it` leaves the named probes real. Naming none leaves them all real.",
+  "slow: a proof that costs minutes (a real model, a seed sweep, a full end to end run). Excluded from the default run, run with `pytest -m slow` in the CI `slow` job. See CONTRIBUTING.md, running the suites fast.",
+]
+# THE REPO ROOT ON sys.path, EXPLICITLY, because the two ways of starting pytest do not agree.
+# `python -m pytest` puts the working directory on sys.path and the `pytest` console script does
+# not. Several tests share fixtures with `from tests.test_abliterator import ...`, which therefore
+# worked for anyone running the first form and failed with "No module named 'tests'" for anyone
+# running the second. CI runs the second, and had been failing on it on every platform.
+pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["senbonzakura"]              # without this, a run measures whatever happened to import
+branch = true
+relative_files = true   # shards from several boxes must combine onto one path per file
+omit = ["*/senbonzakura/__main__.py"]   # a two-line `from .cli import main; main()` shim
+
+[tool.coverage.report]
+# A ratchet, not a target. Raised at each tranche close, so uncovered code is
+# caught as it lands rather than in one reckoning at the end.
+#   84  tranche 0: the suite went green
+#   86  tranche 1: score.py's compass path and coherence.py's main()
+#   92  tranche 2: margin.py, 0% to 100%, which took the total to 93.17%
+# 92 rather than 93 leaves one point of room for the rest of tranche 2, which adds
+# code to this same module. The operator's target was above 90 and that is met; the
+# ratchet keeps going up at each tranche close, but it is never set above the
+# measured figure, because a gate that is red on a clean checkout gets commented out.
+fail_under = 95
+# PRECISION IS PART OF THE GATE, NOT A DISPLAY SETTING.
+#
+# `fail_under` is compared against the total ROUNDED to this many decimal places, and the default
+# is zero. So with no precision set, a floor of 95 passed anything at 94.5 or above, and it did it
+# while pytest-cov printed "FAIL Required test coverage of 95% not reached" in the same log.
+#
+# That is not hypothetical. Measured on 2026-09-25 across three green CI runs: the ubuntu 3.10 row
+# reported 94.58% and 94.74%, printed the FAIL line each time, and the step concluded SUCCESS,
+# because the table beside it rounded to 95. The exit status comes from this comparison and not
+# from the message, so the message had been saying one thing and the gate doing another since at
+# least 2026-09-22.
+#
+# Two decimal places makes the gate mean what it prints. It also makes the floor bite half a point
+# higher than it used to, which is why the per row floors in ci.yml were corrected to the measured
+# figures in the same change rather than left to fail.
+precision = 2
+exclude_also = [
+  # EVERY EXCLUSION CARRIES A REASON, which the v1.0 gate asks for and which these two did not
+  # have until 2026-09-22. An exclusion without one is a line nobody has to justify, and the
+  # coverage figure quietly becomes a statement about a smaller codebase than the one that ships.
+  #
+  # The dispatch line under a __main__ guard. It runs when the module is executed directly, and
+  # `tests/test_exit_status.py` drives every delegated module that way and asserts it prints and
+  # exits non-zero, so the BEHAVIOUR is covered by a subprocess the coverage plugin cannot see.
+  # Counting it as missed would push people to delete the guard, and eight modules once lacked it:
+  # `python -m senbonzakura.<module>` imported, ran nothing, printed nothing and exited 0.
+  "if __name__ == .__main__.:",
+  # The opt-out, which is only honoured where the line beside it says why. 21 sites use it today;
+  # the ones that are not a __main__ dispatch name their reason inline, for example a torch
+  # version older than the floor, a machine-dependent probe, or a generated module that is always
+  # present. `tools/ci/` holds no gate for that, so it is reviewed rather than enforced.
+  "pragma: no cover",
+]
+
+[tool.invariant]
+# WHAT THE PRE-PUSH GATE RUNS HERE, and why it is not the default for each leg.
+#
+# FORMATTING. The default is `ruff format --check .`, and this project does not use an
+# autoformatter: it hand-formats and uses ruff as a linter, which is why `COM812` and `ISC001`
+# are ignored above as "trailing-comma rules that fight a formatter". Measured 2026-09-22,
+# `ruff format` would rewrite 247 of 293 files, and much of that is collapsing alignment that is
+# deliberate: `power.py` holds a table of critical values with its per-row comments in a column,
+# and a formatter that reflows it makes a table of numbers harder to read to satisfy a rule
+# nobody here adopted.
+#
+# So this names the layout rules the project DOES enforce, rather than either reformatting the
+# tree or pointing the leg at something that cannot fail. Import order, trailing whitespace, a
+# missing final newline, whitespace on blank lines, the line limit, and tab indentation are all
+# formatting, all mechanical, and all things a patch can get wrong. It is a narrower claim than
+# a formatter makes and it is one this repository can meet on its merits.
+format_command = "ruff check --select I001,W291,W292,W293,E501,E101 ."
+
+# LINTING is the full rule set from `[tool.ruff.lint]` above: select ALL, subtract with a reason.
+lint_command = "ruff check ."
+
+# TESTS stay off here deliberately, and this is the one that would be wrong to turn on. The suite
+# is 4,784 tests behind a 95% coverage gate and takes about five minutes, and it runs on a build
+# box rather than the laptop a push is made from. A five-minute blocking pre-push is a gate that
+# gets bypassed once and then always. CI runs it on every push across five platform rows.
+test = false
+
+# THE ONE ADVISORY THIS REPOSITORY ACCEPTS, and what makes accepting it honest.
+#
+# PYSEC-2026-3804 is a path traversal in accelerate's sharded-checkpoint loading: `weight_map`
+# entries are joined to the checkpoint directory without validation, so a crafted index can name
+# a parent path or an absolute one. OSV lists every accelerate version up to and including 1.14.0 as
+# affected, and upstream fixed it in PRs #4070 and #4138. OSV places 1.15.0 outside the affected range
+# (queried 2026-12-17). The 0.32.0 floor is still inside it, so the carve-out stays for that pin.
+#
+# WHAT WE DID INSTEAD, and it is mitigation rather than silence. `senbonzakura.checkpoint`
+# refuses an index that names anything outside the checkpoint, and it runs on both paths into
+# accelerate: a local directory before `device_map` is set, and a Hub id by fetching that
+# repository's index on its own and judging it before any weights are downloaded.
+#
+# WHAT IS STILL TRUE, because an accepted risk described as a solved one is worse than no note.
+# The guard reads the index WE fetch, and transformers fetches its own copy. A repository serving
+# one answer to us and another to transformers, on an unpinned revision, is a window we do not
+# close. It is narrow and it is real.
+#
+# THIS CARVE-OUT EXPIRES BY ITSELF. `tests/test_accepted_advisories.py` fails the moment the
+# pinned accelerate version changes, so whoever bumps it has to re-read this rather than inherit
+# it. An ignore entry nobody is forced to revisit is how a known hole becomes a permanent one.
+audit_ignore = ["PYSEC-2026-3804"]
+
+[tool.senbonzakura.security]
+# The machine-readable half of the note above, so the test can hold it to what it claims.
+accepted_advisories = [
+  { id = "PYSEC-2026-3804", package = "accelerate", assessed_version = "1.15.0", reason = "CVE-2026-69112 (also GHSA-4j2p-28q2-5m79, published 2026-08-10): a path traversal and denial of service through weight_map entries in sharded checkpoint indexes, in load_checkpoint_in_model and load_checkpoint_and_dispatch. OSV lists every version up to and including 1.14.0 as affected, so 1.15.0 is outside the affected range. The pin moved from 1.14.0, which is affected, and this entry replaces the 1.14.0 entry. Upstream fix PRs are #4070 and #4138. Looked up by the coordinator session on 2026-12-17 at https://osv.dev/vulnerability/GHSA-4j2p-28q2-5m79 and https://osv.dev/list?q=accelerate&ecosystem=PyPI, which list this as the only accelerate advisory.", mitigation = "senbonzakura.checkpoint refuses an escaping index on both the local and the Hub path. It stays in force for the 0.32.0 floor, which the advisory affects", revisit = "when the accelerate pin moves, or when the OSV record for GHSA-4j2p-28q2-5m79 changes; re-run the OSV lookup first, because a new pin has its own advisories" },
+  { id = "PYSEC-2026-3804", package = "accelerate", assessed_version = "0.32.0", reason = "CVE-2026-69112 (also GHSA-4j2p-28q2-5m79), the same advisory against the declared floor in constraints/floors.txt. The advisory record on PyPI lists no fixed version for it.", mitigation = "senbonzakura.checkpoint refuses an escaping index on both the local and the Hub path", revisit = "when PyPI lists a fixed version for PYSEC-2026-3804, or when the floor in constraints/floors.txt moves off 0.32.0" },
+]
+
+# PACKAGES THE ADVISORY SERVICE CANNOT MATCH, each named with why.
+#
+# pip-audit was run with `--strict`, which turns a package it cannot look up into a hard error
+# with no JSON on stdout. Every CI job installs the CPU build of torch from
+# download.pytorch.org/whl/cpu, and a local version like `2.13.0+cpu` does not exist on PyPI, so
+# from 2026-10-02 every dependency-advisory step died on exactly that and reported DID NOT RUN.
+#
+# THE COST OF LEAVING IT WAS THE WHOLE AUDIT, NOT ONE PACKAGE. A step that cannot produce JSON
+# reports nothing about the other sixty-odd packages either, so the strictness bought no coverage
+# and lost all of it. The strictness now lives in `tools/ci/audit_env.py` instead, which reads
+# pip-audit's own `skip_reason` for every dependency and refuses unless the skip is declared here.
+# That is narrower than the flag in the direction that matters: the flag could not say WHICH
+# package it could not audit, and this names it, with a reason and a condition for revisiting.
+#
+# What is still true, because an accepted gap described as a closed one is worse than no note:
+# torch is not advisory-scanned by this gate. The pin is exact, the index is declared, and the
+# supply-chain workflow checks the channel separately, but no advisory feed is consulted for it.
+# Our own two distributions are the other entry, and the reason is not a release-window excuse.
+# Every job installs them from the checkout, so what the advisory service is asked about is a
+# version string that exists only here. Until 0.5.0 this passed, and it passed BY COINCIDENCE: the
+# working tree carried 0.4.1, a number PyPI also carried, so the lookup matched our own published
+# release and said nothing whatever about the code in front of it. Bumping to 0.5.0 removed the
+# coincidence and the step failed, which is the gate reporting the truth it had been missing.
+#
+# THE COST, stated rather than glossed: if an advisory were ever filed against either
+# distribution, this declaration would keep the gate quiet about it. That is a real gap. It is
+# accepted because an external feed cannot describe an unpublished working tree at all, so the
+# alternative is not coverage, it is a lookup of a different artefact wearing the same number.
+unauditable_packages = [
+  { package = "torch", reason = "installed from download.pytorch.org/whl/cpu, and a local version such as 2.13.0+cpu has no PyPI release for the advisory service to match", revisit = "if the CPU build is ever published to PyPI, or if the jobs stop installing from the PyTorch index" },
+  { package = "senbonzakura", reason = "installed from this checkout, so the version asked about exists only here and the advisory service has no release to match; a match before 0.5.0 was the working tree happening to share a number with a published release", revisit = "if an advisory is ever filed against this package, which has to be watched for by hand because this entry is what stops the gate saying it" },
+  { package = "senbonzakura-check", reason = "installed from ./checker in every job, for the same reason as the package above; it resolved from PyPI only while the main package's pin excluded the in-tree version, which was the defect fixed in 0.5.0", revisit = "if an advisory is ever filed against this package, or if a job stops installing it from the checkout" },
+]

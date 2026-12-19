@@ -1,0 +1,45 @@
+# What the SOURCE distribution carries, which is not the same question as what a wheel carries.
+#
+# WHY THIS FILE EXISTS
+#
+# `setup.py` exists to make one artefact unbuildable: a platform-neutral package containing a
+# Linux executable. It hooks `bdist_wheel`, so it tags a wheel that carries binaries and refuses
+# to let it claim `py3-none-any`. It does not hook `sdist`, and nothing else did either.
+#
+# The result, measured on 2026-09-10: `python -m build --sdist` produced a tarball with 33 entries
+# under `vendor/bin/linux-x86_64/`, roughly 19 MB of `.so` files and `llama-quantize`, inside a
+# distribution that has no platform tag by construction. A macOS or Windows user with no matching
+# wheel, or anyone installing with `--no-binary`, builds from that sdist and gets Linux binaries.
+# `doctor` then reports that the vendored binary "cannot start", which is the corrupt-at-first-use
+# outcome `setup.py`'s own docstring names as the thing it prevents.
+#
+# So the binaries are pruned here. The sdist keeps the vendored SOURCE (`vendor/src/`), which is
+# what a source distribution should carry, and keeps every licence notice, because the MIT
+# obligation attaches to the source as much as to the binaries.
+
+prune src/senbonzakura/vendor/bin
+recursive-include src/senbonzakura/vendor/bin LICENSE
+
+include LICENSE
+include THIRD-PARTY-NOTICES.md
+include THIRD-PARTY-CORPORA.md
+include README.md
+include CHANGELOG.md
+include constraints.txt
+recursive-include constraints *.txt
+
+# THE RUST CRATE, which the sdist could not build without and did not carry.
+#
+# `rust/` sits outside `src/`, so setuptools never picked it up, and the sdist went out without
+# the extension's source while `setup.py` declared a RustExtension pointing at it. Building a
+# wheel from that tarball failed with "can't find manifest for Rust extension
+# `senbonzakura._native` at path `rust/Cargo.toml`", which is every source install: a platform
+# with no published wheel, or anybody passing `--no-binary`. Found by CI on 2026-10-09, the first
+# time the fast-lane wheel job built from an sdist after the extension became required.
+#
+# Cargo.lock is included deliberately, not incidentally. Section 5 of the baseline commits
+# lockfiles for libraries as well as binaries, and a source build that resolves its own dependency
+# versions is a source build that does not reproduce.
+include rust/Cargo.toml
+include rust/Cargo.lock
+recursive-include rust/src *.rs

@@ -1,0 +1,4 @@
+[submodule "proprietary"]
+	path = proprietary
+	url = https://github.com/senbonai/senbonzakura-proprietary.git
+	update = none
