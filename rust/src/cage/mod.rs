@@ -1087,6 +1087,47 @@ mod tests {
     }
 
     #[test]
+    fn each_bad_limit_and_entry_is_refused_with_its_own_reason() {
+        let cases: Vec<(fn(&mut CageSpec), &str)> = vec![
+            (|s| s.entry = vec![String::new()], "invalid part"),
+            (|s| s.cpu_seconds = 0, "cpu_seconds must be at least 1"),
+            (|s| s.wall_seconds = 0, "wall_seconds must be between 1 and"),
+            (|s| s.nproc = 0, "nproc must be between 1 and"),
+            (|s| s.scratch_cap_bytes = 0, "scratch_cap_bytes must be between 1 and"),
+            (|s| s.nofile = 0, "nofile must be between 1 and"),
+            (|s| s.memory_bytes = Some(0), "memory_bytes must be at least 1"),
+            (|s| s.base_bytes = 0, "base_bytes must be at least 1"),
+            (
+                |s| {
+                    s.mounts.push(Mount {
+                        kind: MountKind::RoBind,
+                        src: "/usr".into(),
+                        dst: "/model".into(),
+                    })
+                },
+                "would replace a folder the launcher owns",
+            ),
+        ];
+        for (mutate, reason) in cases {
+            let mut s = spec();
+            mutate(&mut s);
+            let Err(err) = s.validate() else {
+                panic!("{reason} was accepted");
+            };
+            assert!(err.contains(reason), "gave {err:?}, wanted {reason:?}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_reads_as_its_reason_then_its_detail() {
+        let refusal = CageRefusal::new("the wall could not start", "bwrap is missing");
+        assert_eq!(
+            refusal.to_string(),
+            "the wall could not start (bwrap is missing)"
+        );
+    }
+
+    #[test]
     fn spec_validation_rejects_relative_and_reserved_paths() {
         let mut s = spec();
         s.model_dir = PathBuf::from("relative/model");
