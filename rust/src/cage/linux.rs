@@ -185,10 +185,12 @@ impl Backend for LinuxBubblewrap {
             dir: spec.scratch_dir.clone(),
             cap_bytes: spec.scratch_cap_bytes,
         };
+        let cpu_stat = scope_cpu_stat_path(child.id());
         let supervised = Supervised::start(
             child,
             Duration::from_secs(spec.wall_seconds),
             Duration::from_secs(spec.cpu_seconds),
+            cpu_stat,
             scratch,
         )
         .map_err(|err| {
@@ -311,6 +313,51 @@ fn find_prlimit() -> Result<PathBuf, CageRefusal> {
             "no prlimit executable was found on the PATH",
         )
     })
+}
+
+/// How long the launcher waits for the wrapper to join its scope before it gives up on measuring the
+/// child. The wrapper joins within milliseconds; the bound only keeps a stuck start from holding the
+/// launch.
+const SCOPE_FIND_WAIT: Duration = Duration::from_secs(5);
+const SCOPE_FIND_POLL: Duration = Duration::from_millis(20);
+
+/// The path of the cgroup v2 line in a `/proc/<pid>/cgroup` file, or None when there is none or the path
+/// climbs out of its folder with a `..` segment.
+pub fn cgroup_v2_path(text: &str) -> Option<String> {
+    let path = text.lines().find_map(|line| line.strip_prefix("0::"))?;
+    if path.split('/').any(|segment| segment == "..") {
+        return None;
+    }
+    Some(path.to_string())
+}
+
+/// The `cpu.stat` file of the systemd scope the wrapper joins, or None when the scope cannot be found
+/// within the bound. The scope holds only the walled tree, so its processor time is the child's. The
+/// launcher's own scope is refused, so a missed join never measures the whole user session.
+fn scope_cpu_stat_path(pid: u32) -> Option<PathBuf> {
+    let own = fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|text| cgroup_v2_path(&text));
+    let deadline = std::time::Instant::now() + SCOPE_FIND_WAIT;
+    loop {
+        let joined = fs::read_to_string(format!("/proc/{pid}/cgroup"))
+            .ok()
+            .and_then(|text| cgroup_v2_path(&text));
+        if let Some(path) = joined {
+            if path.ends_with(".scope") && own.as_deref() != Some(path.as_str()) {
+                let stat = PathBuf::from("/sys/fs/cgroup")
+                    .join(path.trim_start_matches('/'))
+                    .join("cpu.stat");
+                if stat.is_file() {
+                    return Some(stat);
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline || !Path::new(&format!("/proc/{pid}")).exists() {
+            return None;
+        }
+        std::thread::sleep(SCOPE_FIND_POLL);
+    }
 }
 
 fn find_systemd_run() -> Result<PathBuf, CageRefusal> {
@@ -1458,6 +1505,21 @@ mod tests {
             forks < limit,
             "the process cap of {limit} must stop the loop while the user is busy, but {forks} forks succeeded"
         );
+    }
+
+    #[test]
+    fn the_cgroup_v2_line_gives_the_folder_and_a_climbing_path_is_refused() {
+        assert_eq!(
+            cgroup_v2_path("12:cpu:/x\n0::/user.slice/run-r1.scope\n").as_deref(),
+            Some("/user.slice/run-r1.scope")
+        );
+        assert_eq!(cgroup_v2_path("1:cpu:/x\n"), None);
+        assert_eq!(cgroup_v2_path("0::/user.slice/../other.scope\n"), None);
+    }
+
+    #[test]
+    fn a_process_that_is_not_running_has_no_scope_to_measure() {
+        assert_eq!(scope_cpu_stat_path(u32::MAX), None);
     }
 
     #[test]

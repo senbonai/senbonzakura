@@ -168,6 +168,7 @@ pub const CPU_BACKSTOP_MARGIN_SECONDS: u64 = 60;
 /// of a process's threads, so a spinning child can use up to one core for each wall second. Scaling by
 /// the cores is what keeps a multi-threaded model that runs its full wall time from being cut off.
 pub fn cpu_backstop_for_wall(wall_seconds: u64) -> u64 {
+    // RLIMIT_CPU counts every thread, and available_parallelism honours the job's cpuset and cgroup quota.
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
     wall_seconds
         .saturating_mul(cores)
@@ -216,6 +217,8 @@ pub const REASON_SCRATCH_UNREADABLE: &str =
     "This model's working space could not be checked, so it was stopped to be safe.";
 pub const REASON_TIME_LIMIT: &str =
     "This model ran past its processor time limit, so it was stopped.";
+pub const REASON_CPU_UNREADABLE: &str =
+    "This model was stopped, and the time it used couldn't be read on this computer, so it was not counted as past its limit.";
 
 /// Which processor the model runs on. The default is the graphics card, and the card is used only
 /// when its isolation has been proven on this platform.
