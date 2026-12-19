@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sz_cachepaths::disk::{Disk, OsDisk};
-use sz_cachepaths::{is_within, model_folder, resolve_within, resolve_within_on, MAX_LINKS, MAX_RECORD_BYTES};
+use sz_cachepaths::{
+    is_within, model_folder, resolve_within, resolve_within_on, MAX_LINKS, MAX_RECORD_BYTES,
+};
 
 const SENTINEL: &[u8] = b"OUTSIDE-SENTINEL-BYTES";
 const MECHANISM_WORDS: &[&str] = &[
@@ -40,9 +42,13 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!("sz-cachepaths-{}-{n}-{nanos}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("sz-cachepaths-{}-{n}-{nanos}", std::process::id()));
         fs::create_dir_all(&path).expect("scratch folder");
         Scratch(path)
     }
@@ -77,7 +83,9 @@ fn s(path: &Path) -> String {
 }
 
 fn real(path: &Path) -> String {
-    fs::canonicalize(path).map(|p| p.to_string_lossy().into_owned()).expect("canonical")
+    fs::canonicalize(path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .expect("canonical")
 }
 
 /// A real Hugging Face cache: a snapshot whose files are links into blobs. `shared` puts the bytes in
@@ -91,13 +99,20 @@ fn hf_layout(tmp: &Path, shared: bool, record: bool) -> (PathBuf, PathBuf) {
         for (name, payload) in [("wtsha", &b"weights"[..]), ("cfgsha", &b"{}"[..])] {
             fs::write(store.join(name), payload).expect("blob");
             if record {
-                fs::write(store.join(format!("{name}.refs")), format!("models--org--name/blobs/{name}\n")).expect("refs");
+                fs::write(
+                    store.join(format!("{name}.refs")),
+                    format!("models--org--name/blobs/{name}\n"),
+                )
+                .expect("refs");
             }
         }
         let model_blobs = model.join("blobs");
         fs::create_dir_all(&model_blobs).expect("model blobs");
         for name in ["wtsha", "cfgsha"] {
-            link_file(Path::new(&format!("../../blobs/ab/{name}")), &model_blobs.join(name));
+            link_file(
+                Path::new(&format!("../../blobs/ab/{name}")),
+                &model_blobs.join(name),
+            );
         }
     } else {
         let blobs = model.join("blobs");
@@ -107,8 +122,14 @@ fn hf_layout(tmp: &Path, shared: bool, record: bool) -> (PathBuf, PathBuf) {
     }
     let snapshot = hub.join("models--org--name").join("snapshots").join("rev1");
     fs::create_dir_all(&snapshot).expect("snapshot");
-    link_file(Path::new("../../blobs/wtsha"), &snapshot.join("model.safetensors"));
-    link_file(Path::new("../../blobs/cfgsha"), &snapshot.join("config.json"));
+    link_file(
+        Path::new("../../blobs/wtsha"),
+        &snapshot.join("model.safetensors"),
+    );
+    link_file(
+        Path::new("../../blobs/cfgsha"),
+        &snapshot.join("config.json"),
+    );
     (hub, snapshot)
 }
 
@@ -126,7 +147,8 @@ fn hf_cache_symlinks_inside_root_are_accepted() {
         let (hub, snapshot) = hf_layout(&scratch.0.join(case), shared, true);
         let root = model_folder(&s(&snapshot));
         assert_eq!(root, s(&hub.join("models--org--name")));
-        let resolved = resolve_within(&s(&snapshot.join("model.safetensors")), &root).expect("inside");
+        let resolved =
+            resolve_within(&s(&snapshot.join("model.safetensors")), &root).expect("inside");
         assert!(resolved.ends_with("wtsha"), "{resolved}");
     }
 }
@@ -167,7 +189,10 @@ fn a_symlink_escaping_the_cache_root_is_refused() {
     fs::remove_file(&link).expect("remove");
     link_file(&outside, &link);
     let text = refusal_text(resolve_within(&s(&link), &root));
-    assert!(text.ends_with("is a link to somewhere outside the model's folder, so it wasn't read."), "{text}");
+    assert!(
+        text.ends_with("is a link to somewhere outside the model's folder, so it wasn't read."),
+        "{text}"
+    );
     fs::remove_file(&link).expect("remove");
     link_file(Path::new("../../../../outside.bin"), &link);
     assert!(refusal_text(resolve_within(&s(&link), &root)).contains("outside the model's folder"));
@@ -180,11 +205,17 @@ fn a_link_to_another_models_blob_is_refused() {
     let other = cache.join("models--other--model").join("blobs");
     fs::create_dir_all(&other).expect("other");
     fs::write(other.join("othersha"), SENTINEL).expect("blob");
-    let snapshot = cache.join("models--org--name").join("snapshots").join("rev1");
+    let snapshot = cache
+        .join("models--org--name")
+        .join("snapshots")
+        .join("rev1");
     fs::create_dir_all(&snapshot).expect("snapshot");
     link_file(&other.join("othersha"), &snapshot.join("model.safetensors"));
     let root = model_folder(&s(&snapshot));
-    let text = refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &root));
+    let text = refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &root,
+    ));
     assert!(text.contains("outside the model's folder"), "{text}");
 }
 
@@ -194,24 +225,46 @@ fn a_shared_blob_another_model_owns_is_refused() {
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
     let store = hub.join("blobs").join("ab");
     fs::write(store.join("othersha"), SENTINEL).expect("blob");
-    fs::write(store.join("othersha.refs"), "models--other--model/blobs/othersha\n").expect("refs");
-    link_file(Path::new("../../blobs/ab/othersha"), &hub.join("models--org--name").join("blobs").join("othersha"));
+    fs::write(
+        store.join("othersha.refs"),
+        "models--other--model/blobs/othersha\n",
+    )
+    .expect("refs");
+    link_file(
+        Path::new("../../blobs/ab/othersha"),
+        &hub.join("models--org--name").join("blobs").join("othersha"),
+    );
     fs::remove_file(snapshot.join("model.safetensors")).expect("remove");
-    link_file(Path::new("../../blobs/othersha"), &snapshot.join("model.safetensors"));
+    link_file(
+        Path::new("../../blobs/othersha"),
+        &snapshot.join("model.safetensors"),
+    );
     let root = model_folder(&s(&snapshot));
-    let text = refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &root));
-    assert!(text.contains("this model's own record doesn't list, so it wasn't read"), "{text}");
+    let text = refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &root,
+    ));
+    assert!(
+        text.contains("this model's own record doesn't list, so it wasn't read"),
+        "{text}"
+    );
 }
 
 #[test]
 fn a_record_naming_this_model_under_another_entry_name_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
-    fs::write(hub.join("blobs").join("ab").join("wtsha.refs"), "models--org--name/blobs/some-other-entry\n")
-        .expect("refs");
+    fs::write(
+        hub.join("blobs").join("ab").join("wtsha.refs"),
+        "models--org--name/blobs/some-other-entry\n",
+    )
+    .expect("refs");
     let root = model_folder(&s(&snapshot));
-    assert!(refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &root))
-        .contains("this model's own record doesn't list"));
+    assert!(refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &root
+    ))
+    .contains("this model's own record doesn't list"));
 }
 
 #[test]
@@ -219,8 +272,14 @@ fn a_shared_blob_without_a_record_is_refused_in_plain_words() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), true, false);
     let root = model_folder(&s(&snapshot));
-    let text = refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &root));
-    assert!(text.contains("whose record could not be read, so it wasn't read"), "{text}");
+    let text = refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &root,
+    ));
+    assert!(
+        text.contains("whose record could not be read, so it wasn't read"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -249,8 +308,16 @@ fn a_record_exactly_at_the_size_limit_is_read() {
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
     let line = "models--org--name/blobs/wtsha\n";
     let padding = "#".repeat(MAX_RECORD_BYTES - line.len());
-    fs::write(hub.join("blobs").join("ab").join("wtsha.refs"), format!("{line}{padding}")).expect("refs");
-    assert!(resolve_within(&s(&snapshot.join("model.safetensors")), &model_folder(&s(&snapshot))).is_ok());
+    fs::write(
+        hub.join("blobs").join("ab").join("wtsha.refs"),
+        format!("{line}{padding}"),
+    )
+    .expect("refs");
+    assert!(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &model_folder(&s(&snapshot))
+    )
+    .is_ok());
 }
 
 #[test]
@@ -258,8 +325,16 @@ fn a_record_with_python_only_line_breaks_and_separators_is_read() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
     let refs = hub.join("blobs").join("ab").join("wtsha.refs");
-    fs::write(&refs, "junk\x1cmodels--org--name/blobs/wtsha\u{2028}other\n").expect("refs");
-    assert!(resolve_within(&s(&snapshot.join("model.safetensors")), &model_folder(&s(&snapshot))).is_ok());
+    fs::write(
+        &refs,
+        "junk\x1cmodels--org--name/blobs/wtsha\u{2028}other\n",
+    )
+    .expect("refs");
+    assert!(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &model_folder(&s(&snapshot))
+    )
+    .is_ok());
 }
 
 #[test]
@@ -271,8 +346,11 @@ fn a_record_with_a_byte_order_mark_is_refused() {
         "\u{feff}models--org--name/blobs/wtsha\n",
     )
     .expect("refs");
-    assert!(refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &model_folder(&s(&snapshot))))
-        .contains("this model's own record doesn't list"));
+    assert!(refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &model_folder(&s(&snapshot))
+    ))
+    .contains("this model's own record doesn't list"));
 }
 
 #[test]
@@ -280,9 +358,15 @@ fn a_snapshot_link_straight_into_the_shared_store_is_refused() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), true, true);
     fs::remove_file(snapshot.join("model.safetensors")).expect("remove");
-    link_file(Path::new("../../../blobs/ab/wtsha"), &snapshot.join("model.safetensors"));
-    assert!(refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &model_folder(&s(&snapshot))))
-        .contains("this model's own record doesn't list"));
+    link_file(
+        Path::new("../../../blobs/ab/wtsha"),
+        &snapshot.join("model.safetensors"),
+    );
+    assert!(refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &model_folder(&s(&snapshot))
+    ))
+    .contains("this model's own record doesn't list"));
 }
 
 #[test]
@@ -295,8 +379,11 @@ fn a_link_into_the_hub_outside_its_blob_store_is_refused() {
     let model_blobs = hub.join("models--org--name").join("blobs");
     fs::remove_file(model_blobs.join("wtsha")).expect("remove");
     link_file(Path::new("../../other/x.bin"), &model_blobs.join("wtsha"));
-    assert!(refusal_text(resolve_within(&s(&snapshot.join("model.safetensors")), &model_folder(&s(&snapshot))))
-        .contains("outside the model's folder"));
+    assert!(refusal_text(resolve_within(
+        &s(&snapshot.join("model.safetensors")),
+        &model_folder(&s(&snapshot))
+    ))
+    .contains("outside the model's folder"));
 }
 
 #[test]
@@ -305,9 +392,15 @@ fn a_folder_that_is_not_a_model_gets_no_shared_store() {
     let (hub, _snapshot) = hf_layout(scratch.path(), true, true);
     let stray = hub.join("not-a-model");
     fs::create_dir_all(&stray).expect("stray");
-    link_file(Path::new("../blobs/ab/wtsha"), &stray.join("model.safetensors"));
-    assert!(refusal_text(resolve_within(&s(&stray.join("model.safetensors")), &s(&stray)))
-        .contains("outside the model's folder"));
+    link_file(
+        Path::new("../blobs/ab/wtsha"),
+        &stray.join("model.safetensors"),
+    );
+    assert!(refusal_text(resolve_within(
+        &s(&stray.join("model.safetensors")),
+        &s(&stray)
+    ))
+    .contains("outside the model's folder"));
 }
 
 #[test]
@@ -318,7 +411,10 @@ fn a_symlink_loop_and_a_long_chain_are_refused() {
     fs::write(folder.join("data.bin"), b"x").expect("data");
     link_file(&folder.join("b.bin"), &folder.join("a.bin"));
     link_file(&folder.join("a.bin"), &folder.join("b.bin"));
-    assert!(refusal_text(resolve_within(&s(&folder.join("a.bin")), &s(&folder))).contains("links back to itself"));
+    assert!(
+        refusal_text(resolve_within(&s(&folder.join("a.bin")), &s(&folder)))
+            .contains("links back to itself")
+    );
 
     for hops in [MAX_LINKS, MAX_LINKS + 1] {
         let chain = scratch.path().join(format!("chain{hops}"));
@@ -347,8 +443,14 @@ fn a_regular_folder_still_works_exactly_as_before() {
     fs::write(folder.join("model.safetensors"), b"weights").expect("weights");
     fs::write(folder.join("config.json"), "{}").expect("config");
     assert_eq!(model_folder(&s(&folder)), s(&folder));
-    assert_eq!(resolve_within(&s(&folder.join("config.json")), &s(&folder)).expect("plain"), real(&folder.join("config.json")));
-    assert!(is_within(&s(&folder.join("model.safetensors")), &s(&folder)));
+    assert_eq!(
+        resolve_within(&s(&folder.join("config.json")), &s(&folder)).expect("plain"),
+        real(&folder.join("config.json"))
+    );
+    assert!(is_within(
+        &s(&folder.join("model.safetensors")),
+        &s(&folder)
+    ));
 }
 
 #[test]
@@ -372,7 +474,9 @@ fn a_dangling_link_and_a_missing_file_resolve_to_where_they_point() {
     link_file(&folder.join("gone.bin"), &folder.join("dangling.bin"));
     let resolved = resolve_within(&s(&folder.join("dangling.bin")), &s(&folder)).expect("inside");
     assert!(resolved.ends_with("gone.bin"), "{resolved}");
-    assert!(resolve_within(&s(&folder.join("missing.bin")), &s(&folder)).expect("missing").ends_with("missing.bin"));
+    assert!(resolve_within(&s(&folder.join("missing.bin")), &s(&folder))
+        .expect("missing")
+        .ends_with("missing.bin"));
 }
 
 #[test]
@@ -384,8 +488,11 @@ fn a_directory_link_in_the_middle_of_a_path_is_refused() {
     let folder = scratch.path().join("model");
     fs::create_dir_all(&folder).expect("folder");
     link_dir(&outside_dir, &folder.join("dir"));
-    assert!(refusal_text(resolve_within(&s(&folder.join("dir").join("w.bin")), &s(&folder)))
-        .contains("outside the model's folder"));
+    assert!(refusal_text(resolve_within(
+        &s(&folder.join("dir").join("w.bin")),
+        &s(&folder)
+    ))
+    .contains("outside the model's folder"));
 }
 
 #[test]
@@ -399,7 +506,8 @@ fn a_deep_chain_of_dangling_folder_links_is_bounded() {
         link_dir(Path::new(&previous), &folder.join(&name));
         previous = name;
     }
-    let resolved = resolve_within(&s(&folder.join(&previous).join("file.bin")), &s(&folder)).expect("bounded walk");
+    let resolved = resolve_within(&s(&folder.join(&previous).join("file.bin")), &s(&folder))
+        .expect("bounded walk");
     assert!(resolved.ends_with("file.bin"), "{resolved}");
 }
 
@@ -410,9 +518,18 @@ fn a_windows_shortcut_or_junction_is_refused_on_the_windows_rules() {
     fs::create_dir_all(&folder).expect("folder");
     fs::write(folder.join("real.bin"), b"x").expect("real");
     link_file(&folder.join("real.bin"), &folder.join("link.bin"));
-    let text = refusal_text(resolve_within_on(&OsDisk, &s(&folder.join("link.bin")), &s(&folder), true));
-    assert!(text.contains("is a shortcut or junction, which this doesn't follow, so it wasn't read"), "{text}");
-    let resolved = resolve_within_on(&OsDisk, &s(&folder.join("real.bin")), &s(&folder), true).expect("plain");
+    let text = refusal_text(resolve_within_on(
+        &OsDisk,
+        &s(&folder.join("link.bin")),
+        &s(&folder),
+        true,
+    ));
+    assert!(
+        text.contains("is a shortcut or junction, which this doesn't follow, so it wasn't read"),
+        "{text}"
+    );
+    let resolved =
+        resolve_within_on(&OsDisk, &s(&folder.join("real.bin")), &s(&folder), true).expect("plain");
     assert_eq!(resolved, real(&folder.join("real.bin")));
 }
 
@@ -461,7 +578,11 @@ fn a_link_the_system_cannot_read_fails_in_plain_words() {
     fs::write(folder.join("real.bin"), b"x").expect("real");
     link_file(&folder.join("real.bin"), &folder.join("link.bin"));
     let link = s(&folder.join("link.bin"));
-    let disk = Failing { inner: OsDisk, fail: "read_link", path: &link };
+    let disk = Failing {
+        inner: OsDisk,
+        fail: "read_link",
+        path: &link,
+    };
     let text = refusal_text(resolve_within_on(&disk, &link, &s(&folder), false));
     assert_eq!(text, "link.bin could not be checked, so it wasn't read.");
 }
@@ -473,7 +594,11 @@ fn a_path_that_cannot_be_checked_is_refused_without_the_system_text() {
     fs::create_dir_all(&folder).expect("folder");
     fs::write(folder.join("real.bin"), b"x").expect("real");
     let target = s(&folder.join("real.bin"));
-    let disk = Failing { inner: OsDisk, fail: "canonicalize", path: &target };
+    let disk = Failing {
+        inner: OsDisk,
+        fail: "canonicalize",
+        path: &target,
+    };
     let text = refusal_text(resolve_within_on(&disk, &target, &s(&folder), false));
     assert_eq!(text, "real.bin could not be checked, so it wasn't read.");
     assert!(!text.contains("denied"), "{text}");
@@ -486,7 +611,11 @@ fn a_reparse_attribute_that_cannot_be_read_is_refused() {
     fs::create_dir_all(&folder).expect("folder");
     fs::write(folder.join("real.bin"), b"x").expect("real");
     let target = s(&folder.join("real.bin"));
-    let disk = Failing { inner: OsDisk, fail: "reparse", path: &target };
+    let disk = Failing {
+        inner: OsDisk,
+        fail: "reparse",
+        path: &target,
+    };
     let text = refusal_text(resolve_within_on(&disk, &target, &s(&folder), true));
     assert_eq!(text, "real.bin could not be checked, so it wasn't read.");
 }
@@ -500,7 +629,8 @@ fn a_link_target_that_is_not_text_is_refused_as_unchecked() {
         let scratch = Scratch::new();
         let folder = scratch.path().join("model");
         fs::create_dir_all(&folder).expect("folder");
-        std::os::unix::fs::symlink(OsStr::from_bytes(b"\xff.bin"), folder.join("link.bin")).expect("symlink");
+        std::os::unix::fs::symlink(OsStr::from_bytes(b"\xff.bin"), folder.join("link.bin"))
+            .expect("symlink");
         let link = s(&folder.join("link.bin"));
         let text = refusal_text(resolve_within(&link, &s(&folder)));
         assert_eq!(text, "link.bin could not be checked, so it wasn't read.");
@@ -511,7 +641,11 @@ fn a_link_target_that_is_not_text_is_refused_as_unchecked() {
 fn refusal_messages_have_no_mechanism_words_or_hyphens() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
-    fs::write(hub.join("blobs").join("ab").join("wtsha.refs"), "models--other--model/blobs/wtsha\n").expect("refs");
+    fs::write(
+        hub.join("blobs").join("ab").join("wtsha.refs"),
+        "models--other--model/blobs/wtsha\n",
+    )
+    .expect("refs");
     let folder = scratch.path().join("model");
     fs::create_dir_all(&folder).expect("folder");
     let outside = scratch.path().join("outside.bin");
@@ -522,7 +656,10 @@ fn refusal_messages_have_no_mechanism_words_or_hyphens() {
     link_file(&folder.join("gone.bin"), &folder.join("dangling.bin"));
     let mut messages = Vec::new();
     for name in ["escape.bin", "a.bin"] {
-        messages.push(refusal_text(resolve_within(&s(&folder.join(name)), &s(&folder))));
+        messages.push(refusal_text(resolve_within(
+            &s(&folder.join(name)),
+            &s(&folder),
+        )));
     }
     messages.push(refusal_text(resolve_within(
         &s(&snapshot.join("model.safetensors")),

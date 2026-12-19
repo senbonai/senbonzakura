@@ -93,7 +93,15 @@ pub fn splitlines(text: &str) -> Vec<&str> {
 fn is_line_break(c: char) -> bool {
     matches!(
         c,
-        '\n' | '\r' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        '\n' | '\r'
+            | '\u{0b}'
+            | '\u{0c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
     )
 }
 
@@ -140,7 +148,10 @@ mod tests {
         assert_eq!(splitlines(""), Vec::<&str>::new());
         assert_eq!(splitlines("a\nb\n"), vec!["a", "b"]);
         assert_eq!(splitlines("a\r\nb\rc"), vec!["a", "b", "c"]);
-        assert_eq!(splitlines("a\u{1c}b\u{2028}c\u{85}d"), vec!["a", "b", "c", "d"]);
+        assert_eq!(
+            splitlines("a\u{1c}b\u{2028}c\u{85}d"),
+            vec!["a", "b", "c", "d"]
+        );
         assert_eq!(splitlines("\n\n"), vec!["", ""]);
     }
 

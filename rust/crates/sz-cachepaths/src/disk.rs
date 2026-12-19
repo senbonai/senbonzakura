@@ -44,7 +44,9 @@ fn text(path: PathBuf) -> io::Result<String> {
 
 impl Disk for OsDisk {
     fn is_symlink(&self, path: &str) -> bool {
-        fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false)
+        fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
     }
 
     fn is_dir(&self, path: &str) -> bool {
@@ -74,7 +76,9 @@ impl Disk for OsDisk {
 
     fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>> {
         let mut data = Vec::new();
-        fs::File::open(path)?.take(cap as u64 + 1).read_to_end(&mut data)?;
+        fs::File::open(path)?
+            .take(cap as u64 + 1)
+            .read_to_end(&mut data)?;
         Ok(data)
     }
 }
@@ -135,7 +139,8 @@ fn real_at<D: Disk>(disk: &D, path: &str, windows: bool, hops: usize) -> io::Res
                     return Ok(path.to_string());
                 }
                 let target = disk.read_link(path)?;
-                let full = crate::pystr::join(crate::pystr::dirname(path, windows), &target, windows);
+                let full =
+                    crate::pystr::join(crate::pystr::dirname(path, windows), &target, windows);
                 return real_at(disk, &full, windows, hops + 1);
             }
             let trimmed = path.trim_end_matches(|c| crate::pystr::is_sep(c, windows));
