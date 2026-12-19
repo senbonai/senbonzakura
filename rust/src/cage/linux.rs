@@ -1271,9 +1271,7 @@ mod tests {
         }
         victim.kill().expect("the victim is killed");
         victim.wait().expect("the victim is reaped");
-        let killed_at = std::time::Instant::now();
         let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
-        eprintln!("TEARDOWN_MS {}", killed_at.elapsed().as_millis());
         let described: Vec<String> = survivors
             .iter()
             .map(|pid| {
