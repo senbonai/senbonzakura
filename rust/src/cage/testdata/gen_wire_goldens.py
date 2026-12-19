@@ -8,15 +8,17 @@ kind (decode or egress), name, the body as hex, and the Python verdict (ok or re
 wire_goldens.tsv and must reach the same verdict for every row. A row whose name starts with divergence-
 is one where Python accepts and Rust refuses on purpose; the Rust test lists those names and says why.
 
-Run: python3 -I gen_wire_goldens.py <path to the workbench src folder> > wire_goldens.tsv
-The workbench path is an argument because -I ignores PYTHONPATH. Python's own errors other than FrameError
-or ValueError are not verdicts; they stop the run, so a crash never becomes a golden row.
+Run: python3 -I gen_wire_goldens.py <workbench src folder> <open engine src folder> > wire_goldens.tsv
+The two folders are arguments because -I ignores PYTHONPATH. The workbench imports the open engine package,
+so both are needed. Python's own errors other than FrameError or ValueError are not verdicts; they stop the
+run, so a crash never becomes a golden row.
 """
 
 import json
 import sys
 
 sys.path.insert(0, sys.argv[1])
+sys.path.insert(1, sys.argv[2])
 
 from senbonzakura_workbench.sandbox import egress, ipc  # noqa: E402
 
