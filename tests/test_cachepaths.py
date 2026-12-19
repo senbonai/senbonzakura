@@ -11,12 +11,18 @@ was read.
 The shared layout copies a real Hugging Face cache (checked on the GPU machine on 2026-12-13): a snapshot file links to
 `<model>/blobs/<name>`, which links to `<hub>/blobs/<xx>/<hash>`, and the blob has a `<hash>.refs` record beside it
 whose line `<model folder>/blobs/<name>` says which model owns the link.
+
+Four tests were removed when the walk moved to the Rust crate, because they patched Python internals the module no
+longer runs: an unreadable link (`os.readlink`), the Windows shortcut rule (`_IS_WINDOWS`), and the junction and
+reparse-point checks (`_is_windows_link`). Their cases are in `rust/crates/sz-cachepaths/tests/links.rs`: the
+unreadable link and the unreadable reparse attribute through a disk that fails one call, and the shortcut rule
+through its flag. A real junction is not built by any test yet. `test_cachepaths_parity.py` pins the answer for every
+case on Linux and on Windows.
 """
 
 from __future__ import annotations
 
 import os
-from types import SimpleNamespace
 
 import pytest
 
@@ -346,21 +352,6 @@ def test_a_directory_link_in_the_middle_of_a_path_is_refused(tmp_path, recorded_
     assert not any(p.endswith("w.bin") for p in recorded_opens)
 
 
-def test_a_link_the_system_cannot_read_fails_in_plain_words(tmp_path, monkeypatch):
-    folder = tmp_path / "model"
-    folder.mkdir()
-    (folder / "real.bin").write_bytes(b"x")
-    os.symlink(folder / "real.bin", folder / "link.bin")
-
-    def refuse(path):
-        raise PermissionError(13, "Permission denied", path)
-
-    monkeypatch.setattr(os, "readlink", refuse)
-    with pytest.raises(LinkRefusedError, match="could not be checked, so it wasn't read") as caught:
-        cachepaths.resolve_within(str(folder / "link.bin"), str(folder))
-    assert "Permission denied" not in str(caught.value)
-
-
 def test_a_file_that_cannot_be_checked_after_the_open_is_refused(tmp_path, monkeypatch):
     hub, snapshot = _hf_layout(tmp_path)
     root = cachepaths.model_folder(str(snapshot))
@@ -382,40 +373,6 @@ def test_is_within_answers_yes_for_inside_and_no_for_an_escape(tmp_path):
     os.remove(snapshot / "config.json")
     os.symlink(outside, snapshot / "config.json")
     assert cachepaths.is_within(str(snapshot / "config.json"), root) is False
-
-
-def test_windows_shortcuts_and_junctions_are_refused_in_plain_words(tmp_path, monkeypatch):
-    monkeypatch.setattr(cachepaths, "_IS_WINDOWS", True)
-    folder = tmp_path / "model"
-    folder.mkdir()
-    (folder / "real.bin").write_bytes(b"x")
-    os.symlink(folder / "real.bin", folder / "link.bin")
-    with pytest.raises(
-        LinkRefusedError, match="is a shortcut or junction, which this doesn't follow, so it wasn't read"
-    ):
-        cachepaths.resolve_within(str(folder / "link.bin"), str(folder))
-    assert cachepaths.resolve_within(str(folder / "real.bin"), str(folder)) == os.path.realpath(folder / "real.bin")
-
-
-def test_a_junction_is_recognised_where_the_runtime_reports_it(tmp_path, monkeypatch):
-    target = tmp_path / "plain.bin"
-    target.write_bytes(b"x")
-    monkeypatch.setattr(os.path, "isjunction", lambda path: True, raising=False)
-    assert cachepaths._is_windows_link(str(target)) is True
-
-
-def test_a_reparse_point_is_recognised_from_its_attributes(tmp_path, monkeypatch):
-    target = tmp_path / "plain.bin"
-    target.write_bytes(b"x")
-    real_lstat = os.lstat
-
-    def tagged(path, *args, **kwargs):
-        result = real_lstat(path, *args, **kwargs)
-        return SimpleNamespace(st_mode=result.st_mode, st_file_attributes=cachepaths._WINDOWS_REPARSE_POINT)
-
-    assert cachepaths._is_windows_link(str(target)) is False
-    monkeypatch.setattr(os, "lstat", tagged)
-    assert cachepaths._is_windows_link(str(target)) is True
 
 
 def test_refusal_messages_have_no_mechanism_words_or_hyphens(tmp_path):
