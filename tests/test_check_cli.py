@@ -1023,7 +1023,7 @@ class TestOurOwnEvidenceIsNotCalledForeign:
 def test_the_install_text_installs_the_checker_first():
     """A bare `pip install .` resolves senbonzakura-check from the package index, not from this clone.
 
-    So each page that tells a reader to install from source must install the checker from the 
+    So each page that tells a reader to install from source must install the checker from the
     clone before the package, and must say which clone it comes from.
     """
     root = Path(__file__).resolve().parents[1]
