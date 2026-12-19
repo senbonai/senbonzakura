@@ -88,7 +88,7 @@ from the measurement suite, which is the half of the project the README calls th
 | Module | Responsibility |
 |---|---|
 | `track.py`, `trackbuild.py`, `trackio.py` | Building, splitting and reading the evaluation track, and the contamination audit. |
-| `bundled.py`, `corpora.py` | The packed track and corpora that ship inside the wheel, and the key that unwraps them. |
+| `bundled.py`, `corpora.py` | The packed track and corpora that a build from the clone creates, and the key that unwraps them. |
 | `baseline.py` | Turning a measurement into a baseline a later run can be gated against. |
 | `validate.py` | The six experiments behind the multi-direction claim. |
 | `modelcard.py` | The model card for a finished run. |
