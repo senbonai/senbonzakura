@@ -7,7 +7,6 @@ git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
 pip install ./checker
 pip install .
-python -m senbonzakura setup
 ```
 
 The checker is torch-free and installs in seconds. If all you want is to check somebody else's result file, `pip install ./checker` from the clone is the whole install. Their dependencies, such as torch, still come from the package index.

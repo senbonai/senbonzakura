@@ -41,7 +41,7 @@ The setup step reads the machine and picks the build that matches it, so the car
 
 ## Edit a model
 
-Start the edit with `python -m senbonzakura interactive`, which asks for the model. The model is the only thing you have to supply.
+Run the edit from a terminal in the clone. The model is the only thing you have to supply.
 
 Then go and make a cup of tea.
 
