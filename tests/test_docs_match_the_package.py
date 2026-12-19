@@ -88,17 +88,15 @@ def test_no_install_page_tells_the_reader_to_add_an_extra_that_is_an_alias(page)
 
 
 @pytest.mark.parametrize("page", INSTALL_SURFACES)
-def test_install_instructions_name_the_package_not_a_checkout(page):
-    """`pip install .` and `pip install '.[hub]'` only work for somebody who already cloned.
-
-    That is the contributor-shaped instruction `a7cd0bb` set out to remove from the user pages,
-    and it survived in the extras sections.
+def test_a_from_source_install_names_the_clone_and_its_branch(page):
     """
-    for line in _text(page).splitlines():
-        if "pip install" not in line or "senbonzakura" in line:
-            continue
-        assert not re.search(r"pip install\s+['\"]?\.(\[|['\"]|$)", line), (
-            f"{page} tells a stranger to install from a checkout they do not have: {line.strip()}")
+    A from-source install only works after a clone, and an unnamed clone takes the default
+    branch, which does not hold the code the page describes. So a page that tells the reader
+    to install from a checkout must also give the clone command with its branch.
+    """
+    text = _text(page)
+    assert "pip install ./checker" in text, f"{page} does not give the from-source install"
+    assert "git clone --branch dev https://github.com/senbonai/senbonzakura" in text, (f"{page} installs from a clone but does not say how to get one with a named branch")
 
 
 @pytest.mark.parametrize("page", INSTALL_SURFACES)
@@ -317,9 +315,8 @@ def test_the_install_surfaces_give_the_pip_command_and_carry_no_stale_warning():
     root = pathlib.Path(__file__).resolve().parent.parent
     for name in INSTALL_SURFACES:
         text = " ".join((root / name).read_text(encoding="utf-8").split())
-        assert "pip install senbonzakura" in text, (
-            f"{name} is an install surface and does not give `pip install senbonzakura`, which "
-            f"has been the whole install since 0.4.0")
+        assert "pip install ./checker" in text, (
+            f"{name} is an install surface and does not give the from-source install")
         assert "is not on PyPI yet" not in text, (
             f"{name} still says the checker is not on PyPI. It has been since 0.4.0, and a reader "
             f"who believes it will avoid the command that works")

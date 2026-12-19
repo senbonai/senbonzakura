@@ -3,7 +3,9 @@
 Read an evaluation result file and report how the number could be wrong.
 
 ```sh
-pip install senbonzakura-check
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura/checker
+pip install .
 senbonzakura-check results/
 ```
 

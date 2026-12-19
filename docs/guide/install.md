@@ -3,24 +3,20 @@
 One command, and then you can go and read the interesting pages.
 
 ```sh
-pip install senbonzakura
+git clone --branch dev https://github.com/senbonai/senbonzakura
+cd senbonzakura
+pip install ./checker
+pip install .
 senbonzakura setup
 ```
 
-`senbonzakura` names `senbonzakura-check` as a dependency, so pip fetches both. The small one is
-torch-free and installs in seconds; you can also install it on its own with
-`pip install senbonzakura-check` if all you want is to check somebody's result file.
+The checker is part of the same clone and installs first, because the tool depends on it. It is torch-free and installs in seconds. If all you want is to check somebody else's result file, the checker on its own is the whole install: `pip install ./checker` from the clone.
 
-::: tip What changed
-Until 0.4.0 this page said "not from PyPI, not yet" and gave a pair of `git+` URLs instead. PyPI
-served 0.3.0, whose numbers are withdrawn, and `senbonzakura-check` was not published at all, so
-`pip install senbonzakura` could not resolve. Both packages are on PyPI from 0.4.0 and the command
-above is the whole install.
+::: tip Installing from a clone
+The tool and the checker are installed from this clone, so every step runs against the code you cloned. Their dependencies, such as torch, still come from the package index.
 :::
 
-**You get the evaluation track with it.** The wheel carries the packed track and six research
-corpora, so `--track default` works immediately. That is roughly 6,200 harmful prompts on your
-disk; the README's "what this repository does not contain" section has the detail.
+**The track is not in the clone.** A source checkout carries no packed evaluation track, so `--track default` needs it built first with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts on your disk; the README section `what this repository does not contain` has the detail.
 
 **On Linux you get the quantiser too.** pip picks the most specific wheel that fits, so glibc 2.35
 or newer gets one carrying llama.cpp's binaries and `convert` and `quantise` work straight away.
