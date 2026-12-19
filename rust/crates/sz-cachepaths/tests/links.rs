@@ -5,6 +5,10 @@
 //! The link rule on real symlinks in a scratch folder. Every escape target lives outside the model's
 //! folder and the shared blob folder, and the tests check the refusal text and that the rule answers
 //! without reading the outside file. The Python suite this ports is `tests/test_cachepaths.py`.
+//!
+//! The tests that build links are Unix-only: on Windows the rule refuses a link outright, so the
+//! Windows answers are pinned by the parity goldens and by the Windows tests at the end of this file.
+#![cfg_attr(not(unix), allow(dead_code))]
 
 use std::fs;
 use std::io;
@@ -141,6 +145,7 @@ fn refusal_text(result: Result<String, sz_cachepaths::LinkRefused>) -> String {
 }
 
 #[test]
+#[cfg(unix)]
 fn hf_cache_symlinks_inside_root_are_accepted() {
     for (case, shared) in [("plain", false), ("shared", true)] {
         let scratch = Scratch::new();
@@ -154,6 +159,7 @@ fn hf_cache_symlinks_inside_root_are_accepted() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_shared_blob_is_followed_when_its_record_has_crlf_and_other_models() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -179,6 +185,7 @@ fn the_root_is_the_model_folder_whether_given_the_snapshot_or_the_model_folder()
 }
 
 #[test]
+#[cfg(unix)]
 fn a_symlink_escaping_the_cache_root_is_refused() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), false, true);
@@ -199,6 +206,7 @@ fn a_symlink_escaping_the_cache_root_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_link_to_another_models_blob_is_refused() {
     let scratch = Scratch::new();
     let cache = scratch.path().join("hub");
@@ -220,6 +228,7 @@ fn a_link_to_another_models_blob_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_shared_blob_another_model_owns_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -251,6 +260,7 @@ fn a_shared_blob_another_model_owns_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_record_naming_this_model_under_another_entry_name_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -268,6 +278,7 @@ fn a_record_naming_this_model_under_another_entry_name_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_shared_blob_without_a_record_is_refused_in_plain_words() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), true, false);
@@ -283,6 +294,7 @@ fn a_shared_blob_without_a_record_is_refused_in_plain_words() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_unreadable_oversized_or_non_text_record_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -303,6 +315,7 @@ fn an_unreadable_oversized_or_non_text_record_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_record_exactly_at_the_size_limit_is_read() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -321,6 +334,7 @@ fn a_record_exactly_at_the_size_limit_is_read() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_record_with_python_only_line_breaks_and_separators_is_read() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -338,6 +352,7 @@ fn a_record_with_python_only_line_breaks_and_separators_is_read() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_record_with_a_byte_order_mark_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -354,6 +369,7 @@ fn a_record_with_a_byte_order_mark_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_snapshot_link_straight_into_the_shared_store_is_refused() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -370,6 +386,7 @@ fn a_snapshot_link_straight_into_the_shared_store_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_link_into_the_hub_outside_its_blob_store_is_refused() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -387,6 +404,7 @@ fn a_link_into_the_hub_outside_its_blob_store_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_folder_that_is_not_a_model_gets_no_shared_store() {
     let scratch = Scratch::new();
     let (hub, _snapshot) = hf_layout(scratch.path(), true, true);
@@ -404,6 +422,7 @@ fn a_folder_that_is_not_a_model_gets_no_shared_store() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_symlink_loop_and_a_long_chain_are_refused() {
     let scratch = Scratch::new();
     let folder = scratch.path().join("model");
@@ -454,6 +473,7 @@ fn a_regular_folder_still_works_exactly_as_before() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_is_within_answer_is_no_for_an_escape() {
     let scratch = Scratch::new();
     let (_hub, snapshot) = hf_layout(scratch.path(), false, true);
@@ -467,6 +487,7 @@ fn an_is_within_answer_is_no_for_an_escape() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_dangling_link_and_a_missing_file_resolve_to_where_they_point() {
     let scratch = Scratch::new();
     let folder = scratch.path().join("model");
@@ -480,6 +501,7 @@ fn a_dangling_link_and_a_missing_file_resolve_to_where_they_point() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_directory_link_in_the_middle_of_a_path_is_refused() {
     let scratch = Scratch::new();
     let outside_dir = scratch.path().join("outside");
@@ -496,6 +518,7 @@ fn a_directory_link_in_the_middle_of_a_path_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_deep_chain_of_dangling_folder_links_is_bounded() {
     let scratch = Scratch::new();
     let folder = scratch.path().join("model");
@@ -621,6 +644,7 @@ fn a_reparse_attribute_that_cannot_be_read_is_refused() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_link_target_that_is_not_text_is_refused_as_unchecked() {
     #[cfg(unix)]
     {
@@ -638,6 +662,7 @@ fn a_link_target_that_is_not_text_is_refused_as_unchecked() {
 }
 
 #[test]
+#[cfg(unix)]
 fn refusal_messages_have_no_mechanism_words_or_hyphens() {
     let scratch = Scratch::new();
     let (hub, snapshot) = hf_layout(scratch.path(), true, true);
@@ -672,4 +697,29 @@ fn refusal_messages_have_no_mechanism_words_or_hyphens() {
         }
         assert!(!message.contains('-'), "{message}");
     }
+}
+
+/// On Windows the link target is read in its verbatim form, as the Python runtime reads it. An inside
+/// target then compares as outside, so the answer does not depend on where the target really is.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_link_target_keeps_the_verbatim_prefix() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    fs::write(folder.join("real.bin"), b"x").expect("real");
+    link_file(&folder.join("real.bin"), &folder.join("link.bin"));
+    let target = OsDisk.read_link(&s(&folder.join("link.bin"))).expect("link");
+    assert!(target.starts_with(r"\\?\"), "{target}");
+}
+
+/// On Windows a file that does not exist cannot be inspected, so it is refused as unchecked.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_missing_file_is_refused_as_unchecked() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    let text = refusal_text(resolve_within(&s(&folder.join("missing.bin")), &s(&folder)));
+    assert_eq!(text, "missing.bin could not be checked, so it wasn't read.");
 }
