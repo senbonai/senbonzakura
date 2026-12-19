@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What changed between a checkpoint and the base it claims to come from.
 
 WHAT THIS ANSWERS, AND WHAT IT CANNOT
@@ -33,9 +32,12 @@ WHY IT IS TORCH-FREE
 `entry.py` dispatches without importing `cli`, so a command that avoids torch starts in
 milliseconds and works on a machine where torch is not installed. Comparing two files does not
 need a tensor library: identity is a byte comparison, and the one place a number is wanted
-(how big the change is) is a decode this module does itself for the three float widths that
-actually occur. A dtype it cannot decode still gets an exact changed-or-not verdict, which is the
-load-bearing half, and the magnitude is reported as unavailable rather than guessed.
+(how big the change is) is an element walk done by the compiled extension
+(`rust/src/modeldiff.rs`), which decodes the float widths that actually occur and pulls in no
+tensor library. The pure Python walk is kept as `_magnitude_reference`, which the test suite
+compares against bit for bit and nothing else calls. A dtype it cannot decode still gets an exact
+changed-or-not verdict, which is the load-bearing half, and the magnitude is reported as
+unavailable rather than guessed.
 
 WHAT IS REFUSED RATHER THAN REPORTED
 
@@ -46,6 +48,7 @@ provenance refusal.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 import math
 import os
@@ -54,12 +57,12 @@ import sys
 import time
 from pathlib import Path
 
-from . import argresolve, checkpoint, crashsafe, say, streaming
+from . import _native, argresolve, checkpoint, crashsafe, say, streaming
 
-HELP = """\
+HELP = f"""\
 Compare a checkpoint against the base it claims to come from, tensor by tensor.
 
-  senbonzakura diff --base Qwen/Qwen2.5-0.5B-Instruct --candidate ./edited
+  {PROG} diff --base Qwen/Qwen2.5-0.5B-Instruct --candidate ./edited
 
 Reports which tensors differ, where in the stack, and by how much. It streams, so a pair of
 checkpoints larger than memory is fine: peak memory is one tensor from each side.
@@ -79,8 +82,25 @@ WRITER_HINTS = ("o_proj", "out_proj", "down_proj", "wo", "dense_4h_to_h", "c_pro
 #: every row regardless; this is a terminal budget, not a data decision.
 PRINT_ROWS = 25
 
-#: Float dtypes this module decodes itself, to the struct format and the width in bytes. Anything
-#: else gets an exact identity verdict and no magnitude.
+#: WHICH READING A REPORT CARRIES, declared in the report rather than inferred from which fields
+#: happen to be populated. `relative` is the full comparison, which needs both sets of weights.
+#: `touched` is the cheap one, which needs only a fingerprint of the base.
+#:
+#: A reader that guessed the tier from whether `relative_change` was null would get it wrong for a
+#: perfectly ordinary reason: a full comparison also leaves that field null on a tensor it could
+#: not decode. The tier is a fact about how the report was made, so the report states it.
+READING_RELATIVE, READING_TOUCHED = "relative", "touched"
+
+#: What this report IS, declared in the report, because another surface now reads it. The card's
+#: edit-magnitude channel is drawn from these rows, and a reader that guesses at an undeclared
+#: shape is a reader that draws a picture from whatever JSON it was handed. Every other artefact
+#: this project writes declares its schema; this one did not, because until now nothing but a
+#: human read it.
+SCHEMA = "senbonzakura-modeldiff/1"
+
+#: Float dtypes the element walk decodes, to the struct format and the width in bytes. BF16 is
+#: handled by hand in `_decode_chunks` and in the extension, because struct has no BF16 format.
+#: Anything else gets an exact identity verdict and no magnitude.
 DECODABLE = {"F64": ("<d", 8), "F32": ("<f", 4), "F16": ("<e", 2)}
 
 
@@ -105,10 +125,19 @@ CHUNK_ELEMENTS = 4_096
 #: 4.15 million. Rounded down to 4 million because the figure is only ever used to warn somebody
 #: that a run is long, and a warning that overstates the wait is the harmless direction.
 #:
-#: It is pure Python arithmetic on purpose. numpy would be an order of magnitude faster and is not
-#: a dependency of this package, and torch is, but pulling torch in here would put a multi-second
-#: import in front of a command whose promise is that it is cheap.
-ELEMENTS_PER_SECOND = 4_000_000
+#: THIS IS THE PURE PYTHON WALK'S RATE. That walk survives only as `_magnitude_reference`, which
+#: nothing in production calls. The production walk is the compiled extension, measured on
+#: 2026-10-17 at about 575 million elements a second on a development machine (one thread, under load),
+#: so this figure now overstates the wait by roughly fifty times. That is the harmless direction for
+#: a warning, and it is a known overstatement rather than a forgotten one. Correcting it changes a
+#: user-facing estimate, the test that pins it and the thresholds written for the slow rate, so it
+#: is a decision for the operator and not an edit to make alongside the extension.
+#: MEASURED, not guessed, and re-measured on 2026-10-15 against three real bf16 checkpoints on a
+#: sixteen-core server: 11 to 15 million elements a second, where this said 4 million. It feeds a
+#: "this will take about N minutes" estimate, so the stale value told people a job would take three
+#: as long as it does. The conservative end of the measured range is used, because an estimate that
+#: runs short is a worse surprise than one that runs long.
+ELEMENTS_PER_SECOND = 11_000_000
 
 #: Past this much work, say how long it might take. One billion elements is about four minutes,
 #: which is where a reader starts wondering whether the command has hung.
@@ -171,13 +200,15 @@ def _decode_chunks(raw, dtype):
             yield struct.unpack(f"<{n}{DECODABLE[dtype][0][1]}", piece)
 
 
-def _which_side_is_not_finite(a, b, dtype):
+def _which_side_is_not_finite(a, b, dtype, has_non_finite=_native.diff_has_non_finite):
     """Which of the two tensors holds a non-finite value: "the candidate", "the base" or "both".
 
-    `a` is the candidate and `b` the base, matching the call in `compare`.
+    `a` is the candidate and `b` the base, matching the call in `compare`. `has_non_finite` is the
+    scan for one buffer; the reference path passes its pure Python one, so the reference is not
+    checked by the code it is the reference for.
     """
-    bad_a = any(not math.isfinite(v) for chunk in _decode_chunks(a, dtype) for v in chunk)
-    bad_b = any(not math.isfinite(v) for chunk in _decode_chunks(b, dtype) for v in chunk)
+    bad_a = has_non_finite(a, dtype)
+    bad_b = has_non_finite(b, dtype)
     if bad_a and bad_b:
         return "both sides hold"
     return "the candidate holds" if bad_a else "the base holds"
@@ -194,28 +225,57 @@ def _magnitude(a, b, dtype, on_progress=None):
     the edit. The denominator is the base's own norm, so 0.01 reads as "a one per cent change to
     this tensor" on every layer of every model and the figures are comparable down the stack.
 
-    Returns `(relative, peak, why_not)`, where `why_not` is None on success and otherwise names
-    WHICH of the three unavailable cases this was. They used to be indistinguishable, and the row
-    reported all three as "this command does not decode {dtype}": false for two of them, and most
-    wrong for the one a reader most needs, because a non-finite value in a candidate is exactly
-    what a diff is for. The identity verdict beside it is still exact in every case, because that
-    one is a byte comparison.
+    Returns `(relative, peak, why_not, sums)`, where `why_not` is None on success and otherwise
+    names WHICH of the three unavailable cases this was, and `sums` is the pair of squared sums
+    this tensor contributed, or None where there was no magnitude to contribute.
+
+    THE SUMS ARE RETURNED RATHER THAN THE RATIO ALONE because the whole-model figure cannot be
+    rebuilt from the ratios. A mean of per-tensor ratios weights a 4,000 element bias the same as
+    a 20 million element projection, so it is not the model's relative change and must not be
+    printed as one. Summing the numerators and the denominators and dividing once gives the real
+    thing, and that needs the two sums rather than what they divided into.
+
+    `why_not` NAMES WHICH of the three unavailable cases happened. They used to be
+    indistinguishable, and the row reported all three as "this command does not decode {dtype}":
+    false for two of them, and most wrong for the one a reader most needs, because a non-finite
+    value in a candidate is exactly what a diff is for. The identity verdict beside it is still
+    exact in every case, because that one is a byte comparison.
     """
+    why = _unmeasurable(a, b, dtype)
+    if why is not None:
+        return None, None, why, None
     width = _width(dtype)
-    if width is None:
-        return None, None, (f"this command does not decode {dtype}, so whether the tensor changed "
-                            f"is exact and how much it changed is unmeasured")
-    if len(a) != len(b):
-        return None, None, (f"the two tensors hold {len(a)} and {len(b)} bytes, so there is no "
-                            f"element-by-element comparison to make. They are both {dtype} of the "
-                            f"same declared shape, so one of the two files disagrees with its own "
-                            f"header")
+    total = len(a) // width
+    state = (0.0, 0.0, 0.0)
+    for start in range(0, total, CHUNK_ELEMENTS):
+        n = min(CHUNK_ELEMENTS, total - start)
+        lo, hi = start * width, (start + n) * width
+        # A bounded slice per call, so the memory bound holds, and the extension folds each slice
+        # onto the running sums in element order. That order is what makes the result the same
+        # bits as `_magnitude_reference`, whatever CHUNK_ELEMENTS is.
+        state = _native.diff_accumulate(a[lo:hi], b[lo:hi], dtype, state)
+        if on_progress is not None:
+            on_progress(start + n, total)
+    num, base, peak = state
+    return _finish(a, b, dtype, num, base, peak, _native.diff_has_non_finite)
+
+
+def _magnitude_reference(a, b, dtype, on_progress=None):
+    """The pure Python magnitude step, arithmetic unchanged from before the extension existed.
+
+    NOT ON ANY PRODUCTION PATH. It is the reference that `_magnitude` must match bit for bit, and
+    the tests hold it to that over every dtype and at the chunk boundaries. It stays readable on
+    purpose, so a reader who wants to know what the extension computes can read this instead.
+    """
+    why = _unmeasurable(a, b, dtype)
+    if why is not None:
+        return None, None, why, None
     num = base = peak = 0.0
     done = 0
     # `strict=True` on both: the outer zip would otherwise stop at the shorter stream and the inner
     # one at the shorter chunk, and a comparison that silently ignored a tail would report a
     # smaller change than the real one, which is the direction that matters here.
-    total = len(a) // width
+    total = len(a) // _width(dtype)
     for xs, ys in zip(_decode_chunks(a, dtype), _decode_chunks(b, dtype), strict=True):
         for x, y in zip(xs, ys, strict=True):
             d = x - y
@@ -225,6 +285,33 @@ def _magnitude(a, b, dtype, on_progress=None):
         done += len(xs)
         if on_progress is not None:
             on_progress(done, total)
+    return _finish(a, b, dtype, num, base, peak, _has_non_finite_python)
+
+
+def _unmeasurable(a, b, dtype):
+    """Why this pair has no magnitude, or None when it can be measured. Both paths refuse alike."""
+    width = _width(dtype)
+    if width is None:
+        return (f"this command does not decode {dtype}, so whether the tensor changed "
+                f"is exact and how much it changed is unmeasured")
+    if len(a) != len(b):
+        return (f"the two tensors hold {len(a)} and {len(b)} bytes, so there is no "
+                f"element-by-element comparison to make. They are both {dtype} of the "
+                f"same declared shape, so one of the two files disagrees with its own "
+                f"header")
+    if len(a) % width:
+        return (f"the tensors hold {len(a)} bytes, which is not a whole number of {dtype} "
+                f"elements, so the file disagrees with its own header")
+    return None
+
+
+def _has_non_finite_python(raw, dtype):
+    """The reference's version of the per-buffer scan, decoding through `_decode_chunks`."""
+    return any(not math.isfinite(v) for chunk in _decode_chunks(raw, dtype) for v in chunk)
+
+
+def _finish(a, b, dtype, num, base, peak, has_non_finite):
+    """The magnitude triple from the running sums, or the reason those sums cannot be trusted."""
     if not math.isfinite(num) or not math.isfinite(base):
         # WHICH SIDE, because they mean different things. A non-finite value in the CANDIDATE is a
         # broken edit, which is the single most useful thing this command can tell anybody. One in
@@ -237,16 +324,16 @@ def _magnitude(a, b, dtype, on_progress=None):
         # a broken base as "both sides" for exactly that reason.
         #
         # The extra pass is affordable because it runs only when a magnitude has already failed,
-        # which is the rare path. Testing finiteness per element in the loop above would cost a
+        # which is the rare path. Testing finiteness per element in the walk would cost a
         # comparison on every element of every tensor to answer a question almost nobody asks.
-        where = _which_side_is_not_finite(a, b, dtype)
+        where = _which_side_is_not_finite(a, b, dtype, has_non_finite)
         return None, None, (
             f"{where} a value that is not a finite number (a NaN or an infinity), so a "
             f"magnitude cannot be computed. This is not a dtype this command cannot read: "
             f"{dtype} is decoded, and what came out of it is not arithmetic. A checkpoint with "
             f"non-finite weights will not generate text, so this is worth looking at before "
-            f"anything else in this report")
-    return (math.sqrt(num) / math.sqrt(base) if base > 0 else None), peak, None
+            f"anything else in this report"), None
+    return (math.sqrt(num) / math.sqrt(base) if base > 0 else None), peak, None, (num, base)
 
 
 def resolve_checkpoint(spec, *, what):
@@ -272,7 +359,7 @@ def resolve_checkpoint(spec, *, what):
             f"{what} {spec!r} is neither a directory nor a model already in the Hub cache "
             f"({type(e).__name__}). This command does not download: a diff that quietly fetched "
             f"a checkpoint would cost you the bandwidth the comparison was supposed to save. "
-            f"Fetch it first (`senbonzakura fetch {spec}`, or any tool that populates the cache) "
+            f"Fetch it first (`{PROG} fetch {spec}`, or any tool that populates the cache) "
             f"and run this again.") from e
 
 
@@ -311,7 +398,18 @@ def _layer_of(name):
 
 
 def compare(base_dir, cand_dir, *, log=None):
-    """The whole comparison, as a dict ready to serialise. Peak memory is two tensors."""
+    """The whole comparison, as a dict ready to serialise. Peak memory is two tensors.
+
+    IT REPORTS THE MOVEMENT ACROSS THE TENSORS THAT CHANGED, and deliberately not across the whole
+    model. The whole-model figure divides by the base's norm over every tensor including the ones
+    an edit never touched, which this command never decodes: it settles an unchanged tensor with a
+    byte comparison and moves on. That is where its speed comes from, and it is also why the field
+    name below says which denominator it used. The two differ by about seven times on a realistic
+    edit, so a reader handed the wrong one would be badly misled.
+
+    The whole-model figure is a paid capability and the code that produces it is not in this
+    repository.
+    """
     say_ = log or (lambda m: None)
     base, cand = index(base_dir), index(cand_dir)
     only_base = sorted(set(base) - set(cand))
@@ -358,6 +456,13 @@ def compare(base_dir, cand_dir, *, log=None):
              f"a few projections will finish far sooner than that.")
 
     rows, read = [], 0
+    # Accumulated across the CHANGED tensors only, which is what makes the figure below cheap and
+    # is also exactly what its name has to say. A whole-model relative change would need the base
+    # norm of every tensor including the untouched ones, and the untouched ones are never decoded:
+    # this command settles them with a byte comparison, which is where its speed comes from. So
+    # the honest cheap figure is "across the tensors that changed", and the expensive one is not
+    # computed rather than approximated by the cheap one under a name that implies it.
+    moved_num = moved_base = 0.0
     last_beat = time.monotonic()
 
     def beat(done, total):
@@ -372,10 +477,17 @@ def compare(base_dir, cand_dir, *, log=None):
         cshard, ct = cand[name]
         braw = streaming.read_tensor(str(bshard), bt)
         craw = streaming.read_tensor(str(cshard), ct)
-        read += len(braw)
+        # BOTH SIDES. This counted only the base and reported half the truth, which matters
+        # because the figure exists so somebody can tell a path that reads less from one that
+        # reads more: a measured comparison of three code paths on real checkpoints had this
+        # path looking like it read MORE than one that actually reads about 45% less.
+        read += len(braw) + len(craw)
         identical = braw == craw
-        rel, peak, why_not = ((None, None, None) if identical
-                              else _magnitude(craw, braw, bt.dtype, on_progress=beat))
+        rel, peak, why_not, sums = ((None, None, None, None) if identical
+                                    else _magnitude(craw, braw, bt.dtype, on_progress=beat))
+        if sums is not None:
+            moved_num += sums[0]
+            moved_base += sums[1]
         rows.append({
             "tensor": name, "layer": _layer_of(name), "dtype": bt.dtype,
             "shape": list(bt.shape), "changed": not identical,
@@ -392,11 +504,25 @@ def compare(base_dir, cand_dir, *, log=None):
     changed = [r for r in rows if r["changed"]]
     layers = sorted({r["layer"] for r in changed if r["layer"] is not None})
     return {
+        "schema": SCHEMA,
+        "reading": READING_RELATIVE,
         "base": str(base_dir), "candidate": str(cand_dir),
         "tensors": {"shared": len(shared), "changed": len(changed),
                     "only_in_base": only_base, "only_in_candidate": only_cand},
         "changed_layers": layers,
         "changed_layer_span": None if not layers else [layers[0], layers[-1]],
+        # ONE number for how far the edit moved the weights it touched, as the relative Frobenius
+        # norm: sqrt(sum of squared differences) over sqrt(sum of squared base values), summed
+        # across the changed tensors and divided once. NOT a mean of the per-tensor ratios in
+        # `rows`, which would weight a small bias the same as a large projection.
+        #
+        # THE DENOMINATOR IS THE CHANGED TENSORS, not the model, and the field name says so
+        # because the difference is large: an abliteration touches a handful of projections, so a
+        # whole-model denominator is far bigger and the same edit reads as a far smaller number.
+        # Quoting this one as "x% of the weights moved" would overstate it by whatever fraction of
+        # the model was left alone.
+        "relative_change_over_changed_tensors": (
+            None if moved_base <= 0 else round(math.sqrt(moved_num) / math.sqrt(moved_base), 6)),
         "changed_residual_writers": sum(1 for r in changed if r["is_residual_writer"]),
         "changed_elsewhere": sum(1 for r in changed if not r["is_residual_writer"]),
         "bytes_read": read,
@@ -457,7 +583,7 @@ def render(report):
 
 def build_parser():
     p = argresolve.ParserThatNamesUnknownFlags(
-        allow_abbrev=False, prog="senbonzakura diff", description=HELP)
+        allow_abbrev=False, prog=f"{PROG} diff", description=HELP)
     p.add_argument("--base", required=True,
                    help="the checkpoint the candidate claims to come from: a local directory, or "
                         "a Hub id already in the local cache")

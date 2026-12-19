@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura convert`: turn edited weights into a GGUF, and check what came out.
 
 WHAT THIS REPLACES
@@ -38,6 +37,7 @@ exactly the shape of a real one, and this project has already recorded a 987 MB 
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 import shutil
 import subprocess
@@ -46,10 +46,15 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import argresolve, checkpoint, gguf_io, say, vendored
+from . import argresolve, checkpoint, gguf_io, safeweights, say, vendored
 from ._version import __version__
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for, provenance
 from .vendored import VendorError, find_script
+
+#: Said when a folder's weights are only pickle files. The converter is never started on them.
+PICKLE_CONVERT_REFUSAL = ("{name} keeps its weights only in the pickle format (.bin, .pt or similar), which can run "
+                          "code when it is opened, so it won't be converted. Use a copy of the model that has "
+                          "safetensors weights.")
 
 #: What the vendored converter can be asked to write. Deliberately not every value it accepts:
 #: each of these is a type `gguf_io` can name in the output header, so a conversion cannot quietly
@@ -94,7 +99,7 @@ class ConvertError(Exception):
 
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
-        prog="senbonzakura convert",
+        prog=f"{PROG} convert",
         # The output path is a positional here, so `--out x` is a natural thing to type. With
         # abbreviation on, argparse prefix-matches it to `--outtype` and complains about a flag the
         # user never typed, naming a value that is not a precision.
@@ -143,7 +148,7 @@ def read_config(model_dir):
     if not cfg.is_file():
         raise ConvertError(
             f"{d} has no config.json, so it is not a transformers checkpoint. If it is already a "
-            f"GGUF, `senbonzakura quantise` is the command you want.")
+            f"GGUF, `{PROG} quantise` is the command you want.")
     try:
         return json.loads(cfg.read_text(encoding="utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
@@ -446,6 +451,12 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     cfg = read_config(model_dir)
     d = Path(model_dir)
 
+    # Refused before the vendored converter is started: it reads a PyTorch file by unpickling it, in a child that
+    # is not sandboxed, so a pickle-only folder is never handed to it.
+    pickles = safeweights.pickle_weight_files(d)
+    if pickles:
+        raise ConvertError(PICKLE_CONVERT_REFUSAL.format(name=d.name or str(d)))
+
     shards = weight_files(d)
     if not shards:
         raise ConvertError(
@@ -482,7 +493,15 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
         raise ConvertError(str(e)) from e
 
     if not skip_arch_check:
-        names, broken, _died = supported_architectures(script)
+        names, broken, died = supported_architectures(script)
+        if died is not None:
+            # Without this the check is skipped and the job starts, so a converter that cannot even
+            # import torch was only discovered after the pre-flight had passed.
+            raise ConvertError(
+                f"the vendored converter did not start far enough to list the architectures it "
+                f"supports ({died}), so this model cannot be checked against it. Fix what the "
+                f"converter reported, such as a Python package it imports (torch, for example), "
+                f"then try again.")
         if broken:
             # Loud, because this is the failure that shipped: a module that did not import while
             # its architectures stayed on the advertised list.
@@ -823,7 +842,7 @@ def refuse_dependent_flags(a):
         f"{', and nothing would '.join(does)}. Refused rather than ignored: a run that quietly "
         f"drops a flag reports success for a job nobody asked for.",
         "Either add the quantisation you wanted:",
-        f"    senbonzakura convert MODEL --quantise Q4_K_M {' '.join(as_typed)}",
+        f"    {PROG} convert MODEL --quantise Q4_K_M {' '.join(as_typed)}",
         f"or drop {names} and convert on its own."))
 
 

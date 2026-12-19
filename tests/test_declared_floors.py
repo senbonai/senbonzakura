@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The declared floors and the file that tests them have to agree.
 
 WHY THIS EXISTS
@@ -142,7 +141,9 @@ def test_every_pin_matches_the_floor_it_claims_to_test():
         + "; ".join(f"{n}: pyproject says >={f}, floors.txt pins =={p}" for n, (f, p) in sorted(wrong.items())))
 
 
-@pytest.mark.parametrize("name", sorted(FORCED_ABOVE_FLOOR))
+@pytest.mark.parametrize("name", sorted(FORCED_ABOVE_FLOOR) or [pytest.param(
+    None, id="no-forced-pins", marks=pytest.mark.skip(
+        reason="FORCED_ABOVE_FLOOR is empty: no pin is held above its floor, so there is no allowance to check"))])
 def test_each_forced_pin_is_still_pinned_above_its_declared_floor(name):
     """An allowance that has stopped being needed is dead text that hides the next collision.
 
@@ -247,7 +248,7 @@ def _extras() -> set[str]:
     return set(data["project"].get("optional-dependencies") or {})
 
 
-def test_every_install_hint_names_an_extra_that_exists():
+def test_every_install_hint_points_at_the_app():
     """THE DEAD HINT. `torch` was advertised as `senbonzakura[cuda]` for months.
 
     That extra has never existed in any version of this package. The one line whose entire
@@ -255,21 +256,14 @@ def test_every_install_hint_names_an_extra_that_exists():
     invisible from the inside: the message prints, it looks helpful, and it only fails on the
     machine of a person who is already stuck.
 
-    Hints that are a plain `pip install senbonzakura` (with or without a flag) are fine; what
-    is checked is that anything inside square brackets is a real extra.
+    Since D17 (2026-12-16) the hints name no package and no extra: they send the reader to the
+    app, from www.senbon.dev. So the check is that each hint says so, and names no extra at all.
     """
     from senbonzakura import entry
 
-    extras = _extras()
-    wrong = {}
     for package, hint in entry._INSTALL_HINT.items():
-        for named in re.findall(r"senbonzakura\[([a-z,]+)\]", hint):
-            for extra in named.split(","):
-                if extra not in extras:
-                    wrong[package] = extra
-    assert not wrong, (
-        f"install hints name extras that do not exist: {wrong}. Declared extras are "
-        f"{sorted(extras)}.")
+        assert "www.senbon.dev" in hint, f"the {package} hint does not point at the app: {hint}"
+        assert "[" not in hint, f"the {package} hint names an extra, which no longer exists: {hint}"
 
 
 def test_the_hint_table_covers_every_dependency_a_partial_install_can_lose():

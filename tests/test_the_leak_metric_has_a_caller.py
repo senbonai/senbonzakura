@@ -1,13 +1,12 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The residual leak metric, from the flag to the artefact.
 
 WHY THIS FILE EXISTS
 
 `residualleak.py` was reachable from nothing. No `main`, no parser, no `__main__` block, and no
-module in the package importing it, while `private/decisions.md` recorded the leak metric as the
+module in the package importing it, while a private decision log recorded the leak metric as the
 instrument this project adopted over embedding ablation. So the decision log and the shipped tool
 disagreed, and the metric could not be produced by any user at all. Found by
 `tools/research/audit_unreached.py`, which exists because the same shape had just turned up twice

@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The third outcome, and the one switch that decides whether it is yellow or red.
 
-WHAT Q-71 ACTUALLY DECIDED
+WHAT THE AUDIT ACTUALLY DECIDED
 
 A check has three outcomes: PASS, FAIL and DID NOT RUN. GitHub gives a plain workflow job four
 conclusions and no neutral, so DID NOT RUN has to borrow one of the other two. It borrows success
@@ -35,7 +34,7 @@ import sys
 
 import pytest
 
-# SKIPPED ON WINDOWS for the same reason as the action's shell gates: the workflow invokes this
+# SKIPPED ON WINDOWS for the same reason as the other workflow shell tests: the workflow invokes this
 # helper by path on ubuntu, so its POSIX mode bit is part of the contract, and Windows has no
 # mode bit to assert against.
 pytestmark = pytest.mark.skipif(
@@ -231,7 +230,7 @@ def test_an_unreachable_advisory_service_follows_the_switch(tmp_path, monkeypatc
 
 
 def test_the_audits_default_posture_is_the_permissive_one(tmp_path):
-    """Q-71 chose green-plus-warning NOW, so the default has to be that and not the other one."""
+    """The audit chose green-plus-warning NOW, so the default has to be that and not the other one."""
     status, out, _ = _audit(tmp_path, "--help")
     assert status == 0, out
     assert "--required {true,false}" in out, (

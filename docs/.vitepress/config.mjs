@@ -1,5 +1,4 @@
 // Author:  Daniel Iwugo
-// Comment: Christ is King
 // Senbonzakura documentation site.
 //
 // Built under a standing rule: every project with readers who are not its author ships built
@@ -34,19 +33,17 @@ export default {
   // every internal link and every search result uses.
   //
   // What WAS fixable is the directory root: `/guide/` 404ed because there was no `guide/index.md`.
-  // There is one now. `/reference/` still has no index and 404s the same way.
+  // `/reference/` has one too, so both directory roots resolve.
   cleanUrls: true,
   lastUpdated: true,
 
   // Markdown that lives under docs/ without being part of the site.
   //
   // `writeups/` are articles with their own covers and their own publication route; they are not
-  // reference material and they read in a different register. `private/` never appears here at
-  // all (it is excluded from the repository), but the pattern stays as a belt-and-braces guard
-  // against anything internal being dropped into this tree and silently published: this site is
-  // public, and a build that quietly renders whatever it finds is one careless `mv` from
-  // publishing a working note.
-  srcExclude: ['writeups/**', 'private/**', '**/VOICE.md', 'node_modules/**'],
+  // reference material and they read in a different register. The `VOICE.md` pattern stops a
+  // working style note being rendered: this site is public, and a build that quietly renders
+  // whatever it finds is one careless move away from publishing a working note.
+  srcExclude: ['writeups/**', '**/VOICE.md', 'node_modules/**'],
 
   head: [
     // SVG first for anything modern, .ico for the browsers and feed readers that still ask for
@@ -77,17 +74,17 @@ export default {
 
     nav: [
       { text: 'Guide', link: '/guide/what-it-is', activeMatch: '/guide/' },
-      { text: 'Reference', link: '/reference/cli', activeMatch: '/reference/' },
-      { text: 'Contribute', link: '/contributing' },
+      { text: 'Reference', link: '/reference/', activeMatch: '/reference/' },
+      { text: 'Contribute', link: 'https://github.com/elementmerc/senbonzakura/blob/main/CONTRIBUTING.md' },
       {
-        // NOT a version number. The site went live in this range, and baseline section 16 keeps
+        // NOT a version number. The site went live in this range, and the project keeps
         // unreleased versions out of public artefacts: naming one in the nav of a published site
         // is a promise about a thing that does not exist yet. The changelog behind it says what
         // is released and what is not.
         text: 'Project',
         items: [
           { text: 'Changelog', link: 'https://github.com/elementmerc/senbonzakura/blob/main/CHANGELOG.md' },
-          { text: 'Licence (AGPL-3.0-or-later)', link: 'https://github.com/elementmerc/senbonzakura/blob/main/LICENSE' },
+          { text: 'Licence (PolyForm Noncommercial 1.0.0)', link: 'https://github.com/elementmerc/senbonzakura/blob/main/LICENSE' },
           { text: 'Source on GitHub', link: 'https://github.com/elementmerc/senbonzakura' },
         ],
       },
@@ -118,7 +115,6 @@ export default {
           items: [
             { text: 'The method', link: '/guide/how-it-works' },
             { text: 'The track', link: '/guide/the-track' },
-            { text: 'Contamination', link: '/guide/contamination' },
             { text: 'Quantisation', link: '/guide/quantisation' },
             { text: 'The evaluation track: dataset card', link: '/evaluation-track-card' },
             { text: 'Where the corpus came from', link: '/corpus-provenance' },
@@ -129,10 +125,7 @@ export default {
           items: [
             { text: 'The compass', link: '/guide/compass' },
             { text: 'Does the edit hold up', link: '/guide/robustness' },
-            { text: 'The finetuning engine', link: '/guide/finetuning' },
             { text: 'Failing a build on a regression', link: '/guide/gating' },
-            { text: 'Benchmarking against another tool', link: '/guide/benchmark' },
-            { text: 'How this compares to other tools', link: '/comparison' },
           ],
         },
         {
@@ -149,10 +142,9 @@ export default {
         {
           text: 'Reference',
           items: [
-            { text: 'Commands', link: '/reference/cli' },
-            { text: 'Flags worth knowing', link: '/reference/flags' },
             { text: 'Which models it can open', link: '/reference/models' },
             { text: 'Tuned presets', link: '/reference/presets' },
+            { text: 'Writing a plugin', link: '/reference/plugins' },
           ],
         },
       ],
@@ -171,7 +163,7 @@ export default {
 
     footer: {
       message:
-        'AGPL-3.0-or-later. A modified work based in part on '
+        'PolyForm Noncommercial 1.0.0. A modified work based in part on '
         + '<a href="https://github.com/p-e-w/heretic">Heretic</a>.',
       copyright: '© 2026 Daniel Iwugo',
     },

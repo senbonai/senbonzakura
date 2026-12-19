@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A mistyped command must not become a model to edit.
 
 THE DEFECT, found independently by two reviewers on the 2026-09-25 panel. The model is a positional
@@ -22,7 +21,7 @@ local checkpoint.
 """
 import pytest
 
-from senbonzakura.entry import ALIASES, DELEGATED, RETIRED, _not_a_command
+from senbonzakura.entry import ALIASES, DELEGATED, NO_LONGER_TYPED, RETIRED, _not_a_command
 
 
 @pytest.mark.parametrize("word", sorted(RETIRED))
@@ -35,7 +34,7 @@ def test_a_renamed_command_is_refused_by_name(word):
 def test_the_documented_mistake_is_the_one_that_started_this():
     message = _not_a_command("bench")
     assert message is not None
-    assert "head-to-head" in message
+    assert "no longer a command" in message
     assert "read as a model" in message, (
         "the refusal should say WHY it refuses rather than ignores, because the reason is the "
         "defect: a positional model argument swallows anything")
@@ -56,9 +55,50 @@ def test_a_near_miss_for_a_real_command_is_refused(typo, meant):
         "that name and a refusal with no escape is a worse defect than the one being fixed")
 
 
-@pytest.mark.parametrize("word", sorted({*DELEGATED, *ALIASES}))
+@pytest.mark.parametrize("word", sorted({*DELEGATED, *ALIASES} - set(NO_LONGER_TYPED)))
 def test_every_real_command_still_runs(word):
     assert _not_a_command(word) is None
+
+
+@pytest.mark.parametrize("word", sorted(NO_LONGER_TYPED))
+def test_a_command_no_longer_typed_is_refused_by_name(word):
+    """The same property the renamed words have, and it matters more here.
+
+    A moved word stays in `DELEGATED`, because that table is the instrument registry rather than
+    the list of typeable words, so nothing about the removal is visible to a reader of that table.
+    If the refusal were ever dropped, `senbonzakura diff` would go straight to the positional model
+    argument and start fetching a Hub model called "diff".
+    """
+    message = _not_a_command(word)
+    assert message is not None, f"{word} was a command here once and must not read as a model"
+    assert "no longer offers" in message, "the refusal has to say the word is gone, not mistyped"
+    assert "read as a model" in message, "and why it refuses rather than ignores"
+
+
+@pytest.mark.parametrize("word", sorted(NO_LONGER_TYPED))
+def test_a_moved_command_is_never_dispatched(word, capsys):
+    """Exit 2, and no model loaded. The refusal is only worth having if `main` honours it."""
+    from senbonzakura import entry
+    assert entry.main([word, "--help"]) == 2
+    assert "no longer a command" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("word", sorted(NO_LONGER_TYPED))
+def test_a_moved_command_is_not_suggested_as_a_near_miss(word):
+    """A typo one letter off a moved word must not be told to run the moved word.
+
+    Pointing somebody at a command that now refuses them is a two-step dead end, and the near-miss
+    universe is built from `DELEGATED`, so this is exactly the drift that would reintroduce it.
+    """
+    typo = word[:1] + word[2:]            # drop one letter: "diff" -> "dff", "drift" -> "drft"
+    message = _not_a_command(typo)
+    # None is a legitimate answer and the common one: with the word gone from the near-miss
+    # universe the typo is near nothing, so it is read as a model id, which is what an unrecognised
+    # first word has always meant. The property under test is only that IF something is suggested,
+    # it is never the word that would refuse them.
+    assert word not in (message or ""), (
+        f"{typo} must not be answered with {word}, which is no longer a command and would send the "
+        f"reader to a second refusal")
 
 
 @pytest.mark.parametrize("word", [
@@ -99,4 +139,4 @@ def test_main_exits_two_rather_than_editing_a_model(capsys):
     from senbonzakura import entry
     assert entry.main(["bench", "--help"]) == 2
     err = capsys.readouterr().err
-    assert "head-to-head" in err
+    assert "no longer a command" in err

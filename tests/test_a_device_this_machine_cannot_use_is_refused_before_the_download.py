@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A device this machine cannot use is refused before the weights are fetched, for every command.
 
 `cli._preflight_device` has refused `--device cuda` on a machine with no card since 2026-09-16, and
@@ -55,7 +54,7 @@ def test_the_loader_refuses_before_it_reaches_transformers():
          mock.patch("transformers.AutoModelForCausalLM.from_pretrained", must_not_be_reached), \
          mock.patch("torch.cuda.is_available", return_value=False), pytest.raises(SystemExit) as e:
         cli.load_model_and_tokenizer("Qwen/Qwen3-1.7B", device="cuda")
-    assert "no usable CUDA device" in str(e.value)
+    assert "no usable CUDA device" in " ".join(str(e.value).split())
     assert "--device cpu" in str(e.value), "the refusal has to say what to pass instead"
 
 
@@ -72,8 +71,8 @@ def test_the_check_sits_after_the_security_check_and_before_the_weights():
     string happened to be wrong too. **A convenience check must never be able to preempt a security
     one.** The weights are downstream either way, so nothing is lost by going second.
     """
-    from senbonzakura import cli
-    src = pathlib.Path(cli.__file__).read_text(encoding="utf-8")
+    from senbonzakura import modelload
+    src = pathlib.Path(modelload.__file__).read_text(encoding="utf-8")
     # The whole remainder, not a fixed window: this function carries several hundred lines of
     # comment and a 3000-character window fell short of its own `from_pretrained`.
     head = src.split("def load_model_and_tokenizer", 1)[1]
@@ -86,9 +85,14 @@ def test_the_check_sits_after_the_security_check_and_before_the_weights():
         "the loader no longer refuses an unusable device, so every command that loads a model will "
         "pay for the download before finding out")
 
+    # The fetches moved out of this module in the safe loader, so the first download the loader makes
+    # is the config read or the weights read, whichever the loader reaches first.
+    FETCHES = ("safeweights.load_pretrained_config(", "safeweights.load_pretrained_model(")
+    assert any(fetch in head for fetch in FETCHES), (
+        "the loader no longer reads its model through the safe loader, so this test cannot see the download")
     device_at = head.index(CALL)
     index_at = head.index("refuse_unsafe_hub_index")
-    fetch_at = head.index("from_pretrained")
+    fetch_at = min(head.index(fetch) for fetch in FETCHES if fetch in head)
 
     assert index_at < device_at, (
         "the device check now precedes the checkpoint-index check, so a hostile checkpoint goes "
@@ -136,7 +140,7 @@ def test_compass_still_refuses_end_to_end():
         margin.main(["--model", "Qwen/Qwen3-1.7B", "--harmful", "default/bad_eval_ds",
                      "--harmless", "default/good_ds", "--track", "default",
                      "--device", "cuda", "--n", "4", "--out", "unused.json"])
-    assert "no usable CUDA device" in str(e.value)
+    assert "no usable CUDA device" in " ".join(str(e.value).split())
 
 
 # ── the shared helper's own behaviour ────────────────────────────────────────────

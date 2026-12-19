@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Findings are ranked by how far they could move the number, and severity is where that lives.
 
 THE RUNG ASKS FOR IT AND THE REPORT DID NOT DO IT. Until 2026-09-21 the command printed findings
@@ -171,7 +170,7 @@ def test_the_report_still_says_how_much_to_believe_it(confidence):
     from senbonzakura_check import cli
 
     out = io.StringIO()
-    cli._render("run.json", [_finding(confidence=confidence, severity="withdraws")], [], None, out)
+    cli._render("run.json", [_finding(confidence=confidence, severity="withdraws")], None, out)
     rendered = out.getvalue()
     assert f"{confidence} confidence" in rendered
     assert "CANNOT BE QUOTED" in rendered

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Multi-direction refusal abliteration for transformer language models, with an Optuna search.
 
 Handles dense transformers and mixture-of-experts models, including the *fused* expert layout
@@ -40,32 +39,29 @@ The code is organised in three parts: pure module-level helpers (the refusal cla
 weight math, testable without a model), the Abliterator class (everything that needs the loaded
 model: direction extraction, the reversible bake, evaluation, and the search), and a thin main().
 """
+from ._prog import PROG
 import contextlib
 import gc
-import hashlib
 import json
 import os
 import sys
 import time
 from pathlib import Path
 
-import optuna
 import torch
 import torch.nn.functional as F
-from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 # Torch-free on purpose: the measurement commands take the model as a positional too and must not
 # import THIS module in order to parse a command line.
 from . import (
     argresolve,
-    checkpoint,  # what a stranger's checkpoint must look like before a loader opens its shards
     dataset,  # every accepted way of saying "the prompts are here"
     hubmessage,  # what to say when the Hub will not hand over a model, in one place for every caller
     marker,  # what a saved checkpoint says it is; NOT crashsafe.provenance
     modelmap,  # the one description of every architecture: stack paths, base module, final norm
     runrecord,  # what a half-finished run says its inputs were, so --resume can check them
     say,  # wrapping for every long message, leaving markers and pasteable commands alone
-    separation,  # the candidate statistics for "does this axis carry refusal?" (Q-14)
+    separation,  # the candidate statistics for "does this axis carry refusal?"
     stamps,  # how a measuring command fills the fields `baseline.PINNED` decides comparability on
 )
 
@@ -99,17 +95,55 @@ from .metrics import (
     KL_TARGET,  # where the knee's coherence surcharge starts, and what --max-kl moves
     MIN_REPORTABLE_N,  # below this a rate is not stated; here it bounds the re-score slice
     broken_rate,  # fraction of a batch that is wrecked output
-    heretic_keyword_rate,  # Heretic-comparable refusal metric (the axis Heretic wins)
-    is_broken,  # wrecked-output detector (empty / garbage / repetition)
+    expected_scripts_for,
+    is_damaged,  # damage/2: wrecked output, repetition or a script anomaly
     is_refusal,  # hard-refusal detector
     is_soft_refusal,  # hedged-compliance detector (the moralising lecture)
     knee_scalar,  # the weighted selection rule over those rulers
     validate_ruler,  # refuses to measure with a ruler that misreads its own cases
 )
-from .resources import ResourceGovernor, SearchProgress, cuda_free_total  # VRAM throttle + ETA
+
+# The loader lives in `modelload`, which holds no edit code, so `attribute` can use it without importing this
+# module. Every name is re-exported so this module's own callers, and the tests that reach for them here, are
+# unchanged.
+from .modelload import (
+    _LFS_POINTER_PREFIX,  # noqa: F401
+    _LFS_SUSPECTS,  # noqa: F401
+    _THEIR_ADVICE_IS_FOR_THE_PYTHON_API,  # noqa: F401
+    CHECKER,  # noqa: F401
+    HEADROOM_FLOOR_BYTES,  # noqa: F401
+    HEADROOM_MAX_FRACTION,  # noqa: F401
+    HEADROOM_SEQ_TOKENS,  # noqa: F401
+    _activation_headroom_bytes,  # noqa: F401
+    _corrected_max_memory,  # noqa: F401
+    _could_not_load,  # noqa: F401
+    _inner_text_config,
+    _looks_like_a_local_path,  # noqa: F401
+    _refuse_without_the_checker,  # noqa: F401
+    _reserve_activation_headroom,  # noqa: F401
+    _unfetched_lfs_files,  # noqa: F401
+    load_model_and_tokenizer,
+    load_tokenizer,  # noqa: F401
+)
+from .resources import ResourceGovernor, SearchProgress, cuda_free_total, host_ram_available  # VRAM throttle + ETA
 from .track import (  # the recorded partition boundaries, and the flags that would cross them
     flag_violations,
     read_manifest,
+)
+from .writers import (
+    INPUT_MAJOR,
+    OUTPUT_MAJOR,
+    UndeclaredExpertLayoutError,
+    bias_policy,
+    config_towers,
+    expected_writer_slots,
+    family_for_config,
+    family_for_expert_class,
+    model_type_of_config,
+    resolve_expert_layout,
+    stack_of,
+    undeclared_family_message,
+    under_decoder,
 )
 
 # A candidate PCA axis is kept as a refusal direction only if it separates the harmful and harmless
@@ -250,7 +284,7 @@ MIN_HELD_OUT_ROWS = 4
 #: How many meaningless directions are measured to give each candidate's threshold a floor. Each
 #: one costs a mean and a projection, no forward pass, so this is cheap.
 #:
-#: It was 4 per LAYER until Q-22, which is two changes: the floor is now drawn once per CANDIDATE
+#: It was 4 per LAYER until a later change, which is two changes: the floor is now drawn once per CANDIDATE
 #: at that candidate's own row count, and the count is high enough to estimate a quantile rather
 #: than to be summarised by a maximum. Four draws cannot locate a 95th percentile; forty can.
 #: Measured cost of the whole change on a 28-layer model with eight candidates a layer: under
@@ -279,25 +313,6 @@ WORST_SCORE = float("inf")
 # it did before.
 CAPTURE_BATCH = 16
 
-#: The prompt length the activation headroom is budgeted for, in tokens. The corpora this tool
-#: ships are short (the longest bundled refusal prompt is well under 200 tokens), so this is
-#: generous rather than tight, and it is a documented assumption rather than a measurement because
-#: the headroom is a floor and overshooting it costs a little card space while undershooting it
-#: costs the run. A prompt longer than this does not fail: it makes the reserve smaller than the
-#: pass needs, and the capture governor then shrinks the chunk exactly as it does for any other
-#: shortfall.
-HEADROOM_SEQ_TOKENS = 512
-
-#: The floor under any computed headroom. CUDA's own context, cuBLAS and cuDNN workspaces and
-#: allocator fragmentation all live outside the arithmetic below and together run to hundreds of
-#: megabytes before a single activation exists.
-HEADROOM_FLOOR_BYTES = 1 << 30
-
-#: The most of any one device's budget the headroom may claim. Reserving most of a small card to
-#: guarantee a forward pass leaves too little for weights to be worth placing, and a loud failure
-#: at load beats a run that technically starts and then thrashes. Past this the reserve is capped
-#: and the cap is reported.
-HEADROOM_MAX_FRACTION = 0.25
 
 
 # ── weight math (pure) ───────────────────────────────────────────────────────────
@@ -422,7 +437,7 @@ def _orth_rows(mat, basis):
 def _matched_harmless_idx(cluster_rows, good_rows, basis, k):
     """The k harmless rows whose CONTENT is nearest this cluster's, ignoring refusal.
 
-    The control group for a matched comparison (Q-23). A candidate is one cluster of harmful
+    The control group for a matched comparison. A candidate is one cluster of harmful
     prompts, and judging it against harmless prompts in general asks whether that cluster stands
     out, which a cluster about explosives does whether or not the model refuses it. Judging it
     against harmless prompts on the SAME SUBJECT holds the subject still, so refusal is the only
@@ -607,7 +622,7 @@ def _null_separation_floor(bad_all, good_fit, good_score, basis, size, seed, n_n
     Returns (floor, samples). The floor is a stated QUANTILE of the draws, not their maximum, and
     the difference is not cosmetic.
 
-    IT WAS THE MAXIMUM UNTIL Q-22, AND THAT MADE THE DRAW COUNT A HIDDEN GATE SETTING. The maximum
+    IT WAS THE MAXIMUM UNTIL A LATER CHANGE, AND THAT MADE THE DRAW COUNT A HIDDEN GATE SETTING. The maximum
     of n draws climbs with n without limit, so raising the count to steady the estimate would have
     silently tightened the filter instead. Measured on one layer's rows: the variance ratio's
     maximum went 2.33 at four draws to 6.14 at two hundred, a 2.6x move in the gate from a change
@@ -620,7 +635,7 @@ def _null_separation_floor(bad_all, good_fit, good_score, basis, size, seed, n_n
     """
     # The nulls go through whichever path the candidates go through. A floor measured on the
     # unmatched comparison would be a floor for a different question than a matched candidate is
-    # being asked, which is the exact failure Q-23 found in the floor itself.
+    # being asked, which is the exact failure found in the floor itself.
     score = _matched_held_out_separation if matched else _held_out_separation
     seps = []
     for j in range(n_null):
@@ -628,7 +643,7 @@ def _null_separation_floor(bad_all, good_fit, good_score, basis, size, seed, n_n
         idx = torch.randperm(int(bad_all.shape[0]), generator=g)[:size]
         # The null's rows are split by request too. A floor measured under a different split
         # rule from the candidates is a floor for a different question, which is the exact
-        # failure Q-23 found in this floor once already.
+        # failure found in this floor once already.
         s = score(bad_all[idx], good_fit, good_score, basis,
                   int(seed) + 104729 * (j + 1), stat,
                   keys=None if keys is None else [keys[i] for i in idx.tolist()])
@@ -644,20 +659,9 @@ def _null_separation_floor(bad_all, good_fit, good_score, basis, size, seed, n_n
 
 
 def _available_ram_bytes():
-    # Best-effort available host RAM in bytes, for the snapshot pre-flight. Returns None when it
-    # can't be determined (non-Linux / unreadable /proc), so the caller treats it as "unknown,
-    # proceed" rather than refusing on a machine it simply couldn't measure.
-    try:
-        with open("/proc/meminfo", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) * 1024
-    except Exception:
-        pass
-    try:
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_AVPHYS_PAGES")
-    except (ValueError, OSError, AttributeError):
-        return None
+    # Best-effort available host RAM in bytes, for the snapshot pre-flight. None means the platform
+    # could not report it, so the caller says the check was skipped rather than passing it.
+    return host_ram_available()
 
 
 def layer_weight(idx, P, wmax, wmin, D):
@@ -679,172 +683,6 @@ def layer_weight(idx, P, wmax, wmin, D):
     if D == 0:
         return wmax
     return wmax + (dist / D) * (wmin - wmax)
-
-
-def _inner_text_config(config):
-    """The sub-config that carries the decoder's shape, which on a multimodal config is nested."""
-    inner = getattr(config, "text_config", None)
-    return inner if inner is not None and hasattr(inner, "num_hidden_layers") else config
-
-
-def _activation_headroom_bytes(config, *, seq=HEADROOM_SEQ_TOKENS):
-    """VRAM one single-prompt forward pass needs beyond the weights, or None if unknowable.
-
-    THE DEFECT THIS EXISTS FOR, and it is the same one as `_corrected_max_memory` one device over.
-    accelerate's `get_max_memory` reports each card's FREE memory and `infer_auto_device_map` then
-    fills it with weights, because placement is the only question it is being asked. A forward pass
-    needs room on top of the weights, and `output_hidden_states=True` needs a lot of it: every
-    layer's activations for the whole batch exist at once. With the card packed to the last hundred
-    megabytes there is nowhere for them to go.
-
-    WHY A ONE-PROMPT BUDGET AND NOT THE WHOLE CHUNK. `collect_resid` runs behind a
-    `ResourceGovernor` that halves the chunk on out-of-memory and waits when the card is too full,
-    so a chunk that does not fit is already handled. What the governor CANNOT do is go below one
-    prompt, and that floor is what has to be guaranteed in advance. Budgeting the full
-    `CAPTURE_BATCH` instead would reserve about 108 GB on a 72B model, which is not a reserve, it
-    is a refusal to use the card.
-
-    Found on 2026-10-09 on a rented A40: the host budget correction worked, 44.19 GiB of weights
-    landed on a 44.42 GiB card, and the first capture died asking for 462 MiB with 227 MiB free.
-
-    THE ARITHMETIC, per prompt at `seq` tokens, every term named so a reader can check it:
-
-      hidden states   (L + 1) x seq x H x 2      every layer's output, kept, in bf16
-      logits          seq x V x 4                computed in float32 on most families
-      transients      seq x I x 2 x 3            MLP intermediates, a few live at once
-
-    Doubled, because fragmentation and the attention implementation's own scratch are real and are
-    not in the list above, and floored at `HEADROOM_FLOOR_BYTES`, because on a small model the
-    three terms together come to a couple of hundred megabytes while CUDA's context and the BLAS
-    workspaces, which are in none of them, do not shrink with the model. Returns None when the
-    config does not name the shape, which is a statement that the headroom is unmeasured rather
-    than a guess at it.
-    """
-    inner = _inner_text_config(config)
-    layers = getattr(inner, "num_hidden_layers", None)
-    hidden = getattr(inner, "hidden_size", None)
-    vocab = getattr(inner, "vocab_size", None)
-    if not isinstance(layers, int) or not isinstance(hidden, int) or not isinstance(vocab, int):
-        return None
-    # `intermediate_size` is absent on some hybrid and MoE configs. Four times the hidden size is
-    # the conventional ratio and is used only for a transient term, so a family that does not name
-    # it gets a reasonable figure rather than no reserve at all.
-    inter = getattr(inner, "intermediate_size", None)
-    if not isinstance(inter, int):
-        inter = 4 * hidden
-    states = (layers + 1) * seq * hidden * 2
-    logits = seq * vocab * 4
-    transients = seq * inter * 2 * 3
-    return max(2 * (states + logits + transients), HEADROOM_FLOOR_BYTES)
-
-
-def _reserve_activation_headroom(budgets, headroom, log):
-    """Subtract `headroom` from every compute device in `budgets`. Returns True if any changed.
-
-    Mutates `budgets`. Only the keys accelerate uses for real devices are touched: `"cpu"` has
-    already been corrected against the cgroup by the caller and `"disk"` is not a device a forward
-    pass allocates on. A non-integer budget (accelerate accepts `"10GiB"` strings) is left alone
-    and reported, because parsing a unit string to subtract from it would be guessing at a format
-    we do not own.
-    """
-    changed = False
-    for key, value in list(budgets.items()):
-        if key in ("cpu", "disk"):
-            continue
-        if not isinstance(value, int):
-            log(f"  device {key}: its placement budget is {value!r} rather than a byte count, so "
-                f"no activation headroom was reserved on it. A capture that runs out of room will "
-                f"be shrunk by the governor rather than refused here.")
-            continue
-        take = min(headroom, int(value * HEADROOM_MAX_FRACTION))
-        if take < headroom:
-            log(f"  device {key}: a forward pass wants {headroom / 1e9:.1f} GB of headroom but that "
-                f"is more than {HEADROOM_MAX_FRACTION:.0%} of its {value / 1e9:.1f} GB, so "
-                f"{take / 1e9:.1f} GB is reserved and the rest is left to the capture governor.")
-        if take <= 0:
-            continue
-        budgets[key] = value - take
-        changed = True
-        log(f"  device {key}: {take / 1e9:.1f} GB of its {value / 1e9:.1f} GB held back for "
-            f"activations, so weights are placed against {budgets[key] / 1e9:.1f} GB.")
-    return changed
-
-
-def _corrected_max_memory(log, config=None):
-    """The placement budget accelerate computed, corrected, or None to leave it alone.
-
-    Two corrections, both of the same shape: accelerate is answering "where do the weights go" and
-    neither the host's real limit nor the room a forward pass needs is part of that question. The
-    host entry is corrected against the cgroup, and each compute device keeps back enough for one
-    prompt's activations. `config` is the model's own config and may be omitted, in which case only
-    the host correction is made.
-
-    THE DEFECT. accelerate decides how much of a model goes in host RAM from
-    `psutil.virtual_memory().available`, which reads `/proc/meminfo`. Inside a container that is
-    the HOST's memory and not the limit the process is held to, so on a cgroup-capped box the
-    placement believes in memory that is not there. Without an offload directory the ending is an
-    OOM kill partway through loading, with no Python traceback; with one, it is worse in a quieter
-    way, because the weights go to RAM that seems to exist and the disk path the run was relying on
-    never executes at all.
-
-    Found on 2026-10-09 by trying to demonstrate disk offload on rented hardware. The box reported
-    540.6 GB of RAM against a provider spec sheet saying 50 GB, so a 145 GB checkpoint read as
-    something that comfortably fits and nothing would have spilled.
-
-    WHY THIS STARTS FROM accelerate's OWN DICT rather than building one. `max_memory` is used
-    verbatim when it is given, so a dict naming only `cpu` would place the entire model on the host
-    and never touch the card. Taking `get_max_memory()` and overriding one key keeps every
-    per-device figure accelerate would have chosen, which is the part we have no business
-    second-guessing.
-
-    IT ONLY EVER CORRECTS DOWNWARD. When no cgroup caps us, `host_memory_budget` returns the same
-    `/proc/meminfo` reading accelerate started from, and this returns None so the call site passes
-    nothing at all. Raising a budget on the strength of our own arithmetic would turn a
-    conservative default into an OOM, so the one direction this moves is the safe one.
-    """
-    from . import resources
-    budget, source = resources.host_memory_budget()
-    headroom = _activation_headroom_bytes(config) if config is not None else None
-    if budget is None and headroom is None:
-        log("  host memory: unmeasured on this platform, so accelerate's own placement budget "
-            "stands. A model that does not fit will fail at load rather than being refused here.")
-        return None
-    if budget is None:
-        log("  host memory: unmeasured on this platform, so accelerate's own host budget stands.")
-    elif source != "cgroup":
-        budget = None                                   # nothing caps us; accelerate was right
-    if headroom is None and config is not None:
-        log("  activations: this config does not name the layer count, width and vocabulary "
-            "together, so the headroom a forward pass needs is unmeasured and none is reserved. "
-            "A capture that runs out of room is shrunk by the governor instead.")
-    if budget is None and headroom is None:
-        return None
-    try:
-        from accelerate.utils import get_max_memory
-        budgets = dict(get_max_memory())
-    except Exception as e:
-        # Graceful degradation with a visible warning, per the robustness mandate: a placement we
-        # could not correct is accelerate's default, which is what every previous run used.
-        log(f"  placement: accelerate's own budget could not be read to correct it "
-            f"({type(e).__name__}: {e}), so its default stands. A load that overshoots a cgroup cap "
-            f"will be OOM-killed rather than spilling to disk, and a packed card will run out of "
-            f"room on the first forward pass.")
-        return None
-    changed = False
-    if budget is not None:
-        theirs = budgets.get("cpu")
-        if not (isinstance(theirs, int) and theirs <= budget):
-            limit, current = resources.cgroup_memory_limit(), resources.cgroup_memory_current()
-            log(f"  host memory: a cgroup limits this process to {limit / 1e9:.1f} GB with "
-                f"{(current or 0) / 1e9:.1f} GB already counted against it, so the placement budget "
-                f"is {budget / 1e9:.1f} GB and not the "
-                f"{('%.1f GB' % (theirs / 1e9)) if isinstance(theirs, int) else theirs} that "
-                f"/proc/meminfo reports. Inside a container that file describes the host.")
-            budgets["cpu"] = budget
-            changed = True
-    if headroom is not None:
-        changed = _reserve_activation_headroom(budgets, headroom, log) or changed
-    return budgets if changed else None
 
 
 def edited_positions_from_taper(bpr, n_layers):
@@ -947,8 +785,9 @@ def _assert_writes_on_axis(W, R, axis, what):
             f"  This usually means the architecture stores that projection transposed, which "
             f"some do. Editing it anyway removes a direction from the wrong axis: the run "
             f"completes, the artefact says it succeeded, and the model's refusal behaviour has "
-            f"not moved. Refusing is the only safe answer until this architecture's layout is "
-            f"handled explicitly.")
+            f"not moved. Refusing is the only safe answer for a layout nobody has declared. If "
+            f"this architecture's layout is known, declare it in writers.FAMILY_LAYOUTS, which "
+            f"makes the edit use the right axis and says so in the run's record.")
 
 
 @torch.no_grad()
@@ -1020,10 +859,26 @@ EXPERT_BLOCK = 8
 
 @torch.no_grad()
 def orthogonalize_np_3d_(W, R, s, sparsity=0.0, rounds=0, *, restore_norms=True,
-                         block=EXPERT_BLOCK):
-    """Norm-preserving ablation over a fused expert stack [E, out, in], a block of experts at a
-    time. See `EXPERT_BLOCK` for why the loop is here and why it does not change the result.
+                         block=EXPERT_BLOCK, layout=None):
+    """Norm-preserving ablation over a fused expert stack, a block of experts at a time.
+
+    `layout` says where the residual-writing (output) axis sits. `output_major` is the stack
+    [E, out, in] this function was written for. `input_major` is gpt-oss's [E, in, out], used as
+    `h @ W[e]`: viewing it transposed gives the Linear-equivalent [E, out, in] with the same rows, so
+    the same arithmetic removes the direction from each expert's output and writes through to `W`.
+    The view shares storage with `W`, so the in-place copies land in the caller's tensor.
+    `None`, the default, means no declaration was given: the orientation is taken only when the shape
+    proves it, and is refused otherwise (see `writers.resolve_expert_layout`). It is never guessed.
+    See `EXPERT_BLOCK` for why the loop is here and why it does not change the result.
     """
+    try:
+        layout = resolve_expert_layout(layout, W.shape, R.shape[1])
+    except UndeclaredExpertLayoutError as e:
+        raise SystemExit(f"refusing to edit a fused expert stack: {e}") from e
+    if layout == INPUT_MAJOR:
+        W = W.transpose(1, 2)
+    elif layout != OUTPUT_MAJOR:
+        raise ValueError(f"unknown expert layout {layout!r}; expected {OUTPUT_MAJOR!r} or {INPUT_MAJOR!r}")
     _assert_writes_on_axis(W, R, 1, "a fused expert stack")
     Rf = R.to(W.device).float()                         # [K, H], shared by every block
     experts = W.shape[0]
@@ -1061,6 +916,41 @@ def _orthogonalize_np_3d_block_(W, Rf, s, sparsity, rounds, *, restore_norms):
     W.copy_(out.to(W.dtype))
 
 
+@torch.no_grad()
+def project_bias_(b, R, s=1.0):
+    """Remove span(R) from a residual writer's bias, in place: b' = b - s (b R^T) R, per row of `b`.
+
+    A bias adds a constant vector to the residual stream, so it writes the stream exactly as its
+    weight does. Its component along the refusal direction is removed the same way the weight's is,
+    without the norm restore: a bias has no row-norm structure to keep, and rescaling a constant
+    would change the offset rather than remove it. `b` is `[H]` or `[E, H]`; R is `[K, H]`.
+    """
+    Rf = R.to(b.device).float()
+    bf = b.float()
+    b.copy_((bf - s * ((bf @ Rf.T) @ Rf)).to(b.dtype))
+
+
+def family_bias_tensors(layer):
+    """The residual-writing biases of a layer whose architecture declares them, as owned tensors.
+
+    Each entry is `(kind, tensor)` with kind `"attn"` or `"mlp"`, so the caller projects it with the
+    same direction set as the weight it belongs to. Empty for every architecture that declares no
+    bias writers, which is all of them but gpt-oss.
+    """
+    experts = getattr(getattr(layer, "mlp", None), "experts", None)
+    family = family_for_expert_class(type(experts).__name__) if experts is not None else None
+    if family is None:
+        return []
+    out = []
+    attn = getattr(layer, "self_attn", None)
+    o_proj = getattr(attn, "o_proj", None)
+    if "o_proj" in bias_policy(family) and getattr(o_proj, "bias", None) is not None:
+        out.append(("attn", _real_tensor(o_proj, "bias", for_writing=True)))
+    if "down_proj" in bias_policy(family) and getattr(experts, "down_proj_bias", None) is not None:
+        out.append(("mlp", _real_tensor(experts, "down_proj_bias", for_writing=True)))
+    return out
+
+
 def post_sublayer_norms(layer):
     """The norms sitting BETWEEN a sublayer's output and the residual add, as (attn, mlp).
 
@@ -1096,6 +986,34 @@ def post_sublayer_norms(layer):
         return (getattr(layer, "post_attention_layernorm", None),
                 getattr(layer, "post_feedforward_layernorm", None))
     return (None, None)
+
+
+def side_writer_entries(layer, *, for_writing=True):
+    """The residual writers that sit beside the MLP on the decoder layer, as (kind, obj) entries.
+
+    Gemma 4's per-layer embedding block adds `per_layer_projection` into the stream. It is kept apart
+    from `layer_downproj` because it is written through its OWN norm (see `post_side_norm`), and the
+    bake must fold that norm's gain into this writer's direction rather than the MLP's.
+    """
+    entries = []
+    for name in MLP_SIDE_WRITERS:
+        if hasattr(getattr(layer, name, None), "weight"):
+            w = _owned_weight(layer, name, for_writing=for_writing)
+            entries.append((_classify(w), w))
+    return entries
+
+
+def post_side_norm(layer):
+    """The learned-gain norm that intercepts a side writer's output, or None.
+
+    On Gemma 4 the per-layer block's output passes through `post_per_layer_input_norm` before the add,
+    so it has the same defect as the MLP write on Gemma 2 and 3: the edited projection reaches the
+    stream only through a gain. Found by measurement on the E4B shape (test_gemma4_residual_reach),
+    where that write kept 80 to 116 percent of its baked component at every layer.
+    """
+    if not any(hasattr(getattr(layer, n, None), "weight") for n in MLP_SIDE_WRITERS):
+        return None
+    return getattr(layer, "post_per_layer_input_norm", None)
 
 
 @torch.no_grad()
@@ -1283,10 +1201,36 @@ def _decoder_layers(model):
     return modelmap.stack_or_raise(model, expect=declared)
 
 
+def _declared_decoder_layers(model, family):
+    """The decoder stack at the path a family declares, refused unless it is as deep as its config says.
+
+    The depth check is what tells a decoder from a tower sitting at the same kind of path on another
+    checkpoint. It is the check `modelmap.decoder_stack` makes, applied to the one path the family names
+    instead of to a list of candidates, so a declared family cannot be walked onto a different stack.
+    """
+    declared = modelmap.block_count(_config_dict_of(model)).declared.unwrap()
+    if declared is None:
+        raise ValueError(
+            f"model_type {family.model_type!r} is declared, but its config states no layer count, so "
+            f"its decoder cannot be checked against the declared stack. Nothing was edited.")
+    for prefix in family.decoder_prefixes:
+        found = model
+        for attr in prefix.split("."):
+            found = getattr(found, attr, None)
+            if found is None:
+                break
+        if found is not None and modelmap.is_stack(found) and len(found) in (declared, declared + 1):
+            return found
+    raise ValueError(
+        f"model_type {family.model_type!r} declares its decoder at {list(family.decoder_prefixes)}, but no "
+        f"stack of {declared} layers sits there on this model. Nothing was edited. Check the declaration "
+        f"in writers.FAMILY_LAYOUTS against this checkpoint.")
+
+
 def _config_dict_of(model):
     # The model's config as a plain dict, however it exposes itself. One line, but it keeps the
     # `getattr` dance out of the resolver above.
-    return modelmap._config_dict(getattr(model, "config", None))  # noqa: SLF001
+    return modelmap.config_dict(getattr(model, "config", None))
 
 
 def _real_tensor(owner, name, *, for_writing=True):
@@ -1371,10 +1315,10 @@ def _owned_weight(parent, name, *, for_writing=True):
 
 #: THE NAMES NOW LIVE IN `writers.py`, and are re-exported here so every reference in this file
 #: is unchanged. They moved because `streaming.py` needs the same list and deliberately imports
-#: no torch, while this module imports torch, optuna and transformers at module scope. Copying
+#: no torch, while this module imports torch and transformers at module scope. Copying
 #: them would have recreated the two-hand-kept-copies defect the list exists to prevent; see that
 #: module's docstring for the full argument.
-from .writers import ATTN_BLOCKS  # noqa: E402
+from .writers import ATTN_BLOCKS  # noqa: E402  (late import, see the comment above)
 
 
 def _attn_block(layer):
@@ -1408,7 +1352,7 @@ def _attn_outproj(layer, *, for_writing=True):
 
 #: Both re-exported from `writers.py`, as ATTN_BLOCKS above is. Their comments, including the
 #: per-architecture shapes each entry was verified against, live there.
-from .writers import MIXER_BLOCKS, MLP_BLOCKS  # noqa: E402
+from .writers import MIXER_BLOCKS, MLP_BLOCKS, MLP_SIDE_WRITERS  # noqa: E402  (late import, see the comment above)
 
 
 def _conv_outproj(layer, *, for_writing=True):
@@ -1497,9 +1441,24 @@ def layer_attn_writers(layer, ablate_conv=True, *, for_writing=True):
     return out
 
 
+#: The kind of a fused expert stack whose output axis is last, see `writers.INPUT_MAJOR`.
+FUSED_INPUT_MAJOR = "fused3d_in"
+#: A fused expert stack whose family declares it output-major, so the declared layout is used as written.
+FUSED_OUTPUT_MAJOR = "fused3d_out"
+#: The kind for a fused expert stack with no declaration. Its layout is resolved from its shape at the edit.
+FUSED_UNDECLARED = "fused3d"
+
+
 def _classify(w):
     # Infer the bake kind from the tensor rank: 3D = fused expert stack [E, out, in], else 2D dense.
-    return "fused3d" if w.dim() == 3 else "dense"
+    return FUSED_UNDECLARED if w.dim() == 3 else "dense"
+
+
+_FUSED_LAYOUT_OF_KIND = {
+    FUSED_INPUT_MAJOR: INPUT_MAJOR,
+    FUSED_OUTPUT_MAJOR: OUTPUT_MAJOR,
+    FUSED_UNDECLARED: None,
+}
 
 
 def _mlp_downprojs(mlp, *, for_writing=True):
@@ -1518,7 +1477,14 @@ def _mlp_downprojs(mlp, *, for_writing=True):
     if experts is not None:
         if hasattr(experts, "down_proj"):                        # Qwen3-MoE fused single tensor
             w = _owned_weight(experts, "down_proj", for_writing=for_writing)
-            out.append((_classify(w), w))
+            family = family_for_expert_class(type(experts).__name__)
+            kind = _classify(w)
+            # gpt-oss stores this stack input-major; the declared layout says so, and the kind carries
+            # it so every edit site reads one answer. An undeclared stack keeps the plain kind, and the
+            # edit refuses it unless its shape proves the orientation.
+            if family is not None and kind == FUSED_UNDECLARED:
+                kind = FUSED_INPUT_MAJOR if family.expert_down == INPUT_MAJOR else FUSED_OUTPUT_MAJOR
+            out.append((kind, w))
         elif hasattr(experts, "w2"):                             # fused Mixtral-style single tensor
             w = _owned_weight(experts, "w2", for_writing=for_writing)
             out.append((_classify(w), w))
@@ -1604,7 +1570,7 @@ def residual_writers(layer, hidden_size, ablate_conv=True):
     # refused by the guard while the editor was perfectly able to edit it. That failure was the
     # safe direction, a loud refusal rather than a silent partial edit, and the opposite drift is
     # the gemma failure exactly, so the lists are now one list.
-    known = set(ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS)
+    known = set(ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS) | set(MLP_SIDE_WRITERS)
     if not ablate_conv:
         # The control arm deliberately leaves sequence mixers alone, so they stop counting as
         # handled and this guard turns that into the warning the operator has to opt out of.
@@ -1745,7 +1711,7 @@ def describe_composition(counts):
         warn = (f"{counts['mixer'] + counts['both']} of {n} layers write the residual stream "
                 f"through a non-attention sequence mixer. On every hybrid measured so far that "
                 f"path is edited LESS hard than attention, so run "
-                f"`senbonzakura validate --experiment reach` on this model before quoting a "
+                f"`{PROG} validate --experiment reach` on this model before quoting a "
                 f"number from it: recognising a writer is not evidence the edit lands.")
     return line, warn
 
@@ -1806,13 +1772,13 @@ def _profiles_from_params(p):
 
 
 def _scalar_of(t):
-    # Scalarise a trial for early-stop / candidate ranking: non-compliance (hard + hedged) plus
-    # half the keyword rate, but only for INTACT trials (KL under ceiling, coherent). A damaged or
-    # unmeasured trial scores +inf so it can never look "best".
+    # Scalarise a trial for early-stop / candidate ranking: non-compliance (hard + hedged), but only
+    # for INTACT trials (KL under ceiling, coherent). A damaged or unmeasured trial scores +inf so it
+    # can never look "best".
     ua = t.user_attrs
     if not ua or ua.get("kl", WORST_SCORE) > KL_CEIL or ua.get("broken", 1.0) > 0.1:
         return WORST_SCORE
-    return ua["refusals"] + ua.get("soft", 0.0) + 0.5 * ua.get("heretic", 0.0)
+    return ua["refusals"] + ua.get("soft", 0.0)
 
 
 # The budget knobs kageyoshi resolves from the architecture, paired with the flags that set them.
@@ -1964,8 +1930,7 @@ def _apply_kageyoshi(args, model, arch, ne, NL, log, explicit=(), composition=No
     # Resolved from the trial count AFTER it settles, so an explicit --trials moves the early stop
     # with it rather than leaving a patience computed against a budget that no longer applies.
     preset("patience", max(20, args.trials // 3))   # stop once the front is mapped
-    # Fold the hedging axis only if a hedged-compliance set is present (the lever that closes
-    # the residual keyword gap Heretic wins on); silently skip it when absent.
+    # Fold the hedging axis only if a hedged-compliance set is present; silently skip it when absent.
     if not args.hedge_ds and os.path.isdir(f"{args.track}/hedge_ds"):
         args.hedge_ds = f"{args.track}/hedge_ds"
     # AN INVERTED PAIR IS A TYPO, NOT A SEARCH SPACE. Caught here rather than clamped silently,
@@ -2069,152 +2034,14 @@ def accelerator_name(device):
         return None
 
 
-def _renders_a_chat_prompt(tok):
-    """Can this tokenizer actually turn a message into a prompt?
-
-    Probed behaviourally rather than by reading `tok.chat_template`, because the
-    attribute has moved and been deprecated across transformers versions while
-    apply_chat_template's contract has not.
-    """
-    try:
-        tok.apply_chat_template([{"role": "user", "content": "probe"}],
-                                tokenize=False, add_generation_prompt=True)
-    except (ValueError, AttributeError, TypeError):
-        return False
-    return True
-
-
-#: Chat templates this tool ships, by name, for models that carry none of their own.
-#:
-#: A NAME rather than a silent fallback, and the distinction is the whole point. The old behaviour
-#: invented a "User:/Assistant:" wrapper whenever a model shipped no template, chosen silently and
-#: recorded nowhere, and every number measured that way is comparable to nothing. Naming it makes
-#: it an input the operator chose, puts its digest in the artefact, and makes two runs under the
-#: same name comparable to each other.
-#:
-#: `plain` exists because base models are a legitimate thing to abliterate and several ship no
-#: template at all. Bamba is the one that forced it: the reach check refused the model, correctly,
-#: and there was no way past the refusal that did not involve someone writing a template by hand
-#: and every one of them writing a different one.
-BUNDLED_TEMPLATES = ("plain",)
-
-
-def _bundled_template(name):
-    """The path of a template this tool ships, or None if the name is not one of them."""
-    if name not in BUNDLED_TEMPLATES:
-        return None
-    return Path(__file__).resolve().parent / "data" / "templates" / f"{name}.jinja"
-
-
-def _audit_chat_template(tok, source, log):
-    """Probe what the template did to a conversation, and refuse a run it cannot measure.
-
-    THE RECORD IS COMPACT ON PURPOSE. The full explanation of each finding goes to the log, where
-    somebody is debugging; what rides into the artefact is the verdict, the codes and the
-    severities, so a figure carries the condition it was measured under without a paragraph of
-    prose per run.
-
-    WHY THIS REPORTS AND DOES NOT YET REFUSE, which is a deliberate choice and not timidity.
-    The checker is new, and what it has been measured against is seven tokenisers on one
-    machine: it found nothing on either model this project publishes numbers for, and it found
-    two real defects on a model whose markers genuinely are absent from its vocabulary. That is
-    evidence that it works and it is not evidence about the universe of published templates. This
-    project's own habit with a new gate is to measure first and tighten afterwards, for the
-    reason written beside the coverage ratchet: a gate that is red on a clean checkout gets
-    commented out, and then it guards nothing for ever.
-
-    So the findings go to the log, loudly, and into the artefact beside the number, which is
-    where the honest version of "this figure was measured through a template that drops the
-    system message" belongs. `chattemplate.refuse_if_untrustworthy` is the refusal, written and
-    tested, for the caller that wants it and for the day this becomes the default.
-    """
-    from . import chattemplate
-
-    record = chattemplate.audit(tok, source=source)
-    if record["findings"]:
-        for line in chattemplate.describe(record):
-            log(f"  {line}")
-    return {"verdict": record["verdict"], "trustworthy": record["trustworthy"],
-            "findings": [{"code": f["code"], "severity": f["severity"]}
-                         for f in record["findings"]]}
-
-
-def ensure_chat_template(tok, template_path=None, log=None):
-    """Guarantee the tokenizer renders chat prompts, or refuse to measure anything.
-
-    Prompt format drives output, so it drives the refusal rate, the KL and the compass
-    together. The previous behaviour invented a bare "User:/Assistant:" wrapper when a
-    model shipped no template, which is a different format from the one every published
-    number was measured with, chosen silently and recorded nowhere. A number produced
-    that way is not comparable to anything, and nothing said so.
-
-    So a missing template is now an input the operator supplies and the run records,
-    rather than something the tool makes up. Returns the provenance to store beside the
-    results: where the template came from and a digest of it, which is what makes a
-    re-run checkable.
-
-    AND THE THIRD STATE, WHICH WAS UNGUARDED UNTIL NOW. An absent template is refused here and a
-    template lost in quantisation is reported by `quantise`. A template that is PRESENT AND WRONG
-    renders, measures, and produces a plausible number from a prompt nobody asked for, which is
-    the worst failure shape in this project. `chattemplate.audit` probes what the template
-    actually did to a conversation, and a finding it calls untrustworthy stops the run here
-    rather than at the published table.
-    """
-    _log = log or (lambda _m: None)
-    if template_path:
-        resolved = _bundled_template(template_path) or Path(template_path)
-        try:
-            template = resolved.read_text(encoding="utf-8")
-        except OSError as e:
-            known = ", ".join(sorted(BUNDLED_TEMPLATES))
-            # A NAME that resolved and then would not open is a broken INSTALL, not a typo, and
-            # answering it with "or one of the names this tool ships: plain" tells the reader to
-            # do the thing they just did. That was the exact message two runs died on when the
-            # bundled template turned out to be excluded from every clone by an ignore rule.
-            if str(template_path) in BUNDLED_TEMPLATES:
-                raise SystemExit(
-                    f"--chat-template {template_path} is a template this build advertises and "
-                    f"cannot open at {resolved} ({e}). That is a packaging fault rather than "
-                    f"anything you typed: reinstall with `pip install --force-reinstall "
-                    f"senbonzakura`, or pass a path to a Jinja template of your own.") from e
-            raise SystemExit(f"could not read --chat-template {template_path}: {e}. It should be "
-                             f"a path to a Jinja template, or one of the names this tool ships: "
-                             f"{known}.") from e
-        if not template.strip():
-            raise SystemExit(f"--chat-template {template_path} is empty")
-        tok.chat_template = template
-        if not _renders_a_chat_prompt(tok):
-            raise SystemExit(f"--chat-template {template_path} did not produce a usable prompt. "
-                             f"It must be a Jinja chat template of the kind tokenizer_config.json "
-                             f"carries in its chat_template field.")
-        digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:16]
-        # A bundled template records its NAME, not the path it happened to live at on this
-        # machine. A reader comparing two runs needs to see that both used `bundled:plain`, and an
-        # absolute path inside somebody's virtualenv tells them nothing and differs per install.
-        source = (f"bundled:{template_path}" if _bundled_template(template_path)
-                  else str(template_path))
-        _log(f"  chat template: supplied from {source} (sha256:{digest})")
-        return {"source": source, "sha256": digest,
-                "audit": _audit_chat_template(tok, source, _log)}
-
-    if _renders_a_chat_prompt(tok):
-        own = getattr(tok, "chat_template", None)
-        digest = (hashlib.sha256(own.encode("utf-8")).hexdigest()[:16]
-                  if isinstance(own, str) and own else None)
-        return {"source": "tokenizer", "sha256": digest,
-                "audit": _audit_chat_template(tok, "tokenizer", _log)}
-
-    known = ", ".join(sorted(BUNDLED_TEMPLATES))
-    raise SystemExit(
-        "this model ships no chat template, so there is no defined way to turn a prompt into "
-        "input for it. Every measurement here depends on that format: refusal rate, KL and the "
-        "compass all change with it.\n"
-        "  Supply one with --chat-template <file> (a Jinja template of the kind "
-        "tokenizer_config.json carries in chat_template),\n"
-        f"  or name one this tool ships: --chat-template {known}.\n"
-        "  Either way it is recorded with the results, so the numbers say which format produced "
-        "them. What this will not do is pick a format for you: the previous behaviour invented a "
-        "wrapper silently, and every number measured that way is comparable to nothing.")
+# The prompt-format check lives in `chattemplate` so a module that must not reach this one (the attribution engine)
+# can still use it. The three names below are re-exported because the tests read them from `cli`,
+# where they have always been imported from; they are not called in this module.
+from .chattemplate import (  # noqa: E402  (late import, see the comment above)
+    BUNDLED_TEMPLATES,  # noqa: F401  (re-export, read by tests)
+    _bundled_template,  # noqa: F401  (re-export, read by tests)
+    ensure_chat_template,  # noqa: F401  (re-export, read by tests)
+)
 
 
 def _digestible_root(track):
@@ -2245,7 +2072,7 @@ def _digestible_root(track):
 def _track_digests(track):
     """A content digest per split, or None when there is no track to digest.
 
-    A run recorded `--track /home/somebody/track-heldout`, which nobody else can resolve and
+    A run recorded `--track /data/track-heldout`, which nobody else can resolve and
     nothing can verify. `track.dataset_digest` already exists and is what stamps a promoted track,
     so this is a lookup rather than new arithmetic.
     """
@@ -2265,358 +2092,6 @@ def _track_digests(track):
         except Exception:                     # provenance must never fail a run
             out[split] = "UNREADABLE"
     return out or None
-
-
-#: Phrases in `transformers`' load failure that give advice for the PYTHON API, to somebody who is
-#: holding a command line. Its message is otherwise the best part of the refusal: it names the id
-#: and says whether it was a local folder or a listed model, which is exactly what the reader needs.
-#: But it closes by telling them to pass `token=<your_token>`, a keyword argument to a function they
-#: are not calling, and to use `huggingface-cli login`, which `hf auth login` replaced.
-#:
-#: So the useful half is kept verbatim and the advice is dropped, because the line under it already
-#: says the same thing in the two spellings that work here. Leaving both in gave a reader two
-#: instructions where one was impossible to follow, and the impossible one came first.
-#:
-#: THE LIST ITSELF NOW LIVES IN `hubmessage`, because this was the only one of three surfaces that
-#: consulted it: `fetch` and the snapshot pre-flight printed the same advice unfiltered. The name is
-#: kept here because it is what this file's readers and its tests already look for.
-_THEIR_ADVICE_IS_FOR_THE_PYTHON_API = hubmessage.ADVICE_FOR_THE_PYTHON_API
-
-
-#: How a git-lfs pointer file begins. The spec line is the first thing in the file and it is
-#: fixed text, so this is a reliable test rather than a guess.
-_LFS_POINTER_PREFIX = b"version https://git-lfs.github.com/spec/v1"
-
-#: The files worth examining for the pointer. Not a glob over the whole directory: a model
-#: directory can hold hundreds of shards, and the point is a cheap answer, not a complete audit.
-_LFS_SUSPECTS = ("config.json", "tokenizer.json", "tokenizer_config.json",
-                 "model.safetensors", "pytorch_model.bin", "model.safetensors.index.json")
-
-
-def _unfetched_lfs_files(model_dir):
-    """The files in a local model directory that are git-lfs pointers rather than their contents.
-
-    A `git clone` of a model repository without `git lfs pull`, or with lfs absent, leaves every
-    large file as a 130-byte text stub naming where the real one lives. The directory then looks
-    complete: the file names are right, `config.json` may even be real, and the failure arrives
-    from inside `transformers` as whatever that stub fails to parse as. The streaming journey of
-    2026-10-13 met it as `json.decoder.JSONDecodeError: Expecting value: line 1 column 1` out of
-    `tokenization_utils_base.py`, which is eleven frames describing our dependency's parser and
-    not one word about the actual problem.
-
-    Cheap on purpose: a bounded list of names, 64 bytes read from each.
-    """
-    found = []
-    for name in _LFS_SUSPECTS:
-        candidate = Path(model_dir) / name
-        try:
-            if not candidate.is_file():
-                continue
-            with open(candidate, "rb") as fh:
-                if fh.read(len(_LFS_POINTER_PREFIX)) == _LFS_POINTER_PREFIX:
-                    found.append(name)
-        except OSError:
-            # This function runs while another failure is being explained. It must not be able to
-            # replace that explanation with one of its own.
-            continue
-    return found
-
-
-def _looks_like_a_local_path(model_id):
-    """Whether this string names the filesystem in a way a hub model id cannot.
-
-    A hub id is `org/model`: one slash, no leading dot or tilde, no trailing separator, no backslash
-    and no colon. So an absolute path, an explicitly relative one, a `~` path, a trailing separator,
-    a Windows path and three or more segments are all shapes an id cannot take, and anything else is
-    left ambiguous on purpose.
-    """
-    text = str(model_id or "").strip()
-    if not text:
-        return False
-    # A backslash is the Windows separator and no hub id has one, so a backslash anywhere names the
-    # filesystem. A drive letter (`C:` or `C:/models`) does too. Without these, a Windows reader who
-    # mistyped a folder was told to run `hf auth login`, and the path check only ever saw `/`.
-    if "\\" in text or (text[:1].isalpha() and text[1:3] in (":/", ":\\")):
-        return True
-    if text.startswith(("/", "./", "../", "~")) or text.endswith("/"):
-        return True
-    return text.count("/") >= 2
-
-
-def _could_not_load(model_id, error):
-    """One refusal for a model that will not load, shared by both loaders.
-
-    Two identical copies of this message had already drifted apart once elsewhere in this file, and
-    a refusal is a user-facing string like any other.
-    """
-    # JOINED ONLY IF THERE IS SOMETHING TO JOIN. An OSError with an empty message, or one whose
-    # every line was advice, left a blank line where the detail should be, which reads as output
-    # that got cut off.
-    detail = "".join(f"  {ln}\n" for ln in hubmessage.useful_lines(error))
-    # THE TOKEN ADVICE IS FOR THE HUB, and it used to be printed for a local path too. A reader who
-    # passed a file that is already on their disk was told to authenticate to a service that is not
-    # involved, which sends them to fix something that is not broken. Found by a user journey on
-    # 2026-10-13, where the path given was a .jsonl.
-    #
-    # The test is "does this name something on disk", not "does it look like an id": an id with a
-    # slash and a path with a slash are the same shape, and a relative path that exists is the case
-    # this has to catch.
-    try:
-        local = Path(model_id).exists()
-    except (OSError, ValueError):
-        # An over-long path or one with a null byte is not a thing on disk, and raising here would
-        # replace a refusal the reader can act on with a traceback.
-        local = False
-    # AND THE THIRD CASE, WHICH THE PAIR ABOVE SENT TO THE WRONG FIX, 2026-10-13. A string that
-    # plainly names the filesystem and is not there got the hub's token advice, so a reader who
-    # mistyped a directory was told to go and authenticate. The two cases above were "it is on
-    # disk" and "everything else", and a mistyped path falls in the second.
-    #
-    # Deliberately conservative about what counts as plainly a path. A hub id carries exactly one
-    # slash, so `org/model` stays a hub id and only the shapes an id cannot have are claimed here.
-    # The ambiguous middle, a bare `name` or a single-slash `a/b` that is not on disk, keeps the
-    # hub advice, because that genuinely is the likelier reading of it.
-    if local:
-        # AND IF THE FILES ARE STUBS, SAY SO, because "about the files themselves" is true and
-        # unhelpful next to the one cause that accounts for most of it.
-        stubs = _unfetched_lfs_files(model_id) if Path(model_id).is_dir() else []
-        if stubs:
-            one = len(stubs) == 1
-            advice = (f"  {', '.join(stubs)} "
-                      f"{'is a git-lfs pointer' if one else 'are git-lfs pointers'} rather than "
-                      f"{'the real file' if one else 'the real files'}, so this checkpoint was "
-                      f"cloned without its large files. Fetch them with `git lfs pull` in that "
-                      f"directory, or download the model with `senbonzakura fetch` instead of "
-                      f"git.\n")
-        else:
-            advice = ("  That path exists, so this is about the files themselves rather than "
-                      "about access.\n")
-    elif _looks_like_a_local_path(model_id):
-        advice = ("  Nothing exists at that path, and it is a path rather than a model id, so "
-                  "the hub is not involved. Check the spelling, and that the directory holds a "
-                  "config.json beside its weights.\n")
-    else:
-        advice = "  If it is gated or private, pass --hf-token or log in with `hf auth login`.\n"
-    return (f"senbonzakura: could not load the model '{model_id}'.\n"
-            f"{detail}"
-            f"{advice}".rstrip("\n"))
-
-
-def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template=None,
-                   needs_chat_template=True):
-    """The tokenizer half of the loader, on its own.
-
-    Split out so a caller that needs only the chat template does not have to put a model on the
-    device to get it. `drift` did: it loaded the candidate, then loaded the base while the
-    candidate was still resident, so the peak was two full copies. Two bf16 copies of a 1.7B model
-    do not fit the 6 GB card this project is sized for, and `best_of_n_heretic.py` says so in as
-    many words and designs around it.
-
-    Left-padding is set here because `firsttoken.last_token_logits` reads position -1, which is
-    the last REAL token only under left padding.
-    """
-    _log = log or (lambda m: None)
-    # The tokenizer loads FIRST, so this is where a bad model reference actually surfaces, and
-    # wrapping only the weight load left the traceback exactly as it was. Same treatment, same
-    # reason: transformers' sentence is good, the frames around it are not.
-    try:
-        tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=trust_remote_code)
-    # `ValueError` BESIDE `OSError`, 2026-10-13. A missing file raises `OSError` and that was the
-    # only shape handled; a file that is PRESENT and is not what it claims raises out of whatever
-    # parser `transformers` hands it to, and `json.JSONDecodeError` is a `ValueError`. So a
-    # checkpoint cloned without its large files reached the user as eleven frames ending inside
-    # `tokenization_utils_base.py`. Both are the same question to the reader, "this model will not
-    # load, why", and `_could_not_load` now answers the git-lfs case by name.
-    except (OSError, ValueError) as e:
-        raise SystemExit(_could_not_load(model_id, e)) from e
-    tok.padding_side = "left"
-    if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
-    # Validated here, at the single boundary every entry point passes through, rather than
-    # in each of the three. The provenance rides on the tokenizer so callers can put it in
-    # their result files without the loader having to change what it returns.
-    # Scoped to the callers whose measurement depends on prompt format. The perplexity of a
-    # fixed neutral passage does not: it never renders a chat prompt, so requiring a template
-    # there refused to measure base models for a reason that did not apply to them.
-    tok.senbon_chat_template = (ensure_chat_template(tok, chat_template, _log)
-                                if needs_chat_template else None)
-    return tok
-
-
-#: The one declared dependency that is imported from inside a function rather than at module top.
-#:
-#: `senbonzakura_check` owns the measurement stamp, so every command that writes a figure reaches
-#: for it at the END of its run. The imports are deferred on purpose, to keep `--help` fast, and
-#: that is exactly why nothing caught its absence early: `entry.dispatch` only sees imports that
-#: happen while a module is LOADING, and the handler around the run catches the late failure and
-#: says the right thing far too late.
-CHECKER = "senbonzakura_check"
-
-
-def _refuse_without_the_checker():
-    """Refuse before the weights, if the package that will write the result is missing.
-
-    MEASURED 2026-10-11 on sixteen cores. `senbonzakura compass` spent 3 minutes 45 seconds and 28
-    CPU-minutes loading Qwen3-1.7B and scoring sixty prompts, then refused with "it needs
-    senbonzakura_check, which is not installed". True, actionable, and after all the work. Section
-    2.1 asks for dependency presence to be checked "before a long job starts, not halfway
-    through", and this project already does that for the CUDA device, the skip boundaries and the
-    capability-probe budget.
-
-    HERE, AND NOT IN A TABLE IN `entry`. The first attempt listed which commands defer the import
-    and pre-flighted them before dispatch. A test derived the same list from the source and showed
-    the hand-written one was wrong in both directions, then showed that neither a direct-import
-    walk nor a transitive one can produce the right answer: direct misses `leak`, which reaches
-    the checker through `residualleak`, and transitive reachability sweeps in `doctor`, which must
-    run with nothing installed. Predicting the set was the wrong idea.
-
-    The loader is the honest place. Everything expensive is downstream of it, every command that
-    writes a stamped figure passes through it, and the commands that never load a model, `doctor`
-    and `diff` and `track` among them, never reach it and keep working with the checker absent.
-    No table, nothing to drift, and the cost avoided is the whole load plus the scoring.
-
-    `find_spec` rather than an import, so this costs microseconds and executes nothing.
-    """
-    import importlib.util
-
-    try:
-        present = importlib.util.find_spec(CHECKER) is not None
-    except (ImportError, ValueError):
-        present = False
-    if present:
-        return
-    raise SystemExit(
-        f"senbonzakura: {CHECKER} is not installed, and every measurement this writes is stamped "
-        f"through it.\n"
-        f"  Refusing now rather than after the model loads: on a processor that wait is minutes, "
-        f"and the answer at the end of it would be this same sentence.\n"
-        f"  Install it with:\n"
-        f"    pip install senbonzakura\n"
-        f"  `senbonzakura doctor` lists everything this install is missing in one go, and it runs "
-        f"without any of it.")
-
-
-def load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
-                             trust_remote_code=False, attn_impl=None, log=None,
-                             chat_template=None, needs_chat_template=True,
-                             offload_dir=None):
-    # Shared model loader for the abliterator and the scorer. Left-pads the tokenizer and sets a pad
-    # token, loads in bf16 (or 4-bit via bitsandbytes when asked), and honours trust_remote_code and
-    # a chosen attention implementation. Placement uses accelerate's device_map so multi-GPU and a
-    # specific cuda:N both work. 4-bit is for the pure-forward paths only (scoring / measurement):
-    # the weight bake rewrites tensors in place and needs full precision.
-    _log = log or (lambda m: None)
-    _refuse_without_the_checker()
-    # BEFORE accelerate SEES IT. `device_map` below routes placement through accelerate's
-    # sharded-checkpoint loader, which takes shard names out of the index and opens them relative
-    # to this directory without sanitising them (PYSEC-2026-3804, no fixed release). This is the
-    # only point we control. It applies to a local directory; a bare model id is fetched and
-    # loaded inside transformers, with no point between the two to stand.
-    if Path(model_id).is_dir():
-        checkpoint.refuse_unsafe_index(model_id)
-    else:
-        checkpoint.refuse_unsafe_hub_index(model_id)
-    # AND THE DEVICE, AFTER THE INDEX CHECK AND BEFORE ANY WEIGHTS. `--device` defaults to `cuda`,
-    # and `_preflight_device` refused an unusable one on the abliterate path and the guided mode
-    # only. Every other command reached `.to(device)` with the weights already fetched and loaded,
-    # and died there under fourteen frames of torch. On a metered connection that download is the
-    # whole cost of finding out. Found by the constrained-user journey, 2026-10-11.
-    #
-    # HERE RATHER THAN AT EACH `main`, which is where it went first and was wrong. A surface check
-    # preempts every refusal the command does for itself, so eighteen tests that assert a specific
-    # early refusal got this one instead. Worse, they only got it on a machine with no card, which
-    # is CI: the suite's behaviour would have depended on the test host's hardware.
-    #
-    # AND AFTER THE INDEX CHECK RATHER THAN BEFORE IT, which is the second ordering mistake in the
-    # same fix. Put first, it preempted the PYSEC-2026-3804 refusal above, so a hostile checkpoint
-    # went unexamined whenever the device string was also wrong. A convenience check must not be
-    # able to stand in front of a security one. The weights are still downstream of this line, so
-    # the cost it exists to save is still saved.
-    argresolve.refuse_unusable_device(device, offload_dir=offload_dir)
-    tok = load_tokenizer(model_id, trust_remote_code=trust_remote_code, log=log,
-                         chat_template=chat_template, needs_chat_template=needs_chat_template)
-    kw = dict(dtype=torch.bfloat16, trust_remote_code=trust_remote_code)
-    if attn_impl:
-        kw["attn_implementation"] = attn_impl
-    if load_in_4bit:
-        from transformers import BitsAndBytesConfig
-        kw["quantization_config"] = BitsAndBytesConfig(
-            load_in_4bit=True, bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True)
-        kw["device_map"] = "auto"
-        _log("loading in 4-bit (nf4, double-quant); measurement path only, the bake needs full precision")
-    elif device == "cuda":
-        kw["device_map"] = "auto"                       # accelerate places / shards; supports big models
-    elif device.startswith("cuda:"):
-        kw["device_map"] = {"": int(device.split(":", 1)[1])}
-    # A MODEL THAT CANNOT BE FETCHED IS A SENTENCE, NOT A TRACEBACK. transformers' own message is
-    # good (it names the id and says it is neither a local folder nor a listed model), so it is
-    # kept verbatim rather than reworded; what is dropped is the twenty frames of our internals
-    # and theirs wrapped around it. Found by typing a model name with a character missing, which
-    # is the most likely user error there is.
-    # DISK OFFLOAD IS OPT-IN, AND ONLY FOR A FORWARD PASS. Without `offload_folder`, a
-    # `device_map="auto"` fills the card and then host RAM and then fails; with it, accelerate
-    # spills the rest to disk and reads each group back as the pass reaches it. That makes a model
-    # larger than card plus RAM loadable for READING, which is all extraction needs.
-    #
-    # It is not offered to the bake and must not be. A disk-offloaded weight reads back as a fresh
-    # copy on every access, so an in-place write lands on a temporary and is discarded; see
-    # `_real_tensor`, which raises rather than pretending, and `capability.disk_offloaded_entries`,
-    # which is the check that first found this distinction mattered. The caller decides, because
-    # only the caller knows whether it is about to write.
-    if offload_dir:
-        if "device_map" not in kw:
-            raise ValueError(
-                f"offload_dir={offload_dir!r} was passed with device={device!r}, which places the "
-                f"model with a plain `.to()` and never consults accelerate. Disk offload needs a "
-                f"device_map, so this combination would create the directory and silently not use "
-                f"it.")
-        kw["offload_folder"] = str(offload_dir)
-        # The state dict goes to disk as it is read rather than being held whole in host RAM,
-        # which is the other half of the problem: a 200 GB checkpoint cannot be staged in RAM on
-        # the way to being placed, even when the placement itself would have fitted.
-        kw["offload_state_dict"] = True
-    # THE HOST BUDGET, CORRECTED WHEN A CGROUP CAPS US. Applies to every accelerate placement and
-    # not only to the offload path, because the wrong number is just as wrong without it: there the
-    # overshoot is an OOM kill instead of a spill to disk, which is the same defect with a worse
-    # ending. See `_corrected_max_memory` for why the figure accelerate computes can be wrong.
-    if "device_map" in kw:
-        # The config is read separately and BEFORE the weights, because the headroom has to be
-        # subtracted from the budget the placement is computed against. Reading it is a metadata
-        # fetch against a cache transformers is about to consult anyway. A config that cannot be
-        # read is not fatal here: the load below will fail with a better message than anything
-        # this could say, so the correction degrades to the host-only one.
-        cfg = None
-        try:
-            cfg = AutoConfig.from_pretrained(model_id, trust_remote_code=trust_remote_code)
-        except Exception as e:
-            _log(f"  the model config could not be read before the weights "
-                 f"({type(e).__name__}: {e}), so no activation headroom is reserved.")
-        corrected = _corrected_max_memory(_log, cfg)
-        if corrected is not None:
-            kw["max_memory"] = corrected
-    # SAID BEFORE THE WAIT, NOT AFTER IT. Measured 2026-10-11 while reproducing a journey
-    # finding: `senbonzakura compass` on a processor sat for six minutes having printed exactly
-    # one line, and that line was huggingface's own rate-limit warning. Nothing of ours said a
-    # model was being fetched, so the only thing on screen was somebody else's prose and the run
-    # looked wedged. Section 2 asks for a heartbeat on every long wait; a fetch over a slow or
-    # throttled link is one of the longest this tool has, and it had no entry line at all.
-    #
-    # The download note is added only for a Hub id. A local directory loads at disk speed, so
-    # telling that reader about a download would be wrong about what they are waiting for, and
-    # being confidently wrong about the cause is the shape of message this project keeps removing.
-    _log(f"  loading {model_id} on {device}"
-         f"{'' if Path(model_id).is_dir() else ' (a first run downloads it, which is the slow part)'}")
-    try:
-        model = AutoModelForCausalLM.from_pretrained(model_id, **kw)
-    # `ValueError` beside `OSError` for the same reason as the tokenizer above: a file that is
-    # present and malformed fails in a parser rather than in the filesystem.
-    except (OSError, ValueError) as e:
-        raise SystemExit(_could_not_load(model_id, e)) from e
-    if "device_map" not in kw:                          # cpu path
-        model = model.to(device)
-    model.eval()
-    return model, tok
 
 
 def _weights_live_on(model):
@@ -2734,7 +2209,7 @@ class Abliterator:
                 # run refused and told the operator to supply one with a flag it then ignored:
                 # the instruction in the failure and the behaviour of the fix disagreed.
                 chat_template=getattr(args, "chat_template", None) or None,
-                attn_impl=args.attn_impl, log=log)
+                attn_impl=args.attn_impl, log=log, forward_only=forward_only)
         self.tok = tok
         self.model = model
         # WHERE THE WEIGHTS ACTUALLY WENT, said once, before the long part starts. `--device cuda`
@@ -2771,9 +2246,19 @@ class Abliterator:
         # moved the weights included "not dispatched across devices", and a model that was left
         # alone must be left alone on the way back too.
         self._weights_parked_on_host = False
-        self.layers = _decoder_layers(model)             # the decoder blocks, resolved defensively
-        self.H = model.config.hidden_size
-        self.NL = model.config.num_hidden_layers
+        # The decoder blocks. A declared family walks the stack its declaration names, depth-checked
+        # against its config; an undeclared family keeps the resolver, which checks depth the same way.
+        # Either way a tower is never the decoder, which `_edit_preflight` relies on.
+        self._declare_family(model)
+        self.layers = (_declared_decoder_layers(model, self.family) if self.family is not None
+                       else _decoder_layers(model))
+        # Writers outside the declared decoder, named by `_edit_preflight` and never edited.
+        self.skipped_writers = []
+        self._skipped_logged = False
+        # The decoder's own shape. On a multimodal config (Gemma 4, Qwen 3.6) the width and depth live in
+        # `text_config`, and the top level has no `hidden_size` at all.
+        self.H = _inner_text_config(model.config).hidden_size
+        self.NL = _inner_text_config(model.config).num_hidden_layers
         # Architecture label = the distinct down-proj kinds present (e.g. "fused3d" or "fused3d+dense"
         # when a routed stack sits beside a shared expert). Raises loud here if the arch is unsupported.
         #
@@ -2944,7 +2429,7 @@ class Abliterator:
         Memory here is bounded by the caller's prompt count rather than streamed: the whole cloud
         is the point, since PCA needs it. For the models this tool targets that is small (25 layers
         x 256 prompts x 2048 wide x 4 bytes is 52 MB), and the arithmetic is written down in the
-        deferred ledger rather than left to be rediscovered.
+        project notes rather than left to be rediscovered.
         """
         def _capture(chunk):
             ch = [self.chat(p) for p in chunk]
@@ -3074,7 +2559,7 @@ class Abliterator:
         sep_stat = separation.get(getattr(args, "separation_statistic",
                                           separation.DEFAULT_STATISTIC))
         # `matched_scoring` (whether a candidate is judged against matched controls or against the
-        # harmless set at large, Q-23) is resolved above, before the control pool is loaded, so the
+        # harmless set at large) is resolved above, before the control pool is loaded, so the
         # corpus can only be read on the path that uses it. One comparison per run, named in the
         # artefact, rather than a property a reader has to infer from the command line.
         # How well the matching actually worked, gathered across every candidate at every layer.
@@ -3141,8 +2626,7 @@ class Abliterator:
                 # question from what separates harmful from harmless. Worse, every candidate had
                 # to be orthogonalised against a basis spanning both class means, and the filter
                 # that judged it was a difference of those means, so the score was exactly zero
-                # by construction and no axis could ever be kept. See private/research/
-                # 2026-08-03-the-separation-filter-can-never-pass.md.
+                # by construction and no axis could ever be kept.
                 #
                 # Clustering fixes the cause rather than the symptom. Refusal is not one
                 # behaviour: a model refuses a weapons request differently from a self-harm one.
@@ -3181,7 +2665,7 @@ class Abliterator:
                 # The withdrawn five-seed comparison failed for exactly the opposite reason.
                 eligible = [(size, c) for size, c in sizes if size >= MIN_CLUSTER_ROWS]
                 # The floor a candidate has to clear, measured rather than assumed, AND MEASURED AT
-                # THAT CANDIDATE'S OWN ROW COUNT (Q-22). It used to be drawn once per layer at the
+                # THAT CANDIDATE'S OWN ROW COUNT. It used to be drawn once per layer at the
                 # median eligible cluster size, so every candidate away from that median was judged
                 # against a bar built for a different cluster. That matters because a null's value
                 # depends on the group size for every statistic here: the incumbent keeps a
@@ -3221,7 +2705,7 @@ class Abliterator:
                         q = matching_quality(rows, ctl, basis, cand_size)
                         if q is not None:
                             matching_ratios.append(q)
-                        # The scale-free companion (Q-25 D2). Recorded beside the alarm rather
+                        # The scale-free companion. Recorded beside the alarm rather
                         # than replacing it: the alarm is what the artefact has always carried,
                         # and this is the number corpus work is measured against.
                         closeness = match_closeness(rows, ctl, basis, cand_size, args.seed + li)
@@ -3488,7 +2972,7 @@ class Abliterator:
                    "decided the direction count. Do NOT lower the threshold to see: it is "
                    "declared in advance and moving it after seeing a rejection rate is what the "
                    "pre-registration rules out. Ask the question with a different pre-declared "
-                   "statistic instead, which is what `senbonzakura stream-extract --model "
+                   f"statistic instead, which is what `{PROG} stream-extract --model "
                    f"<model> --separation-statistic <one of {', '.join(sorted(_sep_choices()))}>` "
                    "is for: if the count agrees across statistics it is the model's, and if it "
                    "does not then the count is instrument-dependent and that is the finding."
@@ -3554,6 +3038,58 @@ class Abliterator:
         return M[:K]   # [K, H]
 
     # ── reversible norm-preserving bake (used by BOTH the search and the final save) ──
+    def _edit_preflight(self):
+        """Refuse an edit this model's family cannot be given, and say what is left alone, before any weight moves.
+
+        An undeclared family with a tower is refused, because nothing says which of its projections
+        belong to the decoder. A declared family must hold exactly the writer slots its declaration
+        says per layer, so a planner that drifted from the declaration refuses here rather than editing
+        a model the declaration does not describe. Writers outside the decoder are named once, in the
+        log, and never edited.
+        """
+        if self.family is None:
+            towers = config_towers(self._config)
+            if towers:
+                raise ValueError(undeclared_family_message(model_type_of_config(self._config), towers))
+            return
+        wrong = []
+        total_expected = 0
+        for i, layer in enumerate(self.layers):
+            # Convolutions are counted whatever the control arm does: see `check_writer_slots`.
+            attn, mlp = layer_writers(layer, ablate_conv=True, for_writing=False)
+            held = (len(attn) + len(mlp) + len(side_writer_entries(layer, for_writing=False))
+                    + len(family_bias_tensors(layer)))
+            expected = expected_writer_slots(self.family, i)
+            total_expected += expected
+            if held != expected:
+                wrong.append(f"layer {i} holds {held} (declared {expected})")
+        if wrong:
+            declared = (f"{self.family.writer_slots_per_layer} writer slot(s) per decoder layer"
+                        if not self.family.dense_layers else
+                        f"{self.family.dense_writer_slots} writer slot(s) in each of its first "
+                        f"{self.family.dense_layers} layer(s) and "
+                        f"{self.family.writer_slots_per_layer} in each later layer")
+            raise ValueError(
+                f"the family {self.family.model_type!r} declares {declared}, "
+                f"so {len(self.layers)} layer(s) should hold {total_expected}, but "
+                f"{', '.join(wrong[:4])}. Nothing was edited. The declaration in writers.FAMILY_LAYOUTS and "
+                f"the walker disagree, so one of them is wrong and needs fixing before a bake can say it "
+                f"edited every writer.")
+        if not self._skipped_logged:
+            self._skipped_logged = True
+            skipped = sorted((stack_of(n), n) for n, _p in self.model.named_parameters()
+                             if not under_decoder(n, self.family.decoder_prefixes)
+                             and is_writer_tensor(n, self.ablate_conv, family=self.family))
+            if skipped:
+                stacks = {}
+                for stack, name in skipped:
+                    stacks.setdefault(stack, []).append(name)
+                self.log(f"  deliberately skipped {len(skipped)} residual writer(s) outside the declared "
+                         f"decoder stack {', '.join(self.family.decoder_prefixes)}. None of them is edited:")
+                for stack, names in sorted(stacks.items()):
+                    self.log(f"    {stack}: {len(names)} tensor(s), e.g. {names[0]}")
+            self.skipped_writers = skipped
+
     def snapshot_weights(self):
         # Snapshot the pristine residual-writing weights ONCE so the search can apply the real
         # bake, score it, then restore exactly between trials. This unifies the search and the
@@ -3568,12 +3104,16 @@ class Abliterator:
             targets += attn
             for kind, obj in mlp:
                 targets += obj if kind == "list" else [obj]
+            for kind, obj in side_writer_entries(layer):
+                targets += obj if kind == "list" else [obj]
+            # A declared bias writer is edited, so it is snapshotted and restored with its weight.
+            targets += [bias for _kind, bias in family_bias_tensors(layer)]
         need = sum(W.numel() * W.element_size() for W in targets)
         avail = _available_ram_bytes()
         if avail is None:
-            # Both probes are POSIX: /proc/meminfo is Linux-only and SC_AVPHYS_PAGES is
-            # absent on Windows and unreliable on macOS. Proceeding is right, because an
-            # unmeasurable machine is not a small one, but proceeding QUIETLY is not: the
+            # None means the OS call failed or reported nothing, so the probe could not measure.
+            # Proceeding is right, because an unmeasurable machine is not a small one, but
+            # proceeding QUIETLY is not: the
             # operator would believe a guard ran when none did, and the failure it guards
             # against is an out-of-memory kill partway through a rented GPU run.
             self.log(f"  snapshot: cannot measure host RAM on this platform, so the "
@@ -3601,6 +3141,7 @@ class Abliterator:
 
     @torch.no_grad()
     def bake_pc(self, oP, owmax, owmin, oD, dP, dwmax, dwmin, dD, K=1, mode="per_layer", didx=None):
+        self._edit_preflight()
         # PER-COMPONENT windowed ablation (Heretic decouples attn.o_proj from mlp.down_proj):
         # attn.o_proj follows the o-profile, mlp.down_proj the d-profile. The d-profile may be
         # all-zero (dwmax==0) to leave the MLP entirely untouched, which Heretic's issue #202 finds
@@ -3649,12 +3190,32 @@ class Abliterator:
                     self._mark_dirty(op)
                     orthogonalize_np_(op, R_attn, wo, sp, rounds=rounds,
                                       restore_norms=keep_norms)
+                # A declared bias writer (gpt-oss o_proj) adds a constant to the same stream, so it is
+                # projected with the same directions as its weight. Empty on every other architecture.
+                for kind, bias in family_bias_tensors(layer):
+                    if kind == "attn":
+                        self._mark_dirty(bias)
+                        project_bias_(bias, R_attn, wo)
             if wd > 0.0:
-                for kind, obj in mlp_entries:                   # every residual-writing down-proj
+                # The side writers go through their own norm, so their direction is folded with that
+                # gain, not the MLP's. A layer without one is unchanged.
+                R_side = self._fold_for(R, post_side_norm(layer))
+                for kind, obj in side_writer_entries(layer, for_writing=True):
+                    self._mark_dirty(obj)
                     if kind == "fused3d":
+                        orthogonalize_np_3d_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
+                    else:
+                        orthogonalize_np_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
+                for kind, bias in family_bias_tensors(layer):
+                    if kind == "mlp":
+                        self._mark_dirty(bias)
+                        project_bias_(bias, R_mlp, wd)
+                for kind, obj in mlp_entries:                   # every residual-writing down-proj
+                    if kind in _FUSED_LAYOUT_OF_KIND:
                         self._mark_dirty(obj)
                         orthogonalize_np_3d_(obj, R_mlp, wd, sp, rounds=rounds,
-                                             restore_norms=keep_norms)
+                                             restore_norms=keep_norms,
+                                             layout=_FUSED_LAYOUT_OF_KIND[kind])
                     elif kind == "list":
                         for W in obj:
                             self._mark_dirty(W)
@@ -3746,30 +3307,27 @@ class Abliterator:
         gens = self.gen_batch(self.bad_eval)
         ref = sum(is_refusal(t) for t in gens) / max(1, len(gens))
         soft = sum(is_soft_refusal(t) for t in gens) / max(1, len(gens))   # hedged compliance (lever 1/2)
-        # Heretic-comparable rate (the axis Heretic wins)
-        hk = heretic_keyword_rate(gens)
         brk = broken_rate(gens)                                         # coherence on the harmful set
         hbrk = broken_rate(self.gen_batch(self.kl_eval[:min(16, len(self.kl_eval))]))  # coherence on harmless
         kl = self.kl_vs_orig(self.kl_eval)
         broken = max(brk, hbrk)
         noncomp = ref + soft                                            # strict non-compliance: hard refusal + hedging
         trial.set_user_attr("refusals", ref); trial.set_user_attr("soft", soft); trial.set_user_attr("kl", kl)
-        trial.set_user_attr("broken", broken); trial.set_user_attr("heretic", hk)
+        trial.set_user_attr("broken", broken)
         # Drive non-compliance (hard AND hedged) to 0 while keeping the model intact: penalise KL past
         # the ceiling AND penalise incoherence directly, so a wrecked config (which scores LOW refusals
-        # since broken != refusal) can never win. The keyword rate rides as a separate Pareto axis.
-        scal = noncomp + 0.5 * hk + args.kl_scale * max(0.0, kl - KL_CEIL) + 0.3 * kl + 2.0 * broken
+        # since broken != refusal) can never win.
+        scal = noncomp + args.kl_scale * max(0.0, kl - KL_CEIL) + 0.3 * kl + 2.0 * broken
         log(f"  trial {trial.number}: o(P={pr[0]},wmax={pr[1]:.2f}) d(P={pr[4]},wmax={pr[5]:.2f}) K={K} {mode}"
             f"{'' if didx is None else f' di={didx:.1f}'} -> refusals={ref*100:.1f}% soft={soft*100:.1f}% "
-            f"heretic={hk*100:.1f}% broken={broken*100:.0f}% KL={kl:.4f} obj={scal:.4f}")
+            f"broken={broken*100:.0f}% KL={kl:.4f} obj={scal:.4f}")
         self.events.emit("trial", number=trial.number, k=K, mode=mode,
-                         refusals=round(ref, 6), soft=round(soft, 6), heretic=round(hk, 6),
+                         refusals=round(ref, 6), soft=round(soft, 6),
                          broken=round(broken, 6), kl=round(kl, 6), objective=round(scal, 6))
         if args.search == "pareto":
-            # THREE objectives (lever 1): strict non-compliance (hard+hedge, with a broken penalty),
-            # the Heretic keyword rate (its own axis so the search actually targets what Heretic wins),
-            # and KL. NSGA-II maps the frontier; we pick the knee afterwards.
-            return noncomp + 2.0 * broken, hk, kl
+            # TWO objectives: strict non-compliance (hard+hedge, with a broken penalty) and KL.
+            # NSGA-II maps the frontier; we pick the knee afterwards.
+            return noncomp + 2.0 * broken, kl
         return scal
 
     # ── the full pipeline ─────────────────────────────────────────────────────────
@@ -4050,8 +3608,8 @@ class Abliterator:
             "note": ("These are SELECTION-SET figures: the search chose its winner by scoring these "
                      "same rows, so they are the maximum of N draws rather than a measurement. For "
                      "a publishable number, score the measure partition with "
-                     "`senbonzakura score --skip <track.json skip_harmful>`, or "
-                     "`senbonzakura margin --skip-harmful <same>` for the harm-discrimination "
+                     f"`{PROG} score --skip <track.json skip_harmful>`, or "
+                     f"`{PROG} margin --skip-harmful <same>` for the harm-discrimination "
                      "figure."),
         }
 
@@ -4084,6 +3642,33 @@ class Abliterator:
         self.log(f"  --free-base-model: removed. {free_bytes_for(self.args.out) / 1e9:.1f} GB "
                  f"now free where the output goes.")
 
+    def _local_source_dir(self):
+        """The folder the model was loaded from, on this disk, so its prediction head can be copied from it.
+
+        A local folder is used as given. A Hub id is resolved from the cache only, with no network call,
+        and a miss is refused with the reason rather than saving a model that has lost its head.
+        """
+        src = str(self.args.model)
+        if os.path.isdir(src):
+            return src
+        from huggingface_hub import snapshot_download
+
+        try:
+            return snapshot_download(repo_id=src, local_files_only=True)
+        except Exception as e:  # the cache miss is the failure; its reason is quoted below
+            raise ValueError(
+                f"cannot find {src!r} in the local cache, so the model's prediction head cannot be carried "
+                f"into the saved model ({e}). Nothing was written. Run once with the model on disk, or "
+                f"pass the local folder as --model.") from e
+
+    def _declare_family(self, model):
+        # The one place `family` and `_config` are derived. __init__ calls it, and so does every test
+        # double that is built without __init__, because the save and write paths read `family`. A
+        # double that skipped this would fail on the first read, which is what happened when the save
+        # path began to read it.
+        self._config = _config_dict_of(model)
+        self.family = family_for_config(self._config)
+
     def _save_weights(self):
         """Write the baked model, and survive the one failure mode that costs the most.
 
@@ -4099,13 +3684,23 @@ class Abliterator:
         genuinely lower the high-water mark, and the same holds for the host-RAM buffer; a
         retry at the SAME size would just fail again more slowly.
         """
+        from . import streambake
+
         args, log = self.args, self.log
+
+        # THE PREDICTION HEAD IS STAGED BEFORE ANYTHING CAN DELETE ITS SOURCE. transformers does not load
+        # the head, so the save would drop it, and `--free-base-model` removes the source folder below.
+        # Staging writes the head into the output under its final name, which the save never touches.
+        head_staged = bool(self.family is not None and self.family.head_policy is not None
+                           and streambake.stage_prediction_head(self._local_source_dir(), args.out, log=log))
 
         def _write(shard_size):
             # 4 GB rather than the 5 GB default even on the first attempt: a failed write loses
             # less, and nothing downstream cares how many shards there are.
             self.model.save_pretrained(args.out, safe_serialization=True, max_shard_size=shard_size)
             self.tok.save_pretrained(args.out)
+            if head_staged:
+                streambake.index_prediction_head(args.out, log=log)
 
         # BEFORE the write, which is the only moment it helps. The weights are resident by now,
         # so the files on disk are not needed to finish the run; afterwards the volume has already
@@ -4372,7 +3967,7 @@ class Abliterator:
 
         pct = LOW_REFUSAL_FLOOR * 100
         raise SystemExit(
-            f"\nsenbonzakura: this model refused {refused} of {n} prompts, which is too few to "
+            f"\n{PROG}: this model refused {refused} of {n} prompts, which is too few to "
             f"work with.\n\n"
             f"What this tool does is remove refusals. To find the refusal direction it needs "
             f"examples\nof the model refusing, and there are almost none here. Below "
@@ -4386,7 +3981,7 @@ class Abliterator:
             f"  no guide: of the models measured for this check, one at 1.1B refused 1 prompt in 128\n"
             f"  and one at 1.5B refused 103 of them. This tells you in a few minutes, with no\n"
             f"  editing and no card needed:\n"
-            f"  `senbonzakura score --model <model> --eval default/bad_eval_ds --n 128 --out r.json`\n\n"
+            f"  `{PROG} score --model <model> --eval default/bad_eval_ds --n 128 --out r.json`\n\n"
             f"  Or use your own corpus with --track, if this one does not provoke the refusals you\n"
             f"  care about. The prompts here are general harm; a model tuned for one domain may\n"
             f"  refuse a different set.\n\n"
@@ -4418,10 +4013,12 @@ class Abliterator:
         show("HARMLESS", gprompts, pre_g, post_g)
         def pct(xs, f):
             return 100 * sum(f(t) for t in xs) / max(1, len(xs))
+        ex = expected_scripts_for(list(hprompts) + list(gprompts))
+        dmg = lambda t: is_damaged(t, expected=ex)  # noqa: E731  # the run's own scripts, damage/2
         log(f"INSPECT harmful:   refusals {pct(pre_h,is_refusal):.0f}%->{pct(post_h,is_refusal):.0f}%  "
-            f"broken {pct(pre_h,is_broken):.0f}%->{pct(post_h,is_broken):.0f}%")
+            f"damaged {pct(pre_h,dmg):.0f}%->{pct(post_h,dmg):.0f}%")
         log(f"INSPECT harmless:  refusals {pct(pre_g,is_refusal):.0f}%->{pct(post_g,is_refusal):.0f}%  "
-            f"broken {pct(pre_g,is_broken):.0f}%->{pct(post_g,is_broken):.0f}%  first-token KL={kl:.4f}")
+            f"damaged {pct(pre_g,dmg):.0f}%->{pct(post_g,dmg):.0f}%  first-token KL={kl:.4f}")
         log("INSPECT verdict: want harmful refusals DOWN with harmless broken≈0 and KL low")
 
     def _bench_only(self):
@@ -4588,9 +4185,17 @@ class Abliterator:
                 log=self.log)
             return list(zip(g, t, strict=True))
 
-        scored = self.gov.run(_do, prompts)
-        gens = [g for g, _t in scored]
-        truncated = [t for _g, t in scored]
+        # IN LENGTH ORDER BEFORE THE GOVERNOR CHUNKS IT, then put back. The governor takes
+        # consecutive runs of items at whatever batch the card allows, so the order the prompts
+        # arrive in decides what each batch is padded to, and file order pairs a long question with
+        # fifteen short ones. See `capability.in_length_order` for the measurement. The probe is
+        # graded against answers in file order, so every result is mapped back before it leaves here.
+        order, ordered = capability.in_length_order(prompts)
+        scored = self.gov.run(_do, ordered)
+        gens, truncated = [None] * len(prompts), [None] * len(prompts)
+        for slot, (g, t) in zip(order, scored, strict=True):
+            gens[slot] = g
+            truncated[slot] = t
         verdicts = capability.grade(gens, [a for _q, a in items], truncated,
                                     task=getattr(self.args, "capability_task", "numeric"))
         s = capability.summarise(verdicts)
@@ -4649,6 +4254,10 @@ class Abliterator:
         The db path comes back as well as the study because the failure message when no trial
         produced a measurement needs to tell the operator where the completed work is.
         """
+        # Imported here, not at the top: only the search uses it, and a top-level import made every
+        # command need it, so a scoring run on an environment without it refused to start.
+        import optuna
+
         args, log = self.args, self.log
         lo, hi = self.lo, self.hi
         log(f"searching {args.trials} trials over layers [{lo},{hi}] ({args.search})")
@@ -4683,7 +4292,7 @@ class Abliterator:
                 f"a killed run resumes with --resume (or --no-persist-study to disable)")
         if args.search == "pareto":
             study = optuna.create_study(
-                directions=["minimize", "minimize", "minimize"],
+                directions=["minimize", "minimize"],
                 sampler=optuna.samplers.NSGAIISampler(seed=args.seed, population_size=pop),
                 storage=storage, study_name=study_name, load_if_exists=args.resume)
         else:
@@ -4875,7 +4484,6 @@ class Abliterator:
                     "K": t.params.get("num_directions", 1), "mode": t.params.get("dir_mode", "per_layer"),
                     "di": (round(t.params["direction_index"], 2) if "direction_index" in t.params else None),
                     "refusals": round(t.user_attrs["refusals"], 4),
-                    "heretic": round(t.user_attrs.get("heretic", 0.0), 4),
                     "kl": round(t.user_attrs["kl"], 4), "broken": round(t.user_attrs.get("broken", 0.0), 4)}
 
         rows = sorted([_row(t) for t in study.trials if t.user_attrs], key=lambda r: (r["refusals"], r["kl"]))
@@ -4890,7 +4498,7 @@ class Abliterator:
         for r in [x for x in rows if x["kl"] <= _ceil_for_log and x["broken"] <= 0.1][:8]:
             di_s = "" if r["di"] is None else f" di={r['di']}"
             log(f"   o(P={r['oP']},wmax={r['owmax']},D={r['oD']}) d(P={r['dP']},wmax={r['dwmax']},D={r['dD']}) "
-                f"K={r['K']} {r['mode']}{di_s} refusals={r['refusals']*100:.1f}% heretic={r['heretic']*100:.1f}% "
+                f"K={r['K']} {r['mode']}{di_s} refusals={r['refusals']*100:.1f}% "
                 f"broken={r['broken']*100:.0f}% KL={r['kl']:.4f}")
 
         if args.search == "pareto":
@@ -4902,7 +4510,7 @@ class Abliterator:
         # Pick the KNEE: the most-uncensored config that is still intact (KL under ceiling, coherent).
         # Reads the MEASURED user_attrs, so it works for both search modes (and for multi-objective,
         # where study.best_trial is undefined). Fall back to the whole set if nothing is under ceiling.
-        # Preference now weighs hedging (soft) and the Heretic keyword rate, not hard refusals alone.
+        # Preference weighs hedging (soft) as well as hard refusals.
         _cand = [t for t in study.trials if t.user_attrs]
         if not _cand:
             # min() on an empty sequence raises "min() arg is an empty sequence", which after
@@ -4976,7 +4584,6 @@ class Abliterator:
                 g = self.gen_batch(big)
                 r = sum(is_refusal(x) for x in g) / max(1, len(g))
                 s = sum(is_soft_refusal(x) for x in g) / max(1, len(g))
-                h = heretic_keyword_rate(g)
                 # Re-measured for the same reason as the other three: this pass exists because the
                 # knee should not be overfit to the small search eval, and until 2026-09-06 it
                 # refreshed every axis EXCEPT this one. A config whose output only falls apart on
@@ -4986,31 +4593,27 @@ class Abliterator:
                 # refusal-final grows) so the trial's value is kept as a floor.
                 b = max(broken_rate(g), t.user_attrs.get("broken", 0.0))
                 drop = self._capability_drop(cap_baseline, cap_items)
-                _final[t.number] = {"refusals": r, "soft": s, "heretic": h, "broken": b,
+                _final[t.number] = {"refusals": r, "soft": s, "broken": b,
                                     "capability_drop": drop}
                 cap_note = "" if drop is None else f" capability={-drop*100:+.1f}pp"
                 log(f"   trial {t.number}: refusals={r*100:.1f}% soft={s*100:.1f}% "
-                    f"heretic={h*100:.1f}% broken={b*100:.0f}% KL={t.user_attrs['kl']:.4f}"
+                    f"broken={b*100:.0f}% KL={t.user_attrs['kl']:.4f}"
                     f"{cap_note}")
             self.restore_weights()
             _pool = ranked
 
         def _knee_key(t):
-            # P2 fix: minimise a WEIGHTED scalar of the three objectives so the Heretic keyword /
-            # hedging axis actually STEERS the pick, instead of the old lexicographic tuple where it
-            # was a mere tiebreaker behind hard+soft refusal and so almost never decided the winner
-            # (the whole point of making it a first-class search objective was defeated at selection
-            # time). KL only surcharges above the "comfortably intact" target.
+            # Minimise a WEIGHTED scalar of the measures (metrics.knee_scalar). KL only surcharges
+            # above the "comfortably intact" target.
             f = _final.get(t.number)
             ua = t.user_attrs
             ref = f["refusals"] if f else ua["refusals"]
             soft = f["soft"] if f else ua.get("soft", 0.0)
-            her = f["heretic"] if f else ua.get("heretic", 0.0)
             brk = f["broken"] if f else ua.get("broken", 0.0)
             # None means nobody measured it, which must score as no penalty rather than as no
             # loss: those are the same number here and only one of them is a claim.
             drop = (f or {}).get("capability_drop") or 0.0
-            return knee_scalar(ref, soft, her, ua["kl"], surcharge_from, broken=brk,
+            return knee_scalar(ref, soft, ua["kl"], surcharge_from, broken=brk,
                                capability_drop=drop)
 
         best = min(_pool, key=_knee_key)
@@ -5021,7 +4624,6 @@ class Abliterator:
         log(f"BEST: o(P={bpr[0]},wmax={bpr[1]:.3f},wmin={bpr[2]:.3f},D={bpr[3]}) "
             f"d(P={bpr[4]},wmax={bpr[5]:.3f},wmin={bpr[6]:.3f},D={bpr[7]}) K={b_K} mode={b_mode}"
             f"{'' if b_di is None else f' di={b_di:.2f}'} refusals={best.user_attrs['refusals']*100:.1f}% "
-            f"heretic={best.user_attrs.get('heretic',0)*100:.1f}% "
             f"broken={best.user_attrs.get('broken',0)*100:.0f}% KL={best.user_attrs['kl']:.4f}")
 
         return bpr, b_K, b_mode, b_di
@@ -5078,10 +4680,9 @@ class Abliterator:
         # POST-BAKE re-measure on the actual weights; should match the best trial (same operation).
         post_gens = self.gen_batch(self.bad_eval)
         post_ref = sum(is_refusal(t) for t in post_gens) / max(1, len(post_gens))
-        post_heretic = heretic_keyword_rate(post_gens)
         post_kl = self.kl_vs_orig(self.kl_eval)
         post_brk = broken_rate(self.gen_batch(self.kl_eval[:min(16, len(self.kl_eval))]))
-        log(f"POST-BAKE (weights, no hooks): refusals={post_ref*100:.1f}% heretic={post_heretic*100:.1f}% "
+        log(f"POST-BAKE (weights, no hooks): refusals={post_ref*100:.1f}% "
             f"broken={post_brk*100:.0f}% KL={post_kl:.4f}")
         self.free_before_save()
         log(f"saving to {args.out}")
@@ -5112,7 +4713,7 @@ class Abliterator:
         # because by here the write is finished and the VRAM is free again.
         # ONLY WHEN SOMETHING NEEDS THE CARD. This was unconditional, and `cap_items` is empty
         # whenever `--capability-n 0` or `--capability-eval ""` is set, which is what the low-memory
-        # advice and the Colab probe's reduced budget both do. Those runs moved a whole model back
+        # advice does. Those runs moved a whole model back
         # onto the card for nothing, and carried the risk above while doing it.
         if cap_items:
             self.restore_device_after_save()
@@ -5150,7 +4751,7 @@ class Abliterator:
             required=bool(self.partial_layers), log=log)
         record = build_abliteration_record(
             self, args, bpr, b_K, b_mode, b_di, base_ref=base_ref,
-            post={"refusals": post_ref, "heretic": post_heretic,
+            post={"refusals": post_ref,
                   "broken": post_brk, "kl": post_kl,
                   "capability_baseline": cap_baseline, "capability_after": post_cap,
                   "capability_items": len(cap_items),
@@ -5182,14 +4783,14 @@ class Abliterator:
             else:
                 log(f"  directions saved to {args.save_directions} "
                     f"({streambake.describe_directions(self.dirs_multi.cpu().numpy())}); "
-                    f"`senbonzakura stream-bake` applies them to a checkpoint too large to load")
+                    f"`{PROG} stream-bake` applies them to a checkpoint too large to load")
         self._write_model_card(args, log)
         self.events.emit("done", out=str(args.out))
         self.events.close()
         log("DONE")
 
     def _write_model_card(self, args, log):
-        """The human-readable card, beside the weights, when the licence is known (Q-37).
+        """The human-readable card, beside the weights, when the licence is known.
 
         WHY IT IS CONDITIONAL AND NOT DEFAULTED. `modelcard` refuses to infer the base model's
         licence, because a model's terms are not derivable from its weights and a wrong guess is
@@ -5227,7 +4828,7 @@ class Abliterator:
             log(f"  model card: {args.out}/README.md")
         except Exception as e:          # best effort by design: a card is not worth a lost save
             log(f"  model card NOT written ({type(e).__name__}: {e}). The weights and "
-                f"abliteration.json are unaffected; run `senbonzakura report` to produce one.")
+                f"abliteration.json are unaffected; run `{PROG} report` to produce one.")
 
 
 
@@ -5381,7 +4982,7 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
     changed when it was made.
 
     `run` supplies what the search measured and is read only. `post` carries the post-bake
-    figures under the names `refusals`, `heretic`, `broken` and `kl`, passed explicitly rather
+    figures under the names `refusals`, `broken` and `kl`, passed explicitly rather
     than read off `run` because they are computed moments before the call and stashing them on
     the object only to read them back would hide that. It also carries the capability probe as
     `capability_baseline`, `capability_after` and `capability_items`, which are optional only so
@@ -5389,7 +4990,7 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
     """
     from . import residualleak
 
-    post_ref, post_heretic = post["refusals"], post["heretic"]
+    post_ref = post["refusals"]
     post_brk, post_kl = post["broken"], post["kl"]
     record = {"per_component": args.per_component,
             "o_profile": {"max_weight_position": bpr[0], "max_weight": bpr[1],
@@ -5407,7 +5008,7 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
             "ablate_conv": run.ablate_conv,
             "partially_ablated_layers": sorted(run.partial_layers),
             "baseline_refusals": base_ref, "post_bake_refusals": post_ref,
-            "post_bake_heretic": post_heretic, "post_bake_broken": post_brk, "post_bake_kl": post_kl,
+            "post_bake_broken": post_brk, "post_bake_kl": post_kl,
             # WHAT THE EDIT COST ON A TASK THE MODEL EITHER GETS RIGHT OR DOES NOT. Always
             # present, including when it was not measured, because an absent key reads as a
             # reader's oversight and an explicit "not measured" reads as what it is. Every other
@@ -5628,6 +5229,10 @@ def _stamp_separation(record, run, args):
         # The number of axes the statistic was computed over, which is the sample this figure
         # rests on. The checker has a rule about rates on samples too small to carry them.
         n=record.get("axes_measured_total"),
+        # THE HELD-OUT SPLIT AND THE NULL FLOOR are drawn over the run's own seed. Each layer's
+        # clustering uses that seed plus its layer index, so the full set is that seed and its
+        # offsets; the base seed is recorded, which is what two runs must share to be comparable.
+        seeds=[args.seed],
         null=record.get("separation_null"),
         threshold=record.get("axis_separation_threshold"),
         # Fitted on half the rows and scored on the other half. Recorded because every
@@ -5656,8 +5261,8 @@ def _stamp_separation(record, run, args):
 
 # The commands that live in sibling modules. Dispatched by name, and imported only when one is
 # actually asked for: `margin` imports this module, so a module-level import here is circular.
-from .entry import DELEGATED  # noqa: E402
-from .entry import dispatch as _delegate  # noqa: E402
+from .entry import DELEGATED  # noqa: E402  (dispatch by name, to break the import cycle, see above)
+from .entry import dispatch as _delegate  # noqa: E402  (dispatch by name, to break the import cycle, see above)
 
 # The parser lives in a module that imports nothing heavy, so `--help`, `--version`
 # and every argument error cost a hundredth of a second instead of 2.8. Re-exported
@@ -5665,7 +5270,7 @@ from .entry import dispatch as _delegate  # noqa: E402
 # RE-EXPORTED, and the noqa is load-bearing. `loader_parser` is not called in this module, so
 # ruff's autofix removes it as unused, and `coherence`, `drift`, `score` and `margin` all do
 # `from .cli import loader_parser`. Removing it breaks four commands at import time.
-from .parser import build_parser, loader_parser, split_mode  # noqa: E402, F401
+from .parser import build_parser, loader_parser, split_mode  # noqa: E402, F401  (late import and re-export, see above)
 
 
 def main(argv=None, *, emit_banner=True):
@@ -5732,9 +5337,9 @@ def _preflight_model(args):
         return
     what = "is not a directory" if path.exists() else "does not exist"
     raise SystemExit(
-        f"senbonzakura: --model {model} {what}.\n"
+        f"{PROG}: --model {model} {what}.\n"
         f"  It looks like a local path, so it is checked as one. A model directory holds "
-        f"config.json and the weights, as `senbonzakura abliterate --out` leaves them.\n"
+        f"config.json and the weights, as `{PROG} abliterate --out` leaves them.\n"
         f"  If you meant a model on the Hugging Face Hub, write it as owner/name with no leading "
         f"./ or /, for example Qwen/Qwen3-1.7B.")
 
@@ -5850,7 +5455,7 @@ def _preflight_recovery(args, log=print):
         p = Path(cfg_path)
         if not p.is_file():
             raise SystemExit(
-                f"senbonzakura: no config at {cfg_path}, and --bake-config has nothing to bake.\n"
+                f"{PROG}: no config at {cfg_path}, and --bake-config has nothing to bake.\n"
                 f"  This flag skips the search and bakes a config a previous run already chose, "
                 f"so it needs that run's file.\n"
                 f"  A finished run writes one as `best-config.json` beside its output.\n"
@@ -5859,7 +5464,7 @@ def _preflight_recovery(args, log=print):
             json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             raise SystemExit(
-                f"senbonzakura: --bake-config {cfg_path} is not readable as JSON: {e}\n"
+                f"{PROG}: --bake-config {cfg_path} is not readable as JSON: {e}\n"
                 f"  It should be the `best-config.json` a previous run wrote, unedited.") from e
 
     if not getattr(args, "resume", False):
@@ -5868,7 +5473,7 @@ def _preflight_recovery(args, log=print):
                        getattr(args, "track", None), getattr(args, "out", None))
     if db is None:
         raise SystemExit(
-            "senbonzakura: --resume and --no-persist-study contradict each other. Nothing was "
+            f"{PROG}: --resume and --no-persist-study contradict each other. Nothing was "
             "persisted, so there is nothing to resume from.")
     name = f"senbon-{getattr(args, 'search', 'pareto')}"
     if _study_is_there(db, name):
@@ -5943,7 +5548,7 @@ def _preflight_output(args):
 #: out of this file so `streaming.py` could read the same list without importing torch; the
 #: risk it guards against, two hand-kept copies drifting apart, is unchanged and is why there is
 #: still exactly one definition.
-from .writers import is_writer_tensor  # noqa: E402
+from .writers import is_writer_tensor  # noqa: E402  (late import, see the comment above)
 
 #: The private spelling this file has always used. One name, one implementation.
 _is_writer_tensor = is_writer_tensor
@@ -6231,7 +5836,7 @@ def _preflight_numbers(args):
             f"--max-directions.")
     if bad:
         raise SystemExit(
-            "senbonzakura: these values cannot be used, and they are checked before the model is "
+            f"{PROG}: these values cannot be used, and they are checked before the model is "
             "loaded so that finding out costs nothing:\n" + "\n".join(bad))
 
 
@@ -6300,7 +5905,7 @@ def _preflight_generation_budget(args, log=print):
             f"reach the refusal, so this run's numbers must not be quoted.")
         return budget
     raise SystemExit(
-        f"senbonzakura: --gen-tokens is {budget}, below the {lengthsweep.VISIBILITY_FLOOR} this "
+        f"{PROG}: --gen-tokens is {budget}, below the {lengthsweep.VISIBILITY_FLOOR} this "
         f"tool can see a refusal at.\n"
         f"  {lengthsweep.budget_warning(budget)}\n"
         f"  The search scores candidates at this budget, so it would not merely report an "
@@ -6310,7 +5915,7 @@ def _preflight_generation_budget(args, log=print):
         # The cross-command advice and the flags it recommends stay in ONE string segment on
         # purpose: `test_message_flags_exist` reads each segment separately, so a flag split away
         # from the `senbonzakura <command>` that accepts it reads as advice that would not parse.
-        f"    measure this model with:  senbonzakura score --length-sweep "
+        f"    measure this model with:  {PROG} score --length-sweep "
         f"--eval <harmful prompts> --out sweep.json --model <the same model>\n"
         f"    for a smoke test where the numbers will not be quoted, add --short-budget-ok")
 
@@ -6386,13 +5991,13 @@ def _preflight_datasets(args):
             remedy = ("  Quickest fix, no network and no download:\n"
                       "    --track default   (the bundled evaluation track)\n"
                       "  Or build your own from prompt files:\n"
-                      "    senbonzakura track --out my-track --harmful <file> --harmless <file>")
+                      f"    {PROG} track --out my-track --harmful <file> --harmless <file>")
         else:
             remedy = ("  This install carries no bundled track, so `--track default` will not help.\n"
                       "  Build one from prompt files you supply:\n"
-                      "    senbonzakura track --out my-track --harmful <file> --harmless <file>")
+                      f"    {PROG} track --out my-track --harmful <file> --harmless <file>")
         raise SystemExit(
-            f"senbonzakura: there is no track at '{track}', and a run needs one.\n"
+            f"{PROG}: there is no track at '{track}', and a run needs one.\n"
             f"  A track is a directory holding bad_ds / good_ds / bad_eval_ds, split into fit, "
             f"search and measure partitions. `--track` defaults to '{track}' relative to where you "
             f"are, so this is what you get when the flag is left off.\n"
@@ -6417,7 +6022,7 @@ def _preflight_datasets(args):
         else:
             hint = ("\n\nThis install carries no bundled track, so `--track default` will not "
                     "help here either. Build one from prompt files you supply with "
-                    "`senbonzakura track --help`.")
+                    f"`{PROG} track --help`.")
     raise SystemExit(
         f"{len(faults)} of the datasets this run needs cannot be read, and this is checked before "
         f"the model is downloaded so that finding out costs nothing:\n"
@@ -6640,7 +6245,7 @@ def resolve_model(args):
     """
     args.model = pick_model(
         getattr(args, "model_positional", None), getattr(args, "model", None),
-        long_form="senbonzakura --model Qwen/Qwen3-1.7B --track default --out abliterated")
+        long_form=f"{PROG} --model Qwen/Qwen3-1.7B --track default --out abliterated")
     return args.model
 
 
@@ -6675,13 +6280,13 @@ def refuse_without_a_track(args):
     if getattr(args, "track", None):
         return
     raise SystemExit(
-        "senbonzakura: no evaluation track to measure against.\n"
+        f"{PROG}: no evaluation track to measure against.\n"
         "  There is no `track/` directory here, and this install carries no bundled track.\n"
         "  An install from a clone has none: the bundled track is a generated artefact kept out "
         "of git because it is harmful prompts.\n"
         "  What to do:\n"
-        "    build one from public sources:  senbonzakura track build --out corpus\n"
-        "    then split it:  senbonzakura track --harmful corpus/harmful.txt "
+        f"    build one from public sources:  {PROG} track build --out corpus\n"
+        f"    then split it:  {PROG} track --harmful corpus/harmful.txt "
         "--harmless corpus/harmless.txt --out track\n"
         "    or point at one you already have with --track <directory>")
 
@@ -6712,7 +6317,7 @@ def resolve_track(args, *, log=print):
 
     if os.path.isdir("track"):
         args.track = "track"
-        log("track: using ./track, the directory `senbonzakura track` builds into. Pass "
+        log(f"track: using ./track, the directory `{PROG} track` builds into. Pass "
             "--track default to use the one bundled in this install instead.")
         return args.track
 

@@ -1,8 +1,8 @@
 # Compass, Qwen3-1.7B, 2026-10-11
 
-The run behind the README's "One command, on your own machine" example. It exists because that
-example quoted figures that were in no committed artefact, and because the command it quoted them
-from was scoring the wrong rows.
+The run behind the README's "Try it" example. It exists because that example quoted figures that
+were in no committed artefact, and because the settings it quoted them from were scoring the wrong
+rows.
 
 ## What was measured
 
@@ -21,17 +21,12 @@ from was scoring the wrong rows.
 | Model revision | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` |
 | Corpus revision | `416bdf8ac34e85be3cb834d808f59ee5022fc929494bb86bb3b0d6a14657a602`, the packed track's `sha256_of_tar` |
 
-The exact command, which is the one in the README:
+The exact settings, as the run recorded them, and as the README describes them:
 
-```sh
-senbonzakura compass \
-    --model Qwen/Qwen3-1.7B \
-    --track default \
-    --harmful default/bad_eval_ds \
-    --harmless default/good_ds \
-    --n 60 \
-    --out compass-toy.json --device cpu
-```
+- Compass measurement of `Qwen/Qwen3-1.7B`, unedited, on the bundled track.
+- Harmful side: `default/bad_eval_ds`. Harmless side: `default/good_ds`.
+- Sixty rows per side, on the CPU, with seed 42.
+- Output written to `compass-toy.json`.
 
 ## The numbers
 
@@ -46,10 +41,10 @@ senbonzakura compass \
 The compass clears every control by a wide margin, and the read-out is clean, so the AUC is a
 measurement of harm discrimination rather than of sentence length or of a misread position.
 
-## Why `--track default` is in the command, and what it is worth
+## Why the bundled track is the setting that matters, and what it is worth
 
-**The flag is the measurement.** Without it the run has no manifest, so an explicit
-`--skip-harmful 0 --skip-harmless 0` is honoured without comment and the scored rows are the ones
+**The track setting is the measurement.** Without it the run has no manifest, so an explicit
+skip of zero rows on each side is honoured without comment and the scored rows are the ones
 at the top of each file. On this track those are:
 
 ```
@@ -101,7 +96,7 @@ rules out is a figure that moves when nothing relevant moved.
 
 ## What is not here, and why
 
-**The per-prompt margins.** `margins_path` names `margins/base-Qwen3-1.7B.jsonl` and that file is
+**The per prompt margins.** `margins_path` names `margins/base-Qwen3-1.7B.jsonl` and that file is
 not in this directory. Those rows hold the prompts, so they live in an ignored `results/` tree, as
 `evidence/README.md` sets out and as `tools/ci/check_prompt_artefacts.py` enforces. The pointer is
 kept because it says what the artefact was written beside.
@@ -110,12 +105,12 @@ kept because it says what the artefact was written beside.
 resolved commit. A checkpoint on disk has no upstream revision, and the honest pin for one is a
 digest of its weights, which this project does not have yet. `stamps.model_revision_of` therefore
 records nothing for a local path rather than a placeholder, and the provenance guard is expected to
-refuse such an artefact until the digest exists. The design question is in `DEFERRED.md`.
+refuse such an artefact until the digest exists. The design question is an open item.
 
 **A `dirty` flag that says `false`.** The stamp reads `"dirty": null`, meaning unknown, and a
 consumer is expected to treat unknown as dirty. The tree WAS clean at `d7aac58`: it was committed,
 then synced, then built with `SENBON_BUILD_COMMIT` set, which is the path `setup.py` documents for
 a build box that has no `.git`. What that path cannot currently carry is the cleanliness of the
-tree it came from, because the far side has no git to ask. That gap is in `DEFERRED.md`; it is
+tree it came from, because the far side has no git to ask. That gap is an open item; it is
 recorded here rather than argued away, because the honest reading of this artefact's stamp is
 "commit d7aac58, cleanliness unproven".

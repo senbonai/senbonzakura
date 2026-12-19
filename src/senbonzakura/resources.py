@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Adaptive GPU resource governor for senbonzakura.
 
 Abliterating a model is heavy, sustained GPU work. If you open a game or a browser mid-run, the
@@ -20,6 +19,9 @@ the whole policy is unit-testable on a machine with no GPU.
 
 from __future__ import annotations
 
+from ._prog import PROG
+import os
+import sys
 import time
 
 
@@ -91,8 +93,8 @@ def cuda_used_bytes_external(index=0):
     the sampling rate, not taste: the governor was rejected for shelling out because it refreshes at
     4 Hz, and this samples at well under 1 Hz over an arm that runs for tens of minutes.
 
-    Device-wide is also the only HONEST cross-tool number. A rival's process is not ours to
-    introspect, and asking each tool to report its own peak would compare four different
+    Device-wide is also the only HONEST number to read the same way for any tool. A process
+    belonging to another tool is not ours to introspect, and asking each tool to report its own peak would compare four different
     definitions. The cost is that anything else on the card is counted too, which is why the caller
     records the baseline as well as the peak and the pair is published together.
 
@@ -829,15 +831,22 @@ def fmt_bytes(n):
 def host_ram_available():
     """Available host RAM in bytes, or None on a platform that will not say.
 
-    None means UNMEASURED, never zero and never "plenty". Both probes are POSIX: `/proc/meminfo`
-    is Linux only and `SC_AVPHYS_PAGES` is absent on Windows and unreliable on macOS, so a caller
-    that treats None as a pass has to say out loud that it skipped the check.
+    None means UNMEASURED, never zero and never "plenty". Windows and macOS answer through the
+    native module (`GlobalMemoryStatusEx` and `host_statistics64`), which returns None when the OS
+    call fails. Everywhere else the answer is `/proc/meminfo`, falling back to `sysconf`, and a
+    caller that treats None as a pass has to say out loud that it skipped the check.
 
     UNDER WSL2 THIS IS THE VIRTUAL MACHINE, NOT THE HOST. `/proc/meminfo` inside WSL2 reports the
     ballooned VM's memory, which is a fraction of the Windows machine's and moves while the run
     is going. It is still the right number, because it is the memory this process can actually
     get, but a report that prints it beside "your laptop has 32 GB" needs to say which it means.
     """
+    if sys.platform in ("win32", "darwin"):
+        # Imported here, not at module level, so a Linux tree that never builds the extension
+        # still imports this module. On Windows and macOS the wheel must carry it, so a missing
+        # extension raises here rather than being quietly read as "unknown".
+        from . import _native
+        return _native.host_available_bytes()
     try:
         with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
@@ -846,7 +855,6 @@ def host_ram_available():
     except (OSError, ValueError, IndexError):
         pass
     try:
-        import os
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_AVPHYS_PAGES")
     except (ValueError, OSError, AttributeError):
         return None
@@ -1509,6 +1517,142 @@ class BudgetRefusedError(MemoryError):
     A MemoryError subclass because that is what the resident snapshot guard raises for the same
     class of problem, and a caller catching one should catch both.
     """
+
+
+#: What the ceiling is a ceiling UNDER, in the words that go beside the number.
+#:
+#: The policy is not decoration and it is why `ceilings` returns it rather than leaving a reader to
+#: find `BUDGET_HEADROOM` in this file. `resources` already documents that raw free video memory
+#: counts torch's own caching allocator as used, so a warm box reads as starved when it is not, and
+#: a bare "the largest model this box can do is 11 GB" is therefore a number whose meaning depends
+#: on what else was running when it was taken. Naming the policy turns it into a claim somebody can
+#: reproduce.
+CEILING_POLICY = (
+    "measured availability at the moment of the reading, times the "
+    f"{BUDGET_HEADROOM:.0%} this plans into, minus every other term of the same pool"
+)
+
+
+class Ceiling:
+    """How far one term of one pool could grow before the run stopped fitting.
+
+    WHY A TERM AND NOT A MODEL SIZE. "The largest model this box can do" sounds like one number and
+    is not one, because nothing in this arithmetic is a function of a parameter count. The card is
+    bound by the WIDEST LAYER, the disk by the whole checkpoint, and the host by the double
+    buffered layer store, so a single headline figure would have to assume a shape: how a family
+    divides parameters between layers, how many experts each block holds, whether attention is
+    shared across a group. Those differ by family, which is the whole reason `modelmap.py` exists,
+    and a ceiling that quietly assumed a dense decoder would be wrong in exactly the places this
+    project has already been wrong.
+
+    SO THIS IS AN EXACT INVERSION INSTEAD, and it invents nothing. Every pool's budget and every
+    one of its terms is already computed by `plan`; this solves the same sum for one term while
+    holding the rest at the values that run would use. The answer is then a bound a reader can
+    check against a candidate's safetensors headers, which cost a second to read, rather than a
+    projection they would have to trust.
+
+    `headroom` is negative when the run does not fit at all. Reported rather than clamped to zero:
+    "this term has 0 bytes left" and "this term is 2 GB over" are different facts, and a reader
+    deciding what to change needs the second one.
+    """
+
+    __slots__ = ("available", "budget", "label", "other_bytes", "pool", "term_bytes")
+
+    def __init__(self, *, pool, label, term_bytes, other_bytes, available, budget):
+        self.pool = pool
+        self.label = label
+        self.term_bytes = int(term_bytes)
+        self.other_bytes = int(other_bytes)
+        self.available = available
+        self.budget = budget
+
+    @property
+    def measured(self):
+        """Whether the machine said what it had. An unmeasured pool has no ceiling, not a big one."""
+        return self.budget is not None
+
+    @property
+    def ceiling_bytes(self):
+        """The largest this term could be and still fit, or None when nothing was measured."""
+        return None if self.budget is None else self.budget - self.other_bytes
+
+    @property
+    def headroom(self):
+        """How much room this term has left, negative when it is already over."""
+        return None if self.budget is None else self.ceiling_bytes - self.term_bytes
+
+    @property
+    def multiple(self):
+        """The ceiling as a multiple of this run's term, or None when the term or budget is absent.
+
+        The useful form for the question the row behind this was written for, which is whether a
+        bigger model of the same shape would fit: a widest layer that may be 2.4 times this one is
+        a sentence an operator can act on, where 11,274,289,152 bytes is not. None rather than
+        infinity for a zero term, because dividing by it would answer a question nobody asked.
+        """
+        if self.ceiling_bytes is None or self.term_bytes <= 0:
+            return None
+        return self.ceiling_bytes / self.term_bytes
+
+
+def ceilings(budget):
+    """Every pool's binding term, and how far it could grow. One `Ceiling` per pool, in pool order.
+
+    THE BINDING TERM IS THE LARGEST ONE, and it is picked rather than named here so that a pool
+    which grows a fifth term is covered without anybody editing this. Ties go to the first, which
+    keeps two runs over the same budget reporting the same term rather than whichever the
+    iteration happened to reach.
+
+    A pool with no terms is skipped rather than reported with a zero term, because "the widest
+    layer could be 11 GB" said about a pool that asks for nothing is a sentence with no subject.
+    """
+    out = []
+    for pool in budget.pools:
+        if not pool.needs:
+            continue
+        label, term = max(pool.needs, key=lambda n: int(n[1]))
+        out.append(Ceiling(pool=pool.name, label=label, term_bytes=term,
+                           other_bytes=pool.total - int(term),
+                           available=pool.available, budget=pool.budget))
+    return out
+
+
+def report_ceilings(budget, log=print):
+    """Print the ceilings with the policy named beside them, which is the point of printing them.
+
+    SEPARATE FROM `report`, which answers "does this run fit". This answers "what else would",
+    and they are different questions: the first is about the run in front of you and the second is
+    about a run you have not started. Printing both from one function would have made the second
+    arrive whether or not it was asked for, in a refusal that is already several paragraphs.
+    """
+    from . import say
+
+    def tell(text):
+        say.say(text, indent="  ", log=log)
+
+    tell(f"what else would fit, under this policy: {CEILING_POLICY}")
+    for ceiling in ceilings(budget):
+        if not ceiling.measured:
+            tell(f"{ceiling.pool}: this machine will not report what it has, so there is no "
+                 f"ceiling to give. That is not the same as a high one")
+            continue
+        room = ceiling.headroom
+        multiple = ceiling.multiple
+        # NO MULTIPLE ON A POOL THE RUN HAS ALREADY OVERFLOWED. The ceiling is negative there, so
+        # the multiple is too, and "-0.73 times this run's" is not a sentence about a size. Found
+        # by the test that asserts no negative figure reaches the printed form, which is why that
+        # test exists rather than only the arithmetic ones: the value was right and the rendering
+        # was not. The "already OVER" clause carries the same fact in a form that reads.
+        as_well = ("" if multiple is None or multiple <= 0
+                   else f", which is {multiple:.2f} times this run's")
+        over = ("" if room >= 0
+                else f". This run is already OVER it by {fmt_bytes(-room)}, so the figure above "
+                     f"is what would have had to be true")
+        tell(f"{ceiling.pool}: {ceiling.label} may be up to "
+             f"{fmt_bytes(max(0, ceiling.ceiling_bytes))}{as_well}{over}")
+    tell("Each figure holds everything else about this run fixed, so changing the prompt count "
+         "or the generated token count moves it. Read it against a candidate's safetensors "
+         f"headers, which `{PROG} budget` reads in about a second.")
 
 
 def report(budget, log=print):

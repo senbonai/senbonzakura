@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Does this tool see a real checkpoint the way its tests predict?
 
 WHY THIS EXISTS
@@ -54,8 +53,9 @@ def main(argv=None):
     if types:
         print(f"config     : {types.count('conv')} conv, {types.count('full_attention')} attention")
 
-    model = AutoModelForCausalLM.from_pretrained(
-        a.model, dtype=torch.bfloat16, trust_remote_code=a.trust_remote_code)
+    from senbonzakura.safeweights import load_pretrained_model
+    model = load_pretrained_model(
+        AutoModelForCausalLM, a.model, dtype=torch.bfloat16, trust_remote_code=a.trust_remote_code)
     layers = _decoder_layers(model)
     if len(layers) != cfg.num_hidden_layers:
         print(f"FAIL: the walker found {len(layers)} decoder layers, the config declares "

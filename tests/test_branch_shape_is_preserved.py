@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """No job may write to `main`, because `main` is only ever a fast-forward of `dev`.
 
 WHY THIS IS A TEST AND NOT A COMMENT
@@ -42,22 +41,16 @@ WORKFLOWS = sorted((Path(__file__).resolve().parent.parent / ".github" / "workfl
 #: `git push origin "HEAD:${GITHUB_REF_NAME}"` and `git push mirror dev`.
 #: A BARE `git push` COUNTS, and missing it was the hole. The pattern required an argument after
 #: `push`, so it saw `git push origin dev` and was blind to `git push` on its own, which is the
-#: form that pushes whatever branch is checked out. `distribute.yml` ends its manifest refresh with
+#: form that pushes whatever branch is checked out. A release job ends its manifest refresh with
 #: exactly that, on a checkout of `main`, and was therefore reported as pushing no branch by the
 #: one test written to find workflows pushing branches. Separators are spaces and tabs rather than
 #: `\s`, so a match cannot run past the end of the line into the next command.
 _PUSHES = re.compile(r"git[ \t]+push(?:[ \t]+[\"']?\S+[\"']?)*", re.MULTILINE)
 
-#: The release workflow legitimately writes tags and release assets rather than branches. Recorded
-#: by filename so that adding a workflow does not quietly inherit an exemption.
-#:
-#: `distribute.yml` is here deliberately, added 2026-09-28 once the pattern above could see it. Its
-#: manifest-refresh job rewrites the brew formula and the scoop manifest with the hashes of the
-#: archives GitHub actually serves, and commits them to `main`, which is where a released formula
-#: has to live. The consequence is real and is recorded in DEFERRED.md rather than waved away: that
-#: commit is one `main` has and `dev` does not, so the next promotion is not a fast-forward until
-#: `dev` takes it.
-_MAY_WRITE_OUTSIDE_DEV = {"publish.yml", "release.yml", "distribute.yml"}
+#: Workflows allowed to push a branch other than dev, by filename. Empty: the release workflows that
+#: wrote to main were retired with the PyPI and container pipelines. A new exemption needs its own
+#: reason here, so adding a workflow does not quietly inherit one.
+_MAY_WRITE_OUTSIDE_DEV: set[str] = set()
 
 
 def test_there_are_workflows_to_check():

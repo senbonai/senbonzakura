@@ -1,14 +1,13 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The project's most-quoted number, recomputed from data a reader can open.
 
 WHAT WAS WRONG
 
 `p = 0.016` is the multi-direction negative result, and it appears in the README, on the docs
 index, in the CHANGELOG and on `docs/guide/what-we-know.md`. The ten per-seed drift values behind
-it existed only in `private/results/2026-09-07-k-sweep-read.md`, and `private/` is git-excluded, so
+it existed only in the private tree, which is git-excluded, so
 nothing in the published repository let anyone reach the figure. A reviewer on 2026-09-10
 reproduced it by recovering those numbers from a working note, which is not a route a reader has.
 
@@ -127,7 +126,8 @@ def test_the_published_hard_refusal_column_recomputes(arms):
 # directions are chosen deliberately. A caveat that lives only where a careful reader already
 # is, is not a caveat.
 #
-# Same shape as `tests/test_published_head_to_head.py`: the artefact is the authority and the
+# Same shape as the head-to-head page test had (removed with that command, 2026-10-18):
+# the artefact is the authority and the
 # prose is checked against it, so neither can move without the other.
 
 ROOT_MD = ROOT
@@ -138,8 +138,6 @@ CAVEATED_SURFACES = (
     "paper.md",
     "docs/guide/what-we-know.md",
     "docs/guide/prior-art.md",
-    "docs/architecture.md",
-    "man/senbonzakura.1",
     # THE FILE A SCEPTIC OPENS FIRST, added 2026-09-25 once it carried the caveat. It was the last
     # surface quoting these arms without one, which is the wrong way round: a reproduction document
     # is where somebody goes to check the claim rather than to read it.
@@ -186,10 +184,8 @@ def _git_ignored():
 def _public_docs():
     """Every public prose surface, minus the built VitePress output and private trees.
 
-    The man page is in here because it installs to `share/man/man1` and reaches every user, and
-    it has already gone stale once where nobody looks: see `tests/test_the_manual_that_ships.py`.
     """
-    paths = [*ROOT_MD.rglob("*.md"), ROOT_MD / "man" / "senbonzakura.1"]
+    paths = list(ROOT_MD.rglob("*.md"))
     ignored = _git_ignored()
     for path in sorted(p for p in paths if p.exists()):
         rel = path.relative_to(ROOT_MD).as_posix()
@@ -207,22 +203,22 @@ def _public_docs():
         # which is the worst possible reading: a stale snapshot nobody can reach reported as a
         # published surface quoting an uncaveated figure. **A worktree copy is not a surface.**
         #
-        # `scrollcraft/` ADDED 2026-10-10, and it is the same shape a fourth time. It is the
-        # scroll-craft skill's workspace: design briefs, feeling curves and a fingerprint
-        # registry, written while planning the site's motion. A brief quotes the figures it is
-        # planning a section around, which is exactly right in a working note and exactly wrong
-        # in a published surface, and the guard cannot tell the two apart by reading the text.
-        # It is a tool's scratch directory, not a page anybody can reach.
+        # `scrollcraft/` WAS A FOURTH INSTANCE and is gone: the directory left this repository on
+        # 2026-10-15 for a private design folder, because internal working material
+        # about an external page is not something a stranger cloning this should receive. Its
+        # skip is removed with it. A skip for a path that no longer exists is dead configuration,
+        # and the next person to create a directory of that name would inherit an exemption
+        # nobody decided to give them.
         if rel.startswith(("private/", "docs/.vitepress/", "node_modules/", ".venv/",
                            "dist/", "dist-", "build/", "htmlcov/", ".tox/", "site/",
-                           ".claude/", "scrollcraft/")):
+                           ".claude/")):
             continue
         # ANYTHING GIT IGNORES CANNOT REACH A READER, so scanning it can only produce failures
         # that depend on what happens to be lying around. On 2026-09-26 a staging directory
         # holding a copy of the CHANGELOG, created to attach artefacts to the GitHub Release,
         # failed this guard on a developer machine and on nothing else.
         #
-        # The prefix list above is kept rather than replaced: it covers `private/`, which IS
+        # The prefix list above is kept rather than replaced: it covers the private tree, which IS
         # tracked in some checkouts, and it keeps working in the CI job that runs this suite from
         # an exported tree with no `.git` at all, where `_git_ignored` returns nothing.
         if rel in ignored:

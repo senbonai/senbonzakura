@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A test that reads the machine it runs on is this project's most repeated defect.
 
 SIX OF THEM IN ONE DAY, 2026-09-28, and every one of them the same sentence: a stray `abliterated/`
@@ -32,7 +31,7 @@ answer to "did we think of this one" is never needed.
 
 The long-term shape is an injected seam (a `Machine` the walk is handed, rather than probes it
 reaches for), which makes reading the machine structurally impossible rather than merely checked.
-That is Q-43's follow-on, deferred to v0.5 by the operator on 2026-09-28; this file is what holds
+That is a follow-on, deferred to v0.5 by the operator on 2026-09-28; this file is what holds
 the line until then.
 """
 from __future__ import annotations

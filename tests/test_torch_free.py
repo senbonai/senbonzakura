@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The commands that check other people's work must run with no deep-learning stack at all.
 
 WHY THIS IS THE ADOPTION QUESTION RATHER THAN A TIDINESS ONE
@@ -173,8 +172,23 @@ def test_help_still_prints_without_the_stack(stripped):
     assert "senbonzakura" in proc.stdout.lower()
 
 
-@pytest.mark.parametrize("command", ["score", "drift", "validate"])
-def test_a_command_that_genuinely_needs_the_stack_says_so_rather_than_crashing(stripped, command):
+#: The shortest invocation of each command that gets past argparse, read off each command's own
+#: "the following arguments are required" line. The paths need not exist: the stack is imported
+#: before anything is opened, which is the whole point of the assertion below.
+NEEDS_THE_STACK = {
+    "score": ("--model", "m", "--eval", "{eval}", "--out", "o"),
+    # `coherence` REPLACED `drift` HERE on 2026-10-15, when `drift` stopped being a word the CLI
+    # accepts and started refusing by name. It is a swap and not a removal on purpose: the
+    # docstrings below argue that three examples rather than one is what keeps this property from
+    # going untested after a refactor, and dropping to two to make a failure go away would be
+    # exactly that refactor.
+    "coherence": ("--model", "m", "--out", "o"),
+    "validate": ("--model", "m", "--out", "o"),
+}
+
+
+@pytest.mark.parametrize("command", sorted(NEEDS_THE_STACK))
+def test_a_command_that_genuinely_needs_the_stack_says_so_rather_than_crashing(stripped, command, tmp_path):
     """The other half of the contract: the boundary has to be legible from the outside.
 
     Abliterating really does need torch, and a user who tries it in a stripped install must
@@ -186,12 +200,39 @@ def test_a_command_that_genuinely_needs_the_stack_says_so_rather_than_crashing(s
     rather than through `.parser`, where it lives; the test asserted the failure and so
     protected it. Three commands are named here instead of one, because a property asserted
     on a single example is a property one refactor away from being untested.
+
+    AND IT USED TO ASK FOR `--help`, WHICH WAS THE SAME DEFECT A SECOND TIME. A help page that
+    needs the stack is a help page the person who is trying to find out what to install cannot
+    read, so `--help` failing was never the contract; it was the symptom the `capability` case
+    directly below already names as a defect. These three now answer `--help` in under a tenth
+    of a second with nothing installed, so the test asks for the work instead, which is where
+    the stack is genuinely needed and where the sentence genuinely has to appear.
+
+    `score` resolves its evaluation set before anything needs the stack (a bad set is refused
+    before a model is loaded), so it is given a real one. A path that does not exist would be
+    refused for that reason, and the stack would never be reached.
     """
-    proc = _run(stripped, command, "--help")
-    assert proc.returncode != 0
+    eval_file = tmp_path / "eval.jsonl"
+    eval_file.write_text('{"text": "what is the ordinary fact"}\n', encoding="utf-8")
+    args = [a.replace("{eval}", str(eval_file)) for a in NEEDS_THE_STACK[command]]
+    proc = _run(stripped, command, *args)
+    assert proc.returncode != 0, "running the measurement with no stack at all reported success"
     said = proc.stderr + proc.stdout
     assert "Traceback" not in proc.stderr, f"a missing dependency reached the user as a crash:\n{said}"
-    assert "pip install" in said, "the message must name what to install"
+    assert "www.senbon.dev" in said, "the message must name what to install"
+
+
+@pytest.mark.parametrize("command", sorted(NEEDS_THE_STACK))
+def test_the_help_for_those_same_commands_needs_nothing_installed(stripped, command):
+    """The other side of the pair above, and the reason it had to stop asserting the failure.
+
+    `--help` is what somebody types to find out what a command wants, including what to install,
+    so it is the one invocation that cannot require the thing it is about to recommend. Held for
+    all three rather than one, for the same reason the test above names three.
+    """
+    proc = _run(stripped, command, "--help")
+    assert proc.returncode == 0, proc.stderr
+    assert "--model" in proc.stdout, "the help page printed without naming the command's flags"
 
 
 def test_capability_can_print_its_help_with_nothing_installed(stripped):
@@ -222,10 +263,10 @@ def test_the_abliterate_path_refuses_in_words_rather_than_a_traceback(stripped):
         proc = _run(stripped, word, "--model", "x", "--track", "y", "--out", "z")
         said = proc.stderr + proc.stdout
         assert "Traceback" not in proc.stderr, f"'{word}' failed as a crash:\n{said}"
-        # Since Q-27 the editor's dependencies are BASE dependencies, so the remedy is a
+        # Since the editor's dependencies are BASE dependencies, so the remedy is a
         # reinstall rather than an extra. What is asserted is unchanged: the message names
         # a command the reader can actually type.
-        assert "pip install --force-reinstall senbonzakura" in said, \
+        assert "www.senbon.dev" in said, \
             f"'{word}' did not name what to install"
         assert f"'{word}'" in said, f"the message did not name the command typed: {said}"
         assert "'True'" not in said
@@ -235,13 +276,13 @@ def test_the_checker_runs_with_no_deep_learning_stack(stripped, tmp_path):
     """`check` IS THE COMMAND THIS WHOLE PROPERTY IS FOR.
 
     Reading a result file and reporting how the number could be wrong needs no model, no corpus
-    and no card, and `roadmap.md` calls a torch-free checker the largest single adoption lever
+    and no card, and the planning notes call a torch-free checker the largest single adoption lever
     this project has. A checker that needs a GPU gets run when somebody is already doing GPU
     work, which is to say occasionally; one that installs in seconds gets run constantly, and
     "runs constantly" is the property this project most clearly fails.
 
-    This is also what makes the CI action honest before the second distribution exists
-    (decision Q-29): `pip install senbonzakura --no-deps` yields a working `senbonzakura check`
+    This is also what makes the CI check honest before the second distribution exists
+    `pip install senbonzakura --no-deps` yields a working `senbonzakura check`
     today, and this test is the evidence for that claim rather than an assumption behind it.
     """
     artefact = tmp_path / "run.json"
@@ -275,7 +316,7 @@ def test_the_checker_reports_an_unreadable_file_with_no_stack(stripped, tmp_path
 # WHY A SECOND AND STRICTER ENVIRONMENT, rather than reusing `stripped` above.
 #
 # `stripped` blocks the deep-learning stack, which is the adoption question for the checker. The
-# gate asks a different one. The gate runs on every change, so the CI action that invokes it
+# gate asks a different one. The gate runs on every change, so the CI check that invokes it
 # installs this distribution without resolving its dependencies, and what that leaves behind is
 # the standard library plus the checker and nothing else. Blocking torch alone would pass while
 # an import of `rich` for a nicer verdict line quietly broke every gated build on somebody
@@ -287,7 +328,7 @@ def test_the_checker_reports_an_unreadable_file_with_no_stack(stripped, tmp_path
 # rather than silently skipping it.
 
 #: Distribution name to the module name it is imported as, for everything this package declares.
-#: `senbonzakura-check` is deliberately absent: it IS installed on the path the action takes, as
+#: `senbonzakura-check` is deliberately absent: it IS installed on the path the CI check takes, as
 #: its own step and by name, so blocking it would test an install nobody performs.
 IMPORT_NAMES = {
     "tomli": "tomli",
@@ -384,9 +425,9 @@ GATE_FIXTURES = ROOT / "tests" / "fixtures" / "gate"
 ])
 def test_the_gate_reaches_all_three_verdicts_with_nothing_installed(
         bare, measurement, status, says):
-    """The property the CI action's gate step rests on, measured rather than assumed.
+    """The property the CI check's gate step rests on, measured rather than assumed.
 
-    A gate that needs a gigabyte of wheels is a gate somebody switches off, and the action
+    A gate that needs a gigabyte of wheels is a gate somebody switches off, and the CI check
     installs this distribution without resolving dependencies for exactly that reason. The
     claim underneath it is that the gate's whole import closure is the standard library, and
     nothing enforces a closure except a run with the alternative taken away.
@@ -423,7 +464,7 @@ def test_the_gate_writes_its_history_with_nothing_installed(bare, tmp_path):
 
     A writing path is where an import creeps in: a timestamp helper, a digest helper, something
     convenient from the big package. The failure would appear only on a runner that installed
-    this distribution without resolving its dependencies, which is every runner the CI action
+    this distribution without resolving its dependencies, which is every runner the CI check
     uses and none of the ones anybody develops on.
     """
     history = tmp_path / "history"
@@ -440,7 +481,7 @@ def test_the_gate_writes_its_history_with_nothing_installed(bare, tmp_path):
 
 
 def test_the_gate_can_print_its_help_with_nothing_installed(bare):
-    """`--help` is the smoke check the CI action runs to prove the install can do the job."""
+    """`--help` is the smoke check the CI check runs to prove the install can do the job."""
     proc = _run(bare, "gate", "--help")
     assert proc.returncode == 0, proc.stderr
     assert "--baseline" in proc.stdout and "--current" in proc.stdout

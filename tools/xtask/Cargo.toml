@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+
+# Repository gates for CI, run as `cargo run --locked --manifest-path tools/xtask/Cargo.toml -- <task>`.
+#
+# This crate lives in the open repository, not beside it, because CI checks out the open repository
+# alone: its root is the directory that holds `.github/`, `tools/` and `Cargo.toml` of the workflow
+# files it gates. Putting it anywhere else would make the gate invisible to the code it guards.
+#
+# NO THIRD-PARTY DEPENDENCIES, on purpose. A gate is part of the supply chain it checks (baseline
+# section 5), and a gate that pulls in crates would be checked by the thing it is meant to check.
+# Keep it that way: a new dependency here is a decision, and the answer is almost always no.
+
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Daniel Iwugo <info@senbon.dev>"]
+description = "Repository gates for CI. Standard library only."
+publish = false
+
+# Its own workspace root, so cargo never walks up into another project's workspace.
+[workspace]
+
+[dependencies]

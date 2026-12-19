@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What a comparison can see, and the plan's own figure being 14% optimistic.
 
 The v0.7 rung asks for "a stated effect size that five seeds can actually resolve" and quotes
@@ -132,7 +131,7 @@ def test_the_verdict_carries_the_interval_on_its_own_spread():
     assert lo < v["detectable_gap"] < hi
 
 
-def test_the_hephaestus_kv_case_comes_back_not_resolvable():
+def test_the_kv_case_comes_back_not_resolvable():
     """THE REAL CASE THIS MODULE WAS BUILT FOR.
 
     Three KV configurations looked cleanly ordered across ECE 0.123 to 0.140, an arm spread of

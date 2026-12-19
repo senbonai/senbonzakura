@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Resolve every pinned action SHA to the tag it really is, and check the comments against it.
 
 THE DEFECT THIS CLOSES
@@ -88,16 +87,8 @@ TIMEOUT_S = 120
 
 
 def yaml_files() -> list[Path]:
-    """Every file that can carry a third-party `uses:` line.
-
-    `action.yml` at the repository root is included deliberately, and leaving it out was a real
-    gap: it is the composite action this project PUBLISHES, so it is the one file strangers
-    execute in their own CI, and an audit scoped to "the workflows" misses it. It carried a pin
-    that nothing in this tool's first draft would have resolved.
-    """
-    files = sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
-    files += [p for p in (ROOT / "action.yml", ROOT / "action.yaml") if p.exists()]
-    return files
+    """Every workflow file that can carry a third-party `uses:` line."""
+    return sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
 
 
 def pin_sites() -> list[dict[str, object]]:

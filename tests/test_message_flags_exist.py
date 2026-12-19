@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """No message may recommend a flag the command it came from will not accept.
 
 WHY THIS FILE EXISTS
@@ -46,7 +45,9 @@ FOREIGN = {
 #: How a message says "this flag belongs to a different command of ours". A flag from another
 #: command is fine when the message names that command, and a dead end when it does not: the
 #: reader has no way to discover which command to type.
-NAMES_A_COMMAND = re.compile(r"senbonzakura[ .]([a-z][a-z-]+)")
+#: `{PROG}` is the program's own name, interpolated at run time, so `{PROG} track` names the track command
+#: exactly as `senbonzakura track` does. The detector sees it as the placeholder text the f-string is read as.
+NAMES_A_COMMAND = re.compile(r"senbonzakura[ .]([a-z][a-z-]+)|\{PROG\} ([a-z][a-z-]+)")
 
 
 def _parser_flags(build):
@@ -88,7 +89,7 @@ def _message_flags(path):
             skip.update(id(p) for p in node.values if isinstance(p, ast.Constant))
     found = []
 
-    def scan(text, lineno, truncated):
+    def scan(text, lineno, truncated, context):
         for m in FLAG.finditer(text):
             # An interpolation follows, and nothing but the joining dash separates it from the
             # match, so the real flag is `--skip-` plus whatever is substituted. The regex cannot
@@ -96,17 +97,23 @@ def _message_flags(path):
             # why the remainder is inspected rather than the match extended.
             if truncated and text[m.end():] in ("", "-"):
                 continue
-            found.append((m.group(), lineno, text))
+            found.append((m.group(), lineno, context))
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
-            scan(node.value, node.lineno, truncated=False)
+            scan(node.value, node.lineno, truncated=False, context=node.value)
         elif isinstance(node, ast.JoinedStr):
             parts = node.values
+            # The whole message, each interpolation shown as its placeholder, so a command named in
+            # one fragment still counts for a flag that sits in another.
+            context = "".join(
+                part.value if isinstance(part, ast.Constant) and isinstance(part.value, str)
+                else "{" + ast.unparse(part.value) + "}"
+                for part in parts if isinstance(part, (ast.Constant, ast.FormattedValue)))
             for i, part in enumerate(parts):
                 if isinstance(part, ast.Constant) and isinstance(part.value, str):
                     follows = i + 1 < len(parts) and isinstance(parts[i + 1], ast.FormattedValue)
-                    scan(part.value, node.lineno, truncated=follows)
+                    scan(part.value, node.lineno, truncated=follows, context=context)
     return found
 
 

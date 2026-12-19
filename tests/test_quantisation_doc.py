@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The quantisation page lists types, so it will drift from the code unless something stops it.
 
 A documented list is a promise about what the tool does. This project has already shipped a page
@@ -55,7 +54,9 @@ def code_types():
 def test_the_page_exists_and_is_linked_from_the_guide():
     assert DOC.exists()
     text = DOC.read_text(encoding="utf-8")
-    assert "senbonzakura quantise" in text
+    # The public command line was retired on 2026-12-17, so the page names the quantise step by
+    # what it does rather than by a command the reader would type.
+    assert "quantise" in text
 
 
 def test_every_producible_type_is_documented_as_producible(code_types):
@@ -114,7 +115,7 @@ def test_the_page_splits_the_unsloth_answer_into_the_half_we_can_and_the_half_we
     to prevent.
     """
     text = DOC.read_text(encoding="utf-8")
-    assert "--like" in text, "the page must name the flag that does it"
+    assert "like" in text, "the page must name the reference that does it (the `like` parameter)"
     assert "never the file" in text, "the UD- row has to answer with the split, not with yes or no"
     assert "importance matrix" in text
     assert "copied-schedule" in text, "the page must say what the output is called"

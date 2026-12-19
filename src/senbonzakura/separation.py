@@ -1,18 +1,17 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Candidate statistics for "does this axis separate refusal from topic?".
 
 The question this module exists to answer is pre-registered in
-`private/plans/pre-registration-2026-09-02-separation-statistic.md`, written before any of this
+a pre-registration kept in the private tree, written before any of this
 code. Read that first: it names the primary comparison, the nulls, and the ways the measurement
 could turn out worthless. Nothing here may be tuned in the light of a result.
 
 **Why there is more than one statistic.** The incumbent, Cohen's d, has never worked. Its first
 form was unsatisfiable by construction and rejected 100% of candidates; the 2026-08-16 held-out
 fix cured the cause and swapped the failure mode, so it now rejects 0%. A filter that accepts
-everything is not a filter. Q-14 decided to MEASURE two replacements rather than argue one into
+everything is not a filter. The project decided to MEASURE two replacements rather than argue one into
 place, on the grounds that a project whose distinctive claim is that it measures what others
 assert should not pick its central statistic from a list.
 
@@ -108,7 +107,7 @@ def variance_ratio(pb: torch.Tensor, pg: torch.Tensor) -> float:
 
 
 def welch_ratio(pb: torch.Tensor, pg: torch.Tensor) -> float:
-    """Candidate A under Welch's correction (Q-21), which drops the shared-variance assumption.
+    """Candidate A under Welch's correction, which drops the shared-variance assumption.
 
     The squared Welch t statistic: the mean difference over a standard error that gives each group
     its OWN variance divided by its OWN count, rather than pooling them. Same null of ~1.0 and the
@@ -219,7 +218,7 @@ STATISTICS: dict[str, Statistic] = {
         fn=welch_ratio,
         null=1.0,
         margin=3.0,
-        # Deliberately the SAME threshold as the plain ratio. Q-21 chose to run the two poolings
+        # Deliberately the SAME threshold as the plain ratio. The earlier choice was to run the two poolings
         # side by side rather than pick one, and moving the bar between them would confound the
         # pooling with the bar. Its own null 95th percentile sits near 4.0 for the same reason the
         # plain one's does: both are approximately F(1, df) under the null.
@@ -241,7 +240,7 @@ STATISTICS: dict[str, Statistic] = {
 }
 
 #: What `--separation-statistic` defaults to. The incumbent, so that adding this module changes no
-#: existing result. Q-14 is a measurement, and it does not become the default by being implemented.
+#: existing result. The comparison is a measurement, and it does not become the default by being implemented.
 DEFAULT_STATISTIC = "cohens-d"
 
 #: The flag's choices, in a stable order so `--help` does not depend on dictionary iteration.

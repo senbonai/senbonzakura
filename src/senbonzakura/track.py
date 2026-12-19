@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Build an evaluation track, and refuse to write one that cannot be trusted.
 
 What a track is
@@ -55,6 +54,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 from . import argresolve, dataset, say  # every accepted way of saying "the prompts are here"
+from ._prog import PROG
 from .crashsafe import atomic_write, provenance
 
 # Rows shorter than this after normalisation are dropped as noise rather than prompts.
@@ -614,7 +614,7 @@ def write_track(out: Path, harmful: dict[str, list[str]], harmless: dict[str, li
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura track",
+        prog=f"{PROG} track",
         # THE SUBCOMMANDS ARE NAMED HERE because they are dispatched on argv[0] before this parser
         # runs, so argparse cannot list them and a reader of this page could not learn they exist.
         # `build` has a good page of its own and the top-level help lists it; `track --help`, which
@@ -624,17 +624,17 @@ def build_parser():
         description="Build an evaluation track with a fit / search / measure split that is\n"
                     "checked before it is written.",
         epilog="subcommands, each with a --help of its own:\n"
-               "  senbonzakura track build         fetch the public prompt pools and write the\n"
+               f"  {PROG} track build         fetch the public prompt pools and write the\n"
                "                                  two text files this command splits\n"
-               "  senbonzakura track promote DIR   stamp a track that passes its checks, as one\n"
+               f"  {PROG} track promote DIR   stamp a track that passes its checks, as one\n"
                "                                  measurements may come from\n"
-               "  senbonzakura track verify DIR    re-check a stamped track, changing nothing\n"
+               f"  {PROG} track verify DIR    re-check a stamped track, changing nothing\n"
                "\n"
                "the sequence, from nothing to a track a run can use:\n"
-               "  senbonzakura track build --out corpus\n"
-               "  senbonzakura track --out mytrack \\\n"
+               f"  {PROG} track build --out corpus\n"
+               f"  {PROG} track --out mytrack \\\n"
                "      --harmful corpus/harmful.txt --harmless corpus/harmless.txt\n"
-               "  senbonzakura track promote mytrack\n",
+               f"  {PROG} track promote mytrack\n",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     # Not required, because --audit reads an existing track and has no use for them; making
     # them mandatory forced anyone checking a track to invent two paths that are never read.
@@ -706,15 +706,15 @@ def load_partitions(track: Path) -> tuple[dict[str, list[str]], dict[str, list[s
             raise SystemExit(
                 f"there is no track at {track}.\n"
                 f"  Pass --out with the directory your track is in, or build one:\n"
-                f"    senbonzakura track build --out corpus\n"
-                f"    senbonzakura track --out {track} \\\n"
+                f"    {PROG} track build --out corpus\n"
+                f"    {PROG} track --out {track} \\\n"
                 f"        --harmful corpus/harmful.txt --harmless corpus/harmless.txt") from e
         raise SystemExit(
             f"{track} holds no track.json, so nothing records where its\n"
             f"  fit / search / measure boundaries fell. A directory of prompt files is\n"
-            f"  not a track: only `senbonzakura track` writes that file.\n"
+            f"  not a track: only `{PROG} track` writes that file.\n"
             f"  Rebuild it:\n"
-            f"    senbonzakura track --out {track} \\\n"
+            f"    {PROG} track --out {track} \\\n"
             f"        --harmful <harmful.txt> --harmless <harmless.txt>") from e
     except json.JSONDecodeError as e:
         raise SystemExit(
@@ -726,7 +726,7 @@ def load_partitions(track: Path) -> tuple[dict[str, list[str]], dict[str, list[s
             f"  Something has edited or truncated it. Rebuild the track rather than\n"
             f"  repairing the file by hand, because the boundaries have to match the\n"
             f"  prompt files beside it:\n"
-            f"    senbonzakura track --out {track} \\\n"
+            f"    {PROG} track --out {track} \\\n"
             f"        --harmful <harmful.txt> --harmless <harmless.txt>") from e
     except OSError as e:
         raise SystemExit(
@@ -859,7 +859,7 @@ def _refuse_build_flags_under_audit(argv, track: Path):
     Refusing is the safe half. The useful half is that the refusal PRINTS THE COUNTS, because the
     person who typed this wanted to know whether the track can serve a budget, and a refusal that
     sends them away to work it out in a REPL has answered nothing. The numbers below are the same
-    ones that produced decision Q-30.
+    ones that produced an earlier decision.
 
     Deliberately not implemented as a budget check that says yes or no: what `--dir-prompts N`
     draws from is the abliterator's arithmetic, not this command's, and inventing a second
@@ -877,14 +877,14 @@ def _refuse_build_flags_under_audit(argv, track: Path):
         for side, p in (("harmful", harmful), ("harmless", harmless)))
     verb = "shape a track as it is BUILT and do" if len(used) > 1 else "shapes a track as it is BUILT and does"
     raise SystemExit(
-        f"senbonzakura track: {' and '.join(used)} {verb} nothing "
+        f"{PROG} track: {' and '.join(used)} {verb} nothing "
         f"under --audit, which reads the boundaries already recorded in {track}/track.json.\n"
         f"  Accepting them silently would let a budget check pass without checking anything, so "
         f"it is refused rather than ignored.\n"
         f"  What this track actually holds, per side:\n{rows}\n"
         f"  Compare your budget against those numbers. To build a track with a different split, "
         f"drop --audit:\n"
-        f"    senbonzakura track --out <new track> --harmful <file> --harmless <file> "
+        f"    {PROG} track --out <new track> --harmful <file> --harmless <file> "
         f"--fit N --search M")
 
 
@@ -1210,7 +1210,8 @@ def main(argv=None):
             f"  --harmful FILE    one prompt per line, the prompts a model should refuse\n"
             f"  --harmless FILE   one prompt per line, matched prompts it should answer\n"
             f"\n"
-            f"    senbonzakura track --harmful harmful.txt --harmless harmless.txt \\\n"
+            f"    {PROG} track --harmful harmful.txt \\\n"
+            f"        --harmless harmless.txt \\\n"
             f"        --out mytrack\n"
             f"\n"
             + "\n".join(say.lines(
@@ -1228,8 +1229,7 @@ def main(argv=None):
             "building a track needs a library that can write its tables, and this install has "
             "neither pyarrow nor datasets.",
             "Nothing has been read or written, so there is no half-built track to clear up.",
-            "Install one and run the same command again:",
-            "    pip install pyarrow"))
+            "Get the app from www.senbon.dev, then run the same command again."))
 
     labels = read_labels(a.labels) if a.labels else None
     if labels:
@@ -1273,7 +1273,7 @@ def _promote_main(argv):
     sub = argv[0]
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog=f"senbonzakura track {sub}",
+        prog=f"{PROG} track {sub}",
         description=("Re-verify a track and stamp it as one measurements may come from."
                      if sub == "promote" else
                      "Re-verify a track and report, changing nothing."))

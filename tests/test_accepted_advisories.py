@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The advisories this repository has decided to live with, held to what they claim.
 
 An `audit_ignore` entry silences a real finding. Written once and never read again, it is how a
@@ -31,10 +30,18 @@ def _accepted():
     return cfg["tool"]["senbonzakura"]["security"]["accepted_advisories"]
 
 
-def _pinned(package):
-    text = (ROOT / "constraints.txt").read_text(encoding="utf-8")
-    m = re.search(rf"^{re.escape(package)}==(\S+)", text, flags=re.MULTILINE)
-    return m.group(1) if m else None
+# Every file that pins a version the advisory gate audits. The floors job pins accelerate at 0.32.0
+# and the other jobs at 1.14.0, so one file is not the whole picture.
+PIN_FILES = ("constraints.txt", "constraints/ci.txt", "constraints/floors.txt", "requirements.lock")
+
+
+def _pins(package):
+    """Every version any pin file holds for `package`, as a set."""
+    versions = set()
+    for name in PIN_FILES:
+        text = (ROOT / name).read_text(encoding="utf-8")
+        versions.update(re.findall(rf"^{re.escape(package)}==(\S+)", text, flags=re.MULTILINE))
+    return versions
 
 
 def test_every_silenced_advisory_has_a_written_assessment():
@@ -58,32 +65,42 @@ def test_every_silenced_advisory_has_a_written_assessment():
 
 @pytest.mark.parametrize("advisory", _accepted(), ids=lambda a: a["id"])
 def test_an_assessment_names_what_it_assessed(advisory):
-    for field in ("id", "package", "assessed_version", "mitigation", "revisit"):
+    for field in ("id", "package", "assessed_version", "reason", "mitigation", "revisit"):
         assert advisory.get(field), f"{advisory.get('id')} carries no {field}"
 
 
 @pytest.mark.parametrize("advisory", _accepted(), ids=lambda a: a["id"])
-def test_the_assessed_version_is_still_the_pinned_one(advisory):
-    """THE EXPIRY. This is the whole mechanism.
+def test_the_assessed_version_is_still_pinned(advisory):
+    """An assessment is about one version. It must name a version something still pins.
 
-    An accepted advisory is a statement about one version of one package. When the pin moves, the
-    statement is about a version nobody assessed, and the correct outcome is a failing test that
-    sends somebody back to the note rather than a silence that carries forward.
-
-    If this fails because the dependency was upgraded: check whether the advisory is fixed in the
-    new version. If it is, delete both the audit_ignore entry and the assessment. If it is not,
-    re-read the mitigation against the new code and update assessed_version.
+    If this fails because the dependency was upgraded or dropped: check whether the advisory is
+    fixed in the new version. If it is, delete the assessment and its audit_ignore entry. If it is
+    not, re-read the mitigation against the new code and record the new version as assessed_version.
     """
-    pinned = _pinned(advisory["package"])
-    assert pinned is not None, (
-        f"{advisory['package']} is no longer pinned in constraints.txt, so there is nothing to "
-        f"hold the assessment of {advisory['id']} to")
-    assert pinned == advisory["assessed_version"], (
+    pins = _pins(advisory["package"])
+    assert pins, (
+        f"{advisory['package']} is no longer pinned in any of {', '.join(PIN_FILES)}, so there is "
+        f"nothing to hold the assessment of {advisory['id']} to")
+    assert advisory["assessed_version"] in pins, (
         f"{advisory['id']} was assessed against {advisory['package']} "
-        f"{advisory['assessed_version']} and the pin is now {pinned}. The silence in audit_ignore "
-        f"is carrying forward to a version nobody looked at. Re-read the assessment in "
-        f"pyproject.toml, then either drop the entry because the advisory is fixed, or update "
-        f"assessed_version because it is not")
+        f"{advisory['assessed_version']} and the pins now hold {sorted(pins)}. The assessment is "
+        f"of a version nobody is running any more: re-read it in pyproject.toml, then drop it "
+        f"because the advisory is fixed, or update assessed_version because it is not")
+
+
+@pytest.mark.parametrize("package", sorted({a["package"] for a in _accepted()}))
+def test_every_pinned_version_of_an_accepted_package_is_assessed(package):
+    """THE OTHER DIRECTION. A bump that adds a version with no assessment must fail here.
+
+    `audit_env` refuses a finding at an unassessed version, so the gate would catch an advisory
+    at a new pin. This catches the same bump before the advisory feed has said anything, so the
+    person who moved the pin is the one who reads the assessment.
+    """
+    assessed = {a["assessed_version"] for a in _accepted() if a["package"] == package}
+    unassessed = sorted(_pins(package) - assessed)
+    assert not unassessed, (
+        f"{package} is pinned at {unassessed} with no assessment recorded for that version. "
+        f"Add an accepted_advisories entry for each, or confirm the advisory does not apply")
 
 
 # ── the other accepted-gap list, which had no guard at all until 2026-10-12 ──────────────────

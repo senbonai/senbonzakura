@@ -1,7 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Daniel Iwugo
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 // Author:  Daniel Iwugo
-// Comment: Christ is King
 
 //! The compiled half of senbonzakura.
 //!
@@ -26,10 +25,59 @@
 //! `abi3-py310` is what keeps that cost flat: one wheel per platform covers 3.10 and everything
 //! after, which is the same cardinality `setup.py` already produces for the vendored binaries.
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
+pub mod bind;
+pub mod cage;
+pub mod hostmem;
+pub mod modeldiff;
 pub mod timeline;
+
+/// A plain message for the Python caller. The text is the one `DiffError` already wrote, so a
+/// refusal reads the same whichever side of the boundary noticed it first.
+fn diff_error(err: modeldiff::DiffError) -> PyErr {
+    PyValueError::new_err(err.message())
+}
+
+fn dtype_named(name: &str) -> PyResult<modeldiff::Dtype> {
+    modeldiff::Dtype::parse(name).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "this command cannot decode {name}, so the magnitude of a tensor of that dtype is \
+             not measured"
+        ))
+    })
+}
+
+/// Folds one chunk of a candidate and a base onto a running `(num, base, peak)` state, element by
+/// element and in order, and returns the new state. The Python caller threads the state through
+/// its chunks, so the result is the same bits as one call over the whole tensor.
+#[pyfunction]
+#[pyo3(signature = (candidate, base, dtype, state))]
+fn diff_accumulate(
+    candidate: &[u8],
+    base: &[u8],
+    dtype: &str,
+    state: (f64, f64, f64),
+) -> PyResult<(f64, f64, f64)> {
+    let dtype = dtype_named(dtype)?;
+    let start = modeldiff::Sums {
+        num: state.0,
+        base: state.1,
+        peak: state.2,
+    };
+    let s = modeldiff::accumulate(candidate, base, dtype, start).map_err(diff_error)?;
+    Ok((s.num, s.base, s.peak))
+}
+
+/// True when a buffer holds a NaN or an infinity, for the Python caller to say which side it was.
+#[pyfunction]
+#[pyo3(signature = (raw, dtype))]
+fn diff_has_non_finite(raw: &[u8], dtype: &str) -> PyResult<bool> {
+    let dtype = dtype_named(dtype)?;
+    modeldiff::any_non_finite(raw, dtype).map_err(diff_error)
+}
 
 /// The signature catalogue, as a list of dicts. Callable without evaluating anything, so a caller
 /// can show what is checked for without having a model in hand.
@@ -44,6 +92,14 @@ fn signatures(py: Python<'_>) -> PyResult<Py<PyList>> {
         out.append(d)?;
     }
     Ok(out.unbind())
+}
+
+/// Free physical memory in bytes on Windows and macOS, or None where it cannot be read. Linux
+/// never reaches this: the Python probe reads `/proc/meminfo` there and only calls out for the
+/// other two platforms, so None here is either "not this platform" or "the OS call failed".
+#[pyfunction]
+fn host_available_bytes() -> Option<u64> {
+    hostmem::available_bytes()
 }
 
 /// RFC 3339 to seconds since the epoch, or None. Exposed because the Python side needs the same
@@ -94,7 +150,11 @@ fn evaluate_timeline(
             Some(v) if !v.is_none() => v.extract()?,
             _ => Vec::new(),
         };
-        parsed.push(timeline::Commit { date, author, extensions });
+        parsed.push(timeline::Commit {
+            date,
+            author,
+            extensions,
+        });
     }
 
     let snap = timeline::Snapshot {
@@ -120,11 +180,28 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Private by name and by statement. A Python-facing wrapper is where the refusals and the
     // plain-language errors belong; until it exists this says so rather than naming a module that
     // is not there, because a docstring pointing at nothing is worse than one pointing at itself.
-    m.add("__doc__", "The compiled half of senbonzakura. Private: the leading underscore is the \
+    m.add(
+        "__doc__",
+        "The compiled half of senbonzakura. Private: the leading underscore is the \
                       interface statement, and nothing outside the package should import it \
-                      directly.")?;
+                      directly.",
+    )?;
     m.add_function(wrap_pyfunction!(signatures, m)?)?;
     m.add_function(wrap_pyfunction!(parse_timestamp, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_timeline, m)?)?;
+    m.add_function(wrap_pyfunction!(diff_accumulate, m)?)?;
+    m.add_function(wrap_pyfunction!(diff_has_non_finite, m)?)?;
+    m.add_function(wrap_pyfunction!(host_available_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_plan, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_spawn, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_task_limit, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_bwrap_path, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_bundled_bwrap, m)?)?;
+    m.add_class::<cage::python::PyCageChild>()?;
+    m.add(
+        "CageRefused",
+        m.py().get_type::<cage::python::CageRefused>(),
+    )?;
+    bind::register(m)?;
     Ok(())
 }

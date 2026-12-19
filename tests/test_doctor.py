@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura doctor`: the command that answers "can this install actually do the job".
 
 The test that matters most here is `test_a_broken_module_does_not_leave_an_architecture_marked_
@@ -19,7 +18,7 @@ import pathlib
 import sys
 
 import pytest
-from artefacts import needs_converter, needs_corpora
+from artefacts import needs_converter, needs_corpora, needs_install
 
 from senbonzakura import doctor
 
@@ -176,7 +175,7 @@ def test_run_checks_produces_a_report_and_an_exit_code():
     rc = doctor.report(doctor.run_checks(deep=False), log=lines.append)
     assert rc in (doctor.OK, doctor.WARN, doctor.FAIL)
     text = "\n".join(lines)
-    assert "senbonzakura doctor" in text
+    assert "python -m senbonzakura doctor" in text
     assert "checks," in text
 
 
@@ -330,7 +329,7 @@ def test_the_corpus_fix_names_the_github_cli_when_it_is_missing(monkeypatch):
     monkeypatch.setattr(doctor.shutil if hasattr(doctor, "shutil") else __import__("shutil"),
                         "which", lambda _n: None)
     fix = doctor._corpus_fix()
-    assert "senbonzakura corpora" in fix
+    assert "python -m senbonzakura corpora" in fix
     assert "GitHub CLI" in fix and "cli.github.com" in fix
 
 
@@ -338,7 +337,7 @@ def test_the_corpus_fix_stays_short_when_the_cli_is_there(monkeypatch):
     import shutil
     monkeypatch.setattr(shutil, "which", lambda _n: "/usr/bin/gh")
     fix = doctor._corpus_fix()
-    assert "senbonzakura corpora" in fix
+    assert "python -m senbonzakura corpora" in fix
     assert "GitHub CLI" not in fix, "the note is only useful when the tool is actually absent"
 
 
@@ -497,7 +496,7 @@ def test_a_checkout_still_gets_the_command_that_works(monkeypatch):
     assert "vendor_llama.py" in doctor._vendor_remedy()
 
 
-# ── --advisories-ok (Q-31, 2026-09-11) ───────────────────────────────────────────────────────
+# ── --advisories-ok ───────────────────────────────────────────────────────
 
 def _checks(*statuses):
     from senbonzakura.doctor import Check
@@ -513,7 +512,7 @@ def test_advisories_exit_one_by_default():
 
 
 def test_advisories_exit_zero_when_asked(capsys):
-    """Q-31, taken 2026-09-11. Reported from a GPU box: a healthy CPU-only install exits 1 while
+    """Reported from a GPU box: a healthy CPU-only install exits 1 while
     its own summary says nothing failed, and a CI step that trusts the exit code fails on it.
 
     The default is unchanged, because the three-way distinction is what the codes exist for. The
@@ -647,7 +646,7 @@ def test_the_quantiser_remedy_does_not_name_a_command_that_cannot_supply_it(monk
     """
     got = _quantise_check_with_no_binary(monkeypatch)
     assert "fetch" not in got.fix, (
-        "the remedy points at `senbonzakura fetch`, which downloads a model file and cannot supply "
+        "the remedy points at `python -m senbonzakura fetch`, which downloads a model file and cannot supply "
         "a llama.cpp binary")
 
 
@@ -755,9 +754,9 @@ def test_the_title_is_one_string_rather_than_two_copies():
     """It was a literal in `report` and another in `main`, kept in step by hand."""
     import inspect
     source = inspect.getsource(doctor)
-    assert source.count('"senbonzakura doctor"') == 1, (
+    assert source.count('f"{PROG} doctor"') == 1, (
         "the title is written out more than once, so the two can drift")
-    assert doctor.TITLE == "senbonzakura doctor"
+    assert doctor.TITLE == "python -m senbonzakura doctor"
 
 
 def test_main_does_not_print_a_title_of_its_own(monkeypatch, capsys):
@@ -849,7 +848,7 @@ def test_a_missing_declared_requirement_fails_rather_than_passing(monkeypatch):
     assert [c.status for c in checks] == ["fail"]
     assert checks[0].name == "requirement senbonzakura-check"
     assert checks[0].detail == "not installed"
-    assert "pip install" in checks[0].fix
+    assert "www.senbon.dev" in checks[0].fix
 
 
 def test_a_requirement_installed_at_a_version_the_install_rejects_fails(monkeypatch):
@@ -940,6 +939,7 @@ def test_a_requirement_whose_marker_excludes_this_interpreter_is_not_demanded(mo
     assert [r.name for r in reqs] == ["rich"]
 
 
+@needs_install
 def test_the_real_declaration_of_this_install_is_readable():
     """Against the actual metadata, not a fixture. A fixture cannot catch a rename."""
     reqs, complaint = doctor._declared_requirements()
@@ -948,6 +948,7 @@ def test_the_real_declaration_of_this_install_is_readable():
     assert "torch" in {r.name for r in reqs}
 
 
+@needs_install
 def test_the_real_verdict_agrees_with_what_the_metadata_actually_says():
     """The check is right about this environment, whatever state this environment is in.
 
@@ -1004,7 +1005,7 @@ class _FakeTorch:
             return False
 
 
-def _cpu_torch_beside_a_card(monkeypatch, driver=(13, 0), compute=(8, 6)):
+def _cpu_torch_beside_a_card(monkeypatch, driver=(13, 2), compute=(8, 6)):
     from senbonzakura import envsetup
     monkeypatch.setitem(sys.modules, "torch", _FakeTorch)
     monkeypatch.setattr(envsetup.platform, "system", lambda: "Linux")
@@ -1021,8 +1022,8 @@ def test_an_idle_card_is_diagnosed_rather_than_merely_reported_absent(monkeypatc
     assert c.status == "warn"
     assert "CPU-only build" in c.detail, f"the cause is not named: {c.detail}"
     assert "idle" in c.detail
-    assert "-m pip install" in c.fix, f"the fix is not a command: {c.fix}"
-    assert "senbonzakura setup --apply" in c.fix
+    assert "pip install" not in c.fix, f"the fix names pip rather than the tool: {c.fix}"
+    assert "python -m senbonzakura setup --apply" in c.fix
 
 
 def test_the_cpu_advisory_survives_the_diagnosis(monkeypatch):
@@ -1037,7 +1038,7 @@ def test_a_fault_pip_cannot_fix_still_carries_its_reason(monkeypatch):
     c = doctor.check_torch()
     assert "compute capability 3.0" in c.detail
     assert "-m pip install" not in c.fix
-    assert "senbonzakura setup" in c.fix
+    assert "python -m senbonzakura setup" in c.fix
 
 
 def test_a_machine_with_no_card_gains_no_invented_diagnosis(monkeypatch):

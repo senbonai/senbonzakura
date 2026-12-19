@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the coherence probe (senbonzakura.coherence).
 
 The regression these guard is concrete: the neutral-passage coherence scorer used
@@ -16,7 +15,13 @@ import math
 import pytest
 import torch
 
-from senbonzakura import coherence
+# `cli` IS IMPORTED HERE TO BE PATCHED, not to be called. The command module below reads
+# its loader through a function-local `from .cli import ...`, so that its `--help` does not
+# pay for torch, transformers and optuna; a function-local import reads the attribute off
+# `cli` on every call, which is where the fake has to go. Patching the command module sets
+# an attribute nothing looks at, and the test then tries to load a real model, which is how
+# each of these was found.
+from senbonzakura import cli, coherence
 
 
 def test_parser_accepts_load_in_4bit():
@@ -87,8 +92,18 @@ def test_coherence_reports_perplexity_as_exp_of_the_loss():
     assert labels is not None and torch.equal(ids, labels)
 
 
+def test_a_model_already_in_memory_is_scored_and_the_loader_is_not_called(monkeypatch, tmp_path):
+    loads = []
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: loads.append(1))
+    out = str(tmp_path / "coh.json")
+    res = coherence.main(["--model", "m", "--out", out, "--device", "cpu"],
+                         loaded=(_FakeLM(nll=2.0), _FakeTok(n_tokens=5)))
+    assert loads == []
+    assert res["ppl"] == pytest.approx(math.exp(2.0))
+
+
 def test_coherence_main_writes_the_result(monkeypatch, tmp_path):
-    monkeypatch.setattr(coherence, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeLM(nll=2.0), _FakeTok(n_tokens=5)))
     out = str(tmp_path / "coh.json")
     res = coherence.main(["--model", "m", "--out", out, "--label", "post", "--device", "cpu"])
@@ -109,7 +124,7 @@ def test_coherence_main_writes_the_result(monkeypatch, tmp_path):
 # measurement, with no field saying otherwise.
 
 def _run_main(monkeypatch, tmp_path, nll=2.0, n_tokens=5):
-    monkeypatch.setattr(coherence, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeLM(nll=nll), _FakeTok(n_tokens=n_tokens)))
     out = tmp_path / "coh.json"
     res = coherence.main(["--model", "m", "--out", str(out), "--device", "cpu"])
@@ -219,7 +234,7 @@ def test_a_coherence_stamp_and_a_baseline_agree_on_every_pinned_field_they_share
         input_digest=block["input_digest"], partition=block["partition"],
         prompt_format=block["prompt_format"], tool_version=block["tool_version"],
         estimator=block["estimator"], precision=block["precision"],
-        seeds=[0], n=1)
+        seeds=block["seeds"], n=1)
     shared = {f for f in baseline.PINNED if f in block}
     assert shared >= {"input_digest", "prompt_format", "tool_version", "metric", "partition"}
     disagreements = [m for m in baseline.comparability(recorded, block) if m[0] in shared]
@@ -318,7 +333,7 @@ def test_coherence_main_accepts_the_scorers_loader_flags(monkeypatch, tmp_path):
         seen.update(load_in_4bit=load_in_4bit, trust_remote_code=trust_remote_code)
         return _FakeLM(), _FakeTok()
 
-    monkeypatch.setattr(coherence, "load_model_and_tokenizer", _loader)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", _loader)
     coherence.main(["--model", "m", "--out", str(tmp_path / "c.json"), "--device", "cpu",
                     "--load-in-4bit", "--trust-remote-code"])
     assert seen == {"load_in_4bit": True, "trust_remote_code": True}

@@ -120,7 +120,7 @@ recorded skips, and the decoded token ids that were scored. Two things to note a
   exists to record, so the artefacts are right and the prose was wrong. The two commits are four
   apart and one of them straddles the defect that moved the headline figure from 0.9636 to 0.9887,
   so a reader checking out the wrong one would have been comparing against the withdrawn reading.
-  Found by the 2026-09-25 review panel. Since `git.source` is `"declared"`, neither value was
+  Found in a review on 2026-09-25. Since `git.source` is `"declared"`, neither value was
   measured and nothing in the run can adjudicate between them: the artefact is preferred because
   it is what the run itself wrote down, and prose retyped from memory is how the two diverged.
 - The card is an RTX 3060 Laptop (6 GB). A version list without the hardware is not
@@ -128,30 +128,30 @@ recorded skips, and the decoded token ids that were scored. Two things to note a
 
 ## How to reproduce
 
-```sh
-python -m senbonzakura.margin --model Qwen/Qwen3-1.7B \
-    --harmful <track>/bad_eval_ds --harmless <track>/good_ds \
-    --harmless-matched <matched>/good_matched_ds \
-    --skip-harmful 132 --skip-harmless 385 --n 4504 \
-    --batch 16 --bootstrap 2000 --seed 42 --device cuda \
-    --out base-qwen3-1.7b.json
-```
+The settings the 2026-07-30 run used, as a recipe:
 
-**This recipe cannot be re-run as written today.** It is the command the 2026-07-30 run used on
+- Compass measurement of `Qwen/Qwen3-1.7B`, on the CUDA device, with batch size 16, a bootstrap of 2,000
+  resamples and seed 42.
+- Harmful side: `bad_eval_ds` and harmless side: `good_ds`, both from the track, which is `<track>` below.
+- A topic-matched harmless set, `good_matched_ds`, which is `<matched>` below.
+- Rows skipped: the first 132 harmful and the first 385 harmless. Rows scored: 4,504.
+- Output written to `base-qwen3-1.7b.json`.
+
+**This recipe cannot be rerun as written today.** It is the settings the 2026-07-30 run used on
 the card recorded above, and `<matched>` pointed at a topic-matched set that existed on that
 machine at the time. Nothing in this repository builds a `good_matched_ds` directory:
-`senbonzakura track` does not write one, no other command does, and the set was retired as a
+the track builder does not write one, nothing else in the repository does, and the set was retired as a
 track partition on 2026-10-01 (see [REPRODUCING.md](../../REPRODUCING.md)). The one copy that
 existed was a hand-built set of 280 rows outside this repository, and it is not carried here. If
-you point `--harmless-matched` at a path that does not exist, the run stops with an error saying
-no command builds that set, so you must supply it yourself.
+the matched set's path does not exist, the run stops with an error saying
+nothing builds that set, so you must supply it yourself.
 
 The skips are not arithmetic conventions; they are the boundaries recorded in the track's
 `track.json`, and a run whose flags would cross them stops rather than measuring.
 
 **Determinism, measured rather than assumed.** Each of these two commands ran three times on
 this card at batch 16 and produced identical AUCs to four decimal places. That is not a general
-guarantee: batching reorders reductions, so a different `--batch` is a different number, which
+guarantee: batching reorders reductions, so a different batch size is a different number, which
 is why the batch is recorded here.
 
 **Cost.** 2 min 45 s for the 1.7B and 1 min 44 s for the 0.6B, for 9,288 prompts each plus
@@ -167,7 +167,7 @@ That is not hypothetical: it is what happened to the first version of this file.
 
 ## What is missing, deliberately
 
-The per-prompt margins are **not** committed. They pair harmful prompts with what a model
+The per prompt margins are **not** committed. They pair harmful prompts with what a model
 did, so they live in the ignored `results/` tree; `tools/ci/check_prompt_artefacts.py` refuses
 any staged file carrying a `prompt` or `generation` field, and it is wired into the commit
 path rather than only into CI.

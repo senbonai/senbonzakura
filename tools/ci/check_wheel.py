@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Does this wheel's tag match what is inside it?
 
 THE ONE COMBINATION THAT BREAKS FOR A STRANGER AND NOT FOR US
@@ -120,7 +119,7 @@ def problems(info):
 #: and nothing checked it, so the same finding could escape the same way again. MIT's "all copies
 #: or substantial portions" is the same shape for the vendored corpora notices.
 #:
-#: KEYED BY DISTRIBUTION SINCE Q-29, because this repository now builds two and they owe
+#: KEYED BY DISTRIBUTION SINCE THE CHECKER SPLIT, because this repository now builds two and they owe
 #: different things. What a distribution owes follows from what it SHIPS, and the checker ships
 #: no corpora, no evaluation track and no third-party code: it names Heretic's keyword metric in
 #: a vocabulary, which is a reference and not a copy. Applying the abliterator's table to it
@@ -128,7 +127,7 @@ def problems(info):
 #: being confidently wrong, which is how a gate gets switched off.
 RELEASE_LICENCES = {
     "senbonzakura": {
-        "LICENSE": "AGPL-3.0-or-later, the licence of the work",
+        "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
         "THIRD-PARTY-NOTICES.md": "the AGPL section 5(a) statement of modification",
         "THIRD-PARTY-CORPORA.md": ("attribution for the bundled corpora, which MIT and CC-BY "
                                    "require"),
@@ -140,12 +139,12 @@ RELEASE_LICENCES = {
                               "one guard that reads the built artefact could not have noticed "
                               "setuptools dropping it"),
     },
-    # The AGPL text itself and nothing else. Whether section 5(a) also reaches a distribution
+    # The licence text itself and nothing else. Whether section 5(a) also reaches a distribution
     # that carries none of the derived code is a LICENCE READING and nobody has made it; it is
-    # in DEFERRED.md for the Licence Reader persona at the 0.4.0 gate rather than being settled
+    # as an open item for the licence review at the 0.4.0 gate rather than being settled
     # here by whoever was editing a build script.
     "senbonzakura-check": {
-        "LICENSE": "AGPL-3.0-or-later, the licence of the work",
+        "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
     },
 }
 
@@ -269,7 +268,7 @@ def missing_release_data(wheel: Path) -> list[str]:
 
 #: A path that belongs to whoever built the wheel rather than to whoever installs it. Baseline 13:
 #: no private paths in shipped artefacts. Found in the published blob on 2026-09-10, where
-#: `track.json` carried `/home/builduser/track2-enriched-backup/...` and unpacked it into every
+#: `track.json` carried `/home/<user>/track-backup/...` and unpacked it into every
 #: user's cache. `74e571f` fixed the same class one level up; the blob predated it and was never
 #: repacked, which is exactly why this is a gate and not a memory.
 _BUILD_MACHINE_PATH = re.compile(rb"""["'](/home/[^"']+|/Users/[^"']+|[A-Za-z]:\\Users\\[^"']+"""
@@ -301,52 +300,10 @@ def leaks_a_build_path(wheel: Path) -> list[str]:
     return out
 
 
-#: Platform tags the Python Package Index will accept on upload. Anything else is refused there,
-#: whatever the wheel says about itself and whatever the local gates think of it.
-#:
-#: Bare `linux_*` is the one that catches projects out, and it caught this one. A Linux wheel has
-#: to declare the glibc or musl floor it was built against (`manylinux_2_28_x86_64`,
-#: `musllinux_1_2_x86_64`), because "linux" alone tells an installer nothing about whether the
-#: binary inside will run. macOS and Windows carry their compatibility in the tag already.
-UPLOADABLE_PREFIXES = ("any", "manylinux", "musllinux", "macosx", "win")
-
-
-def unacceptable_to_pypi(info):
-    """Tags PyPI will reject at upload, which is AFTER the release has been published.
-
-    THE ORDER OF EVENTS IS THE WHOLE PROBLEM. `publish.yml` downloads the artefacts from a GitHub
-    Release that already exists, checks them here, runs `twine check`, and uploads. `twine check`
-    validates the metadata's renderability and says nothing about platform tags, and this file
-    used to ask only whether the tag matched the contents. Both passed a
-    `py3-none-linux_x86_64` wheel, which is exactly what this tree builds once
-    `tools/packaging/vendor_llama.py` has run, and PyPI refuses it with "unsupported platform tag".
-
-    By then the Release is public, the tag is pushed, and the version is burned: PyPI will not
-    accept that version number again even once the wheel is fixed. Catching it here costs nothing
-    and catches it before any of that.
-
-    A bare `linux_x86_64` wheel is not wrong, and nothing here says it is. It is the right thing
-    to attach to a GitHub Release for people who want the binaries. It simply cannot go to PyPI,
-    and the two destinations need different artefacts.
-    """
-    tags = set(filter(None, [info["filename_tag"], *(info["metadata_tags"] or [])]))
-    bad = []
-    for tag in sorted(tags):
-        plat = tag.rsplit("-", 1)[-1]
-        if not plat.startswith(UPLOADABLE_PREFIXES):
-            bad.append(
-                f"the platform tag `{plat}` is not one PyPI accepts, so `twine upload` will "
-                f"refuse this wheel after the GitHub Release is already published and the "
-                f"version number is spent. PyPI takes {', '.join(UPLOADABLE_PREFIXES)}. Either "
-                f"publish the universal wheel to PyPI and attach this one to the Release, or "
-                f"repair it to a manylinux tag with auditwheel.")
-    return bad
-
-
 #: This project's distribution names, normalised. The auto-detection below is deliberately
 #: narrow: it fires on OUR release artefacts and on nothing else, because the tool is also
 #: pointed at synthetic wheels that are supposed to carry no corpora and no licences.
-#: Both are listed since Q-29; each is then checked against its OWN table above, so the checker
+#: Both are listed since the checker split; each is then checked against its OWN table above, so the checker
 #: is held to what it ships rather than to what the abliterator ships.
 PROJECT = "senbonzakura"
 PROJECTS = frozenset(RELEASE_LICENCES)
@@ -432,7 +389,7 @@ def prerelease_dependency_in_a_release(wheel: Path) -> list[str]:
 #: one platform is a trap. Measured on 2026-09-10: the sdist carried 33 entries under
 #: `vendor/bin/linux-x86_64/`, about 19 MB of `.so` and `llama-quantize`. `setup.py` hooks
 #: `bdist_wheel` and refuses to let a wheel carrying those claim `py3-none-any`; nothing asked the
-#: same question of the sdist, and `publish.yml` uploads `dist/*` after checking `dist/*.whl`.
+#: same question of the sdist, and the release build uploaded `dist/*` after checking `dist/*.whl`.
 _PLATFORM_SUFFIXES = (".so", ".dylib", ".dll", ".pyd", ".a", ".lib")
 
 
@@ -470,21 +427,15 @@ def main(argv=None):
                         "corpora, the packed track and the chat templates. A wheel built from a "
                         "plain clone has none of them, because they are generated artefacts kept "
                         "out of git on purpose, and it installs and imports perfectly happily. "
-                        "That wheel is fine for CI and must never reach PyPI.")
+                        "That wheel is fine for CI and must never be handed to strangers.")
     p.add_argument("--intermediate", action="store_true",
-                   help="THIS WHEEL IS NOT GOING TO BE PUBLISHED, so skip the two questions that "
-                        "only make sense about something that is. Those are whether PyPI would "
-                        "accept the platform tag, and whether the bundled corpora and evaluation "
-                        "track are inside. Everything else still runs, including whether the tag "
+                   help="THIS WHEEL IS NOT GOING TO BE PUBLISHED, so skip the question that "
+                        "only makes sense about something that is: whether the bundled corpora "
+                        "and evaluation track are inside. Everything else still runs, including whether the tag "
                         "matches the contents, the licences, the build paths and the dependency "
-                        "range. Two artefacts need this. The platform wheel built in RELEASING.md "
-                        "step 4 is the INPUT to `repair_manylinux.sh` and its bare `linux_x86_64` "
-                        "tag is correct, which is the whole reason the next line repairs it. And "
-                        "every wheel CI builds comes from a plain clone, which cannot carry the "
-                        "packed track: that track is cut from a held-out corpus kept off the build "
-                        "machines on purpose, so no CI job can produce one. Both cases were "
-                        "invisible until 2026-09-26, because the release checks turn themselves on "
-                        "at a release version and until then every build had been a `.devN`.")
+                        "range. CI builds of this wheel come from a plain clone, which cannot carry "
+                        "the packed track: that track is cut from a held-out corpus kept off the "
+                        "build machines on purpose, so no CI job can produce one.")
     p.add_argument("--expect-failure", action="store_true",
                    help="invert the verdict: the wheel MUST be found dishonest. CI builds a "
                         "deliberately mislabelled wheel and runs this, because a gate only ever "
@@ -528,8 +479,8 @@ def main(argv=None):
           + (f": {', '.join(info['platform_payload'][:3])}" if info["platform_payload"] else ""))
 
     # `--release` and `--intermediate` are contradictory claims about the same artefact, and the
-    # contradiction is not harmless. `--intermediate` skips the PyPI tag question and the
-    # bundled-data requirement, and those two are precisely what stopped the 0.3.0 shape: a wheel
+    # contradiction is not harmless. `--intermediate` skips the bundled-data requirement, which is
+    # precisely what stopped the 0.3.0 shape: a wheel
     # that installs, imports, answers --help and then fails `--track default` for every stranger
     # who installed it. So somebody who typed `--release` because this IS the published artefact,
     # and `--intermediate` from the line above it in the runbook, would disarm the two checks they
@@ -540,8 +491,8 @@ def main(argv=None):
     if a.release and a.intermediate:
         print("  PROBLEM: --release and --intermediate contradict each other: one says this "
               "artefact is going to strangers, the other says it is not. --intermediate skips the "
-              "PyPI tag question and the bundled-data requirement, so accepting both would turn "
-              "off the two checks --release exists for. Pass whichever is true of this wheel.")
+              "bundled-data requirement, so accepting both would turn off the check --release "
+              "exists for. Pass whichever is true of this wheel.")
         return 1
 
     found = problems(info)
@@ -554,31 +505,25 @@ def main(argv=None):
         # artefact we are about to hand to strangers? The tool is also pointed at synthetic
         # wheels (the deliberately mislabelled one CI builds, and the fixtures in the tests),
         # which carry no licence and are not supposed to.
-        # Provenance is asked of EVERY release artefact, including the intermediate, because the
-        # intermediate is what `repair_manylinux.sh` turns into a published wheel and it carries
-        # the stamp across. A build that cannot say what it came from is not publishable whether or
-        # not this particular file is the one going to the index.
+        # Provenance is asked of EVERY release artefact, including the intermediate, because a
+        # build that cannot say what it came from is not publishable whether or not this
+        # particular file is the one going anywhere.
         found += (missing_licences(a.wheel) + leaks_a_build_path(a.wheel)
                   + prerelease_dependency_in_a_release(a.wheel)
                   + missing_build_provenance(a.wheel))
-        # THE TWO CHECKS AN UNPUBLISHED ARTEFACT IS EXEMPT FROM, and only these two. Both ask a
-        # question about something being handed to strangers, and neither of these wheels is.
-        #
-        # The PyPI tag: the platform wheel's `linux_x86_64` is the correct tag for it, and being
-        # unacceptable to PyPI is exactly why the next line of the runbook repairs it.
-        #
-        # The bundled data: the packed evaluation track is cut from a held-out corpus deliberately
-        # kept off the build machines, so a wheel built from a plain clone cannot carry it and no CI
-        # job can make one. Requiring it there would fail every push for ever.
+        # THE ONE CHECK AN UNPUBLISHED ARTEFACT IS EXEMPT FROM. The packed evaluation track is cut
+        # from a held-out corpus deliberately kept off the build machines, so a wheel built from a
+        # plain clone cannot carry it and no CI job can make one. Requiring it there would fail
+        # every push for ever.
         #
         # EVERYTHING ELSE STILL RUNS, which is what keeps this from being a way to wave a wheel
-        # through: the tag must still match the contents, the licences must still be present, no
-        # build path may leak, and a stable artefact still may not admit a pre-release dependency.
+        # through: the licences must still be present, no build path may leak, and a stable
+        # artefact still may not admit a pre-release dependency.
         if not a.intermediate:
-            found += unacceptable_to_pypi(info) + missing_release_data(a.wheel)
+            found += missing_release_data(a.wheel)
         else:
-            print("  not published   skipping the PyPI tag question and the bundled-data "
-                  "requirement; every other release check still ran")
+            print("  not published   skipping the bundled-data requirement; every other release "
+                  "check still ran")
     for line in found:
         print(f"  PROBLEM: {line}")
 

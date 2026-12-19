@@ -29,8 +29,8 @@ Taking refusal out is easy. The hard part is knowing whether you also took out t
 judgement, its reasoning or its grip on the language, and a tool reporting only the refusal rate
 cannot tell success from damage.
 
-So Senbonzakura ships the instruments beside the edit: refusal on two rulers, its own and a
-competitor's; capability graded by code rather than by another model; coherence as perplexity on a
+So Senbonzakura ships the instruments beside the edit: refusal on two rulers, its own and the
+keyword rate; capability graded by code rather than by another model; coherence as perplexity on a
 fixed passage; distributional cost as KL divergence; and whether the model still *recognises* harm
 although it will now discuss it. Every figure carries its conditions and a null control. The
 control is why a number means anything: this compass was once matched, on the same exam, by a
@@ -60,10 +60,8 @@ residual stream.
 # State of the field
 
 `Heretic` [@heretic2025] is the direct influence on the search, automating ablation parameters
-under a KL constraint. Senbonzakura takes its keyword marker list verbatim and adapts its
-normalisation, which is why this package is AGPL-3.0-or-later, and runs that metric beside its own
-so both tools read on one ruler. `abliterix` [@abliterix2025] is ahead on method breadth,
-mixture-of-experts handling and prebuilt configurations.
+under a KL constraint, and Senbonzakura's search follows its parameterisation. Every figure here is
+read on Senbonzakura's own rulers.
 
 Wollschläger et al. [@wollschlager2025] show refusal is a cone, and Piras et al.
 [@piras2025] report large gains over one direction. Five seeds per
@@ -88,8 +86,8 @@ build is documented.
 
 # Availability
 
-`pip install senbonzakura`, on Linux, macOS and Windows, on `transformers` [@wolf2020], PyTorch
+Get the app from www.senbon.dev, on Linux, macOS and Windows, on `transformers` [@wolf2020], PyTorch
 and `Optuna` [@akiba2019]. AGPL-3.0-or-later. Thanks to Philipp Emanuel Weidmann, whose `Heretic` shaped this
-search and whose keyword markers are used here, and to the authors of @arditi2024.
+search, and to the authors of @arditi2024.
 
 # References

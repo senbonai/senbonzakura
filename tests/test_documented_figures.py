@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A worked example whose prose disagrees with the output printed beside it.
 
 WHAT HAPPENED
@@ -24,7 +23,7 @@ WHY NOT JUST RE-RUN IT IN CI
 The command downloads a 135M model. Doing that in every job on every platform to check a
 documentation example is the wrong trade, and it would make the docs job depend on the network. So
 this pins the property that actually broke: the prose and the numbers beside it agreeing. Re-running
-the example against the real model is worth doing at release time and is recorded in DEFERRED.md.
+the example against the real model is worth doing at release time and is recorded as an open item.
 """
 import re
 from pathlib import Path

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`tools/` is grouped by what a script is for, and a grouped script still finds the repository.
 
 WHY THIS FILE EXISTS
@@ -28,10 +27,12 @@ So the invariant is asserted directly: whatever root a script computes, that roo
 repository. It is checked by looking for `pyproject.toml`, because that is what makes a directory
 the root rather than a directory that happens to contain `src`.
 """
+
 import re
 import subprocess
 from pathlib import Path
 
+import artefacts
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,8 +44,10 @@ GROUPS = {
     "packaging": "produces something that ships: corpora, tracks, vendored binaries, wheels",
     "ci": "checks an artefact or a tree, and is run by CI or a release",
     "dev": "a convenience for somebody working on the tool, run by hand",
+    "fast-movers": "data only: the holds that keep a fast-moving dependency bump out of a release",
     "hooks": "the body of a git hook, wired in by a symlink under .githooks/",
     "research": "a diagnostic or experiment, usually needing a model and a GPU",
+    "xtask": "a std-only Rust crate of repository gates (action pins, image digests, download checks), run with cargo",
 }
 
 _ROOT_FROM_FILE = re.compile(r"Path\(__file__\)\.resolve\(\)\.parents\[(\d+)\]")
@@ -62,18 +65,18 @@ _ROOT_FROM_SHELL = re.compile(r'dirname "\$0"\)((?:/\.\.)+)')
 
 
 def _tool_scripts():
-    return sorted(p for p in TOOLS.rglob("*")
-                  if p.is_file() and p.suffix in (".py", ".sh")
-                  and "__pycache__" not in p.parts)
+    return sorted(
+        p for p in TOOLS.rglob("*") if p.is_file() and p.suffix in (".py", ".sh") and "__pycache__" not in p.parts
+    )
 
 
 def test_every_script_lives_in_a_group():
     """Nothing loose at the top level, or the grouping decays back to a flat directory."""
-    loose = sorted(p.name for p in TOOLS.iterdir()
-                   if p.is_file() and p.suffix in (".py", ".sh"))
+    loose = sorted(p.name for p in TOOLS.iterdir() if p.is_file() and p.suffix in (".py", ".sh"))
     assert not loose, (
         f"{loose} sit directly in tools/ rather than in one of {sorted(GROUPS)}. "
-        f"Pick the group it belongs to, or argue for a new one.")
+        f"Pick the group it belongs to, or argue for a new one."
+    )
 
 
 def test_no_group_exists_that_is_not_described():
@@ -103,28 +106,31 @@ def test_a_script_that_locates_the_repository_finds_this_one(script):
     assert not wrong, (
         f"{script.relative_to(ROOT)} computes a root that is not this repository: {wrong}. "
         f"`sys.path.insert` of a path that does not exist does NOT raise, so this would have "
-        f"imported some other copy of the package, or none, without saying so.")
+        f"imported some other copy of the package, or none, without saying so."
+    )
 
 
 def test_the_hook_symlinks_point_at_real_files():
-    """The wiring nothing else checks, because a symlink target is not text a grep can find.
+    """Scoped to open/, the tree that goes public.
 
-    Both hook bodies live in `tools/hooks/` and are reached through symlinks under `.githooks/`.
-    A grep for the filename finds nothing, which is how the audit that preceded this move nearly
-    concluded one of them was unreferenced and deletable.
+    The hook bodies live in `tools/hooks/` and are installed by `tools/hooks/install-local-hooks.sh`.
+    open/ has no `.githooks/` of its own, and the parent repository's `.githooks/` belongs to the
+    private repository, so it is not checked here. This asserts that explicitly: a `.githooks/` or
+    a symlink appearing in open/ is then checked to resolve, rather than skipped.
     """
     hooks = ROOT / ".githooks"
-    if not hooks.is_dir():
-        pytest.skip("no .githooks in this checkout, so there is no wiring to inspect")
-    links = [p for p in hooks.rglob("*") if p.is_symlink()]
-    if not links:
-        pytest.skip("no hook symlinks in this checkout")
+    assert not hooks.exists(), (
+        f"{hooks.relative_to(ROOT)} exists in open/, but the hooks in open/ are installed from "
+        "tools/hooks/, not from a .githooks/ directory. Say which one is meant."
+    )
+    links = [p for p in ROOT.rglob("*") if p.is_symlink()]
     broken = [f"{p.relative_to(ROOT)} -> {p.readlink()}" for p in links if not p.exists()]
-    assert not broken, f"these hook symlinks do not resolve: {broken}"
+    assert not broken, f"these symlinks in open/ do not resolve: {broken}"
 
 
-@pytest.mark.parametrize("script", [p for p in _tool_scripts() if p.suffix == ".sh"],
-                         ids=lambda p: str(p.relative_to(TOOLS)))
+@pytest.mark.parametrize(
+    "script", [p for p in _tool_scripts() if p.suffix == ".sh"], ids=lambda p: str(p.relative_to(TOOLS))
+)
 def test_a_shell_script_that_locates_the_repository_finds_this_one(script):
     """THE SAME INVARIANT AS ABOVE, IN THE OTHER LANGUAGE, and it was missing until CI failed.
 
@@ -150,7 +156,8 @@ def test_a_shell_script_that_locates_the_repository_finds_this_one(script):
     assert not wrong, (
         f"{script.relative_to(ROOT)} computes a root that is not this repository: {wrong}. "
         f"Unlike the Python case this does not fail loudly at import; it fails later in a `cp` "
-        f"or a build, a long way from its cause.")
+        f"or a build, a long way from its cause."
+    )
 
 
 def test_the_shell_pattern_actually_matches_the_idiom_it_guards():
@@ -179,9 +186,8 @@ def test_the_shell_pattern_actually_matches_the_idiom_it_guards():
 #: container job had been red since, and the error surfaced as a missing file inside a container
 #: eleven lines below a `doctor` report full of expected failures, which is where nobody looks.
 #: That is the fifth spelling of one move, after ten Python scripts, four shell scripts, the ruff
-#: per-file table and two Dockerfiles.
-_CALLERS = ("Dockerfile", "Dockerfile.cuda", ".github/workflows", "docs", "README.md",
-            "CONTRIBUTING.md", "pyproject.toml", "Makefile")
+#: per-file table and the container files, which have since been removed.
+_CALLERS = (".github/workflows", "docs", "README.md", "CONTRIBUTING.md", "pyproject.toml", "Makefile")
 
 #: A `tools/...` path written out in full, or the same path relative to a mount of `tools/`.
 #: Both spellings, because the container one is the one that got away: `/check/ci/x.py` carries
@@ -197,16 +203,18 @@ def _referenced_tools_paths():
     out = []
     for name in _CALLERS:
         target = ROOT / name
-        files = sorted(p for p in target.rglob("*") if p.is_file()) if target.is_dir() else (
-            [target] if target.is_file() else [])
+        files = (
+            sorted(p for p in target.rglob("*") if p.is_file())
+            if target.is_dir()
+            else ([target] if target.is_file() else [])
+        )
         for path in files:
             try:
                 text = path.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
                 continue
             for pattern in (_TOOLS_PATH, _MOUNTED_PATH):
-                out.extend((path.relative_to(ROOT), m.group(1))
-                           for m in pattern.finditer(text))
+                out.extend((path.relative_to(ROOT), m.group(1)) for m in pattern.finditer(text))
     return out
 
 
@@ -215,17 +223,17 @@ def test_there_are_references_to_check():
     way the container path stayed broken: something examined the tree and asked nothing.
     """
     assert len(_referenced_tools_paths()) >= 5, (
-        "no tools/ script is referenced from any workflow, Dockerfile or doc, which cannot be "
-        "true while CI runs them")
+        "no tools/ script is referenced from any workflow, Dockerfile or doc, which cannot be true while CI runs them"
+    )
 
 
-@pytest.mark.parametrize(("where", "named"), _referenced_tools_paths(),
-                         ids=lambda v: str(v).replace("/", "-"))
+@pytest.mark.parametrize(("where", "named"), _referenced_tools_paths(), ids=lambda v: str(v).replace("/", "-"))
 def test_every_tools_script_named_from_outside_still_exists(where, named):
     assert (TOOLS / named).is_file(), (
         f"{where} names tools/{named}, which does not exist. Moving a script and leaving a "
         f"caller behind fails where the caller runs, which for a container mount is inside the "
-        f"image and a long way from this repository.")
+        f"image and a long way from this repository."
+    )
 
 
 # ── the half of the `ci` definition that nothing enforced ─────────────────────────────────────────
@@ -235,15 +243,15 @@ def test_every_tools_script_named_from_outside_still_exists(where, named):
 #: claim true. Being imported by a test is NOT one of them: a test proves the script works, not that
 #: anything runs it.
 _INVOKERS = (
-    Path(".github") / "workflows",       # CI
-    Path("RELEASING.md"),                # the release checklist a human follows
+    Path(".github") / "workflows",  # CI
+    Path("RELEASING.md"),  # the release checklist a human follows
     # `.githooks` WAS HERE AND IS NOT TRACKED EITHER, found by the test below the moment it existed.
     # It is the operator's local hook directory, excluded from this repository, so it vouched for
     # scripts on one machine exactly as `scripts/runpod` did. `tools/hooks` stays, because the hook
     # BODIES are tracked and a clone can read them; what is untracked is the wiring that installs
     # them, which `tools/hooks/install-local-hooks.sh` does and which a clone can also read.
-    Path("tools") / "ci",                # another ci script, e.g. clean_room.sh calling its checks
-    Path("tools") / "hooks",             # a hook body
+    Path("tools") / "ci",  # another ci script, e.g. clean_room.sh calling its checks
+    Path("tools") / "hooks",  # a hook body
     # `scripts/runpod` USED TO BE HERE AND HAD TO COME OUT, 2026-09-28. The reasoning was that a
     # provisioning bootstrap gates an unattended job on a rented box, which is automated and
     # gating and so within what `ci` means. The reasoning was fine and the entry was not, because
@@ -266,8 +274,9 @@ def _tracked_files():
     `__pycache__` case was a file vouching for itself, and this is a file vouching for a script in a
     tree nobody else has.
     """
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"],
-                         capture_output=True, text=True, check=False, timeout=60)
+    out = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, text=True, check=False, timeout=60
+    )
     if out.returncode != 0:
         return None
     return {p for p in out.stdout.split("\0") if p}
@@ -290,6 +299,7 @@ def _text_of(rel, *, excluding=None, tracked=None):
     cannot fail on the case it was written for is worse than no guard, because the green tick is now
     evidence of something untrue.
     """
+
     def _readable(p):
         if p == excluding:
             return False
@@ -307,11 +317,11 @@ def _text_of(rel, *, excluding=None, tracked=None):
     # twice for two different reasons before that was found. The candidate enumeration below always
     # skipped `__pycache__`; the evidence enumeration did not, which is the two-spellings problem
     # inside one test.
-    return "\n".join(p.read_text(encoding="utf-8", errors="replace")
-                     for p in sorted(target.rglob("*"))
-                     if p.is_file() and _readable(p)
-                     and "__pycache__" not in p.parts
-                     and p.suffix not in (".pyc", ".pyo", ".so"))
+    return "\n".join(
+        p.read_text(encoding="utf-8", errors="replace")
+        for p in sorted(target.rglob("*"))
+        if p.is_file() and _readable(p) and "__pycache__" not in p.parts and p.suffix not in (".pyc", ".pyo", ".so")
+    )
 
 
 def test_every_place_a_ci_script_may_be_invoked_from_is_one_a_clone_has():
@@ -333,16 +343,18 @@ def test_every_place_a_ci_script_may_be_invoked_from_is_one_a_clone_has():
     if tracked is None:
         pytest.skip("git cannot say what is tracked here, so this property is unobservable")
 
-    local_only = [str(rel) for rel in _INVOKERS
-                  if not any(p == str(rel).replace("\\", "/")
-                             or p.startswith(str(rel).replace("\\", "/") + "/")
-                             for p in tracked)]
+    local_only = [
+        str(rel)
+        for rel in _INVOKERS
+        if not any(p == str(rel).replace("\\", "/") or p.startswith(str(rel).replace("\\", "/") + "/") for p in tracked)
+    ]
     assert not local_only, (
         f"these are listed as places a tools/ci script may be invoked from, and git tracks nothing "
         f"under them: {local_only}.\n"
         f"  A file no clone has cannot make the `ci` claim true, and reading one makes this suite "
         f"green on a machine and red on every runner.\n"
-        f"  Either the path is wrong, or the invocation belongs somewhere a clone can see.")
+        f"  Either the path is wrong, or the invocation belongs somewhere a clone can see."
+    )
 
 
 def test_every_ci_script_is_actually_run_by_ci_or_a_release():
@@ -370,7 +382,7 @@ def test_every_ci_script_is_actually_run_by_ci_or_a_release():
     """
     ci_dir = TOOLS / "ci"
     if not ci_dir.is_dir():
-        pytest.skip("there is no tools/ci in this checkout")
+        artefacts.tracked_missing("tools/ci/", ci_dir)
 
     tracked = _tracked_files()
     if tracked is None:
@@ -378,18 +390,18 @@ def test_every_ci_script_is_actually_run_by_ci_or_a_release():
 
     assert any(_text_of(rel, tracked=tracked).strip() for rel in _INVOKERS), (
         "none of the places that could invoke a ci script could be read, so this test would pass "
-        f"whatever is in tools/ci. Looked for: {[str(r) for r in _INVOKERS]}")
+        f"whatever is in tools/ci. Looked for: {[str(r) for r in _INVOKERS]}"
+    )
 
     # Matched on the bare filename rather than the path, because workflows invoke these several
     # ways: `python tools/ci/x.py`, `./tools/ci/x.sh`, and from inside another ci script with a
     # relative path. The filenames here are distinctive enough that a bare match is safe.
     orphans = []
-    for script in sorted(p for p in ci_dir.rglob("*")
-                         if p.is_file() and p.suffix in (".py", ".sh")
-                         and "__pycache__" not in p.parts):
+    for script in sorted(
+        p for p in ci_dir.rglob("*") if p.is_file() and p.suffix in (".py", ".sh") and "__pycache__" not in p.parts
+    ):
         # Rebuilt per script, with that script's own text excluded, so it cannot cite itself.
-        invokers = "\n".join(_text_of(rel, excluding=script, tracked=tracked)
-                             for rel in _INVOKERS)
+        invokers = "\n".join(_text_of(rel, excluding=script, tracked=tracked) for rel in _INVOKERS)
         if script.name not in invokers:
             orphans.append(script.relative_to(ROOT).as_posix())
 
@@ -399,4 +411,5 @@ def test_every_ci_script_is_actually_run_by_ci_or_a_release():
         f'  tools/ci means "checks an artefact or a tree, AND is run by CI or a release". A '
         f"script nothing runs is not a check, it is a file that looks like one.\n"
         f"  Either wire it in, or move it: `research` for a diagnostic or experiment, `dev` for a "
-        f"convenience run by hand.")
+        f"convenience run by hand."
+    )

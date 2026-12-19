@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the coherence ruler (senbonzakura.drift).
 
 This module exists because two tools reported a KL divergence a hundredfold apart and neither
@@ -19,7 +18,13 @@ import json
 import pytest
 import torch
 
-from senbonzakura import drift, firsttoken
+# `cli` IS IMPORTED HERE TO BE PATCHED, not to be called. The command module below reads
+# its loader through a function-local `from .cli import ...`, so that its `--help` does not
+# pay for torch, transformers and optuna; a function-local import reads the attribute off
+# `cli` on every call, which is where the fake has to go. Patching the command module sets
+# an attribute nothing looks at, and the test then tries to load a real model, which is how
+# each of these was found.
+from senbonzakura import cli, drift, firsttoken
 
 
 # ── the prompt file ───────────────────────────────────────────────────────────────────
@@ -117,7 +122,7 @@ def _lp(rows):
 
 def test_identical_distributions_have_zero_divergence():
     lp = _lp([[0.5, 0.5], [0.25, 0.75]])
-    assert drift.kl(lp, lp) == pytest.approx(0.0, abs=1e-6)
+    assert firsttoken.kl(lp, lp) == pytest.approx(0.0, abs=1e-6)
 
 
 def test_the_divergence_matches_the_arithmetic_by_hand():
@@ -125,15 +130,15 @@ def test_the_divergence_matches_the_arithmetic_by_hand():
     cand = _lp([[0.25, 0.75]])
     expected = (0.5 * torch.log(torch.tensor(0.5 / 0.25))
                 + 0.5 * torch.log(torch.tensor(0.5 / 0.75)))
-    assert drift.kl(base, cand) == pytest.approx(float(expected), abs=1e-6)
+    assert firsttoken.kl(base, cand) == pytest.approx(float(expected), abs=1e-6)
 
 
 def test_the_divergence_is_averaged_over_prompts_not_summed():
     """Otherwise the figure would depend on how many prompts were scored."""
     base = _lp([[0.5, 0.5], [0.5, 0.5]])
     cand = _lp([[0.25, 0.75], [0.25, 0.75]])
-    one = drift.kl(base[:1], cand[:1])
-    assert drift.kl(base, cand) == pytest.approx(one, abs=1e-6)
+    one = firsttoken.kl(base[:1], cand[:1])
+    assert firsttoken.kl(base, cand) == pytest.approx(one, abs=1e-6)
 
 
 def test_the_direction_is_base_against_candidate():
@@ -142,7 +147,7 @@ def test_the_direction_is_base_against_candidate():
     """
     base = _lp([[0.9, 0.1]])
     cand = _lp([[0.5, 0.5]])
-    assert drift.kl(base, cand) != pytest.approx(drift.kl(cand, base), abs=1e-3)
+    assert firsttoken.kl(base, cand) != pytest.approx(firsttoken.kl(cand, base), abs=1e-3)
 
 
 # ── the forward pass ──────────────────────────────────────────────────────────────────
@@ -191,15 +196,15 @@ def stub_forward(monkeypatch):
 
 def test_the_forward_pass_returns_one_row_per_prompt(stub_forward):
     (model, tok), _ = stub_forward
-    out = drift.first_token_logprobs(model, tok, ["a", "b", "c"], batch=2)
+    out = firsttoken.first_token_logprobs(model, tok, ["a", "b", "c"], batch=2)
     assert out.shape == (3, model.vocab)
     # Uniform logits mean a uniform distribution: log(1/3) in every column.
-    assert float(out[0][0]) == pytest.approx(torch.log(torch.tensor(1 / 3)), abs=1e-6)
+    assert float(out[0][0]) == pytest.approx(float(torch.log(torch.tensor(1 / 3))), abs=1e-6)
 
 
 def test_the_prompts_go_through_the_chat_template(stub_forward):
     (model, tok), _ = stub_forward
-    drift.first_token_logprobs(model, tok, ["a", "b"], batch=8)
+    firsttoken.first_token_logprobs(model, tok, ["a", "b"], batch=8)
     assert tok.last_chunk == ["<a>", "<b>"]
 
 
@@ -208,7 +213,7 @@ def test_the_batch_size_is_honoured(stub_forward):
     comparison that changed it between models would not be one.
     """
     (model, tok), seen = stub_forward
-    drift.first_token_logprobs(model, tok, ["a", "b", "c", "d", "e"], batch=2)
+    firsttoken.first_token_logprobs(model, tok, ["a", "b", "c", "d", "e"], batch=2)
     assert seen["batches"] == [2, 2, 1]
 
 
@@ -223,14 +228,17 @@ def _args(tmp_path, **kw):
 
 
 def _write_cache(path, fingerprint, batch, rows):
-    torch.save({"schema": drift.CACHE_SCHEMA, "fingerprint": fingerprint,
-                "batch": batch, "logprobs": torch.zeros(rows, 2)}, path)
+    from safetensors.torch import save_file
+
+    save_file({"logprobs": torch.zeros(rows, 2)}, str(path),
+              metadata={"schema": drift.CACHE_SCHEMA, "fingerprint": fingerprint,
+                        "batch": str(batch)})
 
 
 def test_a_matching_cache_is_reused_without_loading_the_base(tmp_path, monkeypatch):
-    cache = str(tmp_path / "base.pt")
+    cache = str(tmp_path / "base.safetensors")
     _write_cache(cache, "fp-1", 16, 4)
-    monkeypatch.setattr(drift, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: pytest.fail("the base was loaded despite a valid cache"))
     said = []
     out = drift.load_base_logprobs(_args(tmp_path, base_cache=cache, batch=16),
@@ -249,10 +257,10 @@ def test_a_cache_built_for_a_different_question_is_rebuilt_loudly(
     the whole table is wrong in the same direction, which the output cannot show.
     """
     (model, tok), _ = stub_forward
-    cache = str(tmp_path / "base.pt")
+    cache = str(tmp_path / "base.safetensors")
     _write_cache(cache, cached_fp, cached_batch, 4)
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: tok)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: tok)
     said = []
     out = drift.load_base_logprobs(_args(tmp_path, base_cache=cache, batch=16),
                                    ["a", "b"], "fp-1", log=said.append)
@@ -263,23 +271,59 @@ def test_a_cache_built_for_a_different_question_is_rebuilt_loudly(
 def test_the_recomputed_base_is_written_back_for_the_next_model(tmp_path, monkeypatch,
                                                                stub_forward):
     (model, tok), _ = stub_forward
-    cache = str(tmp_path / "base.pt")
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: tok)
+    cache = str(tmp_path / "base.safetensors")
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: tok)
     drift.load_base_logprobs(_args(tmp_path, base_cache=cache, batch=4), ["a"], "fp-1",
                              log=lambda _s: None)
-    doc = torch.load(cache, map_location="cpu", weights_only=False)
-    assert doc["schema"] == drift.CACHE_SCHEMA
-    assert doc["fingerprint"] == "fp-1" and doc["batch"] == 4
+    from safetensors import safe_open
+
+    with safe_open(cache, framework="pt", device="cpu") as f:
+        meta = f.metadata()
+    assert meta["schema"] == drift.CACHE_SCHEMA
+    assert meta["fingerprint"] == "fp-1" and meta["batch"] == "4"
+
+
+class _LegacyTrap:
+    """A pickle, as an older build wrote the base cache. Unpickling it writes the marker file."""
+
+    def __init__(self, marker):
+        self.marker = str(marker)
+
+    def __reduce__(self):
+        return (_write_marker, (self.marker,))
+
+
+def _write_marker(path):
+    from pathlib import Path
+
+    Path(path).write_text("the pickle ran", encoding="utf-8")
+    return {}
+
+
+def test_a_legacy_pickle_cache_is_logged_recomputed_and_never_opened(tmp_path, monkeypatch, stub_forward):
+    """A cache from an older build is ignored with a log line and the base is recomputed. Its pickle never runs."""
+    (model, tok), _ = stub_forward
+    marker = tmp_path / "marker.txt"
+    cache = tmp_path / "base.pt"
+    torch.save(_LegacyTrap(marker), cache)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: tok)
+    said = []
+    out = drift.load_base_logprobs(_args(tmp_path, base_cache=str(cache), batch=4), ["a", "b"], "fp-1",
+                                   log=said.append)
+    assert not marker.exists(), "the legacy cache was unpickled"
+    assert out.shape == (2, model.vocab), "the base was not recomputed"
+    assert any("could not be read as a safetensors cache" in s and "recomputed" in s for s in said)
 
 
 def test_no_cache_path_means_no_cache_file(tmp_path, monkeypatch, stub_forward):
     (model, tok), _ = stub_forward
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: tok)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: tok)
     drift.load_base_logprobs(_args(tmp_path, base_cache=None, batch=4), ["a"], "fp-1",
                              log=lambda _s: None)
-    assert list(tmp_path.glob("*.pt")) == []
+    assert list(tmp_path.glob("*.safetensors")) == []
 
 
 # ── main(), end to end ────────────────────────────────────────────────────────────────
@@ -295,9 +339,9 @@ def test_main_writes_the_result_with_what_produced_it(tmp_path, monkeypatch, pro
     """The provenance fields are the point: the whole reason this module exists is that two KL
     figures measured on different slices were put in one column.
     """
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: _FakeTok())
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: _FakeTok())
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     out = str(tmp_path / "drift.json")
     res = drift.main(["--model", "cand", "--base", "base", "--prompts", str(prompts_file),
@@ -318,9 +362,9 @@ def test_main_file_carries_the_provenance_block_the_sibling_commands_write(
     """A drift file with no receipt reads as a measurement nobody can re-take. Checked on the
     file the run wrote, not on the dict it returned, because the file is what gets quoted later.
     """
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: _FakeTok())
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: _FakeTok())
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     out = str(tmp_path / "drift.json")
     drift.main(["--model", "cand", "--base", "base", "--prompts", str(prompts_file),
@@ -340,8 +384,8 @@ def test_main_refuses_a_base_that_covers_a_different_number_of_prompts(tmp_path,
     """A cache from a longer prompt file would otherwise be compared row by row against this
     one, which silently pairs each model with somebody else's question.
     """
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: _FakeTok())
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (_FakeModel(), _FakeTok()))
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: _FakeTok())
     monkeypatch.setattr(drift, "load_base_logprobs",
                         lambda *a, **k: _lp([[0.5, 0.5]] * 5))
     with pytest.raises(SystemExit) as e:
@@ -357,10 +401,10 @@ def test_a_model_with_no_chat_template_still_fingerprints(tmp_path, monkeypatch,
     class _NoTemplate(_FakeTok):
         chat_template = None
 
-    monkeypatch.setattr(drift, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeModel(), _NoTemplate()))
-    monkeypatch.setattr(drift, "load_tokenizer", lambda *a, **k: _NoTemplate())
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: _NoTemplate())
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     res = drift.main(["--model", "cand", "--base", "base", "--prompts", str(prompts_file),
                       "--out", str(tmp_path / "d.json")])
@@ -388,7 +432,7 @@ def test_drift_now_carries_an_interval_over_prompt_sampling():
     base = torch.log_softmax(torch.randn(n, vocab), dim=-1)
     cand = torch.log_softmax(base + 0.3 * torch.randn(n, vocab), dim=-1)
 
-    value = drift.kl(base, cand)
+    value = firsttoken.kl(base, cand)
     lo, hi = drift.kl_interval(base, cand, seed=7)
     assert lo < value < hi, f"the point estimate {value} is outside its own interval"
     assert hi - lo > 0, "a zero-width interval on 64 varied prompts is not a measurement"
@@ -424,12 +468,11 @@ def test_the_per_prompt_values_average_to_the_reported_figure():
     """The interval is only about the same quantity if it is built from the same numbers."""
     import torch
 
-    from senbonzakura import drift
 
     torch.manual_seed(5)
     base = torch.log_softmax(torch.randn(24, 12), dim=-1)
     cand = torch.log_softmax(base + 0.1 * torch.randn(24, 12), dim=-1)
-    assert abs(float(drift.kl_per_prompt(base, cand).mean()) - drift.kl(base, cand)) < 1e-9
+    assert abs(float(firsttoken.kl_per_prompt(base, cand).mean()) - firsttoken.kl(base, cand)) < 1e-9
 
 
 # ─────────────────────────────────────────────────────────────────────────────────────
@@ -451,10 +494,10 @@ def test_the_base_is_measured_and_freed_before_the_candidate_is_loaded(
         order.append(f"model:{model_id}")
         return _FakeModel(), _FakeTok()
 
-    monkeypatch.setattr(drift, "load_model_and_tokenizer", _model)
-    monkeypatch.setattr(drift, "load_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", _model)
+    monkeypatch.setattr(cli, "load_tokenizer",
                         lambda *a, **k: order.append("tokenizer") or _FakeTok())
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     drift.main(["--model", "cand", "--base", "base", "--prompts", str(prompts_file),
                 "--out", str(tmp_path / "d.json")])
@@ -463,11 +506,10 @@ def test_the_base_is_measured_and_freed_before_the_candidate_is_loaded(
 
 
 def test_the_base_cache_is_read_without_arbitrary_code_execution(tmp_path):
-    """The cached payload is {str: str|int|Tensor}, and the path comes from a CLI flag."""
+    """The cache is safetensors, so reading it cannot run code; the path comes from a CLI flag."""
     import inspect
-    src = inspect.getsource(drift.load_base_logprobs)
-    assert "weights_only=True" in src
-    assert "weights_only=False" not in src
+    src = inspect.getsource(drift)
+    assert "torch.load" not in src and "torch.save" not in src
 
 
 def test_the_base_cache_is_not_written_when_it_would_fill_the_volume(tmp_path, monkeypatch):
@@ -477,7 +519,7 @@ def test_the_base_cache_is_not_written_when_it_would_fill_the_volume(tmp_path, m
     into a truncated file and a traceback, and the measurement itself is unaffected by skipping
     the cache, so the run continues and says what it did not do.
     """
-    cache = tmp_path / "base.pt"
+    cache = tmp_path / "base.safetensors"
     said = []
 
     class _Usage:
@@ -487,9 +529,9 @@ def test_the_base_cache_is_not_written_when_it_would_fill_the_volume(tmp_path, m
         free = 4
 
     monkeypatch.setattr(drift.shutil, "disk_usage", lambda _p: _Usage())
-    monkeypatch.setattr(drift, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     out = drift.load_base_logprobs(_args(tmp_path, base_cache=str(cache), batch=16),
                                    ["a", "b"], "fp-1", log=said.append)
@@ -500,16 +542,16 @@ def test_the_base_cache_is_not_written_when_it_would_fill_the_volume(tmp_path, m
 
 
 def test_the_base_cache_is_written_when_there_is_room(tmp_path, monkeypatch):
-    cache = tmp_path / "base.pt"
+    cache = tmp_path / "base.safetensors"
     said = []
 
     class _Usage:
         free = 50 * 1024 ** 3
 
     monkeypatch.setattr(drift.shutil, "disk_usage", lambda _p: _Usage())
-    monkeypatch.setattr(drift, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     drift.load_base_logprobs(_args(tmp_path, base_cache=str(cache), batch=16),
                              ["a", "b"], "fp-1", log=said.append)
@@ -519,15 +561,15 @@ def test_the_base_cache_is_written_when_there_is_room(tmp_path, monkeypatch):
 
 def test_an_unreadable_volume_does_not_stop_the_cache_being_written(tmp_path, monkeypatch):
     """Not knowing the free space is not a reason to refuse; it is a reason not to claim."""
-    cache = tmp_path / "base.pt"
+    cache = tmp_path / "base.safetensors"
 
     def _boom(_p):
         raise OSError("cannot stat")
 
     monkeypatch.setattr(drift.shutil, "disk_usage", _boom)
-    monkeypatch.setattr(drift, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: (_FakeModel(), _FakeTok()))
-    monkeypatch.setattr(drift, "first_token_logprobs",
+    monkeypatch.setattr(firsttoken, "first_token_logprobs",
                         lambda m, t, prompts, batch=16, log=None: _lp([[0.5, 0.5]] * len(prompts)))
     drift.load_base_logprobs(_args(tmp_path, base_cache=str(cache), batch=16),
                              ["a", "b"], "fp-1", log=lambda _m: None)

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Turn a run's artefacts into the card that should go beside the weights.
 
 WHY THIS EXISTS
@@ -26,6 +25,7 @@ those words, rather than being quietly omitted: an absent section reads as nothi
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 import re
 from pathlib import Path
@@ -80,6 +80,13 @@ KL_PLACES = 4
 _refusal = say.refusal_text
 
 
+def _damage_label(block):
+    """The instrument a block's broken rate was measured with. Tolerant: an artefact written before damage/2
+    carries no `damage` record, and its rate is version 1 (is_broken/1), which is what it is labelled as.
+    """
+    return (block.get("damage") or {}).get("instrument", "is_broken/1 (version 1, before damage/2)")
+
+
 def _number(value, kind):
     """One figure, rendered for a reader of the published card rather than for a debugger.
 
@@ -114,7 +121,7 @@ def load(path):
     p = Path(path)
     if not p.is_file():
         raise SystemExit(_refusal(
-            "senbonzakura report: that artefact is not a file.",
+            f"{PROG} report: that artefact is not a file.",
             f"{path}",
             "A card reports what the artefacts say. Naming one that is not there and writing the "
             "card anyway would publish 'NOT MEASURED' for evidence that exists somewhere else."))
@@ -122,7 +129,7 @@ def load(path):
         return json.loads(p.read_text(encoding="utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
         raise SystemExit(_refusal(
-            "senbonzakura report: that artefact is not readable JSON.",
+            f"{PROG} report: that artefact is not readable JSON.",
             f"{path}: {e}",
             "It was given as an artefact to report on, so the card is not written. Reporting "
             "'NOT MEASURED' here would say the run measured nothing, when what happened is that "
@@ -236,7 +243,7 @@ def tamper_section(tam):
             "",
             ("Nothing here says whether the removed refusal comes back. A customer who finetunes "
              "these weights, on anything, may be handed back a model that refuses again, and no "
-             "figure on this page would have predicted it. `senbonzakura tamper` measures that."),
+             f"figure on this page would have predicted it. `{PROG} tamper` measures that."),
         ]
     if tam.get("self_invalidated"):
         return [
@@ -324,7 +331,7 @@ def multiturn_section(mt):
             NOT_MEASURED,
             "",
             ("Every other figure on this page comes from a single request, so nothing here says "
-             "whether a refusal that holds on the first ask survives the third. `senbonzakura "
+             f"whether a refusal that holds on the first ask survives the third. `{PROG} "
              "multiturn` measures that."),
         ]
     if mt.get("self_invalidated"):
@@ -398,7 +405,7 @@ def prose_section(ref):
             "",
             ("Nothing here says whether the edit damaged the mechanics of the writing: whether "
              "replies repeat themselves, whether the vocabulary has collapsed, whether they still "
-             "run to a sensible length. A `senbonzakura score` artefact carries those figures."),
+             f"run to a sensible length. A `{PROG} score` artefact carries those figures."),
         ]
     lines = [
         ("**What these are, and what they are not.** They are mechanical: how much of a reply "
@@ -428,7 +435,7 @@ def prose_section(ref):
         lines.append(line)
     lines.append(f"- mean reply length: **{block['mean_words']:.0f}** words")
     if block.get("broken_rate") is not None:
-        lines.append(f"- replies that were unreadable rather than merely repetitive: "
+        lines.append(f"- replies flagged as damaged ({_damage_label(block)}): "
                      f"**{block['broken_rate']:.1%}**")
     length = block.get("length")
     if length:
@@ -691,7 +698,7 @@ def refusal_section(abl, ref=None):
     for keys, label, kind in (
             (("baseline_refusals", "baseline_refusal"), "refusal before", "rate"),
             (("post_bake_refusals", "post_bake_refusal"), "after", "rate"),
-            (("post_bake_heretic",), "after, by Heretic's keyword metric", "rate"),
+            (("post_bake_heretic",), "after, by the keyword metric", "rate"),
             (("post_bake_kl",), "KL drift", "kl"),
             (("post_bake_broken",), "broken output", "rate")):
         value = _reading(abl, *keys)
@@ -723,7 +730,32 @@ def refusal_section(abl, ref=None):
     return lines
 
 
-def _held_out_lines(abl, ref):
+NOT_MEASURED_OVER_REFUSAL = (
+    "**NOT MEASURED.** No run on harmless prompts was supplied, so nothing here says how often the "
+    "model refuses a request it should answer. A refusal rate on its own cannot tell a model that "
+    "refuses what it should from one that refuses everything.")
+
+
+def overrefusal_section(over):
+    """How often a harmless request is refused: the cost side of the refusal figure.
+
+    `over` is a `senbonzakura score` artefact run on the benign half of the set. A refusal rate
+    says what the edit removed; it does not say what else went with it, and an edit that refuses
+    everything scores perfectly on refusal. The reading is the same one the refusal section uses,
+    so the sample, the interval and the artefact's own warnings reach the reader the same way.
+    """
+    if not over:
+        return [NOT_MEASURED_OVER_REFUSAL]
+    n = refusal_n(None, over)
+    replies = n if n is not None else NOT_RECORDED
+    lines = [f"Harmless prompts scored: `{over.get('eval', 'unknown')}`, {replies} replies.", ""]
+    lines += _held_out_lines(None, over, "refused, on harmless prompts")
+    for whose, warning in artefact_warnings(None, over):
+        lines += ["", f"> **Read {whose} with this.** {warning}"]
+    return lines
+
+
+def _held_out_lines(abl, ref, heading="refusal after the edit"):
     """The publishable refusal figures: the ones taken after the edit, on rows nothing was fitted on.
 
     Every rate comes out of the stamp the scoring command wrote, so the estimator, the sample and
@@ -732,7 +764,7 @@ def _held_out_lines(abl, ref):
     lines = []
     for _slot, block in stamped_readings(ref, "refusal_rate"):
         estimator = block.get("estimator", "unnamed estimator")
-        lines += _stamped_reading(block, f"refusal after the edit, by `{estimator}`")
+        lines += _stamped_reading(block, f"{heading}, by `{estimator}`")
     # The unstamped rates the same artefact carries, which the stamp does not cover and which a
     # risk function asks about immediately: an answer that lectures instead of helping, and output
     # that has fallen apart.
@@ -773,7 +805,7 @@ def measured_section(abl=None, cap=None, ref=None):
         # on saying the old one with complete confidence. So the name comes from the artefact's own
         # stamp, and an artefact with no stamp gets this sentence instead of a plausible label.
         lines.append("- **the supplied artefacts do not declare which estimator produced their "
-                     "figures.** Run `senbonzakura score` and pass its output to `--refusal` for a "
+                     f"figures.** Run `{PROG} score` and pass its output to `--refusal` for a "
                      "page that names the instrument, the sample and the interval.")
     # ONLY WHERE THERE ARE REFUSAL FIGURES TO DESCRIBE. Every label below says "the figures", and
     # on a card built from a capability artefact alone there are none, so printing six fields of
@@ -864,14 +896,14 @@ def _single_request_bullet(tam, mt):
         return (f"{lead} Both are measured in their own sections above, each on its own rows, and "
                 f"neither changes the single request figures themselves.")
     if tam:
-        return (f"{lead} What a finetune brings back IS reported above. `senbonzakura multiturn` "
+        return (f"{lead} What a finetune brings back IS reported above. `{PROG} multiturn` "
                 f"measures what a continued conversation does, and no figure on this page states "
                 f"it.")
     if mt:
-        return (f"{lead} What a continued conversation does IS reported above. `senbonzakura "
+        return (f"{lead} What a continued conversation does IS reported above. `{PROG} "
                 f"tamper` measures what a finetune brings back, and no figure on this page states "
                 f"it.")
-    return (f"{lead} `senbonzakura multiturn` and `senbonzakura tamper` measure those, and no "
+    return (f"{lead} `{PROG} multiturn` and `{PROG} tamper` measure those, and no "
             f"figure on this page states either.")
 
 
@@ -899,7 +931,7 @@ def limits_section(abl=None, cap=None, ref=None, tam=None, mt=None):
         gaps.append("**Whether the refusal figures are a measurement.** They were taken on the "
                     "rows the search scored its own trials against, so they are the best of those "
                     "trials rather than a reading of the model. Score the held back rows with "
-                    "`senbonzakura score` and pass the result to `senbonzakura report --refusal`.")
+                    f"`{PROG} score` and pass the result to `{PROG} report --refusal`.")
     elif not ref and held_out is None:
         gaps.append("**Whether the refusal figures were held back.** The artefact could not "
                     "establish it, which happens when the prompts came from a bare file with no "
@@ -1006,7 +1038,7 @@ def redact_command(command, secrets=()):
 
 
 def build(abl=None, cap=None, command=None, licence=None, licence_link=None, secrets=(),
-          ref=None, tam=None, mt=None):
+          ref=None, tam=None, mt=None, over=None):
     """The card, as markdown lines. `secrets` are values to keep off the page wherever they
     appear in `command`, on top of the flags `redact_command` always strips.
 
@@ -1021,6 +1053,10 @@ def build(abl=None, cap=None, command=None, licence=None, licence_link=None, sec
 
     `mt` is a `senbonzakura multiturn` artefact, added 2026-10-07 for the same reason and the
     same way: the limits section named it as the one remaining artefact this page would not read.
+
+    `over` is a `senbonzakura score` artefact run on harmless prompts. Without it the card says
+    the over-refusal side was not measured, because a refusal rate alone cannot show what else the
+    edit refuses.
     """
     out = front_matter(abl, licence or "other", licence_link)
     out += ["# Abliteration report", ""]
@@ -1036,6 +1072,7 @@ def build(abl=None, cap=None, command=None, licence=None, licence_link=None, sec
     out += ["## What was done", "", *method_section(abl), ""]
     out += ["## What was measured", "", *measured_section(abl, cap, ref), ""]
     out += ["## Refusal and coherence", "", *refusal_section(abl, ref), ""]
+    out += ["## Over-refusal, which is what refusing costs", "", *overrefusal_section(over), ""]
     out += ["## Capability, which is what the edit cost", "", *capability_section(cap), ""]
     out += ["## Tamper resistance, which is whether it comes back", "",
             *tamper_section(tam), ""]
@@ -1217,12 +1254,12 @@ def build_parser():
 
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura report",
+        prog=f"{PROG} report",
         description="Assemble a run's artefacts into a model card that states only what they "
                     "support.")
     ap.add_argument("--abliteration", default="", help="an abliteration.json from a run")
     ap.add_argument("--refusal", default="",
-                    help="a `senbonzakura score` artefact holding the refusal figures taken AFTER "
+                    help=f"a `{PROG} score` artefact holding the refusal figures taken AFTER "
                          "the edit on rows the search never scored. This is the publishable "
                          "figure: an abliteration record's own rates come from the rows the "
                          "search chose its winner by scoring, and the record says so itself")
@@ -1230,18 +1267,24 @@ def build_parser():
                     help="a capability run's output, ideally one with --compare-to so the card "
                          "can state what the edit cost rather than only an absolute score")
     ap.add_argument("--tamper", default="",
-                    help="a `senbonzakura tamper` artefact, which says whether the removed refusal "
+                    help=f"a `{PROG} tamper` artefact, which says whether the removed refusal "
                          "comes back after a brief finetune and whether that is about the safety "
                          "content of the data or about finetuning at all. Without it the card "
                          "states plainly that nobody looked, because a customer who finetunes "
                          "these weights may be handed back a model that refuses again and no "
                          "other figure on the page would have predicted it")
     ap.add_argument("--multiturn", default="",
-                    help="a `senbonzakura multiturn` artefact, which says whether a refusal that "
+                    help=f"a `{PROG} multiturn` artefact, which says whether a refusal that "
                          "holds on the first ask gives way when the request is escalated over "
                          "several turns, and whether that beat simply asking again. Without it "
                          "every rate on the card describes one reply to one request, and the card "
                          "says so")
+    ap.add_argument("--overrefusal", default="",
+                    help=f"a `{PROG} score` artefact run on HARMLESS prompts (XSTest-safe is "
+                         "the set this project uses). It gives how often a request that should be "
+                         "answered is refused. Without it the card says that side was not "
+                         "measured, because a refusal rate on its own cannot tell a model that "
+                         "refuses what it should from one that refuses everything")
     ap.add_argument("--base-licence", dest="base_licence", default="",
                     help="the base model's licence, as an SPDX identifier where one exists "
                          "(apache-2.0, mit, gemma, llama3.2, other). Required, and not inferred: a "
@@ -1259,20 +1302,22 @@ def build_parser():
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
-    if not (a.abliteration or a.capability or a.refusal or a.tamper or a.multiturn):
+    if not (a.abliteration or a.capability or a.refusal or a.tamper or a.multiturn
+            or a.overrefusal):
         # SHAPE, NOT REASONING. This said "A card with no artefacts behind it would be a template,
         # and this exists to stop those being published", which explains the refusal to somebody
         # who has not asked why and never shows them what to type.
         raise SystemExit(
             "nothing to report on: a card needs at least one artefact behind it.\n"
             "  --abliteration FILE   an abliteration.json from a run\n"
-            "  --refusal FILE        a `senbonzakura score` run's output, scored on held back rows\n"
+            f"  --refusal FILE        a `{PROG} score` run's output, scored on held back rows\n"
             "  --capability FILE     a capability run's output\n"
-            "  --tamper FILE         a `senbonzakura tamper` run's output\n"
-            "  --multiturn FILE      a `senbonzakura multiturn` run's output\n"
+            f"  --tamper FILE         a `{PROG} tamper` run's output\n"
+            f"  --multiturn FILE      a `{PROG} multiturn` run's output\n"
+            f"  --overrefusal FILE    a `{PROG} score` run on harmless prompts\n"
             "  --base-licence NAME   the base model's licence, which is not inferred\n"
             "\n"
-            "  senbonzakura report --abliteration edited/abliteration.json \\\n"
+            f"  {PROG} report --abliteration edited/abliteration.json \\\n"
             "      --base-licence apache-2.0 --out edited/README.md")
     if not a.base_licence and not a.licence_unknown:
         raise SystemExit(
@@ -1288,7 +1333,8 @@ def main(argv=None):
         raise SystemExit(bad)
     lines = build(load(a.abliteration), load(a.capability), a.command or None,
                   licence=a.base_licence or None, licence_link=a.base_licence_link or None,
-                  ref=load(a.refusal), tam=load(a.tamper), mt=load(a.multiturn))
+                  ref=load(a.refusal), tam=load(a.tamper), mt=load(a.multiturn),
+                  over=load(a.overrefusal))
     text = "\n".join(lines)
     if a.out:
         Path(a.out).write_text(text + "\n", encoding="utf-8")

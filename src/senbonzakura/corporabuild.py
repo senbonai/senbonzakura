@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Fetch the bundled corpora at their pinned commits, verify them, and pack them for the wheel.
 
 WHY THE WHEEL CARRIES THEM
@@ -37,6 +36,7 @@ users have to run was the one command their install did not contain.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import hashlib
 import json
 import shutil
@@ -146,6 +146,19 @@ def source_key(c):
     return f"{c.upstream}@{c.commit}:{c.path}"
 
 
+def assemble(payload):
+    """The bytes a build packs, from the prompts of each corpus.
+
+    One function for the builder and for the CI re-derivation, so the two cannot disagree about
+    what the payload is. Keys are sorted and the encoding is fixed, and the reproducibility of the
+    packed blob rests on both.
+    """
+    doc = {"schema": "senbonzakura-corpora/1",
+           "corpora": {k: payload[k] for k in sorted(payload)},
+           "notices": corpora.notices()}
+    return json.dumps(doc, ensure_ascii=False).encode("utf-8")
+
+
 def build(*, check_only=False, log=print):
     pins = read_pins()
     files = dict(pins.get("files") or {})
@@ -196,19 +209,20 @@ def build(*, check_only=False, log=print):
         log("check only: nothing written")
         return payload
 
-    pins.update({"schema": "senbonzakura-corpora-pins/1", "files": dict(sorted(files.items()))})
+    # The payload is what the blob holds once unpacked. Its hash is pinned beside the source hashes
+    # so `check_corpora_blob.py` can prove the committed blob still carries what this build packed.
+    raw = assemble(payload)
+    pins.update({"schema": "senbonzakura-corpora-pins/1", "files": dict(sorted(files.items())),
+                 "payload": {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}})
     PINS.parent.mkdir(parents=True, exist_ok=True)
     PINS.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
-    log(f"recorded {len(files)} file hash(es) in {_relative(PINS)}")
+    log(f"recorded {len(files)} file hash(es) and the payload hash in {_relative(PINS)}")
 
     # Packed through the same container as the evaluation track, and for the same stated reason:
     # a speed bump against a scraper, not protection. `bundled.py` says so in as many words.
     blob = PKG / "data" / corpora.CORPORA_BLOB
     blob.parent.mkdir(parents=True, exist_ok=True)
-    doc = {"schema": "senbonzakura-corpora/1",
-           "corpora": {k: payload[k] for k in sorted(payload)},
-           "notices": corpora.notices()}
-    blob.write_bytes(bundled.pack(json.dumps(doc, ensure_ascii=False).encode("utf-8")))
+    blob.write_bytes(bundled.pack(raw))
     log(f"packed {_relative(blob)} ({blob.stat().st_size:,} bytes)")
 
     # Read it straight back. Writing a pack is not the same claim as shipping a usable one, and
@@ -224,7 +238,7 @@ def build(*, check_only=False, log=print):
     # Markdown file two levels above site-packages would put it somewhere nobody looks.
     if not in_a_checkout():
         log("not a checkout, so THIRD-PARTY-CORPORA.md was not written. The notices travel "
-            "inside the pack either way; `senbonzakura doctor` prints them.")
+            f"inside the pack either way; `{PROG} doctor` prints them.")
         return payload
 
     notices = ROOT / "THIRD-PARTY-CORPORA.md"
@@ -240,7 +254,7 @@ def build(*, check_only=False, log=print):
 
 
 def build_parser():
-    ap = argresolve.ParserThatNamesUnknownFlags(allow_abbrev=False, prog="senbonzakura corpora",
+    ap = argresolve.ParserThatNamesUnknownFlags(allow_abbrev=False, prog=f"{PROG} corpora",
                                  description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true",
                     help="verify the pins and the counts, write nothing")

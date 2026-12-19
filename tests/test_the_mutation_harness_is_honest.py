@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The mutation harness itself, which is the one instrument that must be able to fail.
 
 WHY THIS EXISTS
@@ -53,16 +52,17 @@ def _the_harness():
 mutate = _the_harness()
 
 
-def test_the_measurement_is_all_twenty_one_cases_in_two_rounds():
-    """The 29% figure is 6 of 21, so a quietly trimmed roster makes the figure uncomparable.
+def test_the_measurement_is_all_twenty_cases_in_two_rounds():
+    """The recorded 29% figure is 6 of 21. The roster is now 20: the one case that tested the
+    retired resume guard went with it on 2026-12-18, and the recorded figure stays as history.
 
     The split is load-bearing as well as the total. Round one tests helpers and round two tests
     whether each helper is wired in, and FIVE of the six misses were in round two. Merging the
     rounds or dropping one would delete the finding rather than the cases.
     """
-    assert len(mutate.ROUND_ONE) == 11, "round one tested eleven helpers"
+    assert len(mutate.ROUND_ONE) == 10, "round one tested ten helpers"
     assert len(mutate.ROUND_TWO) == 10, "round two tested ten call sites"
-    assert len(mutate.ROUND_ONE) + len(mutate.ROUND_TWO) == 21
+    assert len(mutate.ROUND_ONE) + len(mutate.ROUND_TWO) == 20
 
 
 def test_every_case_is_well_formed():

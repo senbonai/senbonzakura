@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every artefact this project publishes gets a sentence that describes it, not a schema complaint.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -32,6 +31,8 @@ import json
 from pathlib import Path
 
 import pytest
+
+import artefacts
 
 from senbonzakura import baseline
 
@@ -100,7 +101,7 @@ def test_the_pre_metrics_compass_evidence_is_recognised_by_name():
     """The specific file the hole was found on, asserted directly rather than only in the sweep."""
     path = EVIDENCE / "compass-2026-07-30" / "base-qwen3-0.6b.json"
     if not path.is_file():
-        pytest.skip(f"{path} is not in this checkout")
+        artefacts.tracked_missing(f"evidence/{path.relative_to(EVIDENCE)}", path)
 
     with pytest.raises(baseline.BaselineError) as e:
         baseline.read(path)

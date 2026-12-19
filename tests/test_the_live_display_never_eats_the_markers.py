@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The live panel is drawn beside the log. It never captures, wraps or replaces a line of it.
 
 WHY THIS FILE IS THE MOST IMPORTANT PART OF THE PANEL
@@ -32,6 +31,8 @@ from pathlib import Path
 
 import pytest
 
+import artefacts
+
 from senbonzakura import events, livedisplay
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +42,7 @@ SMOKE = ROOT / "tools" / "ci" / "smoke_end_to_end.py"
 def _needles():
     """Every marker and phrase the smoke harness requires, read from the harness itself."""
     if not SMOKE.is_file():
-        pytest.skip(f"{SMOKE} is not in this checkout")
+        artefacts.tracked_missing("tools/ci/smoke_end_to_end.py", SMOKE)
     text = SMOKE.read_text(encoding="utf-8")
     found = set(re.findall(r'expect_(?:marker|text)=["\']([^"\']+)["\']', text))
     assert found, "no expectations found in the smoke harness, so this test would assert nothing"

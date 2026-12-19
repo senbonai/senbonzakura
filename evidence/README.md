@@ -5,7 +5,7 @@ purpose, which is the whole difference between this directory and `results/`.
 
 | Directory | Version-controlled? | Holds |
 |---|---|---|
-| `results/` | No, ignored | Raw run output, including the per-prompt margins and any retained generations. The prompts live here and stay here. |
+| `results/` | No, ignored | Raw run output, including the per prompt margins and any retained generations. The prompts live here and stay here. |
 | `evidence/` | **Yes** | Result artefacts with the `prompt` and `generation` fields stripped, plus the provenance needed to read them. |
 
 ## The rule
@@ -35,12 +35,12 @@ the file or beside it:
 
 The reason this list is written down: the July 2026 sweep captured none of it, and
 `constraints/measured-2026-07-27-compass-sweep.md` is the record of what that costs.
-It cannot be reconstructed, only re-run.
+It cannot be reconstructed, only rerun.
 
 ### What the artefacts in here actually carry
 
 **Corrected 2026-09-25, because the list above was a rule nothing in this directory met.** A review
-panel measured it and found that stating a requirement is not the same as enforcing one, which is
+measured it and found that stating a requirement is not the same as enforcing one, which is
 the defect this project keeps finding in other people's work.
 
 | Artefact | Missing from the list above |
@@ -48,7 +48,7 @@ the defect this project keeps finding in other people's work.
 | `compass-2026-07-30/base-qwen3-*.json` | the model revision, the dataset identity, the dataset revision |
 | `k-sweep-2026-08-13/drift-per-seed.json` | the commit, the model revision, the dataset identity, the dataset revision, the accelerator |
 
-So a reader who obtained the gated corpus still could not re-take the compass figures exactly:
+So a reader who obtained the gated corpus still could not retake the compass figures exactly:
 nothing records which revision of the dataset or of `Qwen/Qwen3-1.7B` produced them, and both can
 move upstream. The k-sweep file is a hand-written summary of a run whose per-arm artefacts were not
 kept, which is also why its hard-refusal column had no source until it was recovered from the run's

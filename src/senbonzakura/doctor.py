@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura doctor`: prove this install can actually do the things it claims.
 
 WHY THIS EXISTS, AND IT IS ONE SPECIFIC BUG
@@ -34,6 +33,7 @@ import sys
 from pathlib import Path
 
 from . import argresolve, say
+from ._prog import PROG
 
 #: Exit codes. Distinguished so a CI job can treat a warning differently from a failure.
 OK, WARN, FAIL = 0, 1, 2
@@ -41,7 +41,7 @@ OK, WARN, FAIL = 0, 1, 2
 #: The command's own title, in ONE place. It was a literal in `report` and another in `main`, kept
 #: in step by hand through a `header=False` argument, which is two sources of truth about one
 #: string. The parser's `prog` is the same name and reads it too.
-TITLE = "senbonzakura doctor"
+TITLE = f"{PROG} doctor"
 
 #: What the checks are a list of. A terminal run prints the bundled corpora's licence notice while
 #: the checks are being collected, so without this the report began mid-paragraph in somebody
@@ -226,19 +226,19 @@ def check_requirements():
         # NOT A PASS AND NOT SILENCE. An unreadable declaration means this check has no opinion,
         # and reporting the absence of an opinion as all clear is how the original defect read.
         return [_warn("requirements", f"cannot be checked: {complaint}",
-                      "`pip install --force-reinstall senbonzakura` rebuilds the metadata")]
+                      "reinstall the app from www.senbon.dev, which rebuilds the metadata")]
     bad = []
     for req in reqs:
         try:
             have = version(req.name)
         except PackageNotFoundError:
             bad.append(_fail(f"requirement {req.name}", "not installed",
-                             f"`pip install '{req}'`, or `pip install --force-reinstall "
-                             f"{_DIST}` to put the whole declared set back"))
+                             "reinstall the app from www.senbon.dev, which puts the whole "
+                             "declared set back"))
             continue
         if req.specifier and not req.specifier.contains(have, prereleases=True):
             bad.append(_fail(f"requirement {req.name}", f"{have} installed, {req.specifier} needed",
-                             f"`pip install -U '{req}'`"))
+                             "reinstall the app from www.senbon.dev"))
     if bad:
         return bad
     return [_pass("requirements", f"{len(reqs)} of {len(reqs)} declared, all installed")]
@@ -282,9 +282,9 @@ def check_quantize():
         # remedy is worse than the tautology it replaced, because it sends somebody somewhere.
         del e                     # its first clause is the check's own detail line, printed above
         return _warn("llama-quantize", "not available",
-                     "only `senbonzakura convert` and `senbonzakura quantise` need it; measuring "
+                     f"only `{PROG} convert` and `{PROG} quantise` need it; measuring "
                      "and abliterating do not. On Linux with glibc 2.35 or newer the manylinux "
-                     "wheel ships the binaries, so `pip install --force-reinstall senbonzakura` "
+                     "wheel ships the binaries, so reinstalling the app from www.senbon.dev "
                      "picks them up; otherwise build llama.cpp yourself and put `llama-quantize` "
                      "on PATH")
     # Runs, not exists. A binary missing a shared library exists and cannot start, which is exactly
@@ -384,7 +384,7 @@ def _corpus_fix():
     instruction was ours. Checked here because this is where the recommendation is made.
     """
     import shutil
-    base = "run `senbonzakura corpora`"
+    base = f"run `{PROG} corpora`"
     if shutil.which("gh") is None:
         return base + " (it needs the GitHub CLI, which is not installed: https://cli.github.com)"
     return base
@@ -491,7 +491,7 @@ def check_table_io():
         return _pass("track tables", "written and read back")
     except Exception as e:
         return _fail("track tables", f"cannot be read or written ({e})",
-                     "pip install --force-reinstall senbonzakura")
+                     "reinstall the app from www.senbon.dev")
 
 
 #: Windows refusing to load a DLL because an Application Control policy says so. Smart App
@@ -529,8 +529,8 @@ def check_torch():
                 "twice: Smart App Control cannot be turned back ON without reinstalling Windows.")
         return _fail("torch", f"installed, and it will not load ({e})",
                      "the package is present and its native libraries cannot be loaded. Reinstall "
-                     "it with `pip install --force-reinstall torch`, and if that does not help, "
-                     "the fault is in the environment rather than in the package.")
+                     "the app from www.senbon.dev, and if that does not help, the fault is in "
+                     "the environment rather than in the package.")
     if torch.cuda.is_available():
         try:
             free, _total = torch.cuda.mem_get_info()
@@ -584,14 +584,13 @@ def _no_cuda_diagnosis():
     if verdict == "ok":
         return "", ""
     if args:
-        import sys as _sys
-        fix = (f"{' '.join([_sys.executable, '-m', 'pip', *args])}\n\n"
-               f"`senbonzakura setup --apply` runs that for you and checks the result starts.")
+        fix = (f"`{PROG} setup --apply` puts the right build of torch on this machine, and checks "
+               f"that it starts.")
     else:
         # NO COMMAND IS NOT NO ANSWER. `plan` returns a reason without arguments whenever the fault
         # is one pip cannot fix (a driver too old, a card below every channel's floor), and that
         # reason is the whole value of asking.
-        fix = "`senbonzakura setup` says the same thing at more length."
+        fix = f"`{PROG} setup` says the same thing at more length."
     return reason, fix
 
 
@@ -710,12 +709,13 @@ def deep_check(log=print):
     except (ImportError, OSError) as e:
         return [_warn("deep", f"skipped, transformers is unusable ({type(e).__name__}: {e})",
                       "torch itself loaded here, so the torch line above does not explain this. "
-                      "Repair transformers with: pip install --force-reinstall senbonzakura")]
+                      "Repair transformers by reinstalling the app from www.senbon.dev")]
 
     with tempfile.TemporaryDirectory(prefix="senbon-doctor-") as td:
         d = Path(td)
         try:
-            tok = AutoTokenizer.from_pretrained("sshleifer/tiny-gpt2")
+            from senbonzakura.safeweights import load_pretrained_tokenizer
+            tok = load_pretrained_tokenizer(AutoTokenizer, "sshleifer/tiny-gpt2")
         except Exception as e:
             return [_warn("deep", f"skipped, no tokenizer available offline ({type(e).__name__})",
                           "the deep check needs one small tokenizer; run it once with a network")]
@@ -782,7 +782,7 @@ def _in_group(checks, name):
 #: that the prose about to appear is not the answer they asked for, which is the complaint a
 #: journey persona actually made. `Installed:` already marks where that prose ends; this marks
 #: where it begins.
-OPENING = "senbonzakura doctor: checking what this install can do."
+OPENING = f"{PROG} doctor: checking what this install can do."
 
 
 def run_checks(*, deep=False, log=print):

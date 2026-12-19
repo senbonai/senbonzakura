@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`setup --apply` verifies that the torch it just installed can initialise CUDA.
 
 **MEASURED ON THE OPERATOR'S OWN MACHINE, 2026-10-12.** A Windows laptop with an RTX 3060 Laptop
@@ -43,23 +42,12 @@ import pytest
 
 from senbonzakura import envsetup
 
-# ── the step down ────────────────────────────────────────────────────────────────
+# ── the fallback after a crash ───────────────────────────────────────────────────
 
-def test_the_next_channel_down_is_the_next_older_one():
-    tags = [t for _, t in envsetup.CUDA_CHANNELS]
-    assert envsetup.next_channel_below(tags[0]) == tags[1]
-    assert envsetup.next_channel_below("cu132") == "cu130"
-
-
-def test_the_oldest_channel_has_nothing_below_it():
-    """A refusal that offers a channel which does not exist is worse than offering none."""
-    tags = [t for _, t in envsetup.CUDA_CHANNELS]
-    assert envsetup.next_channel_below(tags[-1]) is None
-
-
-def test_a_channel_we_do_not_publish_has_no_neighbour():
-    assert envsetup.next_channel_below("cu999") is None
-    assert envsetup.next_channel_below("") is None
+def test_a_crashed_graphics_card_build_falls_back_to_the_cpu_build_and_nothing_else():
+    """No older CUDA build is shipped, so the only fallback after a crash is the CPU build."""
+    assert envsetup.fallback_channels("cu132") == ["cpu"]
+    assert envsetup.fallback_channels("cpu") == []
 
 
 # ── the probe ────────────────────────────────────────────────────────────────────

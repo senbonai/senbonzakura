@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura track` says it cannot write a track before it reads anybody's prompts.
 
 WHAT PROMPTED IT, 2026-10-01
@@ -72,7 +71,7 @@ def test_no_writer_is_a_refusal_rather_than_a_traceback(prompts, tmp_path, monke
         track.main(_argv(prompts, tmp_path))
     message = str(exit_info.value)
     assert "pyarrow" in message and "datasets" in message
-    assert "pip install pyarrow" in message
+    assert "www.senbon.dev" in message
     # The exception type's own name is the tell that a traceback escaped rather than a refusal
     # being raised, because `SystemExit(str)` is how every other refusal in this module exits.
     assert "TrackIOError" not in message

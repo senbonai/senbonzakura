@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """SPIKE: can a checkpoint be edited one layer at a time, never holding the whole model?
 
 RECONNAISSANCE, NOT A FEATURE. It answers one question and stops. Nothing here is wired into the
@@ -233,8 +232,7 @@ def tolerance_for(tensors):
     Returns a mapping so `max_abs_difference` can compare each tensor against its own bound, plus
     the global figure under the key `None` for the summary line.
     """
-    import torch as _t
-    eps = _t.finfo(_t.float32).eps
+    eps = torch.finfo(torch.float32).eps
     out, peak = {}, 0.0
     for name, t in tensors.items():
         m = float(t.float().abs().max()) if t.numel() else 0.0

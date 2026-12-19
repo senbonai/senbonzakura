@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Scan prose files for the writing tells, including files no commit hook can ever see.
 
 WHY THIS EXISTS
 
 The `pre-commit` hook catches these patterns on staged additions to public docs, which covers
 everything in the repository and nothing outside it. The copy that goes out under the operator's
-name lives in `private/`, which is excluded through `.git/info/exclude` because this repository has
+name lives in the private tree, which is excluded through `.git/info/exclude` because this repository has
 a public remote. So it is never staged, no hook can ever read it, and **the one body of writing
 where register matters most was the one body with nothing watching it.**
 
@@ -33,7 +32,7 @@ WHAT IT DELIBERATELY DOES NOT KNOW
 Nothing about outreach, prospects, or which directories hold private material. It takes paths and
 reports findings. A public file naming the private tree it inspects is a signpost to that tree, and
 the whole reason the private tree is excluded rather than gitignored is that a name in a committed
-file tells every visitor it exists. The caller supplies the paths; see `private/` for the wrapper
+file tells every visitor it exists. The caller supplies the paths; see the private tree for the wrapper
 that does.
 
 USAGE
@@ -52,8 +51,12 @@ import sys
 
 #: The hook that owns the patterns. Found relative to this file so a clone works anywhere, and in
 #: the project copy rather than the canonical home, because the project copy is the one whose
-#: behaviour a contributor here is subject to.
-HOOK = pathlib.Path(__file__).resolve().parents[2] / ".githooks" / "pre-commit"
+#: behaviour a contributor here is subject to. The project copy is tracked on the closed side: at
+#: `proprietary/.githooks/` in the combined checkout, or one level above the engine's folder in the
+#: earlier single-repository layout. A checkout with neither has no hook, and says so when asked.
+_ENGINE = pathlib.Path(__file__).resolve().parents[2]
+_HOOK_HOMES = (_ENGINE / "proprietary" / ".githooks" / "pre-commit", _ENGINE.parent / ".githooks" / "pre-commit")
+HOOK = next((p for p in _HOOK_HOMES if p.is_file()), _HOOK_HOMES[0])
 
 #: The bash array to lift them out of.
 ARRAY = "LLM_TELL_PATTERNS=("

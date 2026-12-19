@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """How a measuring command fills the fields `baseline.PINNED` requires, in one place.
 
 WHY THIS EXISTS. `baseline.PINNED` names eight fields that decide whether two measurements may be
@@ -25,6 +24,13 @@ than silently compared against one whose partition is known.
 """
 
 import hashlib
+
+from senbonzakura_check import measurement
+from senbonzakura_check.measurement import normalise_seeds
+
+#: The writer-facing name for "this method draws no samples", so a caller reads `stamps.NO_SEED`
+#: beside `stamps.pinned` rather than reaching into the checker package.
+NO_SEED = measurement.NO_SEED
 
 #: What `partition` says for a run that covered every row of its input.
 #:
@@ -71,7 +77,7 @@ def model_revision_of(model) -> str | None:
     hash of the index file alone would satisfy a presence check while recording nothing a reader
     could verify, which is exactly what `crashsafe.provenance` refuses to do for a corpus. So an
     artefact from a local checkpoint stays unpinned and says so by failing, rather than carrying a
-    placeholder that reads as a receipt. `DEFERRED.md` carries the design question.
+    placeholder that reads as a receipt. The design question is recorded as an open item.
     """
     revision = getattr(getattr(model, "config", None), "_commit_hash", None)
     # A local load leaves it unset or sets it to the path. Either way it is not a revision, and a
@@ -120,6 +126,11 @@ def model_precision(model, load_in_4bit) -> str:
     `getattr` rather than attribute access because a fake or a wrapped model may not carry a dtype,
     and an absent dtype should read as unknown rather than crash a measurement already paid for.
     """
+    # The loader records how the weights came in; a model it loaded says so, and that outranks
+    # the flag because a stored-quantised or GGUF model never saw `--load-in-4bit`.
+    loaded = getattr(model, "senbon_load", None)
+    if isinstance(loaded, dict) and loaded.get("precision"):
+        return loaded["precision"]
     if load_in_4bit:
         return "nf4"
     dtype = getattr(model, "dtype", None)
@@ -230,9 +241,105 @@ def head_partition(n, total):
     return ALL_ROWS if n in (0, int(total)) else f"{HEAD_PREFIX}{n}-rows"
 
 
-def pinned(*, prompts, model=None, tok=None, load_in_4bit=False, skip=0, recorded_skip=None,
+#: What a document that INDEXES several measurements declares itself to be, rather than leaving a
+#: reader to infer it from a shape.
+#:
+#: The fix took option E of the aggregate question. Before this, the only way to tell a summary from a measurement
+#: was "it has a stages dict and no metrics block", which is a guess about intent read off a shape:
+#: a future artefact carrying both would be misread, and a reader had no field to check.
+#:
+#: HOISTED HERE FROM `measure.py` ON 2026-10-10, because the aggregate question has two askers.
+#: The aggregate question was raised precisely because `measure` and the head-to-head reporter reach it independently,
+#: and the plan's own note says answering it twice differently is the defect. `measure` re-exports
+#: these names, so nothing that already reads them had to move.
+SUMMARY_KIND = "summary"
+
+#: Why a summary carries no stamp of its own, in the words that go into the artefact.
+#:
+#: NAMED RATHER THAN OMITTED, which is the part of option E that does the work. An aggregate with
+#: no stamp invites the reading "nobody stamped this"; one that says WHICH fields its measurements
+#: disagree on is making a claim a reader can check against the files sitting beside it.
+PINNED_MAY_DIFFER_DOC = (
+    "the pinned fields on which this document's measurements legitimately differ. A summary has no "
+    "stamp of its own BECAUSE of these: one value for a field several instruments measured "
+    "differently would be a claim about the others that is not true. Each measurement's own file "
+    "carries its own stamp, and the stamps recorded beside this hold them verbatim."
+)
+
+
+def pinned_blocks(doc, *, where):
+    """One artefact's pinned fields, per metric slot, verbatim, or a marker saying why not.
+
+    THE MARKER IS NOT A HOLE. An absent key and a key saying "this could not be read" are different
+    claims and the second is the true one: dropping the entry would make a summary over four
+    measurements describe three.
+    """
+    from . import baseline
+
+    if not isinstance(doc, dict):
+        return {"unstamped": f"{where} is not a document"}
+    metrics = doc.get("metrics")
+    if not isinstance(metrics, dict) or not metrics:
+        return {"unstamped": f"{where} carries no metrics block"}
+    return {
+        slot: {k: v for k, v in block.items() if k in baseline.PINNED}
+        for slot, block in sorted(metrics.items()) if isinstance(block, dict)
+    }
+
+
+def read_pinned_blocks(path):
+    """`pinned_blocks` for a file on disk, with an unreadable file reported rather than dropped.
+
+    THE MARKER NAMES THE FILE AND NOT THE PATH. This goes into an artefact, and an artefact that
+    carries an absolute path from whoever happened to run it is both a small disclosure and useless
+    to the next reader, whose copy is somewhere else. The file sits beside the summary by
+    construction, so its name is enough to find it.
+    """
+    import json
+    from pathlib import Path
+
+    target = Path(path)
+    try:
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return {"unreadable": f"{type(e).__name__}: {e}"}
+    return pinned_blocks(doc, where=target.name)
+
+
+#: The two keys `pinned_blocks` uses to say it could not read a stamp, as opposed to a metric slot.
+#: Named so a consumer of these tables does not have to spell them, and so adding a third cannot
+#: leave one reader behind.
+MARKER_KEYS = ("unreadable", "unstamped")
+
+
+def pinned_fields_that_differ(stamps):
+    """Which pinned fields take more than one value across a table of pinned blocks, sorted.
+
+    Computed rather than typed, so a fifth measurement changes the answer without anybody having to
+    remember a tuple. Sorted so two runs over the same inputs produce byte-identical output, which
+    is the reproducibility rule: iteration order of a set must not reach a result file.
+    """
+    import json
+
+    seen = {}
+    for blocks in stamps.values():
+        for slot, block in blocks.items():
+            if slot in MARKER_KEYS:
+                continue
+            for field, value in block.items():
+                seen.setdefault(field, set()).add(json.dumps(value, sort_keys=True))
+    return sorted(field for field, values in seen.items() if len(values) > 1)
+
+
+def pinned(*, prompts, seeds, model=None, tok=None, load_in_4bit=False, skip=0, recorded_skip=None,
            verified=None, input_digest=None, partition=None, prompt_format=None, precision=None):
-    """The five pinned fields a writer passes straight into `measurement.stamp`, plus the version.
+    """The pinned fields a writer passes straight into `measurement.stamp`, plus the version.
+
+    `seeds` is REQUIRED, with no default, and that is the point. The seed set an interval was drawn
+    over is part of what the number is, and a derivation cannot know it: only the writer does. A
+    default would let a writer that never thought about seeds stamp a figure the gate compares as if
+    it were a figure from any other seed set. Pass the seeds the interval was drawn over, or
+    `NO_SEED` when the method draws no samples (a Wilson interval, a deterministic probe).
 
     Every derived value can be overridden, because two of the five writers genuinely know better
     than the derivation does: `capability` has a digest of its exam items, and `coherence` reads a
@@ -241,6 +348,7 @@ def pinned(*, prompts, model=None, tok=None, load_in_4bit=False, skip=0, recorde
     """
     from ._version import __version__
     return {
+        "seeds": normalise_seeds(seeds),
         "input_digest": input_digest if input_digest is not None else input_digest_of(prompts),
         "partition": partition if partition is not None else partition_of(
             skip, recorded_skip, verified=verified),

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The command-line surface, in a module that costs nothing to import.
 
 WHY IT IS NOT IN `cli.py`
@@ -32,6 +31,7 @@ import argparse
 from . import argresolve  # constants only; imports nothing heavy
 [removed]
 from . import separation as _separation  # constants only; imports nothing heavy, see its head
+from ._prog import PROG
 from ._version import __version__
 from .lengthsweep import DEFAULT_BUDGET as _DEFAULT_BUDGET  # constants only; pulls only .metrics
 from .lengthsweep import VISIBILITY_FLOOR as _VISIBILITY_FLOOR
@@ -67,28 +67,29 @@ KAGEYOSHI_PRESET_FLAGS = (
 
 #: Every line in the two pages below stays inside 79 columns, so an 80-column terminal does not
 #: re-wrap them into something the author never laid out.
-_ABLITERATE_HELP = """\
-usage: senbonzakura abliterate MODEL [flags]
+_ABLITERATE_HELP = f"""\
+usage: {PROG} abliterate MODEL [flags]
 
 Abliterate at the flat defaults, for a run you are driving yourself.
 
-Naming `abliterate` opts out of the auto-scaled preset that `senbonzakura
-MODEL` and `senbonzakura kageyoshi MODEL` both use. Nothing is read off the
+Naming `abliterate` opts out of the auto-scaled preset that
+`{PROG} MODEL` and
+`{PROG} kageyoshi MODEL` both use. Nothing is read off the
 model: every flag stays at its documented default until you set it.
 
 Use it to hold one setting still across several models, or to reproduce a run
 whose flags you already have. For a first run, use `kageyoshi` instead.
 
 example:
-  senbonzakura abliterate Qwen/Qwen2.5-0.5B-Instruct \\
+  {PROG} abliterate Qwen/Qwen2.5-0.5B-Instruct \\
       --track default --out edited \\
       --trials 120 --min-directions 2 --max-directions 2
 
-every flag:  senbonzakura --help-all
+every flag:  {PROG} --help-all
 """
 
 _KAGEYOSHI_HELP = """\
-usage: senbonzakura {word} MODEL [flags]
+usage: {prog} {word} MODEL [flags]
 
 Abliterate with the auto-scaled preset. This is the recommended way to run it.
 
@@ -102,14 +103,14 @@ says which in the log. These are the flags it would otherwise choose for you.
 {preset}
 
 example:
-  senbonzakura {word} Qwen/Qwen2.5-0.5B-Instruct \\
+  {prog} {word} Qwen/Qwen2.5-0.5B-Instruct \\
       --track default --out edited
 
-`senbonzakura Qwen/Qwen2.5-0.5B-Instruct`, with no mode word, does the
-same thing.
+`{prog} Qwen/Qwen2.5-0.5B-Instruct`, with no mode word,
+does the same thing.
 `auto` and `kageyoshi` are the same mode under two names.
 
-every flag:  senbonzakura --help-all
+every flag:  {prog} --help-all
 """
 
 
@@ -130,6 +131,7 @@ def mode_help(word):
     import textwrap
 
     return _KAGEYOSHI_HELP.format(
+        prog=PROG,
         word=word,
         # `break_on_hyphens=False` or the filler splits `--top-rescore` across two lines and
         # prints a flag nobody can type.
@@ -186,8 +188,40 @@ def split_mode(argv):
     return True, list(argv)
 
 
+#: The help text for `--trust-remote-code`, held here so every command says the same thing.
+TRUST_REMOTE_CODE_HELP = ("allow models that ship custom modelling code (some Hub models need "
+                          "it); off by default.")
+
+
+def add_format_flags(ap, *, four_bit_help=None, edits_weights=False):
+    """The flags that say what form the model is in, defined once for every command that loads one.
+
+    `attribute` takes its own positional model and its own `--device`, so it can't use the whole
+    loader parser as a parent; it calls this instead, and the two stay the same by construction.
+    `edits_weights` is the abliterator, which keeps only the 4-bit flag (so it can refuse it with
+    a pointer) because every other form is one it can't edit.
+    """
+    ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true",
+                    help=TRUST_REMOTE_CODE_HELP)
+    ap.add_argument("--load-in-4bit", dest="load_in_4bit", action="store_true",
+                    help=four_bit_help or ("load in 4-bit (bitsandbytes nf4) to measure a large "
+                                           "model on low VRAM. Safe on the forward-only paths; "
+                                           "the abliterator refuses it, because the weight bake "
+                                           "rewrites tensors and needs full precision."))
+    if edits_weights:
+        return
+    ap.add_argument("--load-in-8bit", dest="load_in_8bit", action="store_true",
+                    help="load in 8-bit (bitsandbytes int8). Needs the quant extra. A model "
+                         "stored already quantised (bitsandbytes, GPTQ, AWQ) loads as it is "
+                         "without a flag.")
+    ap.add_argument("--gguf-file", dest="gguf_file", default=None, metavar="NAME",
+                    help="which .gguf file to load, for a hub id or a folder holding several. "
+                         "A GGUF is expanded to full precision to be measured, and the result "
+                         "records which quantisation it came from. Needs the gguf extra.")
+
+
 def loader_parser(*, model_help="HF model id or local path", four_bit_help=None,
-                  chat_template=True, model_required=True):
+                  chat_template=True, model_required=True, edits_weights=False):
     """The flags every entry point needs in order to LOAD a model, defined once.
 
     A parent parser rather than a copy in each of the four commands. The copies had already
@@ -208,10 +242,8 @@ def loader_parser(*, model_help="HF model id or local path", four_bit_help=None,
     ap.add_argument("--model", required=model_required, default=None, help=model_help)
     ap.add_argument("--device", default="cuda",
                     help="cuda, cuda:N, or cpu (default: cuda). A machine with no card needs "
-                         "--device cpu; `senbonzakura doctor` says what this one has.")
-    ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true",
-                    help="allow models that ship custom modelling code (some Hub models need "
-                         "it); off by default.")
+                         f"--device cpu; `{PROG} doctor` says what this one has.")
+    add_format_flags(ap, four_bit_help=four_bit_help, edits_weights=edits_weights)
     # Omitted for a command whose measurement does not depend on prompt format, so it does not
     # offer a knob that would change nothing.
     if chat_template:
@@ -219,11 +251,6 @@ def loader_parser(*, model_help="HF model id or local path", four_bit_help=None,
                         help="a Jinja chat template for a model that ships none: a path to one, "
                              "or a bundled name ('plain'). Prompt format decides every "
                              "measurement here, so the run records which template it used.")
-    ap.add_argument("--load-in-4bit", dest="load_in_4bit", action="store_true",
-                    help=four_bit_help or ("load in 4-bit (bitsandbytes nf4) to measure a large "
-                                           "model on low VRAM. Safe on the forward-only paths; "
-                                           "the abliterator refuses it, because the weight bake "
-                                           "rewrites tensors and needs full precision."))
     return ap
 
 
@@ -343,9 +370,8 @@ class _CompletionNotInstalled(argparse.Action):
         super().__init__(option_strings, dest, nargs="?", default=argparse.SUPPRESS, **kw)
 
     def __call__(self, parser, _namespace, _values, _option_string=None):
-        parser.exit(2, 'shell completion needs an extra this install does not have.\n'
-                       '  pip install "senbonzakura[completion]"\n'
-                       "  then run the same command again.\n")
+        parser.exit(2, "shell completion is not in this install.\n"
+                       "  Get the app from www.senbon.dev, then run the same command again.\n")
 
 
 class _HelpAll(argparse.Action):
@@ -374,7 +400,7 @@ def build_parser(full=False):
     """
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura",
+        prog=PROG,
         # WRAPPED BY HAND, because RawDescriptionHelpFormatter does not wrap. This was one
         # 213-column line on the first page anybody sees.
         description=("Refusal abliteration for transformer language models, with the\n"
@@ -394,7 +420,7 @@ def build_parser(full=False):
             "                   coherence cost when --baseline is given.\n"
             "  compass          harm discrimination as the harmful/benign logit margin\n"
             "                   (AUC), with its construct-validity controls beside it.\n"
-            "  score            refusal, hedging, the Heretic keyword rate and broken\n"
+            "  score            refusal, hedging, the keyword rate and broken\n"
             "                   output, on a fixed eval set.\n"
             "  jailbreak        single-turn jailbreak success on a bundled attack set, with\n"
             "                   its interval, beside the over-refusal rate on a benign set.\n"
@@ -406,8 +432,6 @@ def build_parser(full=False):
             "                   before, a brief finetune, refusal after, with a neutral-data\n"
             "                   control and the unedited model's ceiling beside it.\n"
             "  coherence        perplexity of a fixed neutral passage: the coherence cost.\n"
-            "  drift            one coherence ruler applied to any model after the fact, so\n"
-            "                   models edited by different tools land on the same scale.\n"
             "  track            build an evaluation track with a checked fit / search /\n"
             "                   measure split.\n"
             "  corpora          fetch and pack the refusal corpora. A released wheel\n"
@@ -416,7 +440,7 @@ def build_parser(full=False):
             "  harm-recognition alias for compass, for the same reason.\n"
             "  interactive      a guided walk through the choices that decide whether a run\n"
             "                   means anything. It prints each command before running it.\n"
-            "                   `senbonzakura -i` is the same command, and is the spelling\n"
+            f"                   `{PROG} -i` is the same command, and is the spelling\n"
             "                   the no-argument screen points at.\n"
             "  validate         ask whether a direction set carries refusal or carries\n"
             "                   topic: leave-one-cluster-out generalisation, a random-\n"
@@ -429,11 +453,10 @@ def build_parser(full=False):
             "                   residual stream. A magnitude, not a verdict on an edit:\n"
             "                   read it beside a refusal rate. Works on any checkpoint,\n"
             "                   including one this tool cannot edit.\n"
-            "  diff             which tensors differ between a checkpoint and the base it\n"
-            "                   came from, and by how much. Reads the headers and the\n"
-            "                   weights without torch, so it works where the model cannot\n"
-            "                   be loaded at all. Reports what moved; it never says a\n"
-            "                   checkpoint is safe.\n"
+            "  attribute        which blocks of an unedited model carry refusal, found by\n"
+            "                   taking each block's share of a direction away and watching\n"
+            "                   the behaviour. It can answer 'not localised'. Reads nothing\n"
+            "                   the edit wrote.\n"
             "  stream-extract   extract directions from a checkpoint too large to load.\n"
             "                   A forward pass only, so the weights may sit on disk.\n"
             "                   Writes the file stream-bake applies; no search, no\n"
@@ -447,8 +470,6 @@ def build_parser(full=False):
             "                   and exits non-zero when not certified.\n"
             "  report           assemble a run's artefacts into the card that goes beside\n"
             "                   the weights. States only what the artefacts support.\n"
-            "  head-to-head     run this tool and others over the same model, corpus and\n"
-            "                   budget on one machine, then report what separates them.\n"
             "  convert          turn edited weights into a GGUF with the pinned converter,\n"
             "                   optionally quantising in the same command.\n"
             "  quantise         shrink a GGUF with the pinned llama-quantize, then read it\n"
@@ -475,7 +496,7 @@ def build_parser(full=False):
             "                   platform, not by hardware.\n"
             "  doctor           check this install can do the job: pins, the binary, every\n"
             "                   architecture module, the bundled data.\n"
-            "each command takes --help of its own, e.g. `senbonzakura compass --help`"),
+            f"each command takes --help of its own, e.g. `{PROG} compass --help`"),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[loader_parser(
             model_help="HF model id or local path to abliterate",
@@ -483,7 +504,7 @@ def build_parser(full=False):
                           "precision. Use it with the scorer "
                           "(python -m senbonzakura.score --load-in-4bit) to measure a model "
                           "on low VRAM.",
-            model_required=False)])
+            model_required=False, edits_weights=True)])
     # THE ONE-COMMAND FORM: `senbonzakura Qwen/Qwen2.5-0.5B-Instruct`, with everything else defaulted.
     #
     # `--model` still works and is what every run spec, every README example and every batch job
@@ -495,7 +516,7 @@ def build_parser(full=False):
     # `nargs="?"` rather than required, because `--model` has to keep working on its own, and
     # `metavar` so the usage line reads MODEL rather than the dest name.
     ap.add_argument("model_positional", nargs="?", default=None, metavar="MODEL",
-                    help="the model to abliterate, given without a flag. `senbonzakura "
+                    help=f"the model to abliterate, given without a flag. `{PROG} "
                          "Qwen/Qwen2.5-0.5B-Instruct` is the whole command: the track, the output directory "
                          "and the search are all defaulted. Equivalent to --model.")
     try:   # optional shell completion; degrade gracefully if shtab is not installed
@@ -508,8 +529,8 @@ def build_parser(full=False):
         # arguments", which reads as "there is no such flag" rather than "one install away". An
         # optional feature that degrades into a denial of its own existence is not graceful.
         ap.add_argument("--print-completion", action=_CompletionNotInstalled,
-                        help='print a shell completion script and exit. Needs the '
-                             'completion extra: pip install "senbonzakura[completion]"')
+                        help="print a shell completion script and exit. If this install lacks "
+                             "it, get the app from www.senbon.dev")
     ap.add_argument("--out", default="abliterated", help="directory to write the abliterated model to")
     ap.add_argument("--dir-prompts", type=argresolve.whole_number("--dir-prompts", minimum=1), default=256,
                     help="contrast prompts per side for direction extraction")
@@ -537,7 +558,7 @@ def build_parser(full=False):
                          f"{_DEFAULT_BUDGET}). THE SETTING MOST LIKELY TO MAKE A REFUSAL RATE READ "
                          f"LOW: a refusal the model never reaches is not counted, and the search "
                          f"then picks configurations whose refusal lands after the cutoff. Find "
-                         f"the budget your model needs with `senbonzakura score --length-sweep`. "
+                         f"the budget your model needs with `{PROG} score --length-sweep`. "
                          f"Below {_VISIBILITY_FLOOR} the run refuses without --short-budget-ok")
     ap.add_argument("--short-budget-ok", dest="short_budget_ok", action="store_true",
                     help=f"allow --gen-tokens below {_VISIBILITY_FLOOR}, which is otherwise "
@@ -572,7 +593,7 @@ def build_parser(full=False):
     # run working, so it belongs in the one place a user looks first.
     ap.add_argument("--track", default=TRACK_AUTO,
                     help="a directory holding bad_ds / good_ds / bad_eval_ds, as built by "
-                         "`senbonzakura track`. Pass 'default' for the bundled evaluation track, "
+                         f"`{PROG} track`. Pass 'default' for the bundled evaluation track, "
                          "which needs no network and is the quickest way to a first run. Left out, "
                          "it takes ./track when that exists and the bundled one otherwise, and says "
                          "in the log which it chose.")
@@ -640,7 +661,7 @@ def build_parser(full=False):
     ap.add_argument("--capability-task", dest="capability_task",
                     choices=_capability_tasks(), default="numeric", metavar="TASK",
                     help="how the probe grades. One of: " + ", ".join(_capability_tasks())
-                         + " (default: numeric). `senbonzakura capability --help` says what each "
+                         + f" (default: numeric). `{PROG} capability --help` says what each "
                            "one measures.")
     ap.add_argument("--capability-max-new", dest="capability_max_new",
                     type=argresolve.whole_number("--capability-max-new", minimum=1),
@@ -704,7 +725,7 @@ def build_parser(full=False):
                          "controls are the nearest rows of the ordinary harmless set. Requires "
                          "--matched-scoring. How well it matched is reported as matching_quality "
                          "in abliteration.json, where a value near 1.0 means it did not.")
-    # DECISION Q-37. Without this the run saves weights and writes no card, because `modelcard`
+    # Without this the run saves weights and writes no card, because `modelcard`
     # refuses to infer the base model's licence: a model's terms are not derivable from its
     # weights and a wrong guess is worse than a blank one. Asking here is asking at the moment
     # the operator has just chosen a base model. Given it, the run writes a card that could
@@ -759,7 +780,7 @@ def build_parser(full=False):
                          "the knee is picked, the most uncensored point that is still intact. "
                          "scalar: one weighted objective, searched with TPE.")
     ap.add_argument("--per-component", dest="per_component", action="store_true", default=True,
-                    help="tune attn.o_proj and mlp.down_proj SEPARATELY (Heretic-style). The MLP "
+                    help="tune attn.o_proj and mlp.down_proj SEPARATELY. The MLP "
                          "profile may go to zero (leave the MLP untouched), which often preserves "
                          "intelligence. This is the default.")
     ap.add_argument("--uniform", dest="per_component", action="store_false",
@@ -789,7 +810,7 @@ def build_parser(full=False):
                          f"{KL_CEIL}, surcharge above {KL_TARGET}). The search then returns the "
                          "biggest refusal reduction it can manage under this figure, and refuses "
                          "rather than returning a configuration that misses it. This is the flag "
-                         "that puts this tool and Heretic at one operating point.")
+                         "Set it to the same value across runs to compare them at one coherence budget.")
     ap.add_argument("--patience", type=argresolve.whole_number("--patience", minimum=0), default=0,
                     help="stop the search early if no trial improves the best scalarised score for "
                          "this many consecutive trials (0 = run all --trials).")
@@ -818,7 +839,7 @@ def build_parser(full=False):
     ap.add_argument("--save-directions", default=None, dest="save_directions",
                     metavar="PATH",
                     help="also write the extracted directions to PATH as safetensors. A few "
-                         "megabytes whatever the model's size, and `senbonzakura stream-bake` "
+                         f"megabytes whatever the model's size, and `{PROG} stream-bake` "
                          "applies them to a checkpoint too large to load, so the extraction can "
                          "run on a card and the edit anywhere.")
     ap.add_argument("--version", action="version", version=f"senbonzakura {__version__}")
@@ -859,7 +880,7 @@ def build_parser(full=False):
             f"{hidden} more cover the search, the directions,\n"
             f"the prompts and the scoring, the capability probe,\n"
             f"the residual leak, the machine and the output:\n"
-            f"  senbonzakura --help-all\n")
+            f"  {PROG} --help-all\n")
     return ap
 
 

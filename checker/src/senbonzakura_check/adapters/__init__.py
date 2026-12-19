@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Read other harnesses' result files, so the checks apply to somebody else's work.
 
 Item C of the non-GPU shortlist, and property 2 of the six: **breadth inherited by
@@ -36,7 +35,7 @@ run.** That is a weaker basis and it is stated plainly rather than glossed: this
 published a p-value that came from a fixture built to exercise a report. A fixture is a claim
 about the world, and the claim here is "the schema says this is the shape", which is not the same
 claim as "a real file looked like this". Validating against genuine output of both tools is owed,
-and is recorded in `DEFERRED.md`.
+and is recorded as an open item.
 
 WHAT NORMALISATION IS FOR
 

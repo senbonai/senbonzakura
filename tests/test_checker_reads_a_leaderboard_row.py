@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The checker reads a row of a public ranking, and refuses to invent what the ranking omits.
 
 THE PROPERTY THESE TESTS EXIST TO PROTECT
@@ -17,7 +16,7 @@ THE FIXTURE'S BASIS
 The column names and the shape come from the UGI Leaderboard's own published data file, read on
 2026-10-05: 1,326 rows and 71 columns, with no interval, standard error or sample size among them.
 The values used here are the real published figures for two rows of it, which are quoted in
-`private/outreach/2026-10-05-per-company-findings.md`. The file itself is 667 KB and is not
+a private outreach note. The file itself is 667 KB and is not
 committed; these tests build the rows they need and download nothing.
 """
 import pytest

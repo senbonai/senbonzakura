@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura imatrix`: compute an importance matrix, so a quantisation can be compared fairly.
 
 WHAT AN IMPORTANCE MATRIX IS, IN ONE PARAGRAPH
@@ -37,6 +36,7 @@ a sidecar file so a later reader can tell what a given `i1-` file was calibrated
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 import subprocess
 import sys
@@ -63,7 +63,7 @@ class ImatrixError(Exception):
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura imatrix",
+        prog=f"{PROG} imatrix",
         description="Compute an importance matrix for a GGUF, for a fairer quantisation.",
         epilog="The calibration text decides which weights keep their precision, so it is part of "
                "the result rather than a detail. Pick it deliberately.")

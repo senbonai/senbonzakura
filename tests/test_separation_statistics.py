@@ -1,15 +1,14 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
-"""Candidate separation statistics (Q-14, Candidate A): the `separation` module.
+"""Candidate separation statistics (Candidate A): the `separation` module.
 
 Distinct from `test_separation.py`, which covers the extractor's held-out machinery in `cli`
 (`_halves`, `_held_out_separation`, `_null_separation_floor`). That file tests HOW a candidate is
 scored; this one tests WHAT it is scored with.
 
-The pre-registration is `private/plans/pre-registration-2026-09-02-separation-statistic.md`. These
-tests are the "verified when" line of sprint 02 task A: a synthetic refusal axis separates, a
+The pre-registration is kept in the private tree. These
+tests are the "verified when" line of an early task: a synthetic refusal axis separates, a
 synthetic topic axis does not, and two draws from one distribution do not.
 
 The size-calibration tests are the ones that matter. Candidate A's whole claim over the incumbent
@@ -217,7 +216,7 @@ def test_auc_reuses_the_compass_implementation():
 
 
 def test_welch_ratio_survives_the_case_that_breaks_the_plain_ratio():
-    """Q-21's whole reason for existing, asserted rather than asserted-about.
+    """The reason the correction exists, asserted rather than asserted-about.
 
     The plain ratio keeps a null axis 43.5% of the time when a small, widely spread group meets a
     larger tight one. Welch's gives each group its own variance over its own count instead of
@@ -243,7 +242,7 @@ def test_welch_ratio_is_still_imperfect_at_four_rows_a_side():
 def test_welch_and_plain_agree_when_the_groups_are_balanced_and_equally_spread():
     """Where the plain ratio's assumption HOLDS, the correction must change almost nothing.
 
-    Otherwise the pair is comparing two things at once, and Q-21's side-by-side arm would be
+    Otherwise the pair is comparing two things at once, and the side-by-side arm would be
     measuring the correction plus an unrelated shift.
     """
     for seed in range(30):

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the crash-resilience helpers (persist by default, recover a lost save, fail loud early).
 
 These are the pure cores of the fixes from the first large-model H100 run, where a save crash
@@ -382,9 +381,14 @@ class TestProvenance:
     """
 
     def test_a_missing_package_is_recorded_as_absent_not_omitted(self):
-        """Absent is a fact about the environment; a missing key is an unanswered question."""
-        got = crashsafe.resolved_versions(("senbonzakura", "definitely-not-installed-xyz"))
-        assert got["senbonzakura"]
+        """Absent is a fact about the environment; a missing key is an unanswered question.
+
+        The present probe is `pytest`, which is installed for as long as this suite runs. It was
+        `senbonzakura`, which is not installed as a distribution on a source checkout, so the
+        assertion failed on the presence side and never reached the absence property it names.
+        """
+        got = crashsafe.resolved_versions(("pytest", "definitely-not-installed-xyz"))
+        assert got["pytest"]
         assert "definitely-not-installed-xyz" in got
         assert got["definitely-not-installed-xyz"] is None
 
@@ -583,3 +587,27 @@ class TestVersionSuffix:
         monkeypatch.setattr("importlib.metadata.version", lambda name: "1.2.3")
         assert crashsafe._installed("pretend_pkg3") == "1.2.3"
         assert "pretend_pkg3" not in _sys.modules
+
+
+def test_a_long_hash_says_how_far_it_has_got(tmp_path, monkeypatch):
+    """A hash of a very large output is silent for hours without this, which looks like a hang."""
+    import hashlib
+
+    data = b"x" * 40
+    path = tmp_path / "big.gguf"
+    path.write_bytes(data)
+    monkeypatch.setattr(crashsafe, "HASH_HEARTBEAT_S", 0)
+    said = []
+    digest = crashsafe.digest_for_the_record(path, what="GGUF", log=said.append, chunk=10)
+    assert digest == hashlib.sha256(data).hexdigest()
+    beats = [m for m in said if "still hashing the GGUF" in m]
+    assert len(beats) == 4
+    assert "100% of 40 bytes" in beats[-1]
+
+
+def test_a_quiet_hash_says_nothing_about_progress(tmp_path):
+    path = tmp_path / "small.gguf"
+    path.write_bytes(b"abc")
+    said = []
+    crashsafe.digest_for_the_record(path, what="GGUF", log=said.append)
+    assert not [m for m in said if "still hashing" in m]

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """How big the install is, said in more than one place, must be said the same way.
 
 WHAT PROMPTED IT, 2026-09-26
@@ -79,6 +78,16 @@ _SIZE = re.compile(
     r"|On disk\s*\|\s*\**(\d\.\d)\s*GB)",                  # the breakdown table row
     re.IGNORECASE)
 
+# CLI-C, 2026-11-06: docs/guide/install.md is now a short "no public install" page,
+# so the install content this test read no longer exists by design. The figure is stated nowhere public
+# until a desktop install page exists.
+INSTALL_PAGE_RETIRED = (
+    'CLI-C, 2026-11-06: docs/guide/install.md is now a short "no public install" page (Q-285.11), '
+    'so the install content this test read no longer exists by design. The figure is stated nowhere public '
+    'until a desktop install page exists.'
+)
+
+
 
 def _figures(pattern):
     """Every value `pattern` finds, per page.
@@ -125,6 +134,7 @@ def test_every_page_gives_the_same_install_size():
         f"The measured figure and its date live in docs/guide/install.md.")
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_canonical_page_dates_its_measurement():
     """A count without a date cannot be known to have gone stale, so it never gets corrected.
 
@@ -176,6 +186,7 @@ def _table_counts():
     return int(nvidia.group(1)), int(triton.group(1))
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_prose_cuda_count_matches_the_table():
     """"fifteen of them CUDA wheels" has to be the `nvidia-*` row count and nothing else."""
     nvidia, _ = _table_counts()
@@ -191,6 +202,7 @@ def test_the_prose_cuda_count_matches_the_table():
         f"install guide's own table gives: {wrong}")
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_prose_cuda_and_triton_count_is_one_larger():
     """"Sixteen CUDA and Triton wheels" is the same rows plus triton, so it must be nvidia + triton.
 
@@ -211,6 +223,7 @@ def test_the_prose_cuda_and_triton_count_is_one_larger():
         f"{nvidia + triton}: {wrong}")
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_a_vram_table_is_not_mistaken_for_an_install_size():
     """The regression that made `_SIZE` context-anchored, kept as a test rather than a comment.
 

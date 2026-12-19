@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for tools/research/rdo.py, the gradient-optimised direction finder.
 
 The optimiser is the first thing in this project that chooses directions by what removing them
@@ -155,7 +154,7 @@ def test_independence_ignores_length():
     """It is about direction, so scaling a row must not change the penalty."""
     a = torch.stack([torch.tensor([1.0, 0.0]), torch.tensor([0.6, 0.8])])
     b = torch.stack([torch.tensor([5.0, 0.0]), torch.tensor([0.6, 0.8])])
-    assert rdo.independence_loss(a) == pytest.approx(rdo.independence_loss(b), abs=1e-6)
+    assert float(rdo.independence_loss(a)) == pytest.approx(float(rdo.independence_loss(b)), abs=1e-6)
 
 
 def test_independence_is_differentiable():

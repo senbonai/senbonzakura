@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The live display: a view of a search that is already happening, and never the search itself.
 
 NAMED `livedisplay` AND NOT `panel`, deliberately. In this project a "panel" is a panel of judges:
@@ -140,7 +139,7 @@ def _duration(seconds):
 #: rather than the bindings `pyproject.toml` declares, so naming what the code imports would send
 #: somebody to the wrong package. A declared dependency can still be missing, on an environment
 #: where the wheel never landed, so this sentence is reachable on a normal install.
-NO_TELEMETRY = "temp and power need nvidia-ml-py, which did not import: pip install nvidia-ml-py"
+NO_TELEMETRY = "temp and power need nvidia-ml-py, which did not import: get the app from www.senbon.dev"
 
 
 def card_telemetry(device):
@@ -160,7 +159,7 @@ def card_telemetry(device):
     on every install that had ever shipped. The operator's fix was to declare them in the base
     install rather than behind an extra, on the grounds that the install story is one `pip install`
     and one `senbonzakura setup`, and that fifty kilobytes is not worth a decision a user has to
-    make. This reverses decision Q-42 D3.
+    make. This reverses an earlier choice.
 
     THE REASON IS RETURNED BECAUSE A BLANK ON ITS OWN IS NOT HONEST, IT IS ONLY QUIET, and declared
     is not importable: an old driver or an environment the wheel never reached still lands here.
@@ -471,7 +470,7 @@ def chosen_layout(args, guided=None):
     being replaced. `--panel` wins where both are given, because naming the thing you want beats
     naming the thing you do not.
 
-    THE DEFAULT DEPENDS ON WHO IS WATCHING (decision Q-42 D4). The guided mode is a person who
+    THE DEFAULT DEPENDS ON WHO IS WATCHING. The guided mode is a person who
     chose to be led, so it takes the screen. The flag path is what CI and scripts drive and what a
     person tails, so it keeps a compact panel beside its log. `guided` is passed by the caller that
     knows; nothing here guesses it from the environment.
@@ -712,7 +711,7 @@ class _RichPanel:
             pass
 
     def _enter_screen(self):
-        """Take the whole terminal, for the full layout only. Decision Q-42 D1.
+        """Take the whole terminal, for the full layout only.
 
         THE STACKING DEFECT IS A SHARED-SURFACE PROBLEM, so this removes the sharing rather than
         managing it. Measured under a pty: rich erases exactly its own panel height per redraw, and
@@ -809,7 +808,7 @@ class _RichPanel:
     # ── output ──────────────────────────────────────────────────────────────────
 
     def _render(self):
-        """One renderer, two containers. Decision Q-42 D4.
+        """One renderer, two containers.
 
         The flag path is what CI and scripts drive, so it keeps a compact panel beside its log. The
         guided mode is a person watching a run that takes an hour, so it gets the whole screen. The

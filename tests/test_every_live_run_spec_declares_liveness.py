@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A run spec that nothing can watch is a GPU job nobody can tell from a dead one.
 
-WHAT PROMPTED IT, Q-81
+WHAT PROMPTED IT
 
 Not one run spec in this project declared a liveness check, across every file in the spec
 directory, so the job runner's planner warned on every job, including ones with four and eight
@@ -24,7 +23,7 @@ CPU can.
 
 WHY THIS IS A TEST AND NOT A CI JOB, WHICH IS A LIMITATION AND NOT A PREFERENCE
 
-`private/` is excluded from this repository's remotes, so a CI clone has no spec directory and no
+The private tree is excluded from this repository's remotes, so a CI clone has no spec directory and no
 planner in CI can ever see a spec. The same constraint already shapes the mutation ledger, which
 has to be carried between runs in a cache for the same reason. So the enforcement point is the
 suite on the machine where the specs actually live, and in CI this file SKIPS. A skip is not a
@@ -41,22 +40,18 @@ untracked local file for exactly this reason: the gate is tracked, what it point
 
 The consequence is stated plainly because it is a real cost. Until both variables are set, every
 check below SKIPS and names the variable it wanted, so the gate is armed per machine rather than
-per clone. That is the same posture the file already had (it skipped wherever `private/` was
+per clone. That is the same posture the file already had (it skipped wherever the private tree was
 absent, which is every clone and all of CI); what changed is that arming it is now an explicit
 act. A skip says so in the pytest summary, which is why this is a visible gap rather than a
 silent one.
 
-THE EXEMPTIONS ARE DERIVED, NOT LISTED, WITH ONE EXCEPTION THAT EXPIRES
+THE EXEMPTIONS ARE DERIVED, NOT LISTED
 
 A spec whose own header retires it is exempt, read from the file rather than from a list here.
 That matters: a hand-maintained list of exempt filenames rots the moment somebody adds a spec,
 and the derived rule means a NEW spec needs liveness automatically and an UN-RETIRED spec needs
 it the moment the header comes off.
 
-The one hand-written allowlist is the July compass runs, which are finished runs against a
-rented pod that no longer exists and which carry no retirement header. Each entry says why, and
-this file refuses an entry whose spec has gone or whose spec has since been retrofitted, so the
-allowance cannot outlive what it was written for.
 """
 from __future__ import annotations
 
@@ -76,7 +71,7 @@ SPECS_ENV = "SENBONZAKURA_RUN_SPECS"
 PLANNER_ENV = "SENBONZAKURA_RUN_PLANNER"
 
 def _discover_specs():
-    """The one directory under `private/` that holds run specs, found by content.
+    """The one directory in the private tree that holds run specs, found by content.
 
     WHY A SEARCH AND NOT A DEFAULT STRING. Naming the directory here would publish it, and
     leaving the variable as the only way in costs more than it looks: on the machine that has
@@ -139,26 +134,6 @@ DO_NOT_RUN_MARKERS = ("do not run", "do not re-run")
 #: person to open the file meets it; a sentence 300 lines down is not a notice.
 HEADER_LINES = 12
 
-#: The one hand-written allowance, with the reason per entry, which the test below holds to
-#: account. These are the July 2026 compass runs: each names a dated run id
-#: (`compass-2026-07-27d` and siblings) against `machine = "rented"`, a RunPod pod that filled
-#: its disk and is gone. Re-running one would re-run a completed, published July sweep on
-#: hardware that does not exist, so retrofitting liveness into them buys nothing.
-#:
-#: WHAT IS ACTUALLY OWED HERE, and it is the operator's call rather than this file's: these six
-#: are records in everything but their headers, and this project's convention is that a spec
-#: which should not be re-run SAYS SO at the top. Six that do not is the gap. The moment a
-#: header is added the entry below becomes stale and this test says so.
-COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER = {
-    "compass-benign.toml": "finished 2026-07-27 benign arm, rented pod, no header",
-    "compass-benign-topup.toml": "finished top-up for the passes the pod lost, rented pod",
-    "compass-last.toml": "finished proof of the setsid launch fix, rented pod",
-    "compass-margin.toml": "finished criterion-free arm, rented pod",
-    "compass-rerun.toml": "finished 2026-07-27d sweep, rented pod",
-    "compass-topup.toml": "finished top-up for the three unbanked abliterations, rented pod",
-}
-
-
 def _specs():
     if SPECS is None or not SPECS.is_dir():
         return []
@@ -215,7 +190,7 @@ def plan_warnings(path, *, planner=None):
 
 def _live_specs():
     return [p for p in _specs()
-            if not _is_retired(p) and p.name not in COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER]
+            if not _is_retired(p)]
 
 
 # ── the gate ─────────────────────────────────────────────────────────────────────────────────────
@@ -223,7 +198,7 @@ def _live_specs():
 def test_there_are_specs_to_check_at_all():
     """Without this, every test below passes on an empty glob.
 
-    The skip is the honest outcome in CI, where `private/` does not exist, and it is deliberately
+    The skip is the honest outcome in CI, where the private tree does not exist, and it is deliberately
     not a pass: a check with nothing to check reporting clean is the single most recurring defect
     shape in this project.
     """
@@ -238,7 +213,7 @@ def test_at_least_one_spec_is_live_and_therefore_gated():
     _skip_unless_specs("no spec could be classified")
     live = _live_specs()
     assert live, (
-        f"every spec in {SPECS} is either retired by its own header or on the compass allowlist, "
+        f"every spec in {SPECS} is retired by its own header, "
         "so this gate currently checks nothing. That is a reason to look at the exemption rules, "
         "not a pass.")
 
@@ -261,42 +236,6 @@ def test_a_live_spec_plans_without_a_liveness_warning(name):
           "`validate-e4-qwen3-1.7b.toml` in the same directory is the shape to copy. If the spec "
           "should not be run again, say so in its header instead: a retirement notice at the top exempts "
           "it from this gate and tells the next reader the same thing.")
-
-
-# ── the allowlist cannot outlive its reason ──────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("name", sorted(COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER))
-def test_each_compass_allowance_still_names_a_spec_that_needs_it(name):
-    """Three ways an allowance expires, and each is its own failure.
-
-    The spec is gone, so the entry is dead text that hides the next one. The spec has acquired a
-    retirement header, so the derived rule already covers it and the entry is duplicate. Or the
-    spec has been retrofitted and plans clean, so there is nothing left to allow.
-    """
-    _skip_unless_specs("the allowance could not be checked against a spec")
-    path = SPECS / name
-    reason = COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER[name]
-
-    assert path.is_file(), (
-        f"{name} is on the compass allowlist with the reason '{reason}' and no longer exists. "
-        f"Remove the entry.")
-    assert not _is_retired(path), (
-        f"{name} now carries a retirement header, so the derived exemption already covers it and "
-        f"this entry is a second answer to the same question. Remove the entry.")
-
-    _skip_unless_planner("the spec could not be planned")
-    assert plan_warnings(path), (
-        f"{name} now plans with no liveness warnings, so it has been retrofitted and needs no "
-        f"allowance. Remove the entry and let the gate cover it.")
-
-
-@pytest.mark.parametrize("name", sorted(COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER))
-def test_each_compass_allowance_carries_a_written_reason(name):
-    """An allowance nobody has to justify is how a known gap becomes a permanent one."""
-    reason = COMPASS_RUNS_WITHOUT_A_RETIREMENT_HEADER[name]
-    assert len(reason.split()) >= 4, (
-        f"the allowlist entry for {name} says only {reason!r}. An entry needs a reason a reader "
-        f"can evaluate, not a label.")
 
 
 # ── the gate's own negative control ──────────────────────────────────────────────────────────────

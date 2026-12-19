@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Audit an already-installed environment for known advisories, and refuse to look clean.
 
 WHY THIS AUDITS THE ENVIRONMENT RATHER THAN A REQUIREMENTS FILE
@@ -11,8 +10,9 @@ The plan this comes from said "pip-audit against each of the three resolved envi
 the obvious reading, a job that reconstructs each environment from its constraints file, does
 not work. Measured 2026-10-01, all three ways:
 
-    constraints/ci.txt      pins `torch==2.13.0+cpu`, a local version segment that exists on the
-                            PyTorch CPU index and not on PyPI, so the resolve fails outright.
+    constraints/ci.txt      pins a `+cpu` torch (2.13.0 at the 2026-10-01 measurement, 2.15.0 now),
+                            a local version segment that exists on the PyTorch CPU index and not on
+                            PyPI, so the resolve fails outright.
     constraints/floors.txt  pins `pyarrow==14`, which has no cp314 wheel, so on a 3.14 runner pip
                             tries to build it from source and fails. It resolves on 3.10, which
                             is the interpreter the floor job already uses.
@@ -47,13 +47,11 @@ THE THREE OUTCOMES, because two is how a check becomes decoration
                  `--required` makes it red, for the day something other than a person reads the
                  conclusion: a required status check cannot tell green-and-did-not-look from
                  green-and-looked, so from that day the third outcome has to borrow failure
-                 rather than success. See Q-71.
+                 rather than success.
 
 The caller probes reachability before invoking this, so by the time this runs the network is
 known good and no failure here has to be guessed at from an error string.
 """
-
-from __future__ import annotations
 
 import argparse
 import importlib.util
@@ -62,6 +60,8 @@ import os
 import pathlib
 import subprocess
 import sys
+from dataclasses import dataclass
+from typing import NoReturn
 
 try:
     import tomllib
@@ -81,33 +81,135 @@ except ModuleNotFoundError:   # Python 3.10, where `tomllib` is not yet in the s
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 
-def accepted_advisories() -> tuple[list[str], dict[str, dict]]:
+ACCEPTED_FIELDS = ("id", "package", "assessed_version", "reason", "mitigation", "revisit")
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """One advisory accepted for one exact version of one package.
+
+    The version is part of the key because an acceptance is an assessment of one release. The
+    same id against another release is a new question, so it is not silenced by this entry.
+    """
+
+    id: str
+    package: str
+    assessed_version: str
+    reason: str
+    mitigation: str
+    revisit: str
+
+
+def _refuse(message: str) -> NoReturn:
+    sys.exit(f"::error::{message}")
+
+
+def parse_accepted(entries: list, audit_ignore: list) -> list[Accepted]:
+    """Validate the accepted_advisories table, refusing anything that would accept risk silently.
+
+    Entries without a `reason` are refused rather than migrated. A reason written by a script
+    would be an assessment nobody made, which is the thing this table exists to prevent. Expiry
+    dates are refused because a date passes whether or not the advisory changed; the condition for
+    looking again belongs in `revisit`.
+    """
+    parsed: list[Accepted] = []
+    seen: set[tuple[str, str, str]] = set()
+    for position, raw in enumerate(entries, start=1):
+        if not isinstance(raw, dict):
+            _refuse(f"accepted_advisories entry {position} is not a table. Each entry needs "
+                    f"{', '.join(ACCEPTED_FIELDS)}.")
+        name = str(raw.get("id", f"entry {position}"))
+        expiry = sorted(str(key) for key in raw if "expir" in str(key).lower())
+        if expiry:
+            _refuse(f"{name} has {', '.join(expiry)}, but accepted advisories do not expire by date. "
+                    f"Remove that field and say in `revisit` what should make someone look again.")
+        if "reason" not in raw:
+            _refuse(f"{name} has no `reason`. Entries written before the reason field existed are "
+                    f"not migrated automatically, because a reason written by a script would be an "
+                    f"assessment nobody made. Add a `reason` saying why this risk is accepted.")
+        unknown = sorted(str(key) for key in raw if key not in ACCEPTED_FIELDS)
+        if unknown:
+            _refuse(f"{name} has unknown field(s) {', '.join(unknown)}. The fields are "
+                    f"{', '.join(ACCEPTED_FIELDS)}.")
+        blank = [field for field in ACCEPTED_FIELDS
+                 if not isinstance(raw.get(field), str) or not raw[field].strip()]
+        if blank:
+            _refuse(f"{name} has no usable value for {', '.join(blank)}. Each needs a non-empty "
+                    f"string.")
+        entry = Accepted(
+            id=raw["id"].strip(),
+            package=_canonical(raw["package"]),
+            assessed_version=raw["assessed_version"].strip(),
+            reason=raw["reason"].strip(),
+            mitigation=raw["mitigation"].strip(),
+            revisit=raw["revisit"].strip(),
+        )
+        key = (entry.id, entry.package, entry.assessed_version)
+        if key in seen:
+            _refuse(f"{entry.id} for {entry.package} {entry.assessed_version} is recorded twice in "
+                    f"accepted_advisories. One assessment per advisory and version.")
+        seen.add(key)
+        parsed.append(entry)
+
+    # Every ignored id must carry its assessment. An id in `audit_ignore` with no entry beside it
+    # is an accepted risk nobody wrote down, which is the shape that becomes permanent.
+    undocumented = sorted(set(audit_ignore) - {entry.id for entry in parsed})
+    if undocumented:
+        _refuse(
+            f"{', '.join(undocumented)} appear in [tool.invariant] audit_ignore with no matching "
+            f"entry in [tool.senbonzakura.security] accepted_advisories. An ignored advisory with "
+            f"no written assessment is a hole nobody is forced to revisit."
+        )
+    return parsed
+
+
+def accepted_advisories() -> list[Accepted]:
     """The one allowlist, read from pyproject so CI and the pre-push gate cannot disagree.
 
-    `[tool.invariant] audit_ignore` is what the pre-push gate passes to pip-audit.
-    `[tool.senbonzakura.security] accepted_advisories` is its machine-readable twin, carrying the
-    assessed version and the mitigation. Two files naming two different sets of accepted risk is
-    the drift this reads one file to avoid.
+    `[tool.senbonzakura.security] accepted_advisories` is the assessment, one entry per advisory
+    and version. `[tool.invariant] audit_ignore` is the id-only list the pre-push gate reads; it is
+    checked here to carry an assessment, but this script never passes it to pip-audit, because an
+    id-only silence covers every version of the package.
     """
     data = tomllib.loads((ROOT / "pyproject.toml").read_bytes().decode("utf-8"))
     ignore = list(data.get("tool", {}).get("invariant", {}).get("audit_ignore", []))
-    detail = {
-        entry["id"]: entry
-        for entry in data.get("tool", {})
-        .get("senbonzakura", {})
-        .get("security", {})
-        .get("accepted_advisories", [])
-    }
-    # Every ignored id must carry its assessment. An id in `audit_ignore` with no entry beside it
-    # is an accepted risk nobody wrote down, which is the shape that becomes permanent.
-    undocumented = sorted(set(ignore) - set(detail))
-    if undocumented:
-        sys.exit(
-            f"::error::{', '.join(undocumented)} appear in [tool.invariant] audit_ignore with no "
-            f"matching entry in [tool.senbonzakura.security] accepted_advisories. An ignored "
-            f"advisory with no written assessment is a hole nobody is forced to revisit."
-        )
-    return ignore, detail
+    entries = (data.get("tool", {}).get("senbonzakura", {})
+               .get("security", {}).get("accepted_advisories", []))
+    return parse_accepted(entries, ignore)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Every finding, sorted by whether an assessment covers the exact installed version."""
+
+    accepted: list
+    needs_reassessment: list
+    unaccepted: list
+
+
+def evaluate(deps: list[dict], accepted: list[Accepted]) -> Verdict:
+    """Match each finding to an assessment of the same package at the same installed version.
+
+    An id alone accepts nothing. A finding whose id and package are assessed only at another
+    version goes to `needs_reassessment`, which fails the gate exactly as an unaccepted finding
+    does. The alias list is consulted so a GHSA spelling matches a PYSEC assessment.
+    """
+    verdict = Verdict(accepted=[], needs_reassessment=[], unaccepted=[])
+    for dep in deps:
+        package = _canonical(dep["name"])
+        version = dep["version"]
+        for vuln in dep.get("vulns", []):
+            ids = {vuln["id"], *(vuln.get("aliases") or [])}
+            same = [entry for entry in accepted if entry.package == package and entry.id in ids]
+            exact = [entry for entry in same if entry.assessed_version == version]
+            row = (dep["name"], version, vuln)
+            if exact:
+                verdict.accepted.append((row, exact[0]))
+            elif same:
+                verdict.needs_reassessment.append((row, same))
+            else:
+                verdict.unaccepted.append(row)
+    return verdict
 
 
 def declared_unauditable() -> dict[str, dict]:
@@ -210,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
         return 1 if required else 0
 
-    ignore, detail = accepted_advisories()
+    accepted = accepted_advisories()
 
     # The console script first, the module second. pip-audit installs as both and which one is
     # importable depends on how it was installed: a `pip install --user` puts the script on PATH
@@ -234,9 +336,10 @@ def main(argv: list[str] | None = None) -> int:
     # unmatchable package (the CPU torch build, whose `+cpu` local version is not on PyPI) meant
     # nothing was reported about the other sixty. The skip check below is the same strictness
     # applied where it can name which package it is talking about.
+    # NO `--ignore-vuln`, and the reason is the version. pip-audit drops an id for every release of
+    # its package, so an assessment made at 1.14.0 would silence the same advisory at 1.16.0.
+    # Acceptance is decided below, per installed version, where the version is in hand.
     cmd += ["--format", "json", "--progress-spinner", "off"]
-    for advisory in ignore:
-        cmd += ["--ignore-vuln", advisory]
 
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
 
@@ -256,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     deps = payload.get("dependencies", [])
-    findings = [(d["name"], d["version"], v) for d in deps for v in d.get("vulns", [])]
+    verdict = evaluate(deps, accepted)
 
     # THE SKIP CHECK, which is what `--strict` used to do and does it by name instead.
     #
@@ -288,18 +391,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {d['name']}  not advisory-scanned by this gate")
             print(f"      reason:  {entry['reason']}")
             print(f"      revisit: {entry['revisit']}")
-    # The ignored count is printed rather than swallowed, so "clean" and "clean because we
-    # accepted something" are different sentences. Verified 2026-10-01: a single
-    # `--ignore-vuln PYSEC-2026-3804` turns exit 1 into exit 0 and prints "1 ignored" on the pypi
-    # service and "2 ignored" on osv, the second because that advisory has an aliased duplicate
-    # record. Both are suppressed by the one id, so the allowlist does not need the GHSA spelling.
-    if ignore:
-        print(f"advisories the allowlist accepts: {len(ignore)}")
-        for advisory in ignore:
-            entry = detail[advisory]
-            print(f"  {advisory}  {entry['package']}=={entry['assessed_version']}")
-            print(f"      mitigation: {entry['mitigation']}")
-            print(f"      revisit:    {entry['revisit']}")
+    # The accepted count is printed rather than swallowed, so "clean" and "clean because we
+    # accepted something" are different sentences.
+    if verdict.accepted:
+        print(f"advisories accepted for the installed version: {len(verdict.accepted)}")
+        for (name, version, vuln), entry in verdict.accepted:
+            print(f"  {name}=={version}  {vuln['id']}  assessed at {entry.assessed_version}")
+            print(f"      reason:     {entry.reason}")
+            print(f"      mitigation: {entry.mitigation}")
+            print(f"      revisit:    {entry.revisit}")
 
     # THE COVERAGE FLOOR. See the module docstring: --strict does not catch a subset audit.
     if len(deps) < args.min_packages:
@@ -312,16 +412,21 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    if findings:
-        for name, version, vuln in findings:
-            fix = ", ".join(vuln.get("fix_versions") or []) or "none published"
-            print(f"  {name}=={version}  {vuln['id']}  fix: {fix}")
+    for (name, version, vuln), same in verdict.needs_reassessment:
+        assessed = ", ".join(sorted({entry.assessed_version for entry in same}))
+        print(f"  {name}=={version}  {vuln['id']}  NEEDS REASSESSMENT: assessed only at {assessed}")
+    for name, version, vuln in verdict.unaccepted:
+        fix = ", ".join(vuln.get("fix_versions") or []) or "none published"
+        print(f"  {name}=={version}  {vuln['id']}  fix: {fix}")
+    problems = len(verdict.unaccepted) + len(verdict.needs_reassessment)
+    if problems:
         verb = "::warning::" if args.report else "::error::"
         print(
-            f"{verb}{len(findings)} advisory finding(s) in '{args.label}'. Each needs an "
-            f"assessment: upgrade, mitigate and record it in "
-            f"[tool.senbonzakura.security] accepted_advisories, or establish it does not apply. "
-            f"Do not add an id to audit_ignore without the entry beside it."
+            f"{verb}{problems} advisory finding(s) in '{args.label}' need an assessment for the "
+            f"installed version. Upgrade, or mitigate and record it in "
+            f"[tool.senbonzakura.security] accepted_advisories with this version as "
+            f"assessed_version, or establish it does not apply. Do not add an id to audit_ignore "
+            f"without the entry beside it."
         )
         return 0 if args.report else 1
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Author:  Daniel Iwugo
-# Comment: Christ is King
 # Wire this project's own pre-commit gates into the shared baseline hook.
 #
 # Run once per clone. The baseline hook runs every executable in .githooks/local.d/ as a
@@ -14,9 +13,8 @@ cd "$root"
 
 # STRIP NOTEBOOK OUTPUTS BEFORE THEY ARE STAGED, not after they are caught.
 #
-# `notebooks/senbonzakura_colab.ipynb` is tracked, the README's first call to action is to open it
-# in Colab, and a notebook stores what a cell printed inside the file. Run it against an
-# abliterated model and commit the result, and the repository carries verbatim generations. The
+# A notebook stores what a cell printed inside the file. Run one against an abliterated model
+# and commit the result, and the repository carries verbatim generations. The
 # leak gate refuses that at commit time as of 2026-09-25, which is the control; this is the
 # convenience that means nobody meets the refusal. A clean filter rewrites the outputs away as git
 # reads the file into the index, so the working copy keeps them and the commit does not.
@@ -31,7 +29,7 @@ if command -v nbstripout >/dev/null 2>&1; then
     echo "wired: nbstripout, so notebook outputs are stripped on the way into the index"
 else
     echo "note: nbstripout is not installed, so notebook outputs are not stripped automatically." >&2
-    echo "      install it with 'pip install nbstripout' and run this script again." >&2
+    echo "      install it with 'uv tool install nbstripout' and run this script again." >&2
     echo "      until then the commit gate REFUSES a notebook carrying saved outputs, and the" >&2
     echo "      fix is to run 'nbstripout notebooks/<name>.ipynb' by hand." >&2
 fi

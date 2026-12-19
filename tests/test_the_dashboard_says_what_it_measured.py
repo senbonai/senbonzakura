@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The run dashboard: what it draws, what it refuses to draw, and which screen it takes.
 
-WHAT PROMPTED IT, 2026-09-28. `private/design/interactive-mode-designs.md` Scene 8 was approved and
+WHAT PROMPTED IT, 2026-09-28. A private design note, Scene 8 was approved and
 never built. What shipped instead was a three-row grid in a colour from no palette this project
 owns, wrapping the search only, leaving a dead copy of itself in the scrollback after every log
 line. The operator compared the two and said they were different products.
@@ -38,16 +37,21 @@ def _args(**kw):
     return argparse.Namespace(**kw)
 
 
-def _panel(layout="full", width=94, total=200, baseline=0.578, height=None, **argkw):
+# rich reads its size from the environment unless both figures are given. Its size check looks at
+# TERM before it looks at any width you asked for, so a `dumb` or `unknown` TERM reports 80 by 25
+# whatever width the test set, and a shell that exports COLUMNS or LINES changes the height. A
+# panel is drawn at the size it is given, so every panel here states both figures.
+PANEL_HEIGHT = 25
+
+
+def _panel(layout="full", width=94, total=200, baseline=0.578, height=PANEL_HEIGHT, **argkw):
     rich_console = pytest.importorskip("rich.console", reason="rich draws the panel")
     # `legacy_windows=False` is spelled out because rich infers it as True on a Windows runner,
     # and then `set_alt_screen` returns False however capable the console is. The panel reads
     # that return value deliberately, so without this the lifecycle tests assert against rich's
     # platform detection rather than against the panel.
-    console = rich_console.Console(file=io.StringIO(), width=width, force_terminal=True,
-                                   legacy_windows=False)
-    if height is not None:
-        console.height = height
+    console = rich_console.Console(file=io.StringIO(), width=width, height=height,
+                                   force_terminal=True, legacy_windows=False)
     return livedisplay._RichPanel(
         events.EventLog(None), total_trials=total, log=None, stream=io.StringIO(),
         console=console, args=_args(**argkw), baseline=baseline, layout=layout)
@@ -71,7 +75,7 @@ def _drawn(panel):
 # ── which screen, and who decides ────────────────────────────────────────────────
 
 class TestWhichPanelThisRunGets:
-    """Decision Q-42 D4. The flag path is driven by scripts; the guided mode is watched by a person."""
+    """The flag path is driven by scripts; the guided mode is watched by a person."""
 
     def test_a_plain_run_gets_the_compact_panel(self):
         assert livedisplay.chosen_layout(_args()) == "inline"
@@ -98,7 +102,7 @@ class TestWhichPanelThisRunGets:
 # ── nothing on it is guessed ─────────────────────────────────────────────────────
 
 class TestEveryFigureWasMeasured:
-    """Q-42 D3. A blank is honest; a plausible number is the thing this project withdraws."""
+    """A blank is honest; a plausible number is the thing this project withdraws."""
 
     def test_an_unmeasurable_card_draws_an_empty_bar_rather_than_zero(self):
         assert set(livedisplay.bar(None, None)) == {"░"}
@@ -241,7 +245,7 @@ class TestBothLayoutsDraw:
 # ── the alternate screen ─────────────────────────────────────────────────────────
 
 class TestTakingTheScreen:
-    """Q-42 D1. The full layout removes the shared surface; the inline one keeps it deliberately."""
+    """The full layout removes the shared surface; the inline one keeps it deliberately."""
 
     def test_only_the_full_layout_takes_the_screen(self):
         inline = _panel(layout="inline")
@@ -474,7 +478,7 @@ class TestTheMissingCardBindingsAreNamed:
 
     WHAT THAT ACTUALLY MEANT, and it went unnoticed because the two cells are meant to be allowed
     to be empty: temperature and power were blank on every install that has ever shipped, and a
-    reader had no way to tell "this build cannot read your card" from "your card is idle". Q-42 D3
+    reader had no way to tell "this build cannot read your card" from "your card is idle". The earlier decision
     makes the extra optional; it does not make the absence silent.
     """
 
@@ -522,7 +526,7 @@ class TestThePackagingDeclaresWhatTheCodeImports:
 
     `livedisplay.card_telemetry` imported `pynvml` and no packaging file anywhere named it, so
     temperature and power were blank on every install that ever shipped. The operator's ruling on
-    2026-09-28 was the base install rather than an extra, reversing Q-42 D3: one `pip install` and
+    2026-09-28 was the base install rather than an extra, reversing an earlier choice: one `pip install` and
     one `senbonzakura setup` is the whole story, and a 0.05 MB wheel is not worth a user decision.
     """
 

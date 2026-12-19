@@ -1,8 +1,7 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
-"""The GGUF runner, and the agreement control Q-88 makes a condition on it.
+"""The GGUF runner, and the agreement control, which is a condition on it.
 
 TWO HALVES, AND THE SECOND IS THE ONE THAT MATTERS
 

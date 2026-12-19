@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The CLA gate, tested on the ways it could pass without checking anything.
 
 `CLA.md` clause 2 is the only reason this code could ever be offered under terms other than the
@@ -177,7 +176,7 @@ def test_the_real_contributors_file_records_the_maintainer():
     # Guards the clobber directly: a templated CONTRIBUTORS.md would make the gate above fail
     # loudly, and this says what the file is supposed to contain so the reason is obvious.
     agreed = cla.agreed_emails((ROOT / "CONTRIBUTORS.md").read_text(encoding="utf-8"))
-    assert "" in agreed
+    assert "info@senbon.dev" in agreed
     assert len(agreed) >= 1
 
 

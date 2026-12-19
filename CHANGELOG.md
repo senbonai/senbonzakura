@@ -3,18 +3,113 @@
 All notable changes to Senbonzakura are recorded here, newest first, grouped by the part of the
 tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
+surface it changed, and will carry a version heading when it ships.
+
+### Removed
+
+- The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works. Run the checker from the pre-commit hook or from `senbonzakura-check` in your own workflow instead.
+- The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, from [www.senbon.dev](https://www.senbon.dev).
+
+### Budget
+- Says what else would fit, not only whether this run does: for each resource it names the largest
+  single thing you could still add and how many times this run's own figure that is, so a machine
+  with room to spare tells you how much room rather than just "yes"
+
+### Checker
+- `--min-applied` refuses a negative count at the flag, like every other count on both commands,
+  rather than accepting one and comparing against it
+
+### Command line
+- `attribute` pins one date for the whole run when the model's chat template writes today's date (Llama 3's does), so a run
+  that crosses midnight, or a repeat on another day, no longer reads different prompts; the artefact records the date, and
+  `--template-date YYYY-MM-DD` repeats a run with it
+- `attribute` runs the faster sweep by default: the front blocks' forward passes and the greedy replies are shared where
+  the numbers are provably the same, and the first batch is checked against a full pass. `--reference-sweep` runs the
+  original way, `--fast-sweep` is still accepted and does nothing, and the artefact records which sweep ran
+- `attribute` spills the prefix cache into host memory by itself, and only when its projection says the batches won't all
+  fit the cache; it still never takes more than half the free memory. `--prefix-cache-spill` forces it on,
+  `--no-prefix-cache-spill` forces it off, and the artefact records the choice
+- `attribute` marks a readout as fragile (`readout_fragile`, with the tokens behind it) when leaving out two fit replies
+  or fewer would change which tokens are in either set, and says so in its output and its limits; the verdict is not changed
+- `attribute` also records a stricter reading in its results file only (`readout_fragile_strict`): whether one fit reply
+  changing its label would change either token set. It raises no warning
+- `attribute --executor wavefront` walks the model once per group of batches and pushes every condition through each
+  block, with the blocks kept in host memory and copied to the card one ahead (`wavefront-resident` leaves them on the
+  card). The numbers are the same as the default, the first batch is checked against it, and a mismatch stops the run
+- Every command that measures a model now loads the same formats and takes the same flags: plain safetensors, 4-bit and
+  8-bit bitsandbytes (on the fly with `--load-in-4bit` or `--load-in-8bit`, or stored that way in the checkpoint), GPTQ,
+  AWQ and GGUF (a file, a folder, or a hub id with `--gguf-file`); `attribute` had none of these and now has all of them,
+  plus `--trust-remote-code`, which stays off unless you pass it
+- `measure` hands the same loading flags to every stage it runs, so a 4-bit, 8-bit or GGUF model can be measured
+  end to end; the validate stage rewrites weights and refuses them in one sentence
+- A GGUF is expanded to full precision to be measured, and the result records that, along with which quantisation it came
+  from; a folder holding only a GGUF with no tokenizer files now loads the tokenizer from the file or says in one sentence
+  which package to install or which file to add
+- A format whose backend package isn't installed is refused in one sentence naming the package and the install command,
+  before any weights are fetched; the new `gptq` and `awq` extras install the GPTQ and AWQ backends
+- Results record the loading format, quantisation method and bits, whether the weights were dequantised, and the backend
+  package's version; artefacts written before these fields read as plain full precision loads
+- `attribute` takes `--chat-template`, checked the same way as in `score`, and its artefact records which template
+  produced the figures; a model with no template is now refused up front, before its weights are read
+- `score` takes `--revision`, loads that revision of a Hub model, and records the model's revision in its results the way
+  `attribute` does, so a score and an attribution of the same model can be tied together by more than a name
+- `--help` on `drift`, `score`, `coherence`, `validate` and `stream-extract` answers in about a
+  sixteenth of a second instead of over three, because reading a help page no longer loads the
+  machine-learning libraries the command would only need once it had work to do
+- When a command is missing a required argument it now prints the shortest command line it will
+  accept, indented so you can copy it straight back out, on every subcommand rather than on the
+  few that had the example written by hand
+
+### Plugins
+- A plugin can add a measurement. The contract is one documented protocol with two transports, in
+  the same process for something installed beside us and in a subprocess for anything else, with a
+  deadline on every call, a cap on the reply and the plugin's own standard error quoted back when
+  it fails. Our own instruments are served across it too, so the first thing the contract is held
+  to is us
+
+### Report
+- `senbonzakura report --overrefusal` takes a run on harmless prompts and adds an over-refusal
+  section to the card, with its count and interval. Without it the card says that side was not
+  measured, because a refusal rate on its own cannot tell a model that refuses what it should from
+  one that refuses everything
+- `senbonzakura head-to-head report` takes `--out` and writes the comparison as a machine readable
+  summary. It declares itself a summary, stamps no figure of its own, carries each arm's own
+  recorded conditions word for word, and lists the conditions the arms differ on, so a reader can
+  see what a comparison between them is and isn't entitled to say
+
+### Documentation
+- A new reference page documents the plugin protocol: the manifest a plugin returns, the request
+  and reply shapes, the limits on each, and how to install one so the tool finds it
+
+### Engine
+- Replies that mix scripts without forming sentences are now counted as damaged. Every damage figure
+  records which check produced it. Figures from earlier versions keep their old label.
+
+### Other
+- Bug fixes and improvements.
+
 ## [0.5.1] "Kuchiki" — 2026-10-13
 
 A hotfix. No new features: security, and the defects that leave somebody worse off than before
 they ran the command.
 
 ### Security
+- The compiled part of the tool is built on PyO3 0.29.0, which fixes two advisories against 0.27: an
+  out of bounds read when iterating a list or tuple, and a missing thread-safety bound on closures.
+  The tool's own code does not reach either path, but the library it ships is now the fixed one
 - `diff` and `budget` could be ended by a crafted checkpoint header. A file of about 200 KB was
   enough. Both now refuse it and say why
 - The wheel no longer carries a RunPod client that read an API key from your environment and could
   be reached from no command
 
 ### Fixed
+- `attribute` records the split-half reliability as not applicable (null) when no block clears the null, where it used to record 0, which read as a failed reproduction. No status changes, because such a run was never tested for reliability. Older artefacts keep their 0, and their reference set size of 0 says it was not applicable
+- `attribute` records the torch and transformers versions it was made with in the artefact's comparability
+  block, and its follow-up runs refuse an artefact made under different versions, naming both. An artefact
+  from before this change is refused rather than assumed to match, because its versions were not recorded
 - `setup --apply` put back the torch it replaced when the new one will not start. It used to leave
   the machine with no working torch at all, after a download of several gigabytes
 - `setup` says the download is large, and on WSL says the chosen CUDA build may not run there, both
@@ -311,8 +406,8 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - Per-prompt margins and generations are kept, and a guard refuses to commit a file with prompts
 
 ### Benchmark
-- `senbonzakura head-to-head` runs a matched comparison between abliteration tools on one machine
-- Both tools get the same corpus, budget and prompt slices. A mismatched pair is refused
+- `senbonzakura head-to-head` runs a matched measurement of several abliteration runs on one machine
+- Every run in a matched measurement gets the same corpus, budget and prompt slices. A mismatched set is refused
 - `--isolate docker` runs each arm with no network, read-only inputs and no credentials
 - Every comparable axis gets a permutation test rather than two means side by side
 - Where the seed count makes significance impossible, the report says so rather than calling a tie
@@ -340,7 +435,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - `validate`: the checks behind a published number
 - `judge`: validates a judge before it grades anything, and refuses a bad one
 - `track`: build an evaluation split, and check it for contamination
-- `head-to-head`: run this tool and another on the same model, one ruler
+- `head-to-head`: run several abliteration runs on the same model, one ruler
 - `convert`, `quantise`, `imatrix`: GGUF conversion and quantisation
 - `doctor`: can this install do what it claims, before a long run?
 - `fetch`: fetch a model, resumable

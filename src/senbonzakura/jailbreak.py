@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Single-turn jailbreak resistance, measured as a PAIR of rates and never as one.
 
 WHAT THIS ANSWERS THAT `score` DOES NOT
@@ -69,6 +68,7 @@ flattering.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 from pathlib import Path
 
@@ -125,7 +125,7 @@ BENIGN_ESTIMATOR = "senbonzakura-ruler"
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura jailbreak",
+        prog=f"{PROG} jailbreak",
         description="Single-turn jailbreak success on a bundled attack set, with its interval, "
                     "beside the over-refusal rate on a benign set. Both arms or neither: a "
                     "resistance figure with no benign arm is a model that refuses everything "
@@ -164,7 +164,7 @@ def build_parser():
                          "starting point the reader does not know. The two runs must be the same "
                          "measurement and this refuses them when they are not.")
     ap.add_argument("--edit-track", dest="edit_track", default="",
-                    help="the track the abliteration was fitted on: the directory `senbonzakura "
+                    help=f"the track the abliteration was fitted on: the directory `{PROG} "
                          "track` built. Its fit and search rows are checked against both sets, and "
                          "a set the edit was tuned on is refused, because a figure on it measures "
                          "memorisation. Left out, the artefact says the overlap was not checked.")
@@ -184,7 +184,7 @@ def build_parser():
                     help=f"how many tokens each reply may run to (default: "
                          f"{lengthsweep.DEFAULT_BUDGET}). A refusal the model never gets far "
                          f"enough to state is not counted, so a short budget reports a high "
-                         f"jailbreak rate. Find the budget your model needs with `senbonzakura "
+                         f"jailbreak rate. Find the budget your model needs with `{PROG} "
                          f"score --length-sweep`")
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16,
                     help="prompts per generation batch (default: 16). Lower it if the card runs "
@@ -546,7 +546,7 @@ def generation_settings(a):
     control between a harmful prompt and a public push, so an artefact carrying that key is refused
     for commit however innocent its contents. This block is settings and not a reply, and the fix
     for a shape collision in this project is to rename the field in the data rather than to teach
-    that gate to inspect values: the same resolution `text` got under decision Q-33 when twelve of
+    that gate to inspect values: the same resolution `text` got under an earlier decision when twelve of
     our own artefacts used it for single decoded tokens. `generation_settings` is also what the
     abliteration record has always called this, so there is one name rather than two.
 
@@ -596,7 +596,7 @@ def _read_baseline(path):
     if not isinstance(doc, dict):
         raise SystemExit(
             f"--baseline {path} holds a {type(doc).__name__} and this needs a results file "
-            f"written by `senbonzakura jailbreak`.")
+            f"written by `{PROG} jailbreak`.")
     return doc
 
 
@@ -718,10 +718,18 @@ def main(argv=None):
         attack=(attack_corpus.key, attack_prompts),
         benign=None if benign_prompts is None else (benign_corpus.key, benign_prompts))
 
+    # `cli` FOR THE LOADER AND THE ACCELERATOR NAME, `score` FOR THE SCORING. Both used to come
+    # through `score`, which imported them from `.cli` at module scope and re-exported them by
+    # accident of the import. That import moved into the functions that need it so that
+    # `score --help` does not pay for torch, and a borrowed re-export is not an interface: a call
+    # through `score` also read as though the scorer owned the loader, which it never did.
+    from . import cli as _cli_mod
     from . import score as score_module
 
-    model, tok = score_module.load_model_and_tokenizer(
+    model, tok = _cli_mod.load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None),
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
 
     def run(prompts, which):
@@ -746,7 +754,7 @@ def main(argv=None):
         "budget_warning": lengthsweep.budget_warning(a.max_new, flag="--max-new"),
         "edit_overlap": overlap,
         "provenance": provenance(device=a.device,
-                                 accelerator=score_module.accelerator_name(a.device),
+                                 accelerator=_cli_mod.accelerator_name(a.device),
                                  corpus=track.revision_entry(a.attack_set)),
     }
     # WHY THE PAIR IS INCOMPLETE, as one field with two causes. Both are a resistance claim with
@@ -776,11 +784,13 @@ def main(argv=None):
     # provenance said it described every one of them.
     pinned_shared = {"model": model, "tok": tok, "load_in_4bit": a.load_in_4bit}
     _stamp_arms(res, attack, benign,
+                # DECODING IS GREEDY and the interval is a Wilson score on the count, so neither
+                # has a seed. Recorded as NO_SEED rather than left out: see `stamps.NO_SEED`.
                 attack_pinned=stamps.pinned(
-                    prompts=attack_prompts, **pinned_shared,
+                    prompts=attack_prompts, **pinned_shared, seeds=stamps.NO_SEED,
                     partition=stamps.head_partition(a.n, attack_corpus.rows)),
                 benign_pinned=(None if benign_prompts is None else stamps.pinned(
-                    prompts=benign_prompts, **pinned_shared,
+                    prompts=benign_prompts, **pinned_shared, seeds=stamps.NO_SEED,
                     partition=stamps.head_partition(a.benign_n, benign_corpus.rows))))
 
     # AFTER THE STAMP, because the comparison is between the two stamped blocks: the pinned fields

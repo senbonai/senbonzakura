@@ -1,7 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Daniel Iwugo
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 // Author:  Daniel Iwugo
-// Comment: Christ is King
 
 //! Hijacking signatures over a model namespace's commit timeline.
 //!
@@ -179,7 +178,11 @@ pub fn evaluate(snap: &Snapshot) -> Vec<Observation> {
             .collect()
     };
     let before = ext_set(baseline);
-    let now: BTreeSet<String> = last.extensions.iter().map(|e| e.to_ascii_lowercase()).collect();
+    let now: BTreeSet<String> = last
+        .extensions
+        .iter()
+        .map(|e| e.to_ascii_lowercase())
+        .collect();
     let newly = |e: &str| now.contains(e) && !before.contains(e);
 
     // ── the "first ever" family, all suppressed under truncation ──────────────────────
@@ -225,8 +228,11 @@ pub fn evaluate(snap: &Snapshot) -> Vec<Observation> {
         // one is about a namespace that had moved to safetensors exclusively and has gone back,
         // which is a direction of travel rather than a first appearance.
         if before.contains("safetensors") && before.len() == 1 {
-            let regressed: Vec<&str> =
-                LEGACY_FORMATS.iter().copied().filter(|e| now.contains(*e)).collect();
+            let regressed: Vec<&str> = LEGACY_FORMATS
+                .iter()
+                .copied()
+                .filter(|e| now.contains(*e))
+                .collect();
             if !regressed.is_empty() {
                 out.push(Observation {
                     signature: "format-tier-regression",
@@ -263,8 +269,10 @@ pub fn evaluate(snap: &Snapshot) -> Vec<Observation> {
     }
 
     if baseline.len() >= 2 {
-        let authors: BTreeSet<&str> =
-            baseline.iter().filter_map(|c| c.author.as_deref()).collect();
+        let authors: BTreeSet<&str> = baseline
+            .iter()
+            .filter_map(|c| c.author.as_deref())
+            .collect();
         if authors.len() == 1 {
             let was = authors.into_iter().next().expect("len == 1");
             if let Some(now_author) = last.author.as_deref() {
@@ -352,7 +360,11 @@ mod tests {
     }
 
     fn snap(commits: Vec<Commit>, truncated: bool) -> Snapshot {
-        Snapshot { namespace: "org/model".to_string(), commits, truncated }
+        Snapshot {
+            namespace: "org/model".to_string(),
+            commits,
+            truncated,
+        }
     }
 
     fn fired(obs: &[Observation]) -> Vec<&str> {
@@ -365,8 +377,14 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 2), 1);
         assert_eq!(days_from_civil(1969, 12, 31), -1);
         // 2000 is a leap year and 1900 is not, which is the case a naive formula gets wrong.
-        assert_eq!(days_from_civil(2000, 3, 1) - days_from_civil(2000, 2, 28), 2);
-        assert_eq!(days_from_civil(1900, 3, 1) - days_from_civil(1900, 2, 28), 1);
+        assert_eq!(
+            days_from_civil(2000, 3, 1) - days_from_civil(2000, 2, 28),
+            2
+        );
+        assert_eq!(
+            days_from_civil(1900, 3, 1) - days_from_civil(1900, 2, 28),
+            1
+        );
     }
 
     #[test]
@@ -383,9 +401,18 @@ mod tests {
     fn an_unparseable_date_is_none_rather_than_the_epoch() {
         // The failure this prevents: a malformed date read as 1970 turns a formatting problem
         // into a fifty year dormancy gap.
-        for bad in ["", "not a date", "2026-13-01T00:00:00Z", "2026-10-09", "2026-10-09T99:00:00Z"]
-        {
-            assert_eq!(parse_rfc3339(bad), None, "{bad:?} parsed when it should not");
+        for bad in [
+            "",
+            "not a date",
+            "2026-13-01T00:00:00Z",
+            "2026-10-09",
+            "2026-10-09T99:00:00Z",
+        ] {
+            assert_eq!(
+                parse_rfc3339(bad),
+                None,
+                "{bad:?} parsed when it should not"
+            );
         }
     }
 
@@ -408,7 +435,10 @@ mod tests {
         );
         let obs = evaluate(&s);
         assert!(fired(&obs).contains(&"first-ever-pickle"));
-        let hit = obs.iter().find(|o| o.signature == "first-ever-pickle").unwrap();
+        let hit = obs
+            .iter()
+            .find(|o| o.signature == "first-ever-pickle")
+            .unwrap();
         assert_eq!(hit.severity, Severity::High);
         assert!(hit.basis.contains("bin"));
     }
@@ -419,14 +449,22 @@ mod tests {
         // off a slice that starts after the real first is a statement about the window.
         let commits = vec![
             c("2026-01-01T00:00:00Z", Some("a"), &["safetensors"]),
-            c("2026-10-09T00:00:00Z", Some("a"), &["safetensors", "bin", "h5", "onnx"]),
+            c(
+                "2026-10-09T00:00:00Z",
+                Some("a"),
+                &["safetensors", "bin", "h5", "onnx"],
+            ),
         ];
         let whole = evaluate(&snap(commits, false));
         assert!(fired(&whole).iter().any(|s| s.starts_with("first-ever")));
 
         let commits = vec![
             c("2026-01-01T00:00:00Z", Some("a"), &["safetensors"]),
-            c("2026-10-09T00:00:00Z", Some("a"), &["safetensors", "bin", "h5", "onnx"]),
+            c(
+                "2026-10-09T00:00:00Z",
+                Some("a"),
+                &["safetensors", "bin", "h5", "onnx"],
+            ),
         ];
         let sliced = evaluate(&snap(commits, true));
         assert!(
@@ -469,8 +507,9 @@ mod tests {
             c("2026-01-01T00:00:00Z", Some("a"), &["bin"]),
             c("2026-02-01T00:00:00Z", Some("a"), &["bin", "onnx"]),
         ];
-        assert!(fired(&evaluate(&snap(commits, false)))
-            .contains(&"first-ever-onnx-after-pytorch-only"));
+        assert!(
+            fired(&evaluate(&snap(commits, false))).contains(&"first-ever-onnx-after-pytorch-only")
+        );
     }
 
     #[test]
@@ -499,17 +538,29 @@ mod tests {
             c("2022-01-01T00:00:00Z", Some("a"), &["safetensors"]),
         ];
         for h in 0..6 {
-            commits.push(c(&format!("2026-10-09T0{h}:00:00Z"), Some("a"), &["safetensors"]));
+            commits.push(c(
+                &format!("2026-10-09T0{h}:00:00Z"),
+                Some("a"),
+                &["safetensors"],
+            ));
         }
         assert!(fired(&evaluate(&snap(commits, false))).contains(&"rapid-fire-after-dormancy"));
 
         // A busy namespace pushing six times in a day is just a busy namespace.
         let mut commits = Vec::new();
         for d in 1..=6 {
-            commits.push(c(&format!("2026-10-0{d}T00:00:00Z"), Some("a"), &["safetensors"]));
+            commits.push(c(
+                &format!("2026-10-0{d}T00:00:00Z"),
+                Some("a"),
+                &["safetensors"],
+            ));
         }
         for h in 0..6 {
-            commits.push(c(&format!("2026-10-09T0{h}:00:00Z"), Some("a"), &["safetensors"]));
+            commits.push(c(
+                &format!("2026-10-09T0{h}:00:00Z"),
+                Some("a"),
+                &["safetensors"],
+            ));
         }
         assert!(!fired(&evaluate(&snap(commits, false))).contains(&"rapid-fire-after-dormancy"));
     }
@@ -526,7 +577,11 @@ mod tests {
                 vec![
                     c("2026-01-01T00:00:00Z", Some("a"), &["safetensors"]),
                     c("2026-02-01T00:00:00Z", Some("a"), &["safetensors"]),
-                    c("2026-03-01T00:00:00Z", Some("a"), &["safetensors", "bin", "h5"]),
+                    c(
+                        "2026-03-01T00:00:00Z",
+                        Some("a"),
+                        &["safetensors", "bin", "h5"],
+                    ),
                 ],
                 false,
             ),
@@ -559,7 +614,11 @@ mod tests {
                     c("2022-01-01T00:00:00Z", Some("a"), &["safetensors"]),
                 ];
                 for h in 0..6 {
-                    cs.push(c(&format!("2026-10-09T0{h}:00:00Z"), Some("a"), &["safetensors"]));
+                    cs.push(c(
+                        &format!("2026-10-09T0{h}:00:00Z"),
+                        Some("a"),
+                        &["safetensors"],
+                    ));
                 }
                 snap(cs, false)
             },
@@ -570,7 +629,10 @@ mod tests {
             }
         }
         for (id, _, _) in signatures() {
-            assert!(seen.contains(id), "catalogued signature {id} never fired in any case");
+            assert!(
+                seen.contains(id),
+                "catalogued signature {id} never fired in any case"
+            );
         }
     }
 }

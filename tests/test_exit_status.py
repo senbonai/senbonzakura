@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What a command returns, and what a shell is told about it.
 
 THE DEFECT, TWICE, FROM OPPOSITE ENDS
@@ -77,7 +76,7 @@ def test_every_delegated_command_reaches_the_normaliser(monkeypatch):
     Asserted through `entry.main` rather than by reading the source: a check that does not run
     the shipped code path is not a check.
     """
-    for name in entry.DELEGATED:
+    for name in entry.typed_commands():
         monkeypatch.setattr(entry, "dispatch", lambda _n: (lambda _argv: {"result": "numbers"}))
         assert entry.main([name]) == 0, f"'{name}' reports failure after a successful run"
 
@@ -149,7 +148,14 @@ def test_the_other_track_branches_also_exit_zero_from_a_real_process(tmp_path, m
     assert "Traceback" not in proc.stderr
 
 
-@pytest.mark.parametrize("command", sorted(entry.DELEGATED))
+#: Commands that are SERVERS when run with no arguments, so they never exit and the no-argument
+#: form cannot be used here. These are checked with `--help` instead, which still answers in both
+#: forms, so the agreement is tested and nothing waits for five minutes on a server that is working
+#: as designed. None today; the mechanism stays for the next one.
+SERVES_UNTIL_STOPPED = set()
+
+
+@pytest.mark.parametrize("command", sorted(entry.typed_commands()))
 def test_the_two_invocation_forms_agree_about_failure(command):
     """`python -m senbonzakura.<module>` and `senbonzakura <command>` must report the same thing.
 
@@ -164,14 +170,15 @@ def test_the_two_invocation_forms_agree_about_failure(command):
     legitimately, and a test that pinned each exit code would be a copy of the implementation.
     """
     module, _attr = entry.DELEGATED[command]
+    extra = ["--help"] if command in SERVES_UNTIL_STOPPED else []
 
     def rc(args):
         return subprocess.run(
             [sys.executable, *args], capture_output=True, text=True,
             cwd=str(ROOT), timeout=300, check=False).returncode
 
-    package_form = rc(["-m", "senbonzakura", command])
-    module_form = rc(["-m", f"senbonzakura.{module}"])
+    package_form = rc(["-m", "senbonzakura", command, *extra])
+    module_form = rc(["-m", f"senbonzakura.{module}", *extra])
     assert module_form == package_form, (
         f"'python -m senbonzakura.{module}' exits {module_form} where "
         f"'senbonzakura {command}' exits {package_form}. A script gating on the module form "
@@ -197,7 +204,7 @@ NEEDS_NO_ARGUMENTS = {
 }
 
 
-@pytest.mark.parametrize("command", sorted(entry.DELEGATED))
+@pytest.mark.parametrize("command", sorted(entry.typed_commands()))
 def test_no_delegated_module_runs_silently(command):
     """Exiting 0 having done nothing is the specific failure, so it gets its own assertion.
 
@@ -210,15 +217,17 @@ def test_no_delegated_module_runs_silently(command):
     nothing, prints nothing and exits 0, and either assertion catches it on its own.
     """
     module, _attr = entry.DELEGATED[command]
+    extra = ["--help"] if command in SERVES_UNTIL_STOPPED else []
     proc = subprocess.run(
-        [sys.executable, "-m", f"senbonzakura.{module}"],
+        [sys.executable, "-m", f"senbonzakura.{module}", *extra],
         capture_output=True, text=True, cwd=str(ROOT), timeout=300, check=False)
     printed = (proc.stdout + proc.stderr).strip()
 
     assert printed, (
         f"'python -m senbonzakura.{module}' printed nothing at all. A module with no `__main__` "
         f"guard imports, runs nothing, prints nothing and exits 0, and this is what catches it.")
-    if command in NEEDS_NO_ARGUMENTS:
+    if command in NEEDS_NO_ARGUMENTS or command in SERVES_UNTIL_STOPPED:
+        # A server answering --help exits 0 by design; the printed-something rule above still holds.
         return
     assert proc.returncode != 0, (
         f"'python -m senbonzakura.{module}' exited 0 with no arguments. If this command genuinely "

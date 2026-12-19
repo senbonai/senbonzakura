@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The streamed extractor: the forward-pass half of a run on a model bigger than the machine.
 
 THE LOAD-BEARING TEST IN HERE IS THE PARITY ONE. Everything else checks a refusal or a piece of
@@ -16,8 +15,9 @@ decoration. The control changes one knob and asserts the comparison notices.
 
 import numpy as np
 import pytest
+import torch
 
-from senbonzakura import cli, streambake, streamextract
+from senbonzakura import cli, modelload, streambake, streamextract
 
 
 def _log_sink():
@@ -446,6 +446,12 @@ def test_the_search_knobs_are_zeroed_so_the_offload_notice_does_not_quote_a_sear
     assert seen["prompts_per_trial"] == 8, "the capture still happens, so its prompts still count"
 
 
+class _EmptyModel(torch.nn.Module):
+    """A real module with no weights, so the loader's own walks run over the same interface they use in production."""
+
+    config = None
+
+
 # ── the loader gate: disk offload is for reading only ─────────────────────────────────
 
 def test_the_loader_passes_the_offload_folder_through_to_transformers(monkeypatch, tmp_path):
@@ -457,13 +463,13 @@ def test_the_loader_passes_the_offload_folder_through_to_transformers(monkeypatc
     # tests/test_a_device_this_machine_cannot_use_is_refused_before_the_download.py.
     monkeypatch.setattr("torch.cuda.is_available", lambda: True)
 
-    def fake_from_pretrained(model_id, **kw):
+    def fake_from_pretrained(model_id, use_kernels=None, **kw):
         seen.update(kw)
-        return type("M", (), {"eval": lambda self: None, "config": None})()
+        return _EmptyModel(), {"missing_keys": []}
 
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
                         type("A", (), {"from_pretrained": staticmethod(fake_from_pretrained)}))
-    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
     cli.load_model_and_tokenizer("Some/Model", device="cuda", log=lambda m: None,
                                  offload_dir=str(tmp_path / "off"))
     assert seen["offload_folder"] == str(tmp_path / "off")
@@ -476,7 +482,7 @@ def test_an_offload_dir_on_the_cpu_path_is_refused_rather_than_silently_unused(m
     would be created and ignored. A flag that is accepted and does nothing is worse than one
     that is refused: somebody starts a 200 GB run believing it will spill.
     """
-    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
     with pytest.raises(ValueError) as e:
         cli.load_model_and_tokenizer("Some/Model", device="cpu", log=lambda m: None,
                                      offload_dir=str(tmp_path / "off"))
@@ -494,13 +500,13 @@ def test_no_offload_dir_leaves_the_loader_exactly_as_it_was(monkeypatch):
     # tests/test_a_device_this_machine_cannot_use_is_refused_before_the_download.py.
     monkeypatch.setattr("torch.cuda.is_available", lambda: True)
 
-    def fake_from_pretrained(model_id, **kw):
+    def fake_from_pretrained(model_id, use_kernels=None, **kw):
         seen.update(kw)
-        return type("M", (), {"eval": lambda self: None, "config": None})()
+        return _EmptyModel(), {"missing_keys": []}
 
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
                         type("A", (), {"from_pretrained": staticmethod(fake_from_pretrained)}))
-    monkeypatch.setattr(cli, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
     cli.load_model_and_tokenizer("Some/Model", device="cuda", log=lambda m: None)
     assert "offload_folder" not in seen
     assert "offload_state_dict" not in seen

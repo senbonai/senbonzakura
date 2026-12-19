@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The lockfile's documented regeneration command and the script that runs it cannot disagree.
 
 WHY THIS EXISTS
@@ -21,7 +20,7 @@ moves. A rule enforced by somebody remembering it is the gate this project keeps
 WHY THE SCRIPT LIVES IN tools/packaging/ AND NOT IN scripts/
 
 It was written in `scripts/` first, which would have made this whole test a lie. `/scripts/` is in
-`.git/info/exclude` alongside `/.githooks/` and `/private/`, so nothing in it is tracked and
+`.git/info/exclude` alongside `/.githooks/` and the private tree, so nothing in it is tracked and
 nothing in it reaches a clone. The script would have existed on one machine, `requirements.lock`
 would have pointed at a path no reader has, and **this test would have failed in CI for the one
 reason it was never meant to**: asserting the existence of a file the checkout cannot contain.
@@ -81,15 +80,13 @@ def _header_command() -> str:
     # verification job: take the region deliberately, not a fixed number of lines.
     first_pin = re.search(r"^[A-Za-z0-9_.-]+==", header, flags=re.MULTILINE)
     assert first_pin, "requirements.lock names no pinned versions, so it has no header to read"
-    found = re.findall(
-        r"uv pip compile[^\n]*constraints\.txt", header[: first_pin.start()],
-    )
+    found = re.findall(r"uv export[^\n]*", header[: first_pin.start()])
     assert found, (
-        "requirements.lock's header no longer documents a `uv pip compile ... constraints.txt` "
-        "command. The header is what a reader reaches for when the verification job goes red."
+        "requirements.lock's header no longer documents a `uv export ...` command. The header is "
+        "what a reader reaches for when the verification job goes red."
     )
     assert len(found) == 1, (
-        f"the header documents {len(found)} different compile commands: {found}. One of them is "
+        f"the header documents {len(found)} different export commands: {found}. One of them is "
         f"the real one and a reader cannot tell which."
     )
     return found[0].strip()
@@ -107,40 +104,51 @@ def test_the_script_and_the_lockfile_header_agree_on_the_command():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the script is bash; CI runs it on Linux")
-def test_the_command_still_carries_the_two_load_bearing_flags():
-    """`--no-deps` and `--generate-hashes` are the whole design, not stylistic choices.
+def test_the_command_exports_the_locked_closure_with_hashes():
+    """`--frozen` and `--no-hashes` decide what this file is, so neither may drift.
 
-    Without `--generate-hashes` the file is a pin list and the verification job has nothing to
-    verify. Without `--no-deps` the resolver adds every transitive dependency at whatever version
-    is current today, which is a different environment wearing this filename, and the hashes then
-    describe that instead. Measured 2026-10-01: a lock compiled with transitives present also
-    breaks `pip download --require-hashes --no-deps`, which is what the CI job runs.
+    `--frozen` makes the export read uv.lock as it stands. Without it uv may re-check or re-resolve
+    against the index, and the file would describe today's releases under the lock's name. Hashes
+    are on by default in `uv export`, and the verification job has nothing to verify without them,
+    so `--no-hashes` is refused outright. `--no-emit-project` keeps the project itself out of its
+    own pin list, where a path could not carry a hash.
     """
     command = _script_command()
-    for flag in ("--generate-hashes", "--no-deps"):
+    for flag in ("--frozen", "--no-emit-project"):
         assert flag in command, (
             f"{flag} is missing from the regeneration command. It is load-bearing: see this "
             f"test's docstring and the lockfile's header."
         )
+    assert "--no-hashes" not in command, (
+        "the regeneration command omits hashes, so the lockfile would verify nothing. Remove "
+        "--no-hashes; it belongs only in the constraints export."
+    )
 
 
 def test_the_lockfile_documents_an_install_command_that_actually_works():
-    """The header used to document `pip install -r requirements.lock`, which fails.
+    """Every documented install command for requirements.lock must run the way it is written.
 
-    Measured 2026-10-01: without `--no-deps`, hashes anywhere in the file put pip into
-    `--require-hashes` mode, which then demands a hash for every transitive dependency too. This
-    file is compiled `--no-deps` and holds only the direct pins, so the install fails naming
-    something it has no hash for. A documented command that does not run is worse than no
-    command, because a reader concludes the file is broken rather than the instruction.
+    The lock holds the whole closure, so `--require-hashes` is the install and is what makes the
+    hashes bite. A command that omits it installs the same versions without checking their bytes,
+    which is exactly the reader the file exists to protect. A documented command that does not
+    run is worse than no command, because a reader concludes the file is broken rather than the
+    instruction.
     """
     header = LOCK.read_text(encoding="utf-8")
     first_pin = re.search(r"^[A-Za-z0-9_.-]+==", header, flags=re.MULTILINE)
     assert first_pin
     head = header[: first_pin.start()]
-    for line in head.splitlines():
-        if "pip install" in line and "requirements.lock" in line:
-            assert "--no-deps" in line, (
-                f"the header documents `{line.strip().lstrip('# ')}`, which fails in "
-                f"--require-hashes mode because this lock holds no transitive hashes. It needs "
-                f"--no-deps."
-            )
+    documented = [
+        line for line in head.splitlines()
+        if "install" in line and "requirements.lock" in line
+    ]
+    assert documented, "the header documents no install command for requirements.lock"
+    for line in documented:
+        assert "--require-hashes" in line, (
+            f"the header documents `{line.strip().lstrip('# ')}`, which installs without checking "
+            f"the hashes this file records. It needs --require-hashes."
+        )
+        assert "--extra-index-url" in line, (
+            f"the header documents `{line.strip().lstrip('# ')}`, which cannot find the +cpu torch "
+            f"pin, because that wheel is only on the PyTorch index."
+        )

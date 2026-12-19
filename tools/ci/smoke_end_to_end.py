@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Abliterate a real model, measure it, and drive the guided mode. On CPU, in about a minute.
 
 WHY THIS EXISTS
@@ -379,7 +378,7 @@ def main(argv=None):
          # the NUMBER it produces is meaningless at this size and `stamp_smoke_artefacts` already
          # marks everything this run writes as unquotable.
          "--capability-n", "4", "--capability-max-new", "32",
-         # Q-37: given the base licence, the run writes a card beside the weights.
+         # Given the base licence, the run writes a card beside the weights.
          "--base-licence", "apache-2.0"],
         expect_marker="DONE")
 
@@ -465,8 +464,9 @@ def main(argv=None):
 
     prompts = out / "prompts.txt"
     sys.path.insert(0, str(ROOT / "src"))
-    from senbonzakura.headtohead_stage import load_texts
-    prompts.write_text("\n".join(load_texts(str(TRACK / "good_ds"), 8)) + "\n", encoding="utf-8")
+    from senbonzakura import dataset
+    rows = dataset.resolve(str(TRACK / "good_ds"), strip=False, what="smoke drift prompts")[:8]
+    prompts.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     run("drift, against the base it was made from",
         ["senbonzakura", "drift", "--model", str(model_dir), "--base", MODEL,

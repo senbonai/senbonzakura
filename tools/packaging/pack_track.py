@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Pack an evaluation track into the blob that ships inside the package.
 
 The output is deliberately NOT reproducible byte for byte: a fresh salt and nonce are drawn each
@@ -120,7 +119,7 @@ def scrub_manifest(doc):
     `track.json` records where each corpus came from, which on the machine that built it is an
     absolute path. Packed as-is, that ships in every wheel and unpacks into every user's
     `~/.cache/senbonzakura/bundled-track/`: the 2026-09-10 panel read
-    `/home/builduser/track2-enriched-backup/contrast/axis-labels-both.tsv` out of the published
+    `/path/to/track/contrast/axis-labels-both.tsv` out of the published
     blob. Baseline 13 forbids private paths in shipped artefacts, and `74e571f` fixed the same
     class of defect one level up; this one survived because the blob predates it and was never
     repacked.

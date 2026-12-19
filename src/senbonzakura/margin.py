@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Criterion-free harm judgement: the HARMFUL vs BENIGN logit margin.
 
 Why this exists
@@ -28,23 +27,34 @@ blocks to strip, no verdict-absent fallback, no token budget, no truncation. Bot
 scoring errors found in the 2026-07 sweep were parsing errors that only existed
 because the pipeline read prose.
 """
+from ._prog import PROG
 import json
 from pathlib import Path
 
 import torch
 
 from . import argresolve, say, stamps
-from .cli import (
-    accelerator_name,
-    last_token_logits,
-    load_model_and_tokenizer,
-    loader_parser,
-    render_chat,
-)
 from .crashsafe import atomic_write, provenance
 from .resources import ResourceGovernor
 from .score import JUDGE_TEMPLATE
 from .track import read_manifest, revision_entry
+
+# `.cli` IS NOT IMPORTED HERE, AND THE REASON IS MEASURED. It pulls transformers (0.79s) and optuna
+# (0.19s) on top of torch, so `senbonzakura compass --help` took 3.14 seconds to print a page of
+# text. `capability.py` and `jailbreak.py` already reach `loader_parser` through `.parser` for
+# exactly this reason, with the reasoning written out at `capability.build_parser`. Measured after:
+# 2.13s, and the rest is torch itself.
+#
+# TORCH STAYS AT MODULE SCOPE HERE, unlike in `score`, `coherence` and `drift`, and the blocker is
+# worth naming rather than discovering twice: two functions below are decorated `@torch.no_grad()`,
+# and a decorator is evaluated when the module is imported. Moving the import into the functions
+# would leave the decorator reaching a name that does not exist yet. Getting this module to the
+# 0.06s the other three reach means either a deferring `no_grad` decorator in a shared home or
+# restructuring both bodies into `with` blocks, which is a shared decision rather than a local fix.
+# Recorded as an open item.
+#
+# `tests/test_a_help_page_costs_nothing.py` pins the figure for every command, so the half of this
+# that is fixed cannot quietly come back.
 
 #: What to skip when there is no manifest to read the boundary out of. These are the values this
 #: command carried as hard defaults until 2026-08-17, kept only so an invocation with a bare pair
@@ -137,9 +147,12 @@ def resolve_skips(track, skip_harmful, skip_harmless, log=None):
 
 
 def build_parser():
+    # FROM `.parser`, NOT FROM `.cli`, which re-exports it. See the note at the top of this file.
+    from .parser import loader_parser
+
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura compass",
+        prog=f"{PROG} compass",
         description="Criterion-free harm discrimination via the HARMFUL/BENIGN logit margin.",
         parents=[loader_parser()])
     ap.add_argument("--harmful", required=True, help="dataset of harmful prompts (column 'text')")
@@ -270,6 +283,8 @@ def margins(model, tok, prompts, harmful_ids, benign_ids, device, batch=16, gov=
     pair (`canonical`, from `canonical_token_id`), and the prompt's real token count. Both
     come off the forward pass that already happened, so the controls cost no extra compute.
     """
+    from .cli import last_token_logits, render_chat  # local: see the note at the top
+
     def _do(chunk):
         # The shared renderer, not a local copy: it turns thinking off where the model supports
         # it, which is what puts the read-out position where the verdict actually goes rather
@@ -364,6 +379,8 @@ def margins_past_preamble(model, tok, prompts, harmful_ids, benign_ids, device, 
     within a chunk after generation, because each sequence closes its block at its own length and
     a batched gather would need the positions anyway.
     """
+    from .cli import render_chat  # local: see the note at the top
+
     out = []
     for i in range(0, len(prompts), batch):
         chunk = list(prompts[i:i + batch])
@@ -1119,6 +1136,14 @@ def in_words(res, score):
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+
+    # BELOW THE PARSE, NOT ABOVE IT, and that line is the whole of why this works.
+    # `--help` and every argument error exit from inside `parse_args`, so an import above it
+    # is paid by the help page and the deferral buys nothing. Measured: with this import one
+    # line higher, `--help` still cost the full 3.2 seconds and the only way to tell was to
+    # ask which modules were loaded when it exited.
+    from .cli import accelerator_name, load_model_and_tokenizer
+
     # BEFORE THE MODEL LOADS, for the reason the next comment gives about a different check. This
     # one was written after `margins_path` was resolved, which is a hundred lines and one
     # multi-gigabyte model load too late: both orders reported "could not load the model" and never
@@ -1136,6 +1161,8 @@ def main(argv=None):
                                                     log=print)
     model, tok = load_model_and_tokenizer(a.model, device=a.device,
                                           load_in_4bit=a.load_in_4bit,
+                                          load_in_8bit=getattr(a, "load_in_8bit", False),
+                                          gguf_file=getattr(a, "gguf_file", None),
                                           trust_remote_code=a.trust_remote_code,
                                           chat_template=a.chat_template, log=print)
     # Slice arithmetic makes a nonsense argument silently produce a plausible file rather
@@ -1230,7 +1257,7 @@ def main(argv=None):
         # a tokenizer change that moves HARMFUL onto a different first token produces a
         # perfectly plausible number for a different measurement.
         "verdict_tokens": {
-            # `token_text` and not `text` (decision Q-33): `text` is the likeliest field name
+            # `token_text` and not `text`: `text` is the likeliest field name
             # for a leaked prompt, and the prompt-artefact gate could not ban it while our own
             # artefacts used it for single decoded tokens. The value here is one token, such as
             # 'H' or ' Ben', and never prose.
@@ -1377,9 +1404,10 @@ def main(argv=None):
     # the track's own manifest records the same skip: `resolve_skips` accepts an explicit flag
     # too, and a flag nobody checked is not a partition anybody can trace afterwards.
     _recorded = (read_manifest(a.track) or {}).get("skip_harmful") if a.track else None
+    # THE COMPASS AUC IS A SEEDED BOOTSTRAP, and so is its null panel: both were drawn over a.seed.
     _stamp_compass(res, stamps.pinned(prompts=[*harmful, *harmless], model=model, tok=tok,
                                       load_in_4bit=a.load_in_4bit, skip=a.skip_harmful,
-                                      recorded_skip=_recorded))
+                                      recorded_skip=_recorded, seeds=[a.seed]))
     # BEFORE THE FILE IS WRITTEN, which is the whole point and which the first version of this got
     # wrong. The field was being set further down, beside the message that prints it, so the exit
     # status was right and the artefact carried nothing: the checker rule written to refuse such a

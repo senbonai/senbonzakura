@@ -1,13 +1,12 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """D1: the leak figure over the positions the edit reached, beside the one over all of them.
 
 THE DEFECT THIS CLOSES. The metric's headline was a mean over every residual-stream position, and
 an abliteration does not touch every position: the strength is a taper that peaks at one layer and
 falls to zero at a distance, so untouched positions keep the whole component and pull the average
-up. Measured on 2026-10-09 (`private/research/leak-mechanism-2026-10-09/`): an edit that had
+up. Measured on 2026-10-09 (kept in the private tree): an edit that had
 removed about two thirds of the direction where it acted read 88 to 96 per cent whole-stack,
 because fourteen of twenty-five positions had never been edited.
 

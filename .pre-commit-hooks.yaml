@@ -1,14 +1,13 @@
 # Author:  Daniel Iwugo
-# Comment: Christ is King
 # Hooks this repository provides to other people's pre-commit configurations.
 #
 # ITEM H OF THE SHORTLIST, AND PROPERTY 5: a distribution surface that already holds the users.
 # The pre-commit registry holds close to the exact population this is aimed at, and the cost of
 # reaching it is this file. It is listed apart from the Kali and Debian route because that one
-# is blocked on the dependency wall (`private/plans/kali-packaging.md`) and this one is not.
+# is blocked on the dependency wall and this one is not.
 #
-# Between this and `action.yml` the checker runs on every commit and on every CI run, which is
-# property 6 arriving through property 5's front door.
+# The checker runs on every commit and on every CI run, which is property 6 arriving through
+# property 5's front door.
 #
 # HOW A STRANGER USES IT:
 #
@@ -34,8 +33,8 @@
 # optuna, pyarrow and sentencepiece. So a stranger adding this hook downloads roughly a gigabyte
 # into a commit hook.
 #
-# It is the same mistake as the one `action.yml` records: reasoning about what the code IMPORTS
-# when the question is what packaging RESOLVES.
+# It is the mistake of reasoning about what the code IMPORTS when the question is what packaging
+# RESOLVES.
 #
 # SO THE HOOK INSTALLS NOTHING. `language: script` resolves `entry` inside the clone pre-commit
 # already made and runs it with no environment at all: `unsupported_script.py`, which is what

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`evidence/README.md` sets a provenance rule, and until now nothing in `evidence/` met it.
 
 THE DEFECT, found by the Reproducibility Referee on the 2026-09-25 panel. That README lists what
@@ -41,7 +40,7 @@ REQUIRED = {
     "model_id": ("model",),
     "model_revision": ("model_revision", "provenance.model.revision"),
     "dataset": ("track", "eval", "harmful", "dataset"),
-    # `provenance.corpus.revision` was `provenance.track.revision` for one afternoon (Q-52).
+    # `provenance.corpus.revision` was `provenance.track.revision` for one afternoon.
     # Replaced rather than listed alongside, because no artefact was ever written with the old
     # spelling: measured 2026-10-01 over every JSON in the tree, 54 carrying a provenance block
     # and none carrying that key at any depth. Listing a spelling nothing has ever used is dead

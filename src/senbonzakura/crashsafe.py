@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Crash-resilience helpers (never lose expensive search work).
 
 A large-model abliteration rents an expensive GPU; a search that must be re-run after a save
@@ -11,6 +10,7 @@ the download" fixes. They import nothing heavy on purpose, so they are unit-test
 (cli.py imports torch/optuna at module load, which the tests must not require).
 """
 
+from ._prog import PROG
 import contextlib
 import difflib
 import hashlib
@@ -158,6 +158,11 @@ def free_bytes_for(path):
 #: a line about it is noise in a log a person is reading for the quantisation.
 HASH_IS_WORTH_MENTIONING_S = 5
 
+#: How often a long hash says how far it has got. A 100 TB output hashes for about 19 hours at the measured
+#: rate, and a silent log for that long looks like a hang. Thirty seconds keeps every silence short enough
+#: to read as progress.
+HASH_HEARTBEAT_S = 30
+
 
 def digest_for_the_record(path, *, what, log=print, chunk=1 << 20):
     """The sha256 of an artefact we produced, or None with a loud warning.
@@ -186,11 +191,20 @@ def digest_for_the_record(path, *, what, log=print, chunk=1 << 20):
     for this; a missing hash is a degradation, and it degrades loudly rather than silently.
     """
     started = time.monotonic()
+    last_beat = started
     digest = hashlib.sha256()
     try:
         with open(path, "rb") as fh:
+            total = os.fstat(fh.fileno()).st_size
+            done = 0
             for block in iter(lambda: fh.read(chunk), b""):
                 digest.update(block)
+                done += len(block)
+                now = time.monotonic()
+                if now - last_beat >= HASH_HEARTBEAT_S:
+                    last_beat = now
+                    share = f"{min(100, 100 * done // max(total, 1))}% of "
+                    log(f"  still hashing the {what}: {share}{done:,} bytes in {now - started:.0f}s")
     except OSError as e:
         log(f"  WARNING: could not hash the {what} ({e}). Its sha256 is unrecorded.")
         return None
@@ -363,7 +377,7 @@ def save_failure_report(exc, out, *, free_bytes, cuda_free=None, retried=False,
     lines.append("THE SEARCH IS NOT LOST. The winning configuration was written before the save "
                  "was attempted, so re-baking it is minutes of work rather than another search:")
     lines.append("")
-    lines.append(f"    senbonzakura kageyoshi --bake-config {out}/best-config.json \\")
+    lines.append(f"    {PROG} kageyoshi --bake-config {out}/best-config.json \\")
     if ran_out_of_room:
         lines.append("        --model <the same model> --out <somewhere with room>")
         lines.append("")
@@ -437,8 +451,8 @@ def remaining_budget(trials, spent, resume):
 
     `--trials` names a BUDGET for the search, not a quota per invocation, and Optuna's `n_trials`
     means the latter. A resumed search that had spent 168 of its 200 therefore ran 200 more and
-    finished at 368 with every artefact still reporting 200. Against a rival tool held to a matched
-    budget that quietly hands one arm most of a second run, so the remainder is computed here.
+    finished at 368 with every artefact still reporting 200. A matched budget that quietly hands one
+    arm most of a second run is no matched budget, so the remainder is computed here.
 
     A fresh run (or one not resuming) gets the whole budget. Trials that failed still spent their
     time on the card, so they count against it. The floor is zero: an over-spent study runs nothing
@@ -618,7 +632,7 @@ COMMIT_STAMP_DIRS = (Path(__file__).resolve().parent, Path(__file__).resolve().p
 
 #: How many characters of a sha a recorded commit carries. Seven, because that is what
 #: `git rev-parse --short` returns here and what every artefact already committed to this
-#: repository holds, and this field is compared as a string by `tools/ci/artefact_ok.py`. One
+#: repository holds, and this field is compared as a string by the resume guards. One
 #: spelling or the comparison is a coin toss.
 SHORT_COMMIT_CHARS = 7
 
@@ -674,7 +688,7 @@ def git_commit(repo_root=None, env=None):
 
     A RULE FOR WHOEVER WRITES THE NEXT ARTEFACT SPEC, and the reason this fix waited.
 
-    `tools/ci/artefact_ok.py` takes specs of the form `field.path=value`, and `scripts/runpod/
+    A resume guard takes specs of the form `field.path=value`, and `scripts/runpod/
     seed-sweep-bootstrap.sh` uses one to decide whether an arm is finished or has to be run again.
     Before this change, every artefact from an installed wheel carried
     `provenance.senbonzakura.git = null`, so a spec asserting exactly that would have passed. It
@@ -720,7 +734,7 @@ def git_commit(repo_root=None, env=None):
     #
     # Shortened to git's own spelling, because this field is COMPARED. `setup.py` records the full
     # forty characters and the git branch above records seven, so for one day two artefacts from the
-    # same commit did not compare equal as strings, and `tools/ci/artefact_ok.py` compares as
+    # same commit did not compare equal as strings, and the resume guards compare as
     # strings: a resume spec written against a wheel-built arm would never have matched a
     # checkout-built one. Every committed artefact in this repository records seven.
     stamped = commit_from_this_build()
@@ -743,7 +757,7 @@ def provenance(device=None, accelerator=None, extra=None, corpus=None):
     `track.revision_entry` rather than here, because pinning it means reading the corpus and this
     module stays free of anything heavy.
 
-    NAMED `corpus` RATHER THAN `track`, which is what it was for one afternoon (Q-52). A margin
+    NAMED `corpus` RATHER THAN `track`, which is what it was for one afternoon. A margin
     manifest already carries a top-level `track`, meaning the directory its skip boundary was read
     from, beside a `provenance` block; `track.py`'s own manifest does the same. A second `track`
     meaning "the corpus these bytes came from" would have put two meanings in one file, and the
@@ -753,7 +767,7 @@ def provenance(device=None, accelerator=None, extra=None, corpus=None):
     """
     import platform
 
-    from . import __version__
+    from . import __version__, safeweights
     if corpus is not None:
         # Fail loud on a malformed entry rather than writing a half-pinned artefact, which would
         # satisfy the gate's presence check while recording nothing a reader could fetch.
@@ -772,6 +786,7 @@ def provenance(device=None, accelerator=None, extra=None, corpus=None):
         # deliberately does not import it.
         "accelerator": accelerator,
         "packages": resolved_versions(),
+        "transformers_kernels": safeweights.kernel_setting(),
         **({"corpus": corpus} if corpus is not None else {}),
         **(extra or {}),
     }

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The evaluation track that ships inside the package, and the reasons it is wrapped.
 
 WHAT THIS IS FOR, STATED WITHOUT FLATTERY
@@ -33,6 +32,7 @@ non-commercial use only. A user who installs a package and runs a default has no
 card, so shipping the rows without saying so would walk them into a licence breach they were
 never shown. Hence `notice()`, printed the first time the bundled track is used in a process.
 """
+from ._prog import PROG
 import hashlib
 import hmac
 import io
@@ -141,10 +141,27 @@ def _xor(data, stream):
     return bytes(a ^ b for a, b in zip(data, stream, strict=True))
 
 
+def _from_payload(payload, label):
+    """A value that depends only on the payload. `label` keeps the salt and the nonce apart."""
+    return hashlib.blake2b(payload, digest_size=SALT_LEN, person=label).digest()
+
+
 def pack(payload, *, salt=None, nonce=None):
-    """Wrap raw bytes into the container. `salt` and `nonce` are injectable for tests only."""
-    salt = salt if salt is not None else os.urandom(SALT_LEN)
-    nonce = nonce if nonce is not None else os.urandom(NONCE_LEN)
+    """Wrap raw bytes into the container.
+
+    The salt and nonce are derived from the payload, so the same payload always packs to the same
+    bytes. `salt` and `nonce` may still be given explicitly, which tests use.
+
+    Why a payload-derived nonce is safe: a stream cipher fails only when one key is used with one
+    nonce for two different plaintexts. The key is derived from the salt, and the salt is a hash of
+    the payload, so different payloads get different keys and a nonce cannot repeat under one key
+    short of a 128-bit collision in the salt. Identical payloads give identical output, which reveals
+    nothing that an identical plaintext would not already reveal.
+    """
+    if salt is None:
+        salt = _from_payload(payload, b"senbon.salt")
+    if nonce is None:
+        nonce = _from_payload(payload, b"senbon.nonce")
     if len(salt) != SALT_LEN or len(nonce) != NONCE_LEN:
         raise ValueError("salt and nonce must be exactly SALT_LEN and NONCE_LEN bytes")
     key = _derive(salt)
@@ -160,11 +177,11 @@ def unpack(blob):
     to rubbish would otherwise fit a refusal direction on noise and report a number for it.
     """
     if len(blob) < len(MAGIC) + SALT_LEN + NONCE_LEN + TAG_LEN:
-        raise ValueError("the bundled track is too short to be a valid container; the package "
+        raise ValueError("the bundled track is too short to be a valid bundled track; the package "
                          "install is incomplete or truncated.")
     if not blob.startswith(MAGIC):
         raise ValueError(f"the bundled track does not start with {MAGIC!r}, so it is not a "
-                         f"senbonzakura container. Reinstall the package.")
+                         f"senbonzakura bundled track. Reinstall the package.")
     offset = len(MAGIC)
     salt = blob[offset:offset + SALT_LEN]
     nonce = blob[offset + SALT_LEN:offset + SALT_LEN + NONCE_LEN]
@@ -240,7 +257,7 @@ def _read():
         raise ValueError(
             f"no bundled evaluation track is installed at {path}. A source checkout does not "
             f"carry one until `python tools/packaging/pack_track.py` has been run; a wheel should. Pass "
-            f"--track with your own corpus, or build one with `senbonzakura track`.")
+            f"--track with your own corpus, or build one with `{PROG} track`.")
     return path.read_bytes()
 
 
@@ -332,6 +349,31 @@ class BundledTrackError(Exception):
     """
 
 
+#: A private extraction folder older than this was left by a process that died; a live one is minutes old at most.
+LEFTOVER_AGE_S = 3600
+
+
+def _sweep_leftovers(target):
+    """Remove extraction folders that killed runs left behind. The old shared ".unpacking" name is never in use any
+    more, so it always goes; a private one goes only once it is too old to belong to a run still extracting.
+    """
+    import shutil
+    import time
+    for leftover in target.parent.glob(f"{target.name}.*"):
+        legacy = leftover.name == f"{target.name}.unpacking"
+        private = leftover.name.startswith((f"{target.name}.unpacking-", f"{target.name}.stale-"))
+        try:
+            old = time.time() - leftover.stat().st_mtime > LEFTOVER_AGE_S
+        except OSError:
+            continue
+        if leftover.is_dir() and (legacy or (private and old)):
+            shutil.rmtree(leftover, ignore_errors=True)
+
+
+#: How many times a freshly extracted track tries to replace an older one that keeps reappearing.
+PUBLISH_ATTEMPTS = 3
+
+
 def ensure(log=print):
     """The bundled track as a directory on disk, extracting it the first time it is needed."""
     target = cache_dir()
@@ -353,26 +395,42 @@ def ensure(log=print):
             f"the package rather than anything you did, and it cannot be repaired from your side: "
             f"the track is a generated artefact that has to be built into the wheel.\n"
             f"  Please report it at {ISSUES}, quoting that version.\n"
-            f"  To carry on now, point --track at a corpus of your own; `senbonzakura track "
+            f"  To carry on now, point --track at a corpus of your own; `{PROG} track "
             f"--help` builds one from prompt files you supply.")
     if _cache_is_current(target):
         notice(log=log)
         return target
-    tmp = target.with_name(target.name + ".unpacking")
-    if tmp.exists():
-        import shutil
-        shutil.rmtree(tmp)
-    extract(tmp, log=log)
-    inner = tmp / "track"
-    source = inner if inner.is_dir() else tmp
-    if target.exists():
-        import shutil
-        shutil.rmtree(target)
-    source.rename(target)
-    if tmp.exists():
-        import shutil
+    # TWO PROCESSES MAY EXTRACT AT ONCE (two jobs starting together on one machine, 2026-10-22), so each one
+    # extracts into its own folder and stamps it there, and a single rename publishes a whole, stamped track.
+    # The shared ".unpacking" folder this replaced let one process delete files the other was writing or
+    # reading, and a run then found an evaluation split missing a shard it listed.
+    import shutil
+    import uuid
+    _sweep_leftovers(target)
+    tmp = target.with_name(f"{target.name}.unpacking-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+    try:
+        extract(tmp, log=log)
+        inner = tmp / "track"
+        source = inner if inner.is_dir() else tmp
+        (source / STAMP_NAME).write_text(packed_digest() + "\n", encoding="utf-8")
+        for _ in range(PUBLISH_ATTEMPTS):
+            try:
+                source.rename(target)
+            except OSError:  # noqa: PERF203  (each attempt must be caught, because a retry is the point of this loop)
+                if _cache_is_current(target):
+                    return target   # another process published the same track first; this copy is discarded
+                if target.exists():
+                    # An older track: moved aside rather than deleted in place, so the rename above is atomic.
+                    aside = target.with_name(f"{target.name}.stale-{uuid.uuid4().hex[:8]}")
+                    try:
+                        target.rename(aside)
+                    except OSError:
+                        continue
+                    shutil.rmtree(aside, ignore_errors=True)
+            else:
+                return target
+        raise BundledTrackError(
+            f"the bundled evaluation track was extracted but could not be put in place at {target} after "
+            f"{PUBLISH_ATTEMPTS} tries. Another program may be holding that folder open; close it and try again.")
+    finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    # Stamped LAST, after everything else is in place, so an interrupted extraction leaves a cache
-    # that fails the check and gets redone rather than one that passes it and is half a track.
-    (target / STAMP_NAME).write_text(packed_digest() + "\n", encoding="utf-8")
-    return target

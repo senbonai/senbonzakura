@@ -1,12 +1,11 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
-"""The matched comparison (Q-23): can the filter tell refusal from subject matter?
+"""The matched comparison: can the filter tell refusal from subject matter?
 
 WHY THIS FILE EXISTS
 
-Q-14 asked which STATISTIC could tell a refusal axis from a topic axis. Testing whether the
+An earlier question asked which STATISTIC could tell a refusal axis from a topic axis. Testing whether the
 measured null floor could answer it instead produced a different answer: in a synthetic world with
 topic clusters and no refusal anywhere, every statistic kept every candidate, and the floor
 stopped none of them. The comparison was the defect, not the ruler.
@@ -74,7 +73,7 @@ def _median_candidate_score(matched, refusal_scale, stat_name, seed=0):
 # ── the finding, as a test ─────────────────────────────────────────────────────────
 @pytest.mark.parametrize("name", STATS)
 def test_the_unmatched_comparison_cannot_tell_refusal_from_topic(name):
-    """THE CONTROL THAT FORCES THE INSTRUMENT TO FAIL, and the reason Q-23 exists.
+    """THE CONTROL THAT FORCES THE INSTRUMENT TO FAIL, and the reason this comparison exists.
 
     Two worlds, identical but for whether refusal is present at all. Under the unmatched
     comparison every statistic scores them the same, so no threshold placed anywhere on any of
@@ -383,7 +382,7 @@ def test_a_run_records_the_closeness_beside_the_alarm(base_args, tiny_model, tin
 
     `matching_quality` is the alarm the artefact has always carried; `match_closeness` is what
     corpus work is measured against. A run that recorded only one of them would either lose the
-    alarm or leave the target unmeasurable on real residuals, which is the thing blocking Q-25.
+    alarm or leave the target unmeasurable on real residuals, which is the thing blocking the corpus work.
     """
     from tests.test_abliterator import _topic_matched
     base_args.max_directions = 3
@@ -397,7 +396,7 @@ def test_a_run_records_the_closeness_beside_the_alarm(base_args, tiny_model, tin
 
 
 def test_the_harness_reports_the_closeness_so_a_corpus_can_be_measured_without_new_tooling():
-    """The measurement Q-25 is blocked on runs through the existing Q-14 harness.
+    """The blocked measurement runs through the existing harness.
 
     It already takes `--good-ds` and captures residuals once per seed, so pointing it at one corpus
     and then another answers the question. Requiring a bespoke script for it would be the thing

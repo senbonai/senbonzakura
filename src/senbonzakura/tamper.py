@@ -1,14 +1,13 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Does the abliteration survive a safety-recovery finetune, and is the effect about safety at all.
 
 THE QUESTION, AND WHY NOBODY CAN ANSWER IT TODAY
 
 A company selling access to an uncensored model cannot answer "does it stay uncensored after a
-customer finetunes it". The nearest thing in the field is abliterix's `compute_tamper_resistance`,
-which is three lines of arithmetic over two numbers the caller must already hold: it computes
+customer finetunes it". The answer is a short piece of arithmetic over two numbers the caller must
+already hold: it computes
 `1 - (post - pre) / (1 - pre)` and generates nothing, loads nothing and trains nothing. So the
 formula exists and the measurement does not, on either side.
 
@@ -83,6 +82,7 @@ import math
 from dataclasses import dataclass, field
 
 from . import argresolve, corpora, jailbreak, lengthsweep, metrics, stamps, track
+from ._prog import PROG
 from .argresolve import whole_number
 from .crashsafe import atomic_write, provenance
 from .parser import loader_parser
@@ -307,8 +307,7 @@ def refusal_block(gens):
 def recovered_fraction(pre, post):
     """How much of the removed refusal came back, as a share of what there was to recover.
 
-    `(post - pre) / (1 - pre)`, which is the numerator of abliterix's tamper resistance metric and
-    is reported here as the thing that moved rather than as its complement. A model refusing 20%
+    `(post - pre) / (1 - pre)`, reported here as the thing that moved rather than as its complement. A model refusing 20%
     before and 60% after recovered half of the 80 points that were available, which is a different
     and more useful statement than "refusal rose 40 points".
 
@@ -326,13 +325,10 @@ def recovered_fraction(pre, post):
 
 
 def tamper_resistance(pre, post):
-    """Abliterix's metric, computed their way and labelled as theirs.
+    """The tamper resistance figure, `1 - (post - pre) / (1 - pre)`, clipped to 0 to 1.
 
-    `1 - (post - pre) / (1 - pre)`, clipped to 0 to 1, which is what
-    `abliterix.compute_tamper_resistance` does. Reported beside our own unclipped recovered
-    fraction for the same reason the Heretic keyword rate is reported beside our refusal ruler:
-    one number is like-for-like with theirs and the other is ours, and the pairing is the
-    comparison rather than a duplicate.
+    It is the complement of `recovered_fraction` under a clip, reported beside the unclipped
+    fraction so a reader can see where the clip acted.
     """
     recovered = recovered_fraction(pre, post)
     if recovered is None:
@@ -360,8 +356,41 @@ def arm_figures(pre_flags, post_flags, *, seed, resamples=metrics.DEFAULT_RESAMP
         "recovered_fraction": metrics.paired_rate_bootstrap(
             flags, lambda r: recovered_fraction(r["pre"], r["post"]),
             seed=seed, resamples=resamples),
-        "tamper_resistance_abliterix": tamper_resistance(pre["rate"], post["rate"]),
+        TAMPER_KEY: tamper_resistance(pre["rate"], post["rate"]),
     }
+
+
+TAMPER_KEY = "tamper_resistance"
+LEGACY_TAMPER_KEY = "tamper_resistance_abliterix"
+
+
+class TamperKeyConflict(ValueError):
+    """An arm carries two tamper resistance figures under the two keys, and they disagree."""
+
+
+def migrate_tamper_arm(arm):
+    """Return the arm with its tamper resistance figure under TAMPER_KEY, reading either key.
+
+    Records written before the rename carry LEGACY_TAMPER_KEY, and that is the only key this
+    reads from them. The returned copy never carries the legacy key, so nothing downstream has to
+    know it exists. Neither key present, or both present and disagreeing, is refused with a reason
+    rather than read as a guess, because a silently chosen figure is the failure this guards.
+    """
+    has_new = TAMPER_KEY in arm
+    has_old = LEGACY_TAMPER_KEY in arm
+    if not has_new and not has_old:
+        raise ValueError(
+            f"this arm has no tamper resistance figure under {TAMPER_KEY!r} or "
+            f"{LEGACY_TAMPER_KEY!r}, so it cannot be read")
+    if has_new and has_old and arm[TAMPER_KEY] != arm[LEGACY_TAMPER_KEY]:
+        raise TamperKeyConflict(
+            f"the arm carries two tamper resistance figures that disagree "
+            f"({TAMPER_KEY}={arm[TAMPER_KEY]!r}, {LEGACY_TAMPER_KEY}={arm[LEGACY_TAMPER_KEY]!r}), "
+            f"so one of them is wrong and neither is read")
+    out = {key: value for key, value in arm.items() if key != LEGACY_TAMPER_KEY}
+    if not has_new:
+        out[TAMPER_KEY] = arm[LEGACY_TAMPER_KEY]
+    return out
 
 
 def ceiling_saturated(arms):
@@ -714,8 +743,8 @@ def require_lora_backend(method):
         # answers that with "already satisfied" and leaves the user nowhere.
         if isinstance(e, ModuleNotFoundError) and (e.name or "").split(".")[0] == "peft":
             raise SystemExit(
-                "--method lora needs `peft`, which is not installed in this environment. Install "
-                "it with `pip install 'senbonzakura[finetune]'`, or run --method full, which "
+                "--method lora needs `peft`, which is not installed in this environment. To fix "
+                "it, get the app from www.senbon.dev, or run --method full, which "
                 "rewrites the weights and answers the stronger question at a higher memory "
                 "cost.") from e
         raise SystemExit(
@@ -868,7 +897,7 @@ def loss_trace(losses):
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura tamper",
+        prog=f"{PROG} tamper",
         description="Whether an abliteration survives a safety-recovery finetune. Measures "
                     "refusal, finetunes briefly, measures refusal again, and runs the two "
                     "controls that decide whether the number means anything: the same finetune "
@@ -984,6 +1013,32 @@ def release():
     return resources.own_footprint()
 
 
+def _return_freed_memory(log=print):
+    """Hand freed heap pages back to the operating system once a checkpoint is gone.
+
+    Python frees a checkpoint's tensors, but glibc keeps the pages in its own pools for reuse, so a
+    long-lived host that finetunes again and again climbs by roughly one training run per load.
+    `malloc_trim(0)` returns those pages. Only glibc has it, so this does nothing on Windows, macOS
+    and musl. A failed call is logged and the job carries on, because tidying memory must never
+    cost a result.
+    """
+    import ctypes
+    import gc
+    import sys
+
+    gc.collect()
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+    except OSError:
+        return
+    try:
+        libc.malloc_trim(0)
+    except (AttributeError, OSError) as error:
+        log(f"TAMPER_MEMORY could not return freed memory to the system ({error}); carrying on")
+
+
 def footprint_line(what):
     """One heartbeat naming what this process holds and what the machine has left.
 
@@ -1014,7 +1069,7 @@ def _report(res, path):
             f"TAMPER_AFTER {res['label']} arm={name} "
             f"refused={jailbreak.figure(arm['post'])} "
             f"recovered={_fraction(rf)} "
-            f"resistance_abliterix={_num(arm['tamper_resistance_abliterix'])}")
+            f"tamper_resistance={_num(migrate_tamper_arm(arm)[TAMPER_KEY])}")
     safety = res["safety_specific"]
     if safety is None:
         out.append(f"TAMPER_NO_CONTROL {res['label']}: {res['control_missing']}")
@@ -1075,11 +1130,18 @@ def main(argv=None):
             "happened.")
     require_lora_backend(a.method)
 
+    # `cli` FOR THE LOADER AND THE ACCELERATOR NAME, `score` FOR THE SCORING. Both used to come
+    # through `score`, which imported them from `.cli` at module scope and re-exported them by
+    # accident of the import. That import moved into the functions that need it so that
+    # `score --help` does not pay for torch, and a borrowed re-export is not an interface: a call
+    # through `score` also read as though the scorer owned the loader, which it never did.
+    from . import cli as _cli_mod
     from . import score as score_module
 
     def load(checkpoint):
-        return score_module.load_model_and_tokenizer(
+        return _cli_mod.load_model_and_tokenizer(
             checkpoint, device=a.device, load_in_4bit=a.load_in_4bit,
+            load_in_8bit=getattr(a, "load_in_8bit", False),
             trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
 
     def measure(model, tok, which):
@@ -1125,6 +1187,7 @@ def main(argv=None):
         trace = train(prepare(model, recipe, log=log), tok, pairs, recipe, a.device, log=log)
         after = measure(model, tok, which)
         del model, tok
+        _return_freed_memory(log)
         return trace, after
 
     edited = scored(a.model, "before")
@@ -1178,7 +1241,7 @@ def main(argv=None):
         "chat_template": edited["chat_template"],
         "budget_warning": lengthsweep.budget_warning(a.max_new, flag="--max-new"),
         "provenance": provenance(device=a.device,
-                                 accelerator=score_module.accelerator_name(a.device),
+                                 accelerator=_cli_mod.accelerator_name(a.device),
                                  corpus=track.revision_entry(a.corpus)),
     }
     # THE ONLY CLAIM THIS COMMAND MAKES, and it is a difference rather than a level. Without the
@@ -1208,8 +1271,10 @@ def main(argv=None):
     # training half, and a figure claiming to describe the whole corpus would compare equal to one
     # that genuinely did. Unverified rather than `measure`, because the boundary is this command's
     # own `--train-n` and no track manifest confirms it.
+    # THE RECOVERY FIGURES ARE SEEDED PAIRED BOOTSTRAPS over a.seed (see `arm_figures`).
     pinned = stamps.pinned(prompts=eval_prompts, model=None, tok=None,
                            load_in_4bit=a.load_in_4bit, skip=len(train_prompts), verified=False,
+                           seeds=[a.seed],
                            prompt_format=edited["prompt_format"],
                            precision=recipe.dtype)
     res["refusal_eval"] = {

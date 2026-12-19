@@ -1,12 +1,11 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The prose checker reads the hook's pattern list, and refuses when it cannot.
 
 WHY THIS FILE EXISTS
 
-`private/outreach/**` is excluded through `.git/info/exclude`, which is the right mechanism because
+The private outreach notes are excluded through `.git/info/exclude`, which is the right mechanism because
 this repository has a public remote, and the consequence is that no commit hook can ever read it.
 That is the copy which goes out under the operator's name, so it was the writing where register
 matters most and the only writing with nothing watching it.
@@ -31,11 +30,20 @@ import sys
 
 import pytest
 
+import artefacts
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools" / "ci"))
 import check_prose_tells as tells
 
 TOOL = pathlib.Path(__file__).resolve().parents[1] / "tools" / "ci" / "check_prose_tells.py"
-HOOK = pathlib.Path(__file__).resolve().parents[1] / ".githooks" / "pre-commit"
+ENGINE = pathlib.Path(__file__).resolve().parents[1]
+HOOK = artefacts.closed_side_hook(ENGINE)
+
+
+@pytest.fixture(autouse=True)
+def _the_hook_is_present():
+    if not HOOK.is_file():
+        artefacts.hook_missing(ENGINE, HOOK)
 
 #: One line per pattern family the hook carries, each a real example rather than an invented one.
 CAUGHT = [
@@ -52,7 +60,6 @@ CAUGHT = [
 
 # ── the list comes from the hook ─────────────────────────────────────────────────────
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_the_patterns_are_read_from_the_hook_and_there_are_enough_of_them():
     patterns = tells.read_patterns()
     assert len(patterns) >= tells.MIN_PATTERNS
@@ -120,14 +127,12 @@ def test_a_pattern_with_no_posix_class_is_unchanged():
 
 # ── scanning ─────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 @pytest.mark.parametrize("line", CAUGHT)
 def test_each_tell_family_is_caught(line):
     """A gate only ever seen passing has not been shown to work, so every family gets a case."""
     assert tells.scan_text(line, tells.read_patterns()), f"nothing caught {line!r}"
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 @pytest.mark.parametrize("line", [
     "We measured it on a 6 GB card and it took four minutes.",
     "The refusal rate fell from 58.6% to 0.0% on 200 prompts.",
@@ -139,7 +144,6 @@ def test_ordinary_prose_is_not_flagged(line):
     assert not tells.scan_text(line, tells.read_patterns()), f"false positive on {line!r}"
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_one_finding_per_line_however_many_patterns_match():
     """A line matching three patterns is one sentence to rewrite. Three entries for it would make a
     short list look like a long one, and a long list is what gets skimmed.
@@ -148,7 +152,6 @@ def test_one_finding_per_line_however_many_patterns_match():
     assert len(tells.scan_text(line, tells.read_patterns())) == 1
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_an_allowlisted_phrase_is_passed_over():
     patterns = tells.read_patterns()
     line = "Needless to say, the result did not replicate."
@@ -166,7 +169,6 @@ def test_a_missing_allowlist_is_simply_empty(tmp_path):
     assert tells.read_allowlist(str(tmp_path / "absent")) == []
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_an_unreadable_file_is_named_rather_than_counted_as_clean(tmp_path):
     """A file this could not open is a file it cannot vouch for."""
     good = tmp_path / "good.md"
@@ -185,7 +187,6 @@ def _run(args):
                           capture_output=True, text=True, timeout=120, check=False)
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_the_exit_codes_tell_clean_from_found_from_broken(tmp_path):
     clean = tmp_path / "clean.md"
     clean.write_text("We measured it and it took four minutes.\n", encoding="utf-8")
@@ -199,7 +200,6 @@ def test_the_exit_codes_tell_clean_from_found_from_broken(tmp_path):
     assert "No scan was run" in broken.stderr
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_an_unreadable_file_makes_the_run_non_zero_even_with_no_findings(tmp_path):
     """Otherwise a typo in a path is a clean scan, which is how a gate comes to guard nothing."""
     clean = tmp_path / "clean.md"
@@ -209,7 +209,6 @@ def test_an_unreadable_file_makes_the_run_non_zero_even_with_no_findings(tmp_pat
     assert "could not read" in done.stderr
 
 
-@pytest.mark.skipif(not HOOK.exists(), reason="no project pre-commit hook in this checkout")
 def test_quiet_says_nothing_on_a_clean_scan(tmp_path):
     clean = tmp_path / "clean.md"
     clean.write_text("A clean sentence.\n", encoding="utf-8")

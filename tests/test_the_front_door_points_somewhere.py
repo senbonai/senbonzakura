@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Typing the tool's name is a question, and it has to be answered.
 
 Bare `senbonzakura` used to print a 27-line argparse usage block listing every flag and then
@@ -26,15 +25,15 @@ def page():
 
 def test_the_first_thing_it_says_is_the_way_in(page):
     """`-i` is the recommended entry point, so it is on the first screen and it is first."""
-    assert "senbonzakura -i" in page
+    assert "python -m senbonzakura -i" in page
     assert page.index("START HERE") < page.index("Or go direct")
-    assert page.index("senbonzakura -i") < page.index("senbonzakura --model")
+    assert page.index("python -m senbonzakura -i") < page.index("python -m senbonzakura --model")
 
 
 def test_bare_senbonzakura_answers_rather_than_refusing(capsys):
     assert entry.main([]) == 0, "asking a tool what it is is not a usage error"
     out = capsys.readouterr().out
-    assert "senbonzakura -i" in out
+    assert "python -m senbonzakura -i" in out
     assert "--trials" not in out, "the flag wall belongs behind --help, not on the front door"
     assert len(out.splitlines()) < 25, (
         f"the front door is {len(out.splitlines())} lines. It exists because the 27-line usage "
@@ -60,7 +59,8 @@ def test_every_command_it_names_is_a_command_that_exists(page):
     # wrong text.
     for _group, rows in entry.WAYS_IN:
         for command, _note in rows:
-            word = command.split()[1]
+            parts = command.split()
+            word = parts[parts.index("senbonzakura") + 1]
             assert word in known or word in flags, (
                 f"the front door offers `senbonzakura {word}`, which is neither a command nor a "
                 f"flag this tool has. Somebody following it gets a refusal from the page that "
@@ -98,7 +98,7 @@ def test_the_descriptions_share_one_edge():
     """
     wide = entry.short_help(columns=100)
     starts = {m.start(2) for line in wide.splitlines()
-              if (m := re.match(r"^(\s+senbonzakura \S+.*?\s{2,})(\S)", line))}
+              if (m := re.match(r"^(\s+(?:python -m )?senbonzakura \S+.*?\s{2,})(\S)", line))}
     assert len(starts) == 1, (
         f"the descriptions begin at {sorted(starts)}. A reader scanning the page has no single "
         f"edge to run down.")

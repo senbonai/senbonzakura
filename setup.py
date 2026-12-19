@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A wheel that carries a Linux executable must not claim to run anywhere.
 
 The metadata lives in `pyproject.toml`; this file exists for two reasons `pyproject.toml` has no
@@ -45,6 +44,7 @@ state needs anyone to remember anything, and the dangerous combination cannot be
     python tools/packaging/vendor_llama.py && python -m build   # the same, with the binaries
 """
 import datetime
+import json
 import os
 import pathlib
 import subprocess
@@ -111,13 +111,16 @@ def _write_build_stamp():
     # purpose is that none is. `add_license_headers.py --check` flagged it and nothing ran that tool,
     # so the gap was visible to anybody who asked and asked by nobody. Written the same shape as
     # every other header in the tree so the checker recognises it rather than needing an exemption.
+    # Double quotes, because the tree's ruff config enforces them (Q000) and this file is regenerated on
+    # every build. json.dumps writes a valid Python string literal for these values; None stays None.
+    commit_literal = "None" if commit is None else json.dumps(commit)
     BUILD_STAMP.write_text(
-        "# SPDX-License-Identifier: AGPL-3.0-or-later\n"
-        "# Copyright (C) 2026 Daniel Iwugo\n"
+        "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"
+        "# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>\n"
         "# Author:  Daniel Iwugo\n"
         "# Generated at build time by setup.py. Not in git; see setup.py for why it exists.\n"
-        f"COMMIT = {commit!r}\n"
-        f"BUILT_AT = {now!r}\n",
+        f"COMMIT = {commit_literal}\n"
+        f"BUILT_AT = {json.dumps(now)}\n",
         encoding="utf-8")
 
 

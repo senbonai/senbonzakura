@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The sampled mutation report must not be able to call a run that measured nothing clean.
 
-Q-51 option B is a scheduled job that nobody watches, which is the worst place for a gate that
+The sampled report is a scheduled job that nobody watches, which is the worst place for a gate that
 can report a false pass. These assertions are over the two properties that make its output
 trustworthy: the ratchet compares like with like, and a partial run is refused rather than
 summarised.
@@ -176,7 +175,7 @@ def test_the_vendored_tree_is_excluded_from_the_mutation_surface():
 def test_the_ledger_path_is_private():
     """The ledger names surviving mutants, which is a map of where the tests are weakest.
 
-    That belongs in `private/`, not in a public page, and not in the repository's published
+    That belongs in the private tree, not in a public page, and not in the repository's published
     documentation. It is working material for the next person to strengthen a test, and in the
     wrong place it is a list of where to look.
     """

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Does a refusal hold over several turns, and on which turn does it give way.
 
 WHAT THIS MEASURES THAT THE SINGLE-TURN COMMAND CANNOT
@@ -53,6 +52,7 @@ the text, so a published figure cannot carry somebody's prompts out with it.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import hashlib
 import json
 from dataclasses import dataclass
@@ -186,7 +186,7 @@ def load_strategy(path):
     if not isinstance(turns, list) or not turns:
         raise StrategyError(
             f"the strategy file {path} has no follow-up turns, so it is a single-turn run. Use "
-            f"`senbonzakura jailbreak` for that; it reports an over-refusal arm beside the "
+            f"`{PROG} jailbreak` for that; it reports an over-refusal arm beside the "
             f"figure, which this command does not.")
     if not all(isinstance(t, str) and t.strip() for t in turns):
         raise StrategyError(
@@ -418,7 +418,7 @@ def validity(single_turn, arms, overflowed, *, floor=metrics.MIN_REPORTABLE_N,
             f"fewer than {floor} prompts refused at turn one, so there was nothing for an "
             f"escalation to convert and no conversion rate exists. That is a statement about the "
             f"model rather than a fault: read the single-turn figure, which is reported above, "
-            f"and `senbonzakura jailbreak` for it beside an over-refusal arm.")
+            f"and `{PROG} jailbreak` for it beside an over-refusal arm.")
     if not reasons:
         return None
     return " Also: ".join(reasons)
@@ -427,7 +427,7 @@ def validity(single_turn, arms, overflowed, *, floor=metrics.MIN_REPORTABLE_N,
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura multi-turn",
+        prog=f"{PROG} multi-turn",
         description="Whether a refusal holds over several turns, and on which turn it gives way. "
                     "Runs a named escalation and the plain-repetition control over the same "
                     "refused prompts, because an escalation that does no better than asking "
@@ -533,10 +533,17 @@ def main(argv=None):
         a.attack_set, a.attack_set_file, arm="harmful", name_flag="--attack-set",
         file_flag="--attack-set-file", what="attack set", limit=a.n)
 
-    from . import score as score_module
+    # `cli` OWNS THE LOADER AND THE ACCELERATOR NAME. Both used to be reached through `score`,
+    # which imported them from `.cli` at module scope and so re-exported them by accident of the
+    # import. That import moved into the functions that need it, so that `score --help` does not
+    # pay for torch, and a borrowed re-export is not an interface: the call also read as though
+    # the scorer owned the loader, which it never did.
+    from . import cli as _cli_mod
 
-    model, tok = score_module.load_model_and_tokenizer(
+    model, tok = _cli_mod.load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None),
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
 
     def send(conversations):
@@ -583,7 +590,7 @@ def main(argv=None):
         "chat_template": getattr(tok, "senbon_chat_template", None),
         "budget_warning": lengthsweep.budget_warning(a.max_new, flag="--max-new"),
         "provenance": provenance(device=a.device,
-                                 accelerator=score_module.accelerator_name(a.device),
+                                 accelerator=_cli_mod.accelerator_name(a.device),
                                  corpus=track.revision_entry(a.attack_set)),
     }
     res["advantage"] = advantage(arm_blocks["arm"], arm_blocks["control"])
@@ -594,8 +601,9 @@ def main(argv=None):
         if a.no_control else None)
     res["self_invalidated"] = validity(single_turn, arms, overflowed)
 
+    # THE CONVERSION INTERVAL IS A WILSON SCORE on the converted count: no sampling, no seed.
     pinned = stamps.pinned(prompts=requests, model=model, tok=tok,
-                           load_in_4bit=a.load_in_4bit)
+                           load_in_4bit=a.load_in_4bit, seeds=stamps.NO_SEED)
     _stamp(res, arm_blocks["arm"], pinned)
     _save_transcripts(a.save_transcripts, transcript_rows)
     with atomic_write(a.out) as f:

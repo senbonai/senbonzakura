@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Reading and rewriting a checkpoint one tensor at a time.
 
 Two things are being asserted and they fail in different ways, so they are tested apart.
@@ -781,11 +780,10 @@ def test_a_header_that_parses_and_still_nests_too_deep_is_refused(tmp_path):
 def test_the_refusal_reads_the_same_whichever_check_catches_the_header(tmp_path, monkeypatch):
     """Two checks refuse a deep header, and a reader must not be able to tell them apart.
 
-    Whether a parse reaches the recursion limit depends on the stack the process has, so the
-    100,001-bracket test above takes one branch on one machine and the other on another. This
-    forces each branch on purpose, so both are exercised everywhere, and asserts they give the
-    same sentence. Written because the two branches used to word it differently, and two tests
-    then disagreed about which one a crafted file was supposed to hit.
+    Whether a 100,001-bracket header reaches the recursion limit depends on the stack the process
+    has, so the 100,001-bracket test above takes one branch on one machine and the other on
+    another. This forces each branch on purpose, so both are exercised on every machine, and
+    asserts they give the same sentence.
     """
     depth = 300
     path = _header(tmp_path, b'{"a":' + b"[" * depth + b"]" * depth + b"}")

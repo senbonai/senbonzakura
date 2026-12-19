@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The pre-registration format: what was promised, in a shape a machine can check.
 
 WHY THIS EXISTS
@@ -33,7 +32,7 @@ WHAT THE VALIDATOR REFUSES, AND WHY EACH RULE IS THERE
 
 Every rule below is a defect this project actually shipped. None of them is schema hygiene.
 
-  - **Exactly one primary.** Decision Q-12 locks primary-comparison discipline. A study with two
+  - **Exactly one primary.** The one-primary rule is fixed. A study with two
     primaries has two chances to succeed and reports whichever worked, and a study with none
     promotes a secondary after the fact. Both have happened in this field and one nearly happened
     here.
@@ -60,6 +59,7 @@ say what is wrong with it.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 import re
 import sys
@@ -323,14 +323,14 @@ def build_parser():
 
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura prereg",
+        prog=f"{PROG} prereg",
         description="Check a pre-registration, and whether a run did what it promised.",
-        epilog="""\
+        epilog=f"""\
 examples:
-  senbonzakura prereg design.md
+  {PROG} prereg design.md
       read the ```prereg block and report what is missing or questionable
 
-  senbonzakura prereg design.md --run abliteration.json
+  {PROG} prereg design.md --run abliteration.json
       the same, plus whether the run actually did what the document promised
 
 A pre-registration here is ordinary Markdown prose carrying ONE fenced block tagged
@@ -360,7 +360,7 @@ def _refuse(sentence):
     Returning the code lets a caller write `return _refuse(...)`, so the message and the exit status
     cannot drift apart into two statements that disagree.
     """
-    print("senbonzakura prereg:", file=sys.stderr)
+    print(f"{PROG} prereg:", file=sys.stderr)
     for line in textwrap.wrap(str(sentence), 76, initial_indent="  ", subsequent_indent="  "):
         print(line, file=sys.stderr)
     return REFUSED_EXIT

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A twenty-fold slowdown this project introduced, measured on hardware, and the guard that missed it.
 
 WHAT HAPPENED, in order, because the order is the whole finding.
@@ -346,8 +345,8 @@ def test_an_error_that_is_not_an_out_of_memory_is_still_raised():
 
 
 def test_the_weights_are_not_moved_back_when_nothing_that_follows_needs_the_card():
-    """`cap_items` is empty under `--capability-n 0`, which the low-memory advice and the Colab
-    probe's reduced budget both set. Those runs moved a whole model onto the card for nothing.
+    """`cap_items` is empty under `--capability-n 0`, which the low-memory advice sets. Those runs
+    moved a whole model onto the card for nothing.
     """
     import inspect
     body = inspect.getsource(cli.Abliterator._bake_and_save)

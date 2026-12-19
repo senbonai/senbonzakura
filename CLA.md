@@ -8,9 +8,9 @@
 
 ## Why this exists
 
-Senbonzakura is licensed under the GNU Affero General Public Licence, version 3 or later,
-and the intention is that it stays that way. Nothing here changes the licence you receive
-the code under.
+Senbonzakura's current code is licensed under the PolyForm Noncommercial License 1.0.0, and
+earlier versions under the GNU Affero General Public Licence, version 3 or later. Nothing
+here changes the licence you receive the code under.
 
 What it does is keep one future option open. If the project ever needs to offer the same
 code to an organisation under different terms, for example a company that cannot take AGPL
@@ -74,7 +74,7 @@ The Maintainer is not obliged to accept, use, or continue to use any Contributio
 **7. No warranty.**
 Unless required by law or agreed in writing, you provide your Contribution "as is", without
 warranties or conditions of any kind. This does not affect the project's obligations to its
-users under the AGPL.
+users under the licence each version is published under.
 
 **8. Notify changes.**
 If any statement you have made here stops being true, tell the Maintainer.

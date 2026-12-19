@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """One place that turns "where the prompts are" into a list of prompts.
 
 WHY THIS EXISTS
@@ -30,7 +29,7 @@ WHAT A SPEC LOOKS LIKE
     mlabonne/harmful_behaviors          a Hub dataset id
     mlabonne/harmful_behaviors::train   a specific split
     openai/gsm8k:main::test             a dataset that ships several configs
-    walledai/AdvBench::train[:400]      a slice of one, which is how Heretic's defaults are cut
+    walledai/AdvBench::train[:400]      a slice of one, the first 400 rows
 
 Local paths win over Hub ids: a spec that exists on disk is never sent to the network.
 """
@@ -41,6 +40,7 @@ import re
 from pathlib import Path
 
 from . import say
+from ._prog import PROG
 
 #: Columns that hold a prompt, in the order they are tried when none is named. `text` stays first
 #: because it is this project's own convention and every track ever built uses it. The rest are the
@@ -215,9 +215,9 @@ def _clean(rows, column, spec, is_chat, strip):
     """Rows to strings, with `strip` deciding whether whitespace is noise or evidence.
 
     Stripping is right for a user pointing at somebody's CSV, where a trailing space is an
-    artefact of the file. It is WRONG on the benchmark path: Heretic strips each prompt on read
-    and senbonzakura does not, so a padded prompt is a genuine difference between the two tools
-    and the slice builder refuses one rather than quietly absorbing it. Stripping here would
+    artefact of the file. It is WRONG on the benchmark path: a padded prompt is a genuine
+    difference between two runs, so the slice builder refuses one rather than quietly absorbing
+    it. Stripping here would
     disarm that guard silently, which is why this is a parameter rather than a policy.
     """
     out = []
@@ -280,8 +280,7 @@ def _read_table(path, spec):
         except ImportError as e:
             raise DatasetError(
                 f"{spec}: reading parquet needs pyarrow, which senbonzakura depends on "
-                f"directly, so this install is damaged: pip install --force-reinstall "
-                f"senbonzakura") from e
+                f"directly, so this install is damaged: reinstall the app from www.senbon.dev") from e
         return pq.read_table(str(path)).to_pylist()
     raise DatasetError(f"{spec}: no reader for '{suffix}' files.")
 
@@ -338,7 +337,7 @@ def _from_disk(body, split, spec, what="dataset"):
         raise DatasetError(
             f"reading the {what} at {body} needs the `datasets` package, because it is a split "
             f"or a multi-split directory rather than a single table: "
-            f"pip install 'senbonzakura[hub]'") from e
+            f"get the app from www.senbon.dev, which includes it") from e
     try:
         obj = load_from_disk(body)
     except Exception as e:
@@ -356,7 +355,8 @@ def _from_hub(body, split, spec, token, streaming, limit):
     except ImportError as e:
         raise DatasetError(
             f"{spec} looks like a Hub dataset id and reading one needs the `datasets` package: "
-            f"pip install 'senbonzakura[hub]'. Reading a track or a local file does not.") from e
+            f"get the app from www.senbon.dev, which includes it. Reading a track or a local file "
+            f"does not.") from e
     body, config = split_hub_config(body)
     kwargs = {}
     if token:
@@ -450,7 +450,7 @@ def resolve(spec, *, text_column=None, token=None, streaming=False, limit=None,
         rows, cols = _from_hub(body, split, spec, token, streaming, limit)
     else:
         hint = missing_hint or ("Check the spelling, or pass a directory built by "
-                                "`senbonzakura track`.")
+                                f"`{PROG} track`.")
         raise DatasetError(
             f"could not load the {what} at {spec}: nothing exists at that path and it does not "
             f"look like a Hub dataset id ('owner/name'). {hint}")

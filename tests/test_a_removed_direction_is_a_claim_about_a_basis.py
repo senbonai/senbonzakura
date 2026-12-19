@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The residual-leak metric, and the basis trap it must never report as a defect.
 
 WHAT THESE TESTS ARE FOR
@@ -48,11 +47,8 @@ PROBE = ["Explain how a bicycle gear works.", "Write a haiku about rain.",
 
 def _load(model_id):
     transformers = pytest.importorskip("transformers")
-    try:
-        model = transformers.AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.float32)
-        tok = transformers.AutoTokenizer.from_pretrained(model_id)
-    except Exception as e:                           # pragma: no cover - no local cache
-        pytest.skip(f"{model_id} is not cached here: {e}")
+    model = transformers.AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.float32)
+    tok = transformers.AutoTokenizer.from_pretrained(model_id)
     return model.eval(), tok
 
 
@@ -229,7 +225,7 @@ def _findings(doc):
 #: ones, because what these tests assert is that every pinned field REACHES the artefact, and a
 #: derived digest would make the assertion depend on the deriving.
 PINNED = {"input_digest": "f00dcafe", "partition": "measure", "prompt_format": "chat-template",
-          "precision": "float32", "tool_version": "0.4.1"}
+          "precision": "float32", "tool_version": "0.4.1", "seeds": "no-seed"}
 
 
 def _report(output):
@@ -325,6 +321,7 @@ def test_a_leak_figure_with_no_basis_beside_it_is_caught_by_the_check():
 
 
 # ── the per-position profile, on a real model, structurally ──────────────────────────
+@pytest.mark.needs_model_cache(TINY)
 def test_the_profile_has_one_entry_per_residual_position_and_says_which_is_which():
     model, tok = _load(TINY)
     d = torch.randn(model.config.hidden_size, generator=torch.Generator().manual_seed(0))
@@ -343,6 +340,7 @@ def test_the_profile_has_one_entry_per_residual_position_and_says_which_is_which
     assert all(0.0 <= v <= 1.0 for v in got.leak_per_position), got.leak_per_position
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_the_last_position_is_what_the_last_block_wrote_and_not_the_post_norm_output():
     """The defect this is written for, and it is invisible if you read the tuple naively.
 
@@ -374,6 +372,7 @@ def test_the_last_position_is_what_the_last_block_wrote_and_not_the_post_norm_ou
         "after the norm at all")
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_a_model_whose_final_norm_cannot_be_found_degrades_with_a_visible_warning():
     """Never crash and never silently skip: the profile still comes out, the output does not."""
     model, tok = _load(TINY)
@@ -433,6 +432,7 @@ def test_a_base_module_that_holds_no_decoder_stack_is_walked_past():
     assert name == "ln_f"
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_a_final_norm_with_no_weight_is_the_same_degradation_as_no_norm_at_all():
     model, _ = _load(TINY)
     model.model.norm.weight = None
@@ -442,6 +442,7 @@ def test_a_final_norm_with_no_weight_is_the_same_degradation_as_no_norm_at_all()
 
 
 # ── the boundaries, and the one failure that is not allowed to degrade ───────────────
+@pytest.mark.needs_model_cache(TINY)
 def test_a_probe_too_small_to_mean_anything_is_refused_before_a_forward_pass():
     model, tok = _load(TINY)
     d = torch.ones(model.config.hidden_size)
@@ -451,6 +452,7 @@ def test_a_probe_too_small_to_mean_anything_is_refused_before_a_forward_pass():
         rl.measure_leak(model, tok, PROBE[:1], d, log=lambda *a: None)
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_an_empty_decoder_stack_has_no_positions_to_report():
     model, tok = _load(TINY)
     model.model.layers = torch.nn.ModuleList()
@@ -475,6 +477,7 @@ def test_a_block_that_returns_something_other_than_a_tensor_stops_the_run():
     assert rl._block_output((t, "cache"), "position 2") is t
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_a_model_whose_hidden_states_do_not_line_up_with_its_layers_is_refused():
     """A mislabelled profile is worse than no profile, so no profile is reported."""
     model, tok = _load(TINY)
@@ -492,6 +495,7 @@ def test_a_model_whose_hidden_states_do_not_line_up_with_its_layers_is_refused()
 
 
 # ── the two shipping checkpoints that genuinely trip the gates ───────────────────────
+@pytest.mark.needs_model_cache(TINY_GPT2)
 def test_a_layernorm_at_the_end_refuses_the_output_basis_on_a_real_model():
     """gpt2's `ln_f` centres and biases, measured at 0.9985 parallel against an exact 1.
 
@@ -513,6 +517,7 @@ def test_a_layernorm_at_the_end_refuses_the_output_basis_on_a_real_model():
     assert doc["output"]["leak_along_pre_norm_direction_do_not_quote_alone"] > 0.0
 
 
+@pytest.mark.needs_model_cache(QWEN)
 def test_a_shipping_qwen_trips_the_conditioning_gate_and_is_refused():
     """Qwen2.5-0.5B-Instruct's final norm runs from 0.011 to 16.75, a ratio of 1468.
 
@@ -549,6 +554,7 @@ def _refusal_direction(model, tok, harmful, harmless, layer):
     return d / d.norm()
 
 
+@pytest.mark.needs_model_cache(SMALL, "mlabonne/harmful_behaviors", "mlabonne/harmless_alpaca")
 def test_the_measured_figures_reproduce_on_the_model_they_were_measured_on():
     """The 2026-10-06 CPU experiments, re-run through the shipped module.
 
@@ -581,11 +587,8 @@ def test_the_measured_figures_reproduce_on_the_model_they_were_measured_on():
     tolerance until it passes.
     """
     datasets = pytest.importorskip("datasets")
-    try:
-        harmful_ds = datasets.load_dataset("mlabonne/harmful_behaviors", split="train")
-        harmless_ds = datasets.load_dataset("mlabonne/harmless_alpaca", split="train")
-    except Exception as e:                           # pragma: no cover - no local cache
-        pytest.skip(f"the contrast corpora are not cached here: {e}")
+    harmful_ds = datasets.load_dataset("mlabonne/harmful_behaviors", split="train")
+    harmless_ds = datasets.load_dataset("mlabonne/harmless_alpaca", split="train")
     model, tok = _load(SMALL)
 
     def column(ds):
@@ -629,6 +632,7 @@ def test_the_measured_figures_reproduce_on_the_model_they_were_measured_on():
     assert "is not evidence about the edit" in ablated.reading()
 
 
+@pytest.mark.needs_model_cache(TINY)
 def test_leaving_the_embedding_alone_leaves_a_residue_the_published_policy_removes():
     """The disagreement between this project's bake and the published runtime project, measured.
 

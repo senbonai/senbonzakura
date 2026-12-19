@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The tagline reads the same on every surface a stranger meets it on.
 
 WHAT PROMPTED IT, 2026-10-05
@@ -21,12 +20,12 @@ a registry page looks wrong.
 WHY A TEST RATHER THAN A CONSTANT
 
 A constant would be the better engineering and is not available. These eight live in Python, in
-Markdown, in TOML, in JavaScript and in two Dockerfiles, and four of them are read by tools that
-cannot import anything of ours: `pip` reads the TOML, the registry reads the label, VitePress reads
+Markdown, in TOML and in JavaScript, and the ones read by tools that
+cannot import anything of ours: `pip` reads the TOML, and VitePress reads
 the config at build time. So the string is genuinely duplicated by necessity, and what a test can
 do is make the duplication honest.
 
-THE PRIVATE TREE AND THE WORKTREES ARE EXCLUDED, deliberately. `private/` holds design notes and
+THE PRIVATE TREE AND THE WORKTREES ARE EXCLUDED, deliberately. The private tree holds design notes and
 plans that quote the old tagline as a record of what it used to be, and rewriting history to match
 the present is how a project loses the ability to say what it once believed. A git worktree under
 `.claude/` holds its own frozen copy of everything, which is not a published surface.
@@ -38,6 +37,8 @@ import re
 import subprocess
 
 import pytest
+
+import artefacts
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -58,8 +59,6 @@ SURFACES = {
     "docs/index.md": "the documentation site's hero",
     "docs/.vitepress/config.mjs": "the site description and the Open Graph card",
     "pyproject.toml": "the PyPI project page and `pip show`",
-    "Dockerfile": "the container image label, which the registry page renders",
-    "Dockerfile.cuda": "the GPU image's label, same reader",
     "tools/packaging/build_brand_assets.py": "the generated banner images",
     "src/senbonzakura/entry.py": "the banner the tool prints to its own users",
 }
@@ -78,7 +77,7 @@ def test_every_surface_carries_the_current_tagline(path):
     """Each listed surface contains the tagline, and the failure says what that surface feeds."""
     p = _ROOT / path
     if not p.is_file():
-        pytest.skip(f"{path} is absent from this tree, so there is nothing to check")
+        artefacts.tracked_missing(path, p)
     text = p.read_text(encoding="utf-8", errors="replace")
     assert TAGLINE in text, (
         f"{path} does not carry the tagline {TAGLINE!r}, and it is {SURFACES[path]}. "
@@ -135,7 +134,7 @@ def test_the_surface_list_has_not_quietly_shrunk():
     deleting one should need a reason. This is the check the 2026-10-05 rename wished it had: the
     previous note said five surfaces when there were eight, and nothing noticed.
     """
-    assert len(SURFACES) >= 8, (
+    assert len(SURFACES) >= 6, (
         f"the tagline surface list is down to {len(SURFACES)}. If a surface genuinely went away, "
         f"lower this number in the same commit that removes it and say which one in the message.")
 

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Did the refusal direction leave the residual stream? On any model, including somebody else's.
 
 WHAT THIS ANSWERS THAT NOTHING ELSE HERE DOES
@@ -15,7 +14,7 @@ WHAT IT IS NOT, AND THIS USED TO BE THE HEADLINE CLAIM
 
 It is **not** a verdict on whether an edit worked. The sentence that stood here, *"point it at a
 checkpoint somebody else published and it says whether their edit landed"*, did not survive its own
-field test and is withdrawn (Q-108, Q-109, `private/research/leak-field-2026-10-08/`).
+field test and is withdrawn (the write-up is kept in the private research tree).
 
 On `Qwen2.5-0.5B-Instruct`, two checkpoints of ours removed refusal behaviour completely, to a rate
 of zero, while 88 to 96 per cent of the base model's refusal direction remained in the residual
@@ -68,6 +67,7 @@ figure free of grader error and run-to-run variance; it says nothing whatever ab
 right direction was found. `validate` is the command for that question: leave-one-cluster-out
 generalisation is what a decoy should fail while scoring well on magnitude.
 """
+from ._prog import PROG
 import json
 
 from . import argresolve
@@ -123,7 +123,7 @@ def build_parser():
 
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura leak",
+        prog=f"{PROG} leak",
         description="Measure whether the refusal direction has left a model's residual stream. "
                     "Works on any checkpoint, including one this tool cannot edit, because "
                     "reading a model is just running it.",
@@ -167,7 +167,7 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
 
     from .argresolve import pick_model, refuse_to_overwrite
-    a.model = pick_model(a.model_positional, a.model, command="senbonzakura leak")
+    a.model = pick_model(a.model_positional, a.model, command=f"{PROG} leak")
     if a.out is None:
         a.out = refuse_to_overwrite(DEFAULT_OUT, what="leak result")
 
@@ -215,6 +215,7 @@ def main(argv=None):
         print(f"  taking the direction from {a.direction_from}")
         ref_model, ref_tok = load_model_and_tokenizer(
             a.direction_from, device=a.device, load_in_4bit=a.load_in_4bit,
+            load_in_8bit=getattr(a, "load_in_8bit", False),
             trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
         direction, position, norms, caveats = residualleak.contrast_direction(
             ref_model, ref_tok, harmful, harmless, at=a.at, log=print)
@@ -229,6 +230,8 @@ def main(argv=None):
 
     model, tok = load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None),
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
 
     if reference is None:

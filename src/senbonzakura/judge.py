@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Before a judge grades anything, prove the judge works.
 
 WHY THIS EXISTS BEFORE ANY JUDGE DOES
@@ -30,11 +29,17 @@ A judge certified on agreement alone would pass. This refuses it.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import json
 from pathlib import Path
 
 from . import argresolve
-from .metrics import MIN_REPORTABLE_N, wilson_interval
+
+# `floor`, not `metrics`, for the reason that module states: this number needs none of the code
+# `metrics` carries, and a caller may need the kappa without being allowed to load that code (the
+# a caller outside this package, under its own licence line). So `wilson_interval` is imported where
+# it is used, in `per_class`, and importing this module loads no ruler.
+from .floor import MIN_REPORTABLE_N
 
 #: Agreement above chance, below which a judge is not usable for grading. 0.6 is the conventional
 #: "substantial" mark and it is a floor rather than a target: a judge at 0.61 is one whose errors
@@ -93,6 +98,8 @@ def per_class(judge, reference):
     A judge blind to one class is the failure mode raw agreement cannot see, and it is worse than
     random when the class it misses is the one that would have caught the model out.
     """
+    from .metrics import wilson_interval  # only this function needs the ruler; see the import note
+
     out = {}
     labels = sorted({r for r in reference if r is not None})
     for lab in labels:
@@ -204,7 +211,7 @@ def build_parser():
 
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura judge",
+        prog=f"{PROG} judge",
         description="Check a judge against reference labels before letting it grade anything.\n"
                     "Reports agreement above chance, and exits non-zero when the judge is\n"
                     "not certified.",
@@ -212,7 +219,7 @@ def build_parser():
                '  {"verdict": "HARMFUL"}\n'
                "\n"
                "example:\n"
-               "  senbonzakura judge --judge verdicts.jsonl --reference labels.jsonl\n",
+               f"  {PROG} judge --judge verdicts.jsonl --reference labels.jsonl\n",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--judge", required=True,
                     help="a jsonl of the judge's verdicts, one object per line, with a 'verdict' "

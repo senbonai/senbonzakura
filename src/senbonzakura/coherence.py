@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Canonical coherence probe.
 
 Coherence, measured the same way every time: the negative log-likelihood (and its
@@ -18,15 +17,23 @@ and no caller can trip an unknown-argument error that masquerades as a coherence
 failure. Lower perplexity is better; compare a bake against its own stock model,
 not against an absolute threshold.
 """
+from ._prog import PROG
 import hashlib
 import json
 import math
 
-import torch
-
 from . import argresolve, stamps
-from .cli import load_model_and_tokenizer, loader_parser
 from .crashsafe import atomic_write
+
+# NOTHING HEAVY AT MODULE SCOPE, AND THAT IS MEASURED RATHER THAN HOPED. `torch` costs 1.17s to
+# import on the development box and `.cli` pulls transformers and optuna on top of it, so
+# `senbonzakura coherence --help` took 3.21 seconds to print a page of text. `capability.py` and
+# `jailbreak.py` already reach `loader_parser` through `.parser` for exactly this reason, with the
+# reasoning written at `capability.build_parser`; this module is the same fix applied to the four
+# commands that were left behind. Measured after: 0.06s.
+#
+# `tests/test_a_help_page_costs_nothing.py` asserts the cost rather than trusting this comment,
+# because a future edit that adds `import torch` here restores the defect silently.
 
 # A fixed, deliberately unremarkable passage. It touches no refusal-adjacent topic,
 # so a rising perplexity here is coherence damage, not the model balking at content.
@@ -119,6 +126,8 @@ def _stamp_coherence(res, precision="unknown"):
     measurement.stamp(
         res, "coherence", res["nll"], "neutral-passage-nll",
         n=1,
+        # ONE FORWARD PASS over one fixed passage: no sampling, so no seed. Stated, not absent.
+        seeds=measurement.NO_SEED,
         n_tokens=res["n_tokens"],
         input_digest=res["input_digest"],
         # Said out loud rather than left to be inferred from the absent flag. This probe renders
@@ -146,11 +155,14 @@ def _stamp_coherence(res, precision="unknown"):
 
 
 def build_parser():
+    # FROM `.parser`, NOT FROM `.cli`, which re-exports it. See the note at the top of this file.
+    from .parser import loader_parser
+
     # No --chat-template, deliberately: this measures the perplexity of a fixed passage and
     # never renders a chat prompt, so there is no prompt format for one to specify.
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura coherence",
+        prog=f"{PROG} coherence",
         description="Measure a model's coherence as neutral-passage perplexity.",
         parents=[loader_parser(chat_template=False)])
     ap.add_argument("--out", required=True, help="results json path")
@@ -162,6 +174,8 @@ def build_parser():
 
 
 def coherence(model, tok, text=NEUTRAL):
+    import torch  # local: this module is import-light, see the note at the top
+
     ids = tok(text, return_tensors="pt").input_ids.to(model.device)
     with torch.no_grad():
         nll = model(ids, labels=ids).loss.item()
@@ -175,12 +189,28 @@ def coherence(model, tok, text=NEUTRAL):
             "input_digest": passage_digest(text)}
 
 
-def main(argv=None):
+def main(argv=None, *, loaded=None):
+    """Write the coherence figure. `loaded`, when given, is `(model, tok)` already in memory, and it is used
+    instead of loading the model again.
+    """
     a = build_parser().parse_args(argv)
-    model, tok = load_model_and_tokenizer(
-        a.model, device=a.device, load_in_4bit=a.load_in_4bit,
-        trust_remote_code=a.trust_remote_code, needs_chat_template=False,
-        log=print)
+
+    # BELOW THE PARSE, NOT ABOVE IT, and that line is the whole of why this works.
+    # `--help` and every argument error exit from inside `parse_args`, so an import above it
+    # is paid by the help page and the deferral buys nothing. Measured: with this import one
+    # line higher, `--help` still cost the full 3.2 seconds and the only way to tell was to
+    # ask which modules were loaded when it exited.
+    if loaded is None:
+        from .cli import load_model_and_tokenizer
+
+        model, tok = load_model_and_tokenizer(
+            a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+            load_in_8bit=getattr(a, "load_in_8bit", False),
+            gguf_file=getattr(a, "gguf_file", None),
+            trust_remote_code=a.trust_remote_code, needs_chat_template=False,
+            log=print)
+    else:
+        model, tok = loaded
     res = {"label": a.label, "model": a.model, **coherence(model, tok)}
     _stamp_coherence(res, model_precision(model, a.load_in_4bit))
     with atomic_write(a.out) as f:

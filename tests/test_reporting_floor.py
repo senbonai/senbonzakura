@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A rate over too few observations must not be printed as a rate.
 
 WHY THIS FILE EXISTS
@@ -74,7 +73,7 @@ def test_one_observation_short_of_the_floor_is_not():
         "the refusal has to name the floor it is measuring against"
 
 
-def test_the_rog_result_that_reversed_would_have_shown_overlapping_intervals():
+def test_the_gpu_result_that_reversed_would_have_shown_overlapping_intervals():
     """The specific number this was built after.
 
     At n=66 and n=71 the near-tie rates were 3.0% and 7.0%, which read as a clean confirmation.

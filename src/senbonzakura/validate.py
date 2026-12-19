@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 r"""Do the extra refusal directions carry refusal, or do they carry topic?
 
 Senbonzakura's clustered extractor finds several directions per layer. That it finds them is not
@@ -68,14 +67,28 @@ Usage:
 The track comes from `senbonzakura track`, which builds the fit / search / measure split these
 experiments rely on; pointing this at a bare directory of prompts will not do.
 """
+from ._prog import PROG
 import argparse
 import contextlib
 import json
 import math
+import os
 
-import torch
+from . import argresolve
 
-from . import argresolve, cli
+# NOTHING HEAVY AT MODULE SCOPE, AND IT IS MEASURED RATHER THAN HOPED. `torch` costs 1.17s to
+# import on the development box and `.cli` pulls transformers (0.79s) and optuna (0.19s) on top of
+# it, so `senbonzakura validate --help` took 3.15 seconds to print a page of text. `capability.py`
+# and `jailbreak.py` already reach their parser helpers through `.parser` for exactly this reason,
+# with the reasoning written out at `capability.build_parser`; this is the same fix applied to the
+# commands that were left behind. Measured after: 0.06s.
+#
+# The import sits at the top of each function that needs it rather than at the top of the file.
+# After the first call it is a dictionary lookup, so nothing in a loop pays for it, and this module
+# already did it once by hand at `_describe_edit` (`from . import cli as _cli`).
+#
+# `tests/test_a_help_page_costs_nothing.py` asserts the cost rather than trusting this comment,
+# because a future edit that adds `import torch` here restores the defect silently.
 
 #: The page `--help` prints, which is NOT the module docstring above.
 #:
@@ -84,7 +97,7 @@ from . import argresolve, cli
 #: an arXiv number, before a single flag appeared. All of that is worth keeping for somebody
 #: reading the module and none of it answers "what does this command do", which is the question
 #: `--help` is asked. Internal docs get length; a help page gets the answer.
-HELP = """\
+HELP = f"""\
 Do the extra refusal directions carry refusal, or do they carry topic?
 
 The extractor finds several directions per layer. That it finds them is not
@@ -108,28 +121,37 @@ experiments are what tells the two apart.
 tried, run reach first; otherwise run e1. Both are cheap and either can
 invalidate the rest.
 
-The track comes from `senbonzakura track` and must carry the fit / search /
+The track comes from `{PROG} track` and must carry the fit / search /
 measure split. A bare directory of prompts will not do, because every control
 here depends on measuring on rows the directions were not fitted on.
 
 example:
-  senbonzakura validate --model Qwen/Qwen3-1.7B --track mytrack \\
+  {PROG} validate --model Qwen/Qwen3-1.7B --track mytrack \\
       --experiment e1 --out validation.json
 """
 
 
-def build_args(argv=None):
+def build_parser():
+    """The parser for this command, by the name every other command in this package uses.
+
+    SPLIT OUT OF `build_args` on 2026-10-15, when `validate` became a `measure` stage. Every other
+    delegated command exposes `build_parser()`, and several checks resolve a command's parser by
+    that name: the one that parses each stage's generated command line could not see this module
+    at all, so the line `measure` builds for this stage was the only one nothing verified.
+
+    `build_args` still does what it did, and now calls this.
+    """
     # `prog` is set because argparse otherwise reads it off sys.argv[0], which is `python -m
     # senbonzakura` on the delegated path: the usage line then printed a command that does not
     # include the word `validate`, so copying it ran the abliterator.
-    ap = argresolve.ParserThatNamesUnknownFlags(allow_abbrev=False, prog="senbonzakura validate", description=HELP,
+    ap = argresolve.ParserThatNamesUnknownFlags(allow_abbrev=False, prog=f"{PROG} validate", description=HELP,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True,
                     help="HF model id or local path. The BASE model, not an abliterated one: "
                          "these experiments extract directions and ablate them themselves, so a "
                          "model that has already had refusal removed has nothing left to measure")
     ap.add_argument("--track", default="track",
-                    help="an evaluation track directory, as built by `senbonzakura track`. It "
+                    help=f"an evaluation track directory, as built by `{PROG} track`. It "
                          "must hold the fit / search / measure split; a plain directory of "
                          "prompts will not do, because every control here depends on measuring "
                          "on rows the directions were not fitted on")
@@ -145,7 +167,7 @@ def build_args(argv=None):
                          "the file rather than merging into it")
     ap.add_argument("--device", default="cuda",
                     help="cuda, cuda:N, or cpu (default: cuda). A machine with no card needs "
-                         "--device cpu; `senbonzakura doctor` says what this one has.")
+                         f"--device cpu; `{PROG} doctor` says what this one has.")
     ap.add_argument("--chat-template", dest="chat_template", default="",
                     help="a Jinja chat template for a model that ships none: a path to one, or a "
                          "bundled name ('plain'). Every experiment here renders prompts, so a base "
@@ -179,7 +201,22 @@ def build_args(argv=None):
                     help="load a [NL+1, K, H] direction set (as written by tools/research/rdo.py) instead "
                          "of extracting cluster directions. The rest of the harness is unchanged, "
                          "so two direction sources are scored with one measuring stick.")
-    own = ap.parse_args(argv)
+    return ap
+
+
+def build_args(argv=None):
+    own = build_parser().parse_args(argv)
+
+    # BELOW THE `parse_args` ABOVE, NOT AT THE TOP OF THE FUNCTION, which is what keeps `--help`
+    # free: it exits from inside `parse_args` and never reaches this line.
+    #
+    # THROUGH `.cli` AND NOT THROUGH `.parser`, WHICH IS WHERE THIS LIVES, and that is deliberate
+    # rather than an oversight. `tools/research/audit_flags.py` pairs the module that DECLARES a
+    # flag with the modules that READ it, and the pairing is written against this call: reaching
+    # `build_parser` by any other spelling made the audit attribute all 66 of the abliterate
+    # parser's flags to this file and report every one of them as declared here and read nowhere.
+    # Measured, not guessed: 24 of `tests/test_dead_flags.py` failed on the first attempt.
+    from . import cli
 
     args = cli.build_parser().parse_args([
         "--model", own.model, "--track", own.track, "--device", own.device,
@@ -204,6 +241,10 @@ def experiment_1(a, log):
     direction orthogonal to the same basis is the honest floor: it shares every property of a
     fitted direction except having been fitted.
     """
+    import torch  # local: see the note at the top
+
+    from . import cli
+
     args = a.args
     bad = a.load(f"{args.track}/bad_ds", args.dir_prompts)
     good = a.load(args.good_ds or f"{args.track}/good_ds", args.dir_prompts)
@@ -334,6 +375,12 @@ def experiment_1(a, log):
     usable = [f for f in folds if f["best_extra_on_held_out"] is not None
               and f["random_mean"] is not None]
     verdict = "no usable folds"
+    # THE CATEGORY, BESIDE THE SENTENCE AND NOT DERIVED FROM IT. The sentences below are written
+    # for a person reading this file; `measure` needs the same judgement as one of a closed set of
+    # words, and string-matching a sentence to recover a category is how a reworded sentence
+    # silently changes a reported verdict. The two are set together, here, so they cannot disagree.
+    # `measure.VERDICT_VOCABULARY["validate"]` is the other half of this contract.
+    verdict_kind = "no usable folds"
     summary = {}
     if usable:
         extra = [f["best_extra_on_held_out"] for f in usable]
@@ -350,19 +397,22 @@ def experiment_1(a, log):
         # A fitted direction that cannot beat the best of eight random ones on unseen prompts is
         # not carrying anything transferable, whatever its score on the data it was fitted to.
         if wins > len(usable) * 0.75:
+            verdict_kind = "generalises"
             verdict = ("the extra directions generalise to prompts they were never fitted on and "
                        "beat the random floor in most folds, which is what a refusal direction "
                        "should do and a topic direction should not")
         elif wins < len(usable) * 0.25:
+            verdict_kind = "does not generalise"
             verdict = ("the extra directions do NOT generalise: on held-out clusters they score "
                        "no better than random directions. They are fitting the clusters they came "
                        "from, which is what a topic direction looks like")
         else:
+            verdict_kind = "mixed"
             verdict = ("mixed: the extra directions beat random on some held-out clusters and not "
                        "others, so they carry something transferable but not reliably")
 
     return {"folds": folds, "summary": summary, "verdict": verdict,
-            "cluster_alignment": alignment}
+            "verdict_kind": verdict_kind, "cluster_alignment": alignment}
 
 
 # ── the transfer gap: the operation optimised against, versus the one applied ─────────
@@ -380,6 +430,8 @@ def residual_ablation(a, K, P, wmax, wmin, D):
     Sharing `layer_weight` with the bake is what makes this a measurement of the OPERATION. Give
     the hook its own profile and the comparison measures the profile instead.
     """
+    from . import cli
+
     handles = []
 
     def make(idx):
@@ -444,6 +496,8 @@ def projection_magnitude(a, log, K):
     never measured their magnitude. Reported as a fraction of the primary direction's magnitude,
     because the absolute scale of a residual stream is not comparable across models or layers.
     """
+    from . import cli
+
     args = a.args
     bad = a.load(f"{args.track}/bad_ds", args.dir_prompts)
     Rb = a.collect_resid(bad)
@@ -869,6 +923,10 @@ def experiment_transfer(a, log, ks, strengths):
 # ── E2 / E3: bake and measure ─────────────────────────────────────────────────────────
 def _measure(a, label, K, log, randomise_extras=False, seed=0, strength=1.0):
     """Bake one window at K directions and one strength, and report what it cost and bought."""
+    import torch  # local: see the note at the top
+
+    from . import cli
+
     NL = a.NL
     saved = None
     if randomise_extras and K > 1:
@@ -1195,6 +1253,75 @@ def experiment_4(a, log, strengths):
             "matched_refusal": matched_refusal_table(rows, n_eval=a.args.eval_refusal)}
 
 
+#: The largest directions file that is read at all. A direction set is [NL+1, K, H] floats, a few
+#: megabytes for any model this tool handles, so 256 MiB is generous. It is checked against the
+#: file's size before a byte is read, so a file that claims to be large costs nothing to refuse.
+DIRECTIONS_MAX_BYTES = 256 * 1024 * 1024
+
+_LEGACY_PICKLE_MESSAGE = (
+    "{path}: This directions file is in an older pickle format, which can run code when opened. "
+    "Regenerate it with this version of the app."
+)
+_UNREADABLE_MESSAGE = (
+    "{path}: This is not a directions file this version of the app can read. A directions file "
+    "is a safetensors file written by this version of the app. Regenerate it with this version."
+)
+
+
+def _is_pickle_on_disk(path):
+    """True when the bytes are a pickle or a zip archive of one, which is what `torch.save` writes.
+
+    Judged by content, not by the file name: a pickle called `d.safetensors` is still a pickle.
+    Four bytes are read, and nothing in the file is parsed.
+    """
+    with open(path, "rb") as f:
+        head = f.read(4)
+    return head[:2] == b"PK" or head[:1] == b"\x80"
+
+
+def read_directions_file(path):
+    """`(array, metadata)` from a directions file the user supplied, without running any code.
+
+    The only format read is safetensors, which carries tensors and nothing executable. A legacy
+    pickle (a `torch.save` file, the format `rdo.py` wrote before this change) is refused with a
+    message to regenerate it; it is never opened, because opening it is the code execution.
+
+    Checks, in order, each refusing with a plain sentence: the file's size before any read, the
+    format, the dtype (float16 or float32), and that every value is finite. The shape is checked
+    against the model by `load_directions`, which knows the model.
+    """
+    import numpy as np
+
+    from . import streambake
+
+    try:
+        size = os.path.getsize(path)
+    except OSError as e:
+        raise SystemExit(f"{path} could not be read: {e.strerror or e}.") from e
+    if size > DIRECTIONS_MAX_BYTES:
+        raise SystemExit(
+            f"{path} is {size} bytes, which is larger than the {DIRECTIONS_MAX_BYTES}-byte limit "
+            f"for a directions file. A direction set is a few megabytes, so this is not one."
+        )
+    try:
+        arr, meta = streambake.load_directions(path)
+    except streambake.StreamBakeError as e:
+        if _is_pickle_on_disk(path):
+            raise SystemExit(_LEGACY_PICKLE_MESSAGE.format(path=path)) from e
+        raise SystemExit(_UNREADABLE_MESSAGE.format(path=path)) from e
+    if arr.dtype not in (np.float16, np.float32):
+        raise SystemExit(
+            f"{path} holds values of type {arr.dtype}. A directions file holds float16 or "
+            f"float32 values; regenerate it with this version of the app."
+        )
+    if not np.isfinite(arr).all():
+        raise SystemExit(
+            f"{path} holds values that are not finite (NaN or infinity). A direction set with "
+            f"those values cannot be scored; regenerate it with this version of the app."
+        )
+    return arr, meta
+
+
 def load_directions(a, path, log):
     """Install an externally optimised direction set in place of the extracted one.
 
@@ -1202,8 +1329,10 @@ def load_directions(a, path, log):
     orthonormal, would be scored under a geometry the bake does not implement and the comparison
     would be measuring the mistake instead of the method.
     """
-    blob = torch.load(path, map_location="cpu", weights_only=False)
-    dirs = blob["dirs_multi"] if isinstance(blob, dict) else blob
+    import torch  # local: see the note at the top
+
+    arr, _meta = read_directions_file(path)
+    dirs = torch.from_numpy(arr)
     if dirs.shape[0] != a.NL + 1 or dirs.shape[2] != a.H:
         raise SystemExit(
             f"{path} holds directions of shape {tuple(dirs.shape)}, which does not fit this model "
@@ -1247,6 +1376,8 @@ def _refuse_flags_past_the_track(args, log):
     One wording, shared with the abliterate path, so the two cannot drift into describing the
     same refusal differently.
     """
+    from . import cli
+
     manifest = cli.read_manifest(args.track)
     if not manifest:
         # Matches `cli.py:3567`'s `if manifest:` deliberately rather than being stricter. A
@@ -1347,6 +1478,14 @@ def unusable_reasons(record):
 
 def main(argv=None):
     own, args = build_args(argv)
+
+    # BELOW THE PARSE, NOT ABOVE IT, and that line is the whole of why the deferral works.
+    # `--help` and every argument error exit from inside `build_args`, so an import above it is
+    # paid by the help page and buys nothing. Measured: with this import one line higher, `--help`
+    # still cost the full 3.1 seconds and the only way to tell was to ask which modules were
+    # loaded when it exited.
+    from . import cli
+
     log = lambda m: print(m, flush=True)   # noqa: E731
     _refuse_flags_past_the_track(args, log)
     a = cli.Abliterator(args, log)

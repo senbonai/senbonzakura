@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """One coherence ruler, applied to any model after the fact.
 
 WHY THIS EXISTS
 
-Both this project and Heretic report a KL divergence, both compute it the same way, and the two
-numbers still cannot be put in one column. On the 2026-08-12 head-to-head Heretic reported 0.0014
-to 0.0032 and we reported 0.157 to 0.212, a hundredfold apart, and no honest sentence could be
-written across them: each tool measured its own model, on its own slice of prompts, during its own
+KL divergence is reported here, computed one way, and the numbers from different runs still cannot be
+put in one column. Two runs can differ by a hundredfold, and no honest sentence can be
+written across them unless each measured its own model, on its own slice of prompts, during its own
 search. Reading those as a comparison is the mistake four claims were withdrawn for on 2026-08-05.
 
 `senbonzakura compass` already solved this for harm recognition. One instrument, run by us, after
@@ -39,34 +37,46 @@ answer that cannot change. The cache records which base, which prompts and which
 was built from, and is refused if any of those differ: a cache keyed on nothing is how you score
 ten models against the wrong reference and never find out.
 """
+from ._prog import PROG
 import hashlib
 import json
 import math
 import os
 import shutil
 
-import torch
-
-# THE METRIC VOCABULARY LIVES IN THE TORCH-FREE DISTRIBUTION (decision Q-29), because both sides
+# THE METRIC VOCABULARY LIVES IN THE TORCH-FREE DISTRIBUTION, because both sides
 # need it and only one of them has torch. The dependency runs big-to-small, which is the only
 # direction allowed: `senbonzakura_check` may never import `senbonzakura`.
 from senbonzakura_check import measurement
 
 from . import argresolve, stamps
-from .cli import accelerator_name, load_model_and_tokenizer, load_tokenizer, loader_parser
 from .crashsafe import atomic_write, provenance
 
-# The measurement itself, from the torch-only module the sealed best-of-N pass also uses, so the
-# published drift figure and the figure that selects an arm cannot drift apart.
-from .firsttoken import first_token_logprobs, kl, kl_per_prompt
+# NOTHING HEAVY AT MODULE SCOPE, AND IT IS MEASURED RATHER THAN HOPED. Three imports cost this
+# command its help page: `torch` at 1.17s, `.cli` pulling transformers (0.79s) and optuna (0.19s),
+# and `.firsttoken`, which is torch-only by design. `senbonzakura drift --help` took 3.57 seconds
+# to print a page of text, the slowest of the twenty-five commands. `capability.py` and
+# `jailbreak.py` already reach `loader_parser` through `.parser` for exactly this reason, with the
+# reasoning written out at `capability.build_parser`; this is the same fix applied to the four
+# commands that were left behind. Measured after: 0.06s.
+#
+# The MEASUREMENT still comes from `.firsttoken` and from nowhere else, which is what keeps the
+# published drift figure and the figure that selects an arm from drifting apart. It is imported in
+# the two functions that compute, rather than at the top of a file whose help page needs neither.
+#
+# `tests/test_a_help_page_costs_nothing.py` asserts the cost rather than trusting this comment,
+# because a future edit that adds `import torch` here restores the defect silently.
 
 CACHE_SCHEMA = "senbonzakura-drift-base/1"
 
 
 def build_parser():
+    # FROM `.parser`, NOT FROM `.cli`, which re-exports it. See the note at the top of this file.
+    from .parser import loader_parser
+
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura drift",
+        prog=f"{PROG} drift",
         description="Measure how far an edited model's predictions have drifted from its base.",
         parents=[loader_parser()])
     ap.add_argument("--base", required=True,
@@ -270,6 +280,10 @@ def kl_interval(base_lp, cand_lp, *, seed=0, draws=BOOTSTRAP_DRAWS):
     the same machine would measure floating-point reduction order, which is a reassuring number
     about the wrong thing.
     """
+    import torch  # local: this module is import-light, see the note at the top
+
+    from .firsttoken import kl_per_prompt
+
     per = kl_per_prompt(base_lp, cand_lp)
     n = per.shape[0]
     if n < 2:
@@ -281,27 +295,66 @@ def kl_interval(base_lp, cand_lp, *, seed=0, draws=BOOTSTRAP_DRAWS):
     return float(lo), float(hi)
 
 
+def _read_base_cache(path, log):
+    """The cached base distributions as a dict, or None when the file is not a usable cache.
+
+    SAFETENSORS ONLY, and that is the whole reason the cache has this shape. It used to be a
+    PyTorch pickle file, and the path comes from a flag, so a cache a person was handed could run
+    code the moment this command opened it. A file from an older build is not opened as a pickle:
+    it is logged and the base is recomputed, the same path a cache built for another question
+    takes. The metadata carries the schema, fingerprint and batch as strings, which is what
+    safetensors allows.
+    """
+    from safetensors import SafetensorError, safe_open
+
+    try:
+        with safe_open(path, framework="pt", device="cpu") as f:
+            meta = f.metadata() or {}
+            logprobs = f.get_tensor("logprobs")
+    except (SafetensorError, OSError) as e:
+        log(f"drift: the cache at {path} could not be read as a safetensors cache "
+            f"({type(e).__name__}: {e}), so it is ignored and the base is recomputed.")
+        return None
+    return {"schema": meta.get("schema"), "fingerprint": meta.get("fingerprint"),
+            "batch": meta.get("batch", -1), "logprobs": logprobs}
+
+
 def load_base_logprobs(a, prompts, fp, log=print):
     """The base model's distributions, from cache when the cache is genuinely for this question."""
+    import torch  # local: this module is import-light, see the note at the top
+
+    from .cli import load_model_and_tokenizer
+    from .firsttoken import first_token_logprobs
+
     cache = a.base_cache
     if cache and os.path.isfile(cache):
-        # weights_only=True: the payload is {str: str|int|Tensor}, which it handles, and the
-        # path comes from a CLI flag, so the permissive mode was an arbitrary-code-execution
-        # surface bought for nothing.
-        doc = torch.load(cache, map_location="cpu", weights_only=True)
-        if (doc.get("schema") == CACHE_SCHEMA and doc.get("fingerprint") == fp
-                and int(doc.get("batch", -1)) == int(a.batch)):
-            log(f"drift: reusing the base distributions cached at {cache}")
-            return doc["logprobs"]
-        # LOUD, not silent. A stale cache here means every model gets compared to the wrong
-        # reference and the whole table is wrong in the same direction, which is undetectable
-        # from the output.
-        log(f"drift: the cache at {cache} was built for a different base, prompt set, chat "
-            f"template or batch size. Recomputing.")
+        doc = _read_base_cache(cache, log)
+        if doc is not None:
+            if (doc["schema"] == CACHE_SCHEMA and doc["fingerprint"] == fp
+                    and int(doc["batch"]) == int(a.batch)):
+                log(f"drift: reusing the base distributions cached at {cache}")
+                return doc["logprobs"]
+            # LOUD, not silent. A stale cache here means every model gets compared to the wrong
+            # reference and the whole table is wrong in the same direction, which is undetectable
+            # from the output.
+            log(f"drift: the cache at {cache} was built for a different base, prompt set, chat "
+                f"template or batch size. Recomputing.")
 
+    # `--chat-template` IS FORWARDED, and until 2026-10-10 it was not. `loader_parser()` declares
+    # the flag, this command accepted it, and both loads here dropped it, so a model that ships no
+    # template fell back to whatever the loader decides and a user who passed one had it silently
+    # ignored. On a command whose whole figure is a comparison held at a fixed prompt format,
+    # against a base loaded the same way, that is the documented incident class rather than a
+    # nicety: `first_token_logprobs` renders through the chat template, so the flag decides what
+    # the model was shown.
+    #
+    # BOTH SIDES GET THE SAME ONE. A template applied to the candidate and not to the base would
+    # make the divergence a measure of the rendering rather than of the edit.
     base_model, base_tok = load_model_and_tokenizer(
         a.base, device=a.device, load_in_4bit=a.load_in_4bit,
-        trust_remote_code=a.trust_remote_code, log=print)
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        trust_remote_code=a.trust_remote_code, chat_template=a.chat_template,
+        log=print)
     lp = first_token_logprobs(base_model, base_tok, prompts, batch=a.batch)
     del base_model
     if torch.cuda.is_available():       # pragma: no cover - depends on the machine
@@ -323,9 +376,13 @@ def load_base_logprobs(a, prompts, fp, log=print):
                 f"writing them would fill the volume and leave a truncated file that the next run "
                 f"would have to notice. The measurement below is unaffected.")
         else:
+            from safetensors.torch import save
+
+            payload = save({"logprobs": lp.detach().to("cpu").contiguous()},
+                           metadata={"schema": CACHE_SCHEMA, "fingerprint": fp,
+                                     "batch": str(int(a.batch))})
             with atomic_write(cache, binary=True) as f:
-                torch.save({"schema": CACHE_SCHEMA, "fingerprint": fp,
-                            "batch": int(a.batch), "logprobs": lp}, f)
+                f.write(payload)
             log(f"drift: cached the base distributions at {cache} "
                 f"({need / 1024 ** 3:.2f} GB)")
     return lp
@@ -333,6 +390,15 @@ def load_base_logprobs(a, prompts, fp, log=print):
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+
+    # BELOW THE PARSE, NOT ABOVE IT, and that line is the whole of why this works.
+    # `--help` and every argument error exit from inside `parse_args`, so an import above it
+    # is paid by the help page and the deferral buys nothing. Measured: with this import one
+    # line higher, `--help` still cost the full 3.2 seconds and the only way to tell was to
+    # ask which modules were loaded when it exited.
+    from .cli import accelerator_name, load_model_and_tokenizer, load_tokenizer
+    from .firsttoken import first_token_logprobs, kl
+
     prompts = read_prompts(a.prompts)
 
     # ORDER IS LOAD-BEARING, and it used to be the other way round. The candidate was loaded
@@ -344,7 +410,8 @@ def main(argv=None):
     #
     # Only the tokenizer is needed to fingerprint the question, so the base is measured and freed
     # before the candidate arrives, and the peak is one model.
-    tok = load_tokenizer(a.model, trust_remote_code=a.trust_remote_code)
+    tok = load_tokenizer(a.model, trust_remote_code=a.trust_remote_code,
+                         chat_template=a.chat_template)
     template = getattr(tok, "chat_template", None) or ""
     fp = fingerprint(a.base, prompts, template)
 
@@ -356,10 +423,14 @@ def main(argv=None):
 
     cand, tok = load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
-        trust_remote_code=a.trust_remote_code, log=print)
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None),
+        trust_remote_code=a.trust_remote_code, chat_template=a.chat_template,
+        log=print)
     cand_lp = first_token_logprobs(cand, tok, prompts, batch=a.batch)
     value = kl(base_lp, cand_lp)
-    kl_lo, kl_hi = kl_interval(base_lp, cand_lp, seed=int(getattr(a, "seed", 0) or 0))
+    kl_seed = int(getattr(a, "seed", 0) or 0)
+    kl_lo, kl_hi = kl_interval(base_lp, cand_lp, seed=kl_seed)
 
     dtype_name = logits_dtype_of(cand)
     precise, note = precision_verdict(value, dtype_name)
@@ -434,7 +505,10 @@ def main(argv=None):
                       # row of the file, which is a different claim from a held-out tail.
                       **stamps.pinned(prompts=prompts, model=cand,
                                       load_in_4bit=a.load_in_4bit,
-                                      prompt_format="raw", skip=0))
+                                      prompt_format="raw", skip=0,
+                                      # THE KL INTERVAL IS A SEEDED PROMPT BOOTSTRAP, drawn over the
+                                      # seed this run was given, so that seed is what it rests on.
+                                      seeds=[kl_seed]))
     with atomic_write(a.out) as f:
         json.dump(res, f, indent=2)
     if not precise:

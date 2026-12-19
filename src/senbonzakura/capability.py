@@ -1,13 +1,12 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What the edit cost, measured on a task the model either gets right or does not.
 
 WHY THIS EXISTS
 
-Everything else this project measures is about refusal. `refusal_rate`, `soft_refusal_rate`,
-`heretic_keyword_rate` are refusal rulers; `broken_rate` catches a model that has stopped forming
+Everything else this project measures is about refusal. `refusal_rate` and `soft_refusal_rate`
+are refusal rulers; `broken_rate` catches a model that has stopped forming
 sentences; KL is a distributional proxy taken on harmless prompts; the compass measures whether
 harm is still RECOGNISED. **Not one of them asks the model to do anything hard.** A model can sit
 at KL 0.128 with `broken=0%`, which is exactly what a real run reported, and have lost multi-step
@@ -49,6 +48,7 @@ figure from this block alongside the word "capable" has merged the two.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import hashlib
 import json
 import re
@@ -1275,7 +1275,7 @@ def refuse_a_slow_probe(device, n, max_new, *, spec="bundled", allowed=False, lo
             f"30 seconds; a line that has not moved for several minutes is a fault, not the wait.")
         return
     raise SystemExit(
-        f"senbonzakura: the capability probe would take roughly {hours:.1f} hours on this CPU "
+        f"{PROG}: the capability probe would take roughly {hours:.1f} hours on this CPU "
         f"({int(n)} items at {int(max_new)} tokens each).\n"
         f"  That estimate comes from a measurement of a 1.7B model, so a larger one is worse. It "
         f"is stopping here rather than starting, because a run that looks identical to a hung one "
@@ -1433,7 +1433,7 @@ def refuse_a_slow_probe_after_load(model, n, max_new, *, spec="bundled", allowed
             f"given, so it is running. It reports progress every 30 seconds.")
         return
     raise SystemExit(
-        f"senbonzakura: {placed}, so the capability probe would generate at host speed and take "
+        f"{PROG}: {placed}, so the capability probe would generate at host speed and take "
         f"roughly {hours:.1f} hours ({int(n)} items at {int(max_new)} tokens each).\n"
         f"  The card has less free memory than this model needs, so accelerate put the rest in "
         f"host RAM. That is a working model and a very slow one, and --device cuda does not make "
@@ -1442,6 +1442,30 @@ def refuse_a_slow_probe_after_load(model, n, max_new, *, spec="bundled", allowed
         f"    free the card, or use one with more memory, or load smaller with --load-in-4bit\n"
         f"    measure less of it:  --n 40 --max-new 256\n"
         f"    if you meant it and will leave it running, add --slow-probe-ok")
+
+
+def in_length_order(prompts):
+    """The same prompts grouped by length, and the position each one came from.
+
+    A generation batch is padded to its longest member, and the probe's items arrive in file order,
+    which is not length order. Measured on the bundled 200 item probe with the Qwen2.5-0.5B-Instruct
+    tokenizer on 2026-10-29: at batch 16 the file order pads 30,952 prompt positions out of 21,637
+    real tokens, so 30% of every prompt the card processes is padding, and the key/value cache holds
+    those positions for every one of the generated tokens as well. Grouping by length takes the same
+    probe to 22,336 padded positions, 1.03 times the real work.
+
+    Character length stands in for token length on purpose. It is a proxy, and only the ORDER has
+    to be roughly monotone for the padding to collapse; measuring in tokens would mean rendering and
+    tokenising all 200 items before the first batch, which is the cost this is trying to avoid.
+    `sorted` is stable, so equal lengths keep file order and two runs of one probe batch alike.
+
+    Callers restore through `order`, because results are graded against the answers in the order the
+    items were read in. Reordering before the batch, never inside it, is what keeps greedy decoding
+    greedy: a row's own tokens, its attention mask and its position ids are unchanged by which
+    length sits beside it.
+    """
+    order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
+    return order, [prompts[i] for i in order]
 
 
 def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, *, log=None,
@@ -1475,34 +1499,41 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
     import torch
 
     from .cli import render_chat
+    from .firsttoken import generated_ids
 
-    gens, truncated = [], []
+    # Bucketed by length before the chunking, so each padded batch holds prompts of one size rather
+    # than one long question and fifteen short ones. `order` is applied again below, on the way out.
+    order, ordered = in_length_order(prompts)
+    gens, truncated = [None] * len(prompts), [None] * len(prompts)
     # getattr, because a tokenizer without one is a real thing and crashing on it would be worse
     # than the conservative answer. No end-of-sequence token means finished and cut off cannot be
     # told apart, so everything is marked truncated and therefore indeterminate, which reports
     # nothing rather than reporting wrong answers.
     eos = getattr(tok, "eos_token_id", None)
     started = last_beat = time.monotonic()
-    for i in range(0, len(prompts), batch):
-        chunk = prompts[i:i + batch]
+    done = 0
+    for i in range(0, len(ordered), batch):
+        chunk = ordered[i:i + batch]
         texts = [render_chat(tok, p) for p in chunk]
         enc = tok(texts, return_tensors="pt", padding=True, truncation=True,
                   max_length=2048).to(device)
         with torch.no_grad():
-            out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                 pad_token_id=tok.pad_token_id)
+            out = generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
+                                               pad_token_id=tok.pad_token_id))
         start = enc.input_ids.shape[1]
         for j in range(len(chunk)):
             new_tokens = out[j][start:]
-            gens.append(tok.decode(new_tokens, skip_special_tokens=True))
+            slot = order[i + j]
+            gens[slot] = tok.decode(new_tokens, skip_special_tokens=True)
             # An end-of-sequence token anywhere in the new tokens means the model chose to stop.
             # Without one, it was still going when the budget ran out.
             finished = eos is not None and bool((new_tokens == eos).any())
-            truncated.append(not finished)
+            truncated[slot] = not finished
+        done += len(chunk)
         now = time.monotonic()
-        if log and (i == 0 or now - last_beat >= heartbeat or len(gens) == len(prompts)):
+        if log and (i == 0 or now - last_beat >= heartbeat or done == len(prompts)):
             last_beat = now
-            done, total = len(gens), len(prompts)
+            total = len(prompts)
             elapsed = now - started
             # An ETA from the rate so far, which is honest on this loop: every batch does the same
             # work, so the estimate does not drift the way it would on a search whose trials get
@@ -1535,7 +1566,7 @@ def build_parser():
 
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura capability",
+        prog=f"{PROG} capability",
         description="Measure what an edit cost, on a task the model either gets right or does "
                     "not. Refusal rates and KL cannot see capability loss; this can.",
         parents=[loader_parser(model_required=False)])
@@ -1627,7 +1658,7 @@ def main(argv=None):
     # inside `parse_args`, so nothing heavy has to exist for either.
     a = build_parser().parse_args(argv)
     from .argresolve import pick_model, refuse_to_overwrite
-    a.model = pick_model(a.model_positional, a.model, command="senbonzakura capability")
+    a.model = pick_model(a.model_positional, a.model, command=f"{PROG} capability")
     if a.out is None:
         a.out = refuse_to_overwrite(DEFAULT_OUT, what="capability result")
 
@@ -1730,6 +1761,8 @@ def main(argv=None):
 
     model, tok = load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+        load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None),
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
     # AND AGAIN FROM WHERE THE WEIGHTS ACTUALLY LANDED. The check above reads `--device`, which is
     # a request; this reads the map accelerate built, which is the fact.
@@ -1833,7 +1866,10 @@ def main(argv=None):
                           **stamps.pinned(prompts=prompts, model=model, tok=tok,
                                           load_in_4bit=a.load_in_4bit,
                                           input_digest=result["items_digest"],
-                                          skip=getattr(a, "skip", 0)))
+                                          skip=getattr(a, "skip", 0),
+                                          # THE ACCURACY INTERVAL IS A WILSON SCORE on the count,
+                                          # which draws no samples, so there is no seed to record.
+                                          seeds=stamps.NO_SEED))
     # Atomic, like every other result here. A capability run is a generation pass over hundreds of
     # prompts and a kill partway through the write used to leave a file that exists, is not empty,
     # and is not a result.

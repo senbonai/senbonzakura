@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The pre-registration format, and the four this project wrote before the format existed.
 
 The rung sets its own acceptance test and it is the right one: *"the pre-registrations this
@@ -103,7 +102,7 @@ def test_every_required_field_is_actually_required(field):
 
 
 def test_two_primaries_are_refused_because_two_chances_is_not_one_claim():
-    """Q-12. A study with two primaries reports whichever worked."""
+    """A study with two primaries reports whichever worked."""
     doc = _clean(primary=[_clean()["primary"], _clean()["primary"]])
     findings = prereg.validate(doc)
     assert any(s == prereg.REFUSED and "Q-12" in m for s, m in findings), findings
@@ -241,7 +240,7 @@ def _written_by_hand():
 def test_there_are_pre_registrations_to_check():
     """Without this the parametrised test below silently becomes zero tests.
 
-    `private/` is git-excluded, so a clean checkout legitimately has none. That is a SKIP and not
+    The private tree is git-excluded, so a clean checkout legitimately has none. That is a SKIP and not
     a pass: the difference matters, because a suite that reports green having validated nothing is
     the failure this project keeps finding.
     """
@@ -252,19 +251,23 @@ def test_there_are_pre_registrations_to_check():
         "would then run zero cases and report green.")
 
 
-# `ids` MUST SURVIVE AN EMPTY PARAMETER SET, and that is not a style point. `private/` is
+# `ids` MUST SURVIVE AN EMPTY PARAMETER SET, and that is not a style point. The private tree is
 # git-excluded, so on any clean checkout `_written_by_hand()` is empty; pytest then generates one
 # placeholder case holding its `NOTSET` sentinel and calls this function on it. `NOTSET.stem`
 # raises, and the raise happens at COLLECTION, which does not skip the test, it kills the whole
 # session: 4,578 selected tests never ran and the job reported an error. The sibling test above
 # handles the same emptiness by skipping, which is why nothing here looked wrong locally, where
-# `private/plans` exists and this path is never taken. One spelling of the condition was covered
+# the private plans folder exists and this path is never taken. One spelling of the condition was covered
 # and the other took down the run.
 def _prereg_id(path):
     return getattr(path, "stem", "none")
 
 
-@pytest.mark.parametrize("path", _written_by_hand(), ids=_prereg_id)
+@pytest.mark.parametrize("path", _written_by_hand() or [pytest.param(
+    None, id="no-hand-written-plans", marks=pytest.mark.skip(
+        reason="no pre-registration written by hand is present: private/plans is git-excluded, "
+        "so a clean clone has none"))],
+    ids=_prereg_id)
 def test_a_pre_registration_written_before_the_format_existed_still_validates(path):
     """THE DESIGN UNDER TEST, not the documents.
 
@@ -283,7 +286,7 @@ def test_a_pre_registration_written_before_the_format_existed_still_validates(pa
 def test_the_case_id_survives_the_empty_parameter_set_a_clean_checkout_produces():
     """The regression that took a whole CI job down, asserted directly.
 
-    `private/` is git-excluded, so on a clean checkout the parameter list above is empty. pytest
+    The private tree is git-excluded, so on a clean checkout the parameter list above is empty. pytest
     then builds one placeholder case holding `NOTSET` and passes it to the id function. A
     `p.stem` there raises during COLLECTION, which is not a skipped test: it ends the session, so
     4,578 selected tests never ran and the job reported an error rather than a failure.
@@ -302,7 +305,7 @@ def test_the_case_id_survives_the_empty_parameter_set_a_clean_checkout_produces(
 #
 # WHY THESE ARE GROUPED AND NAMED THAT WAY. Everything below was uncovered on every runner, and
 # for two different reasons that look the same in a coverage report. `load` was exercised only by
-# the parametrised acceptance test above, which reads `private/plans`; `private/` is git-excluded,
+# the parametrised acceptance test above, which reads the private plans folder; the private tree is git-excluded,
 # so on a runner those cases SKIP and the loader this format depends on had never once been
 # called outside this developer's machine. The rest are refusal paths for malformed documents,
 # which nothing had ever handed it. A validator whose error branches are untested is a validator

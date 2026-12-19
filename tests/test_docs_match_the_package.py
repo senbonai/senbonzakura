@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The install pages and the command reference, held against what the package actually declares.
 
 WHY THIS FILE EXISTS
@@ -47,7 +46,25 @@ BASE_DEPS = PYPROJECT["project"]["dependencies"]
 EXTRAS = PYPROJECT["project"].get("optional-dependencies", {})
 
 #: Every page that tells a reader how to install this. README.md is the PyPI project page.
-INSTALL_SURFACES = ["README.md", "docs/guide/install.md", "docs/guide/quickstart.md"]
+# docs/guide/install.md left this list on 2026-11-06 (CLI-C): it is a "no public install" page now.
+INSTALL_SURFACES = ["README.md", "docs/guide/quickstart.md"]
+
+INSTALL_PAGE_RETIRED = (
+    'On 2026-11-06 docs/guide/install.md became a short "no public install" page, '
+    'so the install content this test read no longer exists by design.'
+)
+
+WINDOWS_CAVEAT_RETIRED = (
+    "On 2026-12-16 (D17) the README install stopped naming PyPI's torch wheel, which is what this "
+    "caveat described. Whether the app needs an equivalent Windows warning is an operator question, "
+    "so the check is parked until that answer exists rather than kept against text that is gone."
+)
+
+README_LEADS_WITH_TYPED_COMMAND_RETIRED = (
+    "On 2026-11-06 the product became one that is used from its window, so the README no longer leads "
+    "with a typed command. The README is rewritten later and gets its own check then."
+)
+
 
 
 def _text(rel):
@@ -115,7 +132,9 @@ def test_no_install_page_claims_a_bare_install_is_small(page):
             f"dependency: {wrong!r}")
 
 
-@pytest.mark.parametrize("page", ["README.md", "docs/guide/install.md"])
+# install.md is a "no public install" page since 2026-11-06 (CLI-C), so only the README is an install surface here.
+@pytest.mark.skip(reason=WINDOWS_CAVEAT_RETIRED)
+@pytest.mark.parametrize("page", ["README.md"])
 def test_every_install_surface_carries_the_windows_warning(page):
     """The caveat that costs a Windows user a day, which existed on exactly one page.
 
@@ -139,9 +158,9 @@ def test_the_migration_note_does_not_contradict_the_changelog():
 
 # ── the command reference ────────────────────────────────────────────────────────────
 
-def _documented_commands():
-    text = _text("docs/reference/cli.md")
-    return {m.group(1) for m in re.finditer(r"^\| `([a-z][a-z-]*)(?: [a-z-]+)?`", text, re.MULTILINE)}
+# The two tests that compared `docs/reference/cli.md` with the parser were removed with that page,
+# because the command line tool is no longer published and the page had nothing left to describe.
+# The guard below still checks every Markdown surface, which is what catches an invented command now.
 
 
 def _real_commands():
@@ -149,22 +168,6 @@ def _real_commands():
     # `abliterate` is the default path rather than a delegated module, and `kageyoshi` / `auto`
     # are its presets, so they are named here rather than discovered.
     return set(entry.DELEGATED) | {"abliterate", "kageyoshi", "auto"}
-
-
-def test_the_reference_documents_no_command_that_does_not_exist():
-    """`bench stage` and `bench report` were on the page and nowhere in the parser.
-
-    And argparse does not refuse an unknown first word here: it falls through to the default
-    abliterator and prints its help, so the reader gets a plausible screen and no signal.
-    """
-    invented = _documented_commands() - _real_commands()
-    assert not invented, f"docs/reference/cli.md documents commands that do not exist: {invented}"
-
-
-def test_the_reference_documents_every_command_that_does_exist():
-    """It calls itself "the map" and omitted eleven of twenty."""
-    missing = _real_commands() - _documented_commands()
-    assert not missing, f"docs/reference/cli.md is missing: {sorted(missing)}"
 
 
 # ── and no OTHER page invents one either ─────────────────────────────────────────────
@@ -178,7 +181,7 @@ def test_the_reference_documents_every_command_that_does_exist():
 # `senbonzakura bench --help` until 2026-09-25, on the one page whose whole job is letting a
 # stranger re-take the numbers, and the reader got the abliterator's help and exit 0.
 
-#: Markdown that is shipped or published. Fixture and note trees under `private/` are excluded
+#: Markdown that is shipped or published. Fixture and note trees in the private tree are excluded
 #: because they are not a surface a reader meets.
 def _prose_markdown():
     """Tracked Markdown, or every Markdown file when there is no history to ask.
@@ -261,9 +264,13 @@ def test_no_markdown_surface_invokes_a_command_that_does_not_exist():
     without it. Until the parser refuses, this test is what stands between a reader and a
     plausible wrong screen.
     """
+    from senbonzakura.entry import NO_LONGER_TYPED
     real = _real_commands()
+    # The changelog records what each release shipped, including commands that have since left. A
+    # name the parser refuses by name is a fair thing for history to mention; anywhere else it isn't.
     offenders = {name: sorted(pages) for name, pages in _invoked_commands().items()
-                 if name not in real}
+                 if name not in real
+                 and not (name in NO_LONGER_TYPED and set(pages) <= {"CHANGELOG.md"})}
     assert not offenders, (
         "these pages show a `senbonzakura <command>` that the parser does not register, and the "
         "parser does not refuse it either: it falls through to the abliterator and exits 0:\n  "
@@ -278,6 +285,7 @@ def test_the_invocation_scan_reads_something():
         f"means the pattern stopped matching rather than that the docs stopped showing commands")
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_pinned_set_states_the_python_it_needs():
     """The numpy release pinned in `constraints.txt` needs Python 3.12; the tool itself supports 3.10.
 
@@ -298,37 +306,25 @@ def test_the_pinned_set_states_the_python_it_needs():
         "3.12 or newer, so a reader on a supported 3.10 meets an unresolvable pin with no reason")
 
 
-def test_the_install_surfaces_give_the_pip_command_and_carry_no_stale_warning():
-    """REPLACES the "not on PyPI yet" guard, which its own docstring said to delete on publication.
+def test_the_install_surfaces_name_the_app_and_carry_no_stale_warning():
+    """The install is the app, from www.senbon.dev (D17, 2026-12-16).
 
-    That test required every install surface to warn that `pip install senbonzakura` could not
-    work, and to offer a pair of `git+` URLs instead. Both were true from July 2026 until 0.4.0
-    reached PyPI on 2026-09-26, and both became false the moment the upload succeeded. Its
-    docstring said so: "when the checker is published this test should be deleted along with the
-    warnings", because a stale warning about installability is worse than none.
-
-    Deleting it outright would leave nothing watching the same surfaces, and the drift it guarded
-    against runs in both directions: a page that still tells a reader not to use pip sends them
-    down a `git+` route that now installs a worse artefact than the index does. So the guard is
-    inverted rather than removed. It asserts what is true now, and it fails if the old text comes
-    back.
+    Every install surface must send the reader there, and none may carry the old install text
+    back: the "not on PyPI yet" warning, or a `git+` route that resolves to `dev`, which is not a
+    release. The guard against pip instructions itself lives in test_no_bare_command_in_user_text.py.
     """
     import pathlib
     root = pathlib.Path(__file__).resolve().parent.parent
     for name in INSTALL_SURFACES:
         text = " ".join((root / name).read_text(encoding="utf-8").split())
-        assert "pip install senbonzakura" in text, (
-            f"{name} is an install surface and does not give `pip install senbonzakura`, which "
-            f"has been the whole install since 0.4.0")
+        assert "www.senbon.dev" in text, f"{name} is an install surface and does not name the app"
         assert "is not on PyPI yet" not in text, (
-            f"{name} still says the checker is not on PyPI. It has been since 0.4.0, and a reader "
-            f"who believes it will avoid the command that works")
+            f"{name} still says the checker is not on PyPI, which is a stale warning")
         assert "subdirectory=checker" not in text, (
-            f"{name} still offers the `git+` install that existed only while the index could not "
-            f"serve this project. It resolves to `dev`, which is not a release, so a reader "
-            f"following it gets something nobody has tested as an artefact")
+            f"{name} still offers a `git+` install, which resolves to `dev`, not a release")
 
 
+@pytest.mark.skip(reason=README_LEADS_WITH_TYPED_COMMAND_RETIRED)
 def test_the_readme_leads_with_an_example_a_reader_can_actually_run():
     """PANEL FINDING. The README's only worked example needed `harmful.txt` and `harmless.txt`,
     and sixty lines below it the same page explains that this repository deliberately ships no
@@ -355,6 +351,7 @@ def test_the_readme_leads_with_an_example_a_reader_can_actually_run():
         assert (root / part).exists(), f"the README's runnable example names {part}, which is absent"
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_interim_install_says_the_bundled_track_is_not_in_it():
     """SELF-PASS FINDING, 2026-09-22, against an instruction written the same morning.
 
@@ -389,13 +386,14 @@ def test_the_interim_install_says_the_bundled_track_is_not_in_it():
             f"{name} tells a reader to install a wheel that writes roughly 6,200 harmful prompts "
             f"to their disk and does not say so on the page where they decide")
 
-    # The premise, asserted rather than assumed: if these ever become tracked, this warning is
-    # wrong and should go with them.
+    # The premise, asserted rather than assumed. Both prompt sets are tracked on the operator's ruling
+    # of 2026-12-12, so a clone carries them and the "clone lacks the blobs" wording above is stale.
     import subprocess
     tracked = subprocess.run(["git", "ls-files", "src/senbonzakura/data/"],
                              capture_output=True, text=True, cwd=root, check=False).stdout
-    assert "corpora.bin" not in tracked, (
-        "corpora.bin is tracked now, so the warning about a clone install lacking it is stale")
+    assert "corpora.bin" in tracked and "default-track.bin" in tracked, (
+        "the prompt sets are not both tracked, so the install pages' clone-lacks-the-blobs wording is "
+        "wrong in the other direction. Check the negations in open/.gitignore.")
 
 
 # ── every git reference points at a branch that has this code ────────────────────────
@@ -426,7 +424,7 @@ def test_no_documented_git_command_resolves_to_the_default_branch():
     pattern = _re.compile(r"(git\+https://github\.com/[^\s\"'\\]+|"
                           r"git clone[^\n\"\\]*senbonzakura[^\s\"'\\]*)", _re.IGNORECASE)
     offenders = []
-    for rel in [*INSTALL_SURFACES, "notebooks/senbonzakura_colab.ipynb"]:
+    for rel in INSTALL_SURFACES:
         path = ROOT / rel
         if not path.is_file():
             continue
@@ -452,9 +450,10 @@ def test_no_documented_git_command_resolves_to_the_default_branch():
 #: whole job is to separate what is established from what is not. Every separation number the
 #: shipped tool produces comes from the regime that page described as inactive, and the page says
 #: in the same sentence that the regime has not been measured on a real model.
-DEFAULTS_STATED_IN_PROSE = [
-    ("--matched-scoring", True, "docs/guide/what-we-know.md"),
-]
+# Empty since 2026-12-17: the public command line was retired, so its flags are no longer documented
+# on any public page and have no public default to check. The row for `--matched-scoring` was
+# removed with them. A new public default stated in prose goes back in here.
+DEFAULTS_STATED_IN_PROSE = []
 
 _ON = re.compile(r"\bon by default\b", re.IGNORECASE)
 _OFF = re.compile(r"\boff by default\b", re.IGNORECASE)
@@ -643,6 +642,7 @@ def test_the_graded_tasks_pattern_tells_the_two_readings_apart():
     assert not _SAYS_IT_IS_RULES.search("five graded tasks")
 
 
+@pytest.mark.skip(reason=INSTALL_PAGE_RETIRED)
 def test_the_install_prose_does_not_outbid_its_own_card_table():
     """The prose said 6 GB "gets you to about 2B"; the table twenty lines down said 1.7B.
 

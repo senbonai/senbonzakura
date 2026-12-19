@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A declared dependency behind a deferred import is refused before the weights load.
 
 MEASURED 2026-10-11, running the README's own command on sixteen cores. `senbonzakura compass`
@@ -61,7 +60,7 @@ def test_the_loader_refuses_before_it_loads_anything(checker_missing):
     said = str(exit_info.value)
     assert DEP in said, f"the refusal does not name the missing package: {said}"
     assert "not installed" in said, f"the refusal does not say it is absent: {said}"
-    assert "pip install senbonzakura" in said, f"the refusal does not say what to type: {said}"
+    assert "www.senbon.dev" in said, f"the refusal does not say what to type: {said}"
     # Loose on purpose. What this pins is the difference between a `find_spec` call and fetching
     # or reading a multi-gigabyte checkpoint, which is orders of magnitude rather than per cent.
     assert elapsed < 2.0, (

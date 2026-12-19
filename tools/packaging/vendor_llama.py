@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Fetch the pinned llama.cpp artefacts, verify them, and place what the wheel needs.
 
 WHAT THIS DOES
@@ -87,7 +86,7 @@ BACKOFF_BASE_S = 4
 #:
 #: It needs no per-tool implementation library of its own (there is no `libllama-imatrix-impl.so`
 #: in the archive); it links against libllama directly, which is already here.
-#: `llama-server` was added on 2026-10-06 for the GGUF runner (decision Q-88). `score` reads a
+#: `llama-server` was added on 2026-10-06 for the GGUF runner. `score` reads a
 #: model through transformers, transformers cannot read a GGUF, and GGUF is how most people run
 #: these models, so a measurement tool without it cannot open the artefact people are arguing
 #: about. `senbonzakura.ggufrun` drives this binary over loopback and reads replies back.
@@ -318,8 +317,8 @@ def extract(archive, out_dir, *, log=print):
     #
     # The refusal is now at the top of this function, so it costs nothing and leaves nothing;
     # `vendor_binaries` pre-flights the same file before it spends a download; and
-    # `distribute.yml` asserts it against the built image, because a gate that reads a comment
-    # rather than the artefact is what let this run for a month.
+    # a gate that reads the built artefact is what catches this. The image gate that did so was
+    # retired with the container image, so the next release build needs the same check.
     shutil.copyfile(licence_src, out_dir / "LICENSE")
     written.append("LICENSE")
 

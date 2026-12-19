@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Break each guard in turn and confirm something notices, as a file rather than a temp directory.
 
 WHAT THIS MEASURES, AND WHY IT IS NOT COVERAGE
@@ -82,7 +81,7 @@ HOW TO RUN IT
     python tools/research/mutate.py --round 2       # call sites only
 
 It needs a clean working tree and it needs the suite's dependencies, so it runs where the suite
-runs. It is deliberately NOT wired into CI: see `private/plans/2026-10-01-supply-chain-ci.md` §8
+runs. It is deliberately NOT wired into CI: see a private planning note, section 8
 for the arithmetic, which says a standing full mutation gate over this tree is not expensive but
 impossible, and for what is proposed instead.
 """
@@ -124,10 +123,6 @@ ROUND_ONE = [
      '    return joiner.join(shown) + (f", and {rest} more" if rest > 0 else "")',
      "    return joiner.join(shown)",
      "tests/test_say_wraps_prose_and_nothing_else.py"),
-    ("a provenance absence is refused", "tools/ci/artefact_ok.py",
-     "        if (value.strip().lower() in AN_ABSENCE\n                and key.startswith(WHERE_AN_ABSENCE_ROTS)):",
-     "        if False:",
-     "tests/test_a_wheel_can_say_which_commit_built_it.py"),
     ("the typo is named too", "src/senbonzakura/argresolve.py",
      '        if "required" in message and not self._has_subcommands():',
      "        if False:",
@@ -185,7 +180,7 @@ ROUND_TWO = [
      '            f"  A baseline is a file this tool writes, from a measurement you have already taken:\\n"',
      '            f""', "tests/test_a_refusal_names_a_next_step.py"),
     ("track gives a worked command", "src/senbonzakura/track.py",
-     '            f"    senbonzakura track --harmful harmful.txt --harmless harmless.txt \\\\\\n"',
+     "            f\"    {PROG} track --harmful harmful.txt \\\\\\n\"\n            f\"        --harmless harmless.txt \\\\\\n\"",
      '            f""', "tests/test_a_refusal_names_a_next_step.py"),
     ("measure points at the stage log", "src/senbonzakura/measure.py",
      'f"refused, exit status {code}. Its own reason is in this run\'s log above, "',
@@ -211,9 +206,6 @@ ROUND_THREE = [
     ("the batched path checks its batch", "src/senbonzakura/resources.py",
      "out.extend(self._checked(res, bs, i))", "out.extend(res)",
      "tests/test_the_governor_keeps_results_aligned.py"),
-    ("the report calls the refusal panel", "src/senbonzakura/headtohead_report.py",
-     "        lines.extend(refusal_panel(readable))\n", "",
-     "tests/test_the_refusal_panel_has_a_caller.py"),
     ("the null floor says it is a percentile", "src/senbonzakura/cli.py",
      'f"a percentile and not the best draw, so the bar carries a "', 'f""',
      "tests/test_abliterator.py::test_the_null_floor_is_measured_and_reported"),
