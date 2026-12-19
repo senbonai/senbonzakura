@@ -34,6 +34,8 @@ pub mod pythonpath;
 pub mod seccomp;
 pub mod stubs;
 pub mod supervise;
+#[cfg(test)]
+mod wire_goldens;
 
 use std::fmt;
 use std::io;
