@@ -31,6 +31,7 @@ pub mod limits;
 pub mod linux;
 pub mod python;
 pub mod pythonpath;
+pub mod scopes;
 pub mod seccomp;
 pub mod stubs;
 pub mod supervise;
