@@ -1328,10 +1328,12 @@ mod tests {
             .expect("the wall starts");
         let status = wait_status(&child);
         assert_eq!(status.code(), Some(152), "the fake child really exits 152");
-        assert!(
-            child.stop_cause().is_none(),
-            "a 152 exit with no processor time must not be reported as a time limit"
-        );
+        if let Some(cause) = child.stop_cause() {
+            panic!(
+                "a 152 exit with no processor time must not be reported as a time limit: {}",
+                cause.detail
+            );
+        }
         assert!(!child.timed_out(), "the wall deadline did not fire");
     }
 
