@@ -199,6 +199,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cage::python::cage_task_limit, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bwrap_path, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bundled_bwrap, m)?)?;
+    m.add_function(wrap_pyfunction!(bind::wall::wall_argv, m)?)?;
+    m.add_function(wrap_pyfunction!(bind::wall::wall_ipc_parse, m)?)?;
+    m.add_function(wrap_pyfunction!(bind::wall::wall_egress_validate, m)?)?;
     m.add_class::<cage::python::PyCageChild>()?;
     m.add(
         "CageRefused",
