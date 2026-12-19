@@ -252,7 +252,7 @@ result of finetuning on anything at all, and a **base-model arm** for the ceilin
 registration by machine rather than by trust.
 
 So the honest statement of this row: **we have the corpora and now the loops as well**, since six
-prompt sets ship inside our wheel under MIT and CC-BY. The open question is no longer whether
+prompt sets are packed into our evaluation track under MIT and CC-BY. The open question is no longer whether
 anybody measures repair survival; it is how far the numbers generalise, and ours so far come from
 a small number of models on modest hardware.
 

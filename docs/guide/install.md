@@ -316,17 +316,15 @@ too small, so do this arithmetic first.
 
 ## Converting and quantising needs one system library
 
-If you install a platform wheel (one whose filename ends in something other than `py3-none-any`),
-it carries the pinned `llama.cpp` binaries so that `convert`, `quantise` and `imatrix` work
-without a source checkout.
+`convert`, `quantise` and `imatrix` need the pinned `llama.cpp` binaries. A clone does not carry them, so they work only where a build has put them in place, and `senbonzakura doctor` says whether they are there.
 
 Those binaries are built against OpenMP, and a Python wheel has no way to ask your system for a
 system library. On most desktop Linux installs it is already there. On a slim container image, a
 minimal server, or a fresh CI runner it often is not, and the binaries cannot start.
 
-**It is a property of the image, not of the wheel**, and the same wheel goes both ways. Measured
+**It is a property of the image, not of the build**, and the same build goes both ways. Measured
 on 2026-09-11: inside `python:3.13-slim` the quantiser will not start; on Ubuntu under WSL, from
-the identical wheel, `doctor` reports "llama-quantize vendored, runs", because Ubuntu carries
+the identical build, `doctor` reports "llama-quantize vendored, runs", because Ubuntu carries
 `libgomp1` already. So a report of this from one machine says nothing about another, and
 re-vendoring fixes neither.
 
