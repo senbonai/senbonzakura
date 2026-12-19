@@ -241,7 +241,7 @@ def test_the_checker_runs_with_no_deep_learning_stack(stripped, tmp_path):
     "runs constantly" is the property this project most clearly fails.
 
     This is also what makes the CI action honest before the second distribution exists
-    (decision Q-29): `pip install . --no-deps` yields a working `senbonzakura check`
+    `pip install . --no-deps` yields a working `senbonzakura check`
     today, and this test is the evidence for that claim rather than an assumption behind it.
     """
     artefact = tmp_path / "run.json"
