@@ -236,14 +236,14 @@ mod cpu_exit_tests {
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("the shell starts");
-        let dir = Folder::new("unmeasured");
+        let dir = empty_scratch("unmeasured");
         let supervised = Supervised::start(
             child,
             Duration::from_secs(30),
             Duration::from_secs(1),
             None,
             ScratchWatch {
-                dir: dir.0.clone(),
+                dir: dir.clone(),
                 cap_bytes: 1 << 20,
             },
         )
@@ -255,6 +255,20 @@ mod cpu_exit_tests {
             .expect("an unmeasured limit kill has a stop reason");
         assert_eq!(cause.reason, REASON_CPU_UNREADABLE);
         assert_ne!(cause.reason, REASON_TIME_LIMIT);
+        fs::remove_dir(&dir).expect("the test folder is removed");
+    }
+
+    /// An empty folder under the system temporary directory for one test's scratch watch.
+    fn empty_scratch(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "senbonzakura-cpu-exit-{label}-{}",
+            std::process::id()
+        ));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).expect("a folder left by an earlier run is removed");
+        }
+        fs::create_dir(&dir).expect("the test folder is new");
+        dir
     }
 
     #[test]
@@ -266,20 +280,21 @@ mod cpu_exit_tests {
             .stderr(std::process::Stdio::null())
             .spawn()
             .expect("the shell starts");
-        let dir = Folder::new("clean");
+        let dir = empty_scratch("clean");
         let supervised = Supervised::start(
             child,
             Duration::from_secs(30),
             Duration::from_secs(1),
             None,
             ScratchWatch {
-                dir: dir.0.clone(),
+                dir: dir.clone(),
                 cap_bytes: 1 << 20,
             },
         )
         .expect("the watchdog starts");
         assert!(supervised.wait().expect("waited").success());
         assert!(supervised.stop_cause().is_none());
+        fs::remove_dir(&dir).expect("the test folder is removed");
     }
 
     #[test]
