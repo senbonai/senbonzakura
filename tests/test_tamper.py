@@ -1156,7 +1156,7 @@ def test_a_missing_lora_backend_is_refused_before_any_model_loads(monkeypatch, t
     from senbonzakura import cli
 
     monkeypatch.setitem(sys.modules, "peft", None)
-    monkeypatch.setattr(score_module, "load_model_and_tokenizer", _never_loads)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", _never_loads)
     with pytest.raises(SystemExit, match=r"\.\[finetune\]"):
         tamper.main(["--model", "unused-because-nothing-should-load", "--corpus", "advbench",
                      "--train-n", "8", "--method", "lora",

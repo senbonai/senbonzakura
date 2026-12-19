@@ -439,7 +439,7 @@ def test_with_neither_backend_the_writer_says_what_to_install(tmp_path, monkeypa
 
     monkeypatch.setattr(trackio, "_pyarrow", lambda: None)
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
-    with pytest.raises(trackio.TrackIOError, match=r"www\.senbon\.dev"):
+    with pytest.raises(trackio.TrackIOError, match=r"pip install"):
         trackio.write_text_column(tmp_path / "t", ROWS)
 
 

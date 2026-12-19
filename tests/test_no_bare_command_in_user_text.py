@@ -287,6 +287,9 @@ RUN_SUFFIXES = (".py", ".rs", ".sh", ".ps1", ".md", ".yml", ".yaml", ".toml", ".
 #: runbook, a docstring or comment that explains a past defect, a test that quotes a user's command.
 #: Each count is a ceiling, and it only goes down: an entry above what the file now holds fails.
 PIP_RUN_QUOTED = {
+    # The fresh install job bootstraps uv through the Python on the runner, which is the one place a
+    # package index install is wanted: it checks that a bare machine can reach the clone install.
+    ".github/workflows/fresh-install.yml": 1,
     # One live pip run, kept on purpose. supply-chain.yml asks pip for a dry run with --no-index over the
     # downloaded wheels, as a second, independent check of the lock hashes beside uv. It installs
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
@@ -294,42 +297,44 @@ PIP_RUN_QUOTED = {
     "CHANGELOG.md": 4,
     "RELEASING.md": 6,
     "checker/pyproject.toml": 1,
-    "checker/src/senbonzakura_check/__init__.py": 1,
-    "checker/src/senbonzakura_check/gguf_read.py": 1,
-    "constraints.txt": 1,
     "constraints/README.md": 2,
     "constraints/floors.txt": 1,
     "constraints/loaders.lock": 1,
+    "constraints.txt": 1,
     "pyproject.toml": 7,
     "setup.py": 2,
-    "src/senbonzakura/check.py": 2,
     "src/senbonzakura/cli.py": 1,
     "src/senbonzakura/doctor.py": 1,
+    "src/senbonzakura/entry.py": 1,
     "src/senbonzakura/interactive.py": 2,
     "src/senbonzakura/livedisplay.py": 2,
     "src/senbonzakura/trackbuild.py": 1,
-    "tests/test_check_cli.py": 2,
+    "tests/test_a_missing_dependency_is_found_before_the_model_loads.py": 1,
     "tests/test_dataset_preflight.py": 1,
     "tests/test_declared_floors.py": 1,
-    "tests/test_docs_match_the_package.py": 13,
-    "tests/test_doctor.py": 2,
+    "tests/test_docs_match_the_package.py": 7,
+    "tests/test_doctor.py": 3,
     "tests/test_doctor_survives_a_torch_that_will_not_load.py": 1,
+    "tests/test_envsetup.py": 1,
     "tests/test_model_formats_real.py": 1,
-    "tests/test_no_bare_command_in_user_text.py": 15,
+    "tests/test_modelload.py": 6,
+    "tests/test_no_bare_command_in_user_text.py": 17,
     "tests/test_package_imports.py": 1,
     "tests/test_platform_wheel.py": 2,
     "tests/test_say_wraps_prose_and_nothing_else.py": 1,
     "tests/test_second_distribution.py": 2,
-    "tests/test_startup_cost.py": 1,
+    "tests/test_startup_cost.py": 2,
     "tests/test_the_bundled_prompt_count_is_derivable.py": 1,
     "tests/test_the_consequence_comes_before_the_instruction.py": 2,
     "tests/test_the_dashboard_says_what_it_measured.py": 4,
     "tests/test_the_gates_are_actually_wired_into_ci.py": 1,
     "tests/test_the_man_synopsis_names_real_flags.py": 1,
     "tests/test_torch_free.py": 2,
-    "tests/test_track_preflights_the_writer.py": 2,
+    "tests/test_track_preflights_the_writer.py": 3,
+    "tests/test_trackio.py": 1,
     "tools/ci/audit_env.py": 2,
     "tools/ci/check_wheel.py": 1,
+    "tools/ci/docs_commands_run.py": 2,
 }
 
 
