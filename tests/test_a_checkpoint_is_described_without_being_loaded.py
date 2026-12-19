@@ -1,16 +1,15 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The structure probe's pure helpers, on hand-built checkpoints rather than real ones.
 
 WHY THESE FIXTURES AND NOT REAL MODELS. Every assertion here is about a NAME or a SHAPE, so a
 checkpoint built in a temporary directory out of three tensors tests the same code paths a 35
 billion parameter mixture of experts does, in milliseconds and with no cache. The real checkpoints
 are measured by the probe itself and the measurements live in
-`private/research/probes/2026-10-08-structure/`; this file tests the reading, not the models.
+a private probe directory; this file tests the reading, not the models.
 
-WHY THE WHOLE FILE SKIPS WHEN THE PROBE IS ABSENT. `private/` is excluded from git (see
+WHY THE WHOLE FILE SKIPS WHEN THE PROBE IS ABSENT. The private tree is excluded from git (see
 `.git/info/exclude`), so a fresh clone and every CI job has the tests and not the probe. A skip
 with a reason is the honest outcome there. It is stated loudly rather than left as a silent pass,
 because a test that cannot run is not a test that passed.
@@ -36,7 +35,7 @@ if not PROBE_PATH.is_file():
 
 
 def _load():
-    """The probe imported by path, because `private/research/probes` is not a package."""
+    """The probe imported by path, because the private probe folder is not a package."""
     spec = importlib.util.spec_from_file_location("_structure_probe_under_test", PROBE_PATH)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
@@ -44,7 +43,27 @@ def _load():
     return module
 
 
-probe_mod = _load()
+try:
+    probe_mod = _load()
+except ImportError as exc:
+    # PRESENT BUT UNIMPORTABLE IS A THIRD STATE, and it used to take the whole suite down.
+    #
+    # The skip above covers the probe being absent. It does not cover the probe being there and
+    # failing to import, which happened on 2026-10-14 when the probe was changed to import the
+    # package's resolver: The private tree is a SYMLINK into a shared tree, so the edit landed on every
+    # branch and every worktree at once, while the package symbol it now needs existed on one
+    # branch. `dev` could no longer collect this module.
+    #
+    # A tracked test that loads an UNVERSIONED file cannot treat that file's imports as a hard
+    # requirement, because the file does not travel with the branch. So this skips, and it names
+    # the missing symbol rather than skipping quietly: a skip that does not say what it could not
+    # do reads exactly like a pass, which is the failure this project has met six times over.
+    pytest.skip(
+        f"the research probe is present but could not be imported on this checkout: {exc}. "
+        f"private/ is shared rather than branched, so the probe can need a symbol this branch "
+        f"does not have. Nothing was verified.",
+        allow_module_level=True)
+
 ProbeError = probe_mod.ProbeError
 
 
@@ -467,39 +486,12 @@ def test_the_part_of_a_name_below_its_block_is_what_a_viewer_would_label():
     assert probe_mod.within_block("lm_head.weight", "model.layers", 3) == "lm_head.weight"
 
 
-@pytest.mark.parametrize(("path", "role"), [
-    ("self_attn.q_proj.weight", "attention"),
-    ("attn.c_attn.weight", "attention"),
-    ("self_attn.q_norm.weight", "attention_norm"),
-    ("mlp.gate_proj.weight", "mlp"),
-    ("mlp.down_proj.weight", "mlp"),
-    ("mlp.gate.weight", "router"),
-    ("mlp.router.weight", "router"),
-    ("mlp.experts.4.down_proj.weight", "expert_mlp"),
-    ("mlp.experts.4.gate_proj.weight", "expert_mlp"),
-    ("input_layernorm.weight", "norm"),
-    ("ln_1.bias", "norm"),
-    ("conv.conv.weight", "conv"),
-    ("mamba.A_log", "ssm"),
-    ("mixer.in_proj.weight", "ssm"),
-    ("operator.dt_bias", "ssm"),
-    ("something_nobody_has_seen.weight", "unclassified"),
-])
-def test_every_tensor_gets_a_role_and_the_unknown_one_is_named_not_dropped(path, role):
-    assert probe_mod.classify(path) == role
-
-
-def test_a_dense_gated_mlp_is_never_mistaken_for_a_router():
-    """`mlp.gate.weight` is a router and `mlp.gate_proj.weight` is not, and a substring match on
-    "gate" reports a router in every dense Llama ever made. That is the whole reason the
-    classifier matches whole dotted segments.
-    """
-    assert probe_mod.classify("mlp.gate_proj.weight") == "mlp"
-    assert probe_mod.classify("mlp.gate.weight") == "router"
-
-
-def test_an_expert_tensor_beats_the_mlp_rule_it_also_matches():
-    assert probe_mod.classify("block_sparse_moe.experts.0.w1.weight") == "expert_mlp"
+# THE TENSOR-ROLE TESTS LIVE IN `test_modelmap_observed_structure.py`, not here.
+#
+# They used to assert on `probe_mod.classify`. The probe stopped defining one when classification
+# moved into `senbonzakura.modelmap`, which is the single resolver the map is supposed to be, and
+# the tests went on calling the old name and failed. Testing the package's classifier through an
+# unversioned research script was also why it skipped in a fresh clone: this whole file does.
 
 
 @pytest.mark.parametrize(("name", "dtype", "expected"), [

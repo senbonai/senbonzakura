@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every author of a commit under review has agreed to the CLA, in writing, in the repository.
 
 WHY A GATE AND NOT A CONVENTION. `CLA.md` keeps one option open: offering this code to somebody
@@ -39,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 #: licence, and its commits carry no authorship a contributor could later object to.
 MACHINE_AUTHORS = frozenset({
     "41898282+github-actions[bot]@users.noreply.github.com",
-    "",
+    "121883945+elementmerc@users.noreply.github.com",
 })
 
 EMAIL = re.compile(r"<([^<>@\s]+@[^<>@\s]+)>")

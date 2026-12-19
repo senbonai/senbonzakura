@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura gate`: fail a build when a measured property moved outside its interval.
 
 This is the caller `baseline.py` was written for. The module holds the rules; this holds the
@@ -27,6 +26,7 @@ Two and one are distinct on purpose. A refusal is not a regression: nothing has 
 the model, and a build that treats "I could not compare these" as "this got worse" teaches its
 reader to ignore the difference.
 """
+from ._prog import PROG
 import datetime
 import hashlib
 import json
@@ -51,7 +51,7 @@ VERDICT_NAMES = {OK: "OK", REGRESSED: "REGRESSED", REFUSED: "REFUSED"}
 def build_parser():
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura gate",
+        prog=f"{PROG} gate",
         description="Compare a measurement against a recorded baseline and fail on a regression.")
     p.add_argument("--baseline", required=True,
                    help="the recorded measurement to judge against, written by an earlier run")
@@ -69,7 +69,7 @@ def build_parser():
     # first proposed and reads like the thing being compared TO, which is the baseline.
     p.add_argument("--current", "--measurement", dest="current", required=True,
                    help="THIS run's measurement, recorded in baseline shape. That means run "
-                        "`senbonzakura baseline` on the new run's result artefact first: this gate "
+                        f"`{PROG} baseline` on the new run's result artefact first: this gate "
                         "compares two recorded measurements, not a recorded one against a raw "
                         "artefact. `--measurement` is accepted as the old name for this flag.")
     p.add_argument("--quiet", action="store_true",
@@ -234,7 +234,7 @@ def run(argv=None, log=print):
         # from a gate over everything. So the slice is named: the metric, the partition, the
         # sample size, and the seeds the baseline was taken over.
         log(f"  Checked: {recorded.get('metric')} on the {recorded.get('partition')} partition, "
-            f"n={recorded.get('n')}, seeds {recorded.get('seeds')}, "
+            f"n={recorded.get('n')}, {baseline.describe_seeds(recorded.get('seeds'))}, "
             f"estimator {recorded.get('estimator')!r} at {recorded.get('precision')}.")
         log("  Not checked: every other property, every other partition, and anything this "
             "metric does not measure.")

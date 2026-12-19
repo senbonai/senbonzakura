@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Which model layouts this tool can edit, and which it must refuse rather than half-edit.
 
 Every case here is built from a config, on the CPU, in milliseconds. No weights are downloaded
@@ -338,7 +337,7 @@ def test_a_transposed_expert_stack_is_refused_rather_than_edited_on_the_wrong_ax
     orthogonalize_np_3d_(correct, R, 1.0)          # [E, hidden, intermediate]: fine
 
     transposed = torch.randn(E, inter, H)          # [E, intermediate, hidden]: gpt-oss's layout
-    with pytest.raises(SystemExit, match="residual-writing axis"):
+    with pytest.raises(SystemExit, match="no declared layout"):
         orthogonalize_np_3d_(transposed, R, 1.0)
 
 

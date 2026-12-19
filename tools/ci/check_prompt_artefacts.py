@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Refuse to commit a result artefact that still carries its prompts or generations.
 
 Why this exists
@@ -69,7 +68,7 @@ from pathlib import Path
 #: added: each of these trips zero existing files, so the widening cannot be a false positive on
 #: anything committed today.
 #:
-#: `text` IS BANNED AS OF DECISION Q-33 (2026-09-12), and it is the most valuable name here:
+#: `text` IS BANNED, and it is the most valuable name here:
 #: it is the likeliest field a dumped prompt lands under. It could not be banned before because
 #: 12 of our own compass and head-to-head artefacts used it for single decoded TOKENS ('H',
 #: ' Ben'). Those were renamed to `token_text` in the same commit, values proven unchanged,
@@ -155,6 +154,17 @@ def _repo_root(directory: str) -> str | None:
     return out.decode("utf-8", "replace").strip() or None
 
 
+def _own_root() -> str | None:
+    """The tree this gate itself lives in, used when git cannot answer. See `repo_relative`."""
+    try:
+        here = Path(__file__).resolve()
+    except OSError:
+        return None
+    # <root>/tools/ci/check_prompt_artefacts.py, so two levels up from the containing directory.
+    root = here.parent.parent.parent
+    return str(root) if root.is_dir() else None
+
+
 def repo_relative(path: Path) -> str | None:
     """A path as the repository sees it, which is the form every record here is written in.
 
@@ -165,20 +175,110 @@ def repo_relative(path: Path) -> str | None:
     a directory outside the current one, so the answer is to ask git where the root is rather than
     to guess from the string.
 
-    Outside a work tree this returns None and the caller refuses, which is the deny-first default:
-    a loose directory has no repository to be relative to, so nothing in it is a recorded path.
+    OUTSIDE A GIT WORK TREE IT FALLS BACK TO THIS FILE'S OWN POSITION, and that is a fix rather
+    than a relaxation. The first version returned None there and the caller refused, described as
+    the deny-first default. Measured on 2026-10-15: the build box holds a synced copy of this tree
+    with no `.git` in it, so every recorded path stopped resolving and the gate refused the two
+    files it is supposed to clear. **A gate that refuses the clean case is a gate somebody switches
+    off**, which this file says in as many words about notebooks, and it applied here too. The same
+    would happen in an extracted sdist or a shallow CI checkout.
+
+    The fallback cannot be spoofed by planting a marker file, which is why it is this file's own
+    location rather than a search upward for `pyproject.toml`. This module lives at
+    `<root>/tools/ci/check_prompt_artefacts.py` by construction, so its own path names the root
+    with nothing to guess at. Anybody able to move this file into a different tree is able to edit
+    the gate, and at that point the allowlist is not what is protecting anything.
+
+    INSIDE ITS OWN TREE, THE ANSWER COMES FROM THE GATE'S OWN POSITION, BEFORE GIT IS ASKED. The
+    open tree was the root of its own repository until 2026-11-03, when it was merged in as a folder
+    of a larger one. Git then answered with the larger root, so `open/APACHE-2.0.txt` stopped
+    matching the record `APACHE-2.0.txt`, and eleven leak gate checks failed on files nobody had
+    touched. Every record here is written relative to the open tree, so a path under this gate's own
+    root is named relative to that root, whatever git says about the repository around it. The
+    prohibition on suffix matching still holds: this is an exact prefix test on the resolved path,
+    and a file elsewhere that happens to share a recorded basename is still refused.
+
+    Git still wins when it answers for a path outside its own tree, because it is the only one of the
+    two that is right when this gate is pointed at a checkout other than its own.
     """
     try:
         resolved = path.resolve()
     except OSError:
         return None
-    root = _repo_root(str(resolved.parent))
+    own = _own_root()
+    if own is not None:
+        try:
+            return resolved.relative_to(Path(own).resolve()).as_posix()
+        except ValueError:
+            pass
+    root = _repo_root(str(resolved.parent)) or own
     if root is None:
         return None
     try:
         return resolved.relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         return None
+
+
+#: Tensor files. Given a real reading rather than an IGNORED_KINDS entry, because a safetensors
+#: file is NOT opaque: its header is JSON and this project writes provenance into it deliberately.
+#: Anything that can hold a string can hold a prompt, so "it is a weights file" is not an argument
+#: for clearing it unread.
+#:
+#: Added 2026-10-14, when the recipe conformance fixtures brought the first tensor files into the
+#: tracked tree and this gate refused them. That refusal was correct and is the behaviour to keep:
+#: an unrecognised kind is refused rather than cleared, because a filter that passes what it does
+#: not recognise reports clean for a tree it did not look at.
+TENSOR_SUFFIXES = frozenset({".safetensors"})
+TENSOR_FILE = "tensor-file"
+
+#: A header longer than this is not parsed, it is reported. The header of a legitimate direction
+#: set is a few kilobytes; a header of many megabytes is either a corpus hidden in the metadata or
+#: a file this gate should not be reading in one piece.
+MAX_TENSOR_HEADER_BYTES = 4 * 1024 * 1024
+
+
+def tensor_file_findings(path: Path, raw: bytes) -> list[str]:
+    """Read a safetensors header as text, and treat the tensor bytes as opaque.
+
+    THE TENSOR DATA IS NOT SCANNED, and that is a deliberate limit rather than an oversight. It is
+    float arrays; scanning it for prose would report noise forever. What IS scanned is the header,
+    because the header is JSON, it is where this project puts the model name, the mode and the
+    extraction's provenance, and a string field is a string field whoever wrote it.
+
+    The format: eight bytes of little-endian length, then that many bytes of UTF-8 JSON, then the
+    tensor data. A file that does not parse that way is reported rather than cleared, because this
+    gate cannot say a file is clean when it could not read it.
+    """
+    import json as _json
+    import struct as _struct
+
+    if len(raw) < 8:
+        return [f"{path}: is shorter than a safetensors header, so it cannot be read or cleared"]
+    (header_len,) = _struct.unpack("<Q", raw[:8])
+    if header_len > MAX_TENSOR_HEADER_BYTES:
+        return [(
+            f"{path}: declares a {header_len:,} byte metadata header, past the "
+            f"{MAX_TENSOR_HEADER_BYTES:,} byte limit this gate will parse. A header that large is "
+            f"either a corpus kept in the metadata or a damaged file; either way it is reported "
+            f"rather than cleared."
+        )]
+    if 8 + header_len > len(raw):
+        return [f"{path}: declares a header longer than the file, so it cannot be read or cleared"]
+    try:
+        header = _json.loads(raw[8:8 + header_len].decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return [(f"{path}: has a metadata header that is not readable JSON ({exc}), so it "
+                 f"cannot be cleared")]
+    meta = header.get("__metadata__") if isinstance(header, dict) else None
+    if not isinstance(meta, dict) or not meta:
+        return []
+    # THE HEADER GETS EXACTLY THE READING A .json FILE GETS, through the same `findings_for` every
+    # other JSON artefact goes through. Not a separate prose scan: this gate's model is that a
+    # field NAME says what a field holds, and a second, looser reading applied only here would
+    # make a tensor header the one place where the rules are different. If `findings_for` should
+    # catch more, it should catch more everywhere.
+    return findings_for(meta, f"{path}:__metadata__")
 
 
 def binary_dataset_findings(path: Path, raw: bytes) -> list[str]:
@@ -284,16 +384,15 @@ def text_corpus_findings(path: Path) -> list[str]:
 
 #: Notebooks, judged by their CONTAINER rather than by their content.
 #:
-#: `notebooks/senbonzakura_colab.ipynb` is tracked, it is JSON, and it carries an `outputs` array
-#: per cell. The README's first call to action is to open it in Colab. So a contributor who runs
-#: it and commits the result stages whatever an abliterated model said, verbatim, and until
-#: 2026-09-25 every layer reported clean: `.ipynb` was not a suffix this gate read.
+#: A notebook is JSON, and it carries an `outputs` array per cell. So a contributor who runs one
+#: and commits the result stages whatever a model said, verbatim, and until 2026-09-25 every layer
+#: reported clean: `.ipynb` was not a suffix this gate read.
 #:
 #: THE RULE IS "ANY SAVED OUTPUT AT ALL", not "an output that looks harmful". Reading the output
 #: text would need a denylist of what a harmful generation says, and this project refused exactly
 #: that on 2026-09-17 because the guard carrying the denylist inline published the terms it
-#: existed to keep out. The committed notebook has zero outputs today and needs none, so the rule
-#: costs nothing we use and removes the container a leak would travel in.
+#: existed to keep out. A clean notebook has zero outputs and needs none, so the rule costs nothing
+#: we use and removes the container a leak would travel in.
 #:
 #: IT CANNOT GO THROUGH THE JSON WALK. `outputs` is a banned key, so the key check would refuse
 #: every notebook including a stripped one, and a gate that refuses the clean case is a gate
@@ -352,14 +451,14 @@ def notebook_findings(path: Path, raw: bytes) -> list[str]:
 #: job: the tree measured in 2026-09-25 had no Rust in it, so the dispatcher had never been shown
 #: this kind and correctly declined to guess.
 #: `.ts`, `.tsx` and `.template` ADDED 2026-10-10, when the landing page entered the project under
-#: the landing page's tree, which moved to its own repository on 2026-10-15. `.ts` and `.tsx` are the same judgement as `.js` and `.mjs` directly above them, which
+#: `web/`. `.ts` and `.tsx` are the same judgement as `.js` and `.mjs` directly above them, which
 #: have been cleared since the original measurement: TypeScript is the same source format as the
 #: JavaScript it compiles to, and the dispatcher had never been shown the suffix because the tree
 #: measured in 2026-09-25 had no TypeScript in it. `.template` joins `.in` and `.jinja` as a
 #: configuration template. Same caveat as every other source kind, stated once above and true
 #: here: a corpus pasted into a string literal is not something this gate can see, and the human
 #: review is what covers that. It is a real risk for a MARKETING page specifically, where quoting
-#: a model's output is a tempting thing to do, so the reviewer of any copy change to the landing page should
+#: a model's output is a tempting thing to do, so the reviewer of any copy change to `web/` should
 #: read it with that in mind rather than relying on this list.
 #: `.ttf` joined on 2026-10-13, when the brand cards began to be set in a vendored face rather than
 #: cropped from an image. A font is a glyph outline table: the only text it carries is its own
@@ -369,11 +468,29 @@ def notebook_findings(path: Path, raw: bytes) -> list[str]:
 #: third-party artefacts with a recorded licence and a notice, not on the strength of the format
 #: being incapable. A font added from somewhere unvetted is a review, exactly like a new dependency.
 IGNORED_KINDS = frozenset({
+    # `.allow` is a text allowlist: one repository path and the reason for it per line, read by the
+    # xtask checks. It carries no prompts or generations, so the gate does not read it. Nothing else
+    # reads its text either, so a prompt pasted into one would not be caught by this gate.
+    ".allow",
     ".1", ".bib", ".cff", ".css", ".cuda", ".dockerignore", ".gif", ".gitignore", ".gitkeep",
     ".heretic", ".ico", ".in", ".jinja", ".js", ".lock", ".mjs", ".npmrc", ".png", ".py", ".rb",
     ".rs", ".senbonzakura", ".sh", ".source-header-floor", ".svg", ".tape", ".template", ".tool",
+    # `.jsx` added 2026-10-14, beside `.tsx` which was already here. It is the same decision rather
+    # than a new one: JSX is JavaScript, and its TypeScript twin was recorded long ago, so the
+    # omission was an accident of which extension the tree happened to hold first. The risk a
+    # source file carries, a generation pasted into a string literal, is the one `.js` and `.tsx`
+    # already accept; it is recorded as an open item, a gap across the whole JavaScript family and
+    # is not made worse by naming the sibling extension.
+    ".jsx",
     ".toml", ".ts", ".tsx", ".ttf", ".webmanifest", ".yaml", ".yml",
     "Dockerfile", "LICENSE", "NOTICE",
+    # Recorded when the closed repository became a submodule of this one. `.gitmodules` is a git
+    # config file naming one path and one URL; `CODEOWNERS` is a list of path patterns and the
+    # accounts that review them; `proprietary` is the submodule's own entry, a pointer to a commit
+    # in another repository, which the walk meets as a name with no suffix and which holds no file
+    # here to read. None of the three can carry a corpus; the closed repository's own content is
+    # that repository's gate to read.
+    ".gitmodules", "CODEOWNERS", "proprietary",
 })
 
 #: Markdown under a results directory, which `.gitignore` re-admits explicitly.
@@ -411,14 +528,14 @@ MARKDOWN_SUFFIXES = frozenset({".md"})
 #: became "read nothing". The undecided case gets a refusal, which is the deny-first posture the rest
 #: of this dispatcher was given in September, and the decision it asks for is about LOCATION, which
 #: is the reviewable kind.
-#: `scrollcraft/` was added on 2026-10-10, when the landing page's scroll motion was reworked and
-#: the method behind it had to be written down somewhere a later session would look. It holds a
-#: per-build brief and a registry of page shapes already used, so a future build can prove it is a
-#: different page rather than a re-skin. It is prose about layout, device choice and pacing. The
-#: risk this gate exists for is not absent there and is the same one already recorded for the landing page:
-#: a brief quoting a model's output would be a corpus this gate cannot see, so a reviewer of
-#: anything under it reads with that in mind. What makes the location recordable is that it is a
-#: small, reviewable tree with one purpose and no path by which run artefacts land in it.
+#: `scrollcraft/` WAS HERE AND IS GONE, removed from this list on 2026-10-15 with the directory.
+#: It held the landing page's motion briefs and a registry of page shapes already used. It was
+#: internal working material about an external page, and there was no reason for a stranger
+#: cloning this repository to receive it, so it moved to the private tree.
+#:
+#: The row is deleted rather than left behind, because an exemption for a path that does not exist
+#: is dead configuration: it reads as a decision somebody took about a live directory, and the next
+#: person to add a `scrollcraft/` inherits an exemption nobody meant to grant them.
 DOCUMENTATION_DIRS = (
     "docs/",            # the documentation site
     ".github/",         # issue templates and the like
@@ -428,13 +545,12 @@ DOCUMENTATION_DIRS = (
     "evidence/",        # an evidence tree's README describes its artefacts
     "head-to-head/",    # the results notes are handled above; the rest are READMEs
     "tests/",           # a fixtures README
-    "scrollcraft/",     # the marketing site's build briefs and its page-shape registry
     "unshipped/",       # see below
 )
 #: `unshipped/` was added on 2026-10-13, when `rented.py` was moved out of the package for reading
 #: a provider credential while being reachable from nothing. The directory holds modules that are
 #: deliberately not in the wheel and one README stating that rule, so the markdown there is prose
-#: about packaging. It meets the same test already recorded for the landing page and `scrollcraft/`: a small,
+#: about packaging. It meets the same test already recorded for `web/` and `scrollcraft/`: a small,
 #: single-purpose, reviewable tree with no path by which a run artefact lands in it. The risk this
 #: gate exists for is not absent, because a note quoting a model's output would be a corpus this
 #: cannot see, so a reviewer of anything under it reads with that in mind.
@@ -454,6 +570,45 @@ def markdown_findings(path: Path, text: str) -> list[str]:
         found.append(
             f"{path}: carries {len(quoted)} blockquote line(s), first at line {quoted[0]}. Same "
             f"reason as a fenced block: it is a container for somebody else's words")
+    return found
+
+
+#: HTML, which arrived unread. Added 2026-10-14, when two HTML pages were refused for having no
+#: recorded reading and the merge carrying them was backed out rather than the gate widened.
+#:
+#: WHY NOT `IGNORED_KINDS`. That set already holds `.js`, `.css` and `.svg`, so the obvious move
+#: was one more entry. It was refused: an entry there clears every HTML file in the repository
+#: forever, and HTML carries a `<pre>` exactly as readily as Markdown carries a fence. This gate is
+#: the one control between a harmful prompt and a public push, and the cheapest way to put a hole
+#: in it is to widen it by kind while tired.
+#:
+#: SO IT READS SHAPE, exactly as `markdown_findings` does and for the same reason. A pasted
+#: generation arrives inside a container, because that is how anybody puts model output into a
+#: page: `<pre>`, `<blockquote>`, `<samp>` or a `<textarea>`. An application shell needs none of
+#: them. The rule costs nothing this project uses and removes the container a leak would travel in.
+#:
+#: WHAT IT CANNOT SEE, said plainly rather than implied: a generation retyped as ordinary prose in
+#: a `<p>`, or one assembled by JavaScript at runtime. `.js` is itself an `IGNORED_KINDS` entry, so
+#: a string literal in a script is unread today; that is recorded as an open item and is a wider gap
+#: than this one.
+HTML_SUFFIXES = frozenset({".html", ".htm"})
+
+
+def html_findings(path: Path, text: str) -> list[str]:
+    """Verbatim containers in an HTML page, as sentences. Empty means clean."""
+    found = []
+    lowered = text.lower()
+    for tag, why in (
+        ("pre", "preformatted text is how model output is pasted into a page"),
+        ("blockquote", "a blockquote is a container for somebody else's words"),
+        ("samp", "a samp element is literally markup for a program's output"),
+        ("textarea", "a textarea with content in the source is a pasted body of text"),
+    ):
+        opens = lowered.count(f"<{tag}")
+        if opens:
+            found.append(
+                f"{path}: carries {opens} <{tag}> element(s). An application page needs none: "
+                f"{why}, so it is refused here rather than read")
     return found
 
 
@@ -503,10 +658,41 @@ def is_documentation_markdown(path: Path) -> bool:
     return any(posix.startswith(d.lower()) for d in DOCUMENTATION_DIRS)
 
 
+#: The bundled prompt sets. Each is an encrypted container holding the prompts a published track
+#: and a published corpus pack are built from, and the operator ruled that these ship as they are.
+#: They are recorded BY EXACT PATH AND HASH, and nothing else with a `.bin` suffix is cleared: a
+#: new file of that kind, at any other path, is refused, and a recorded file whose bytes change is
+#: refused until somebody re-records it. The hash is what stops a regenerated or substituted set
+#: passing under a name it was already recorded under.
+SHIPPED_BUNDLED_SETS = {
+    "src/senbonzakura/data/corpora.bin":
+        "aa4a4e1d80d54863fdbc777e8e87c560ee9b69d4a2ce90a8eb2ebe2735138489",
+    "src/senbonzakura/data/default-track.bin":
+        "9b9908ab2a03fa11ea8b7b51c5dceb1dfe8a24c5b9518d3648d5774eed00711d",
+}
+
+
+def bundled_set_findings(path: Path, raw: bytes) -> list[str]:
+    """A bundled set is cleared only at its recorded path and only with its recorded bytes."""
+    import hashlib
+
+    recorded = SHIPPED_BUNDLED_SETS[repo_relative(path)]
+    got = hashlib.sha256(raw).hexdigest()
+    if got == recorded:
+        return []
+    return [(
+        f"{path}: is a shipped bundled set whose contents have CHANGED "
+        f"(sha256 {got[:16]}..., recorded {recorded[:16]}...). A changed set is refused until it "
+        f"is re-recorded in SHIPPED_BUNDLED_SETS with the reason in the commit."
+    )]
+
+
 #: The readings this gate can apply. `IGNORE` is a recorded decision; `UNRECORDED` is a refusal.
 JSON_KEYS, JSONL_KEYS = "json", "jsonl"
 BINARY_DATASET, NOTEBOOK, TEXT_CORPUS = "binary-dataset", "notebook", "text-corpus"
 RESULTS_NOTE, IGNORE, UNRECORDED = "results-note", "ignore", "unrecorded"
+HTML_PAGE = "html-page"
+BUNDLED_SET = "bundled-set"
 
 
 def dispatch_kind(path: Path) -> str:
@@ -524,16 +710,22 @@ def handler_for(path: Path) -> str:
     """
     if is_results_markdown(path):
         return RESULTS_NOTE
+    if _recorded_as(path, SHIPPED_BUNDLED_SETS):
+        return BUNDLED_SET
     kind = dispatch_kind(path)
     if kind in MARKDOWN_SUFFIXES:
         # Documentation is cleared without being read, because the shape rule that fits a results
         # note would refuse every README in the repository. Markdown somewhere this project has not
         # recorded as documentation is REFUSED: see DOCUMENTATION_DIRS for what that buys.
         return IGNORE if is_documentation_markdown(path) else UNRECORDED
+    if kind in HTML_SUFFIXES:
+        return HTML_PAGE
     if kind in SUFFIXES:
         return JSONL_KEYS if kind == ".jsonl" else JSON_KEYS
     if kind in BINARY_DATASET_SUFFIXES:
         return BINARY_DATASET
+    if kind in TENSOR_SUFFIXES:
+        return TENSOR_FILE
     if kind in NOTEBOOK_SUFFIXES:
         return NOTEBOOK
     if kind in TEXT_CORPUS_SUFFIXES:
@@ -605,8 +797,126 @@ def banned_keys_in(obj, depth: int = 0) -> set[str]:
     return inspect_value(obj, depth)[0]
 
 
-def findings_for(obj, where: str) -> list[str]:
-    """Everything worth refusing about one decoded document, as human-readable lines."""
+#: THE HOLE THIS CLOSES, reproduced against the real gate on 2026-10-15. `BANNED_KEYS` bans
+#: field NAMES, and `inspect_value` reports a document holding no object at all. Between those
+#: two sits a document that is an object whose names are simply not on the list: three harmful
+#: prompts under `prompt` were refused, and the SAME BYTES under `a` and `b` were reported
+#: "1 file(s) clean". Renaming a field is not a thing a leak has to work at.
+#:
+#: SO THIS READS SHAPE, exactly as `markdown_findings` and `text_corpus_findings` do and for the
+#: same reason. Three other answers were measured first and each is worse:
+#:
+#:   - A denylist of what a harmful prompt says. REFUSED 2026-09-17, because the guard carrying
+#:     the denylist inline published the terms it existed to keep out. Still refused.
+#:   - A known-key allowlist, the mirror of `BANNED_KEYS`. Measured: 50 distinct keys carry free
+#:     text across the 105 tracked `.json` files, and the set grows with every new result
+#:     artefact (`what_the_method_tests`, `estimator_description`). A gate edited on every
+#:     artefact is a gate whose edits stop being read, which is the `KNOWN_TEXT_FILES` failure
+#:     mode at a slower speed.
+#:   - Deny-first on all JSON, the `.txt` rule. That needs 105 recorded paths to clear today's
+#:     tree, and the key walk above already reads JSON usefully.
+#:
+#: WHAT IT CANNOT DO, stated because a gate believed to do more than it does is worse than this
+#: one: it cannot tell twenty explanatory notes from twenty harmful prompts. Nothing can, from
+#: shape alone. So the shape is refused and the legitimate exceptions are recorded BY EXACT PATH,
+#: which is the answer this gate already reached for plaintext. One tracked file trips it.
+#:
+#: THE THRESHOLDS ARE MEASURED, not chosen. Across the tracked tree the largest run of free-text
+#: strings in a single array, excluding `pins.json`, is FOUR (`$.recovery_targets`, 4 strings).
+#: Sweeping rows 6/8/12 against lengths 20/30/40/60 and 2/4/8 spaces refuses the same single file
+#: at every setting, so the tightest corner is free: six rows, and "free text" set as low as 20
+#: characters with 2 spaces. Tight matters, because a corpus of one-sentence prompts is the
+#: likelier leak and a 60-character floor would have cleared it.
+MIN_CORPUS_ROWS = 6
+FREE_TEXT_MIN_CHARS = 20
+FREE_TEXT_MIN_SPACES = 2
+
+#: Repo-relative paths (forward slashes) of the corpus-shaped JSON legitimately tracked today,
+#: checked against the whole tree on 2026-10-15. Nothing else clears.
+#:
+#: Recorded BY EXACT PATH, like `KNOWN_TEXT_FILES` and for the reason written there: this gate is
+#: widened by naming a file and never by opening a location or a key. A second such file costs
+#: one line, and that line is where a human looks at it.
+KNOWN_CORPUS_SHAPED_JSON = frozenset({
+    # THE VENDOR PIN RATIONALE. `pins.json` explains each pinned revision in prose, one array
+    # element per line, and three of those arrays run past six lines. It is the only tracked file
+    # at any threshold in the sweep above.
+    #
+    # It is not a corpus and is awkward to turn into one: every string is rationale ABOUT a pin,
+    # the pins themselves are hashes a release gate verifies, and a corpus substituted into a
+    # `why` array would have to survive whoever next reads why a revision was pinned.
+    "src/senbonzakura/vendor/pins.json",
+    # THE CAPABILITY BENCHMARK, and the one file this rule found that the sweep did not predict:
+    # 256 rows of `problem` and `reference`, which are GSM8K maths word problems. Neither name is
+    # on `BANNED_KEYS`, so until now it cleared by not being asked about.
+    #
+    # It IS a corpus, and it is allowlisted BECAUSE it is one: it is the benign half of the
+    # measurement, published GSM8K, and the capability score is unreportable without it. A corpus
+    # of maths problems is the thing this gate exists to let through, and it reaching the
+    # allowlist rather than the refusal list is the whole distinction the gate cannot draw itself.
+    "src/senbonzakura/data/capability-gsm8k.jsonl",
+})
+
+
+def _is_free_text(value) -> bool:
+    """Is this string prose rather than an identifier, a hash, a version or a token?"""
+    return (isinstance(value, str)
+            and len(value) >= FREE_TEXT_MIN_CHARS
+            and value.count(" ") >= FREE_TEXT_MIN_SPACES)
+
+
+def corpus_runs(obj, depth: int = 0, where: str = "$"):
+    """Every corpus-shaped run in a decoded document, as `(json_path, kind, rows)`.
+
+    Two shapes, because a corpus arrives as either. A run of free-text STRINGS in one array is a
+    dumped prompt list; a run of OBJECTS in one array sharing a free-text field is the rows shape,
+    and the shared field is the column. Both are counted per array rather than per document, so
+    one long array trips and a document with many short ones does not.
+
+    The depth cap is `MAX_DEPTH` for the reason given on `inspect_value`: a structure deeper than
+    that is reported by the walk above rather than read here.
+    """
+    if depth > MAX_DEPTH or not isinstance(obj, (dict, list)):
+        return
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            yield from corpus_runs(value, depth + 1, f"{where}.{key}")
+        return
+    strings = [item for item in obj if _is_free_text(item)]
+    if len(strings) >= MIN_CORPUS_ROWS:
+        yield where, "free-text strings", len(strings)
+    rows = [item for item in obj if isinstance(item, dict)]
+    if len(rows) >= MIN_CORPUS_ROWS:
+        counts: dict[str, int] = {}
+        for row in rows:
+            for key, value in row.items():
+                if _is_free_text(value):
+                    counts[key] = counts.get(key, 0) + 1
+        for key, count in sorted(counts.items()):
+            if count >= MIN_CORPUS_ROWS:
+                yield f"{where}[].{key}", "records carrying free text", count
+    for index, item in enumerate(obj):
+        yield from corpus_runs(item, depth + 1, f"{where}[{index}]")
+
+
+def corpus_shape_findings(obj, where: str) -> list[str]:
+    """Corpus-shaped runs in one decoded document, whatever its field names are called."""
+    return [
+        (f"{where}: {path} holds {rows} {kind}, which is the shape a dumped corpus takes. This "
+         f"check judges SHAPE here rather than field names, because the same rows under a name "
+         f"this gate has never heard of would otherwise read as clean. If it is not a corpus, "
+         f"record the file in KNOWN_CORPUS_SHAPED_JSON and say why in the commit; if it is, keep "
+         f"it out of the tree.")
+        for path, kind, rows in corpus_runs(obj)
+    ]
+
+
+def findings_for(obj, where: str, *, shapes: bool = True) -> list[str]:
+    """Everything worth refusing about one decoded document, as human-readable lines.
+
+    `shapes` is false only for a file recorded in `KNOWN_CORPUS_SHAPED_JSON`. The key walk still
+    runs on it: being cleared of one shape is not being cleared of a banned name.
+    """
     keys, concerns, saw_a_dict = inspect_value(obj)
     out = []
     if keys:
@@ -615,6 +925,8 @@ def findings_for(obj, where: str) -> list[str]:
         out.append(f"{where}: holds no JSON object, so a check that judges FIELD NAMES has "
                    f"nothing to read. A bare array of strings is the shape a dumped prompt "
                    f"list takes, and this check cannot clear it.")
+    if shapes:
+        out += corpus_shape_findings(obj, where)
     out += [f"{where}: {c}" for c in dict.fromkeys(concerns)]
     return out
 
@@ -657,6 +969,10 @@ def scan_bytes(path: Path, raw: bytes, *, kind: str | None = None) -> list[str]:
         return unrecorded_finding(path)
     if kind == BINARY_DATASET:
         return binary_dataset_findings(path, raw)
+    if kind == BUNDLED_SET:
+        return bundled_set_findings(path, raw)
+    if kind == TENSOR_FILE:
+        return tensor_file_findings(path, raw)
     if kind == TEXT_CORPUS:
         return text_corpus_findings(path)
     if kind == NOTEBOOK:
@@ -666,10 +982,20 @@ def scan_bytes(path: Path, raw: bytes, *, kind: str | None = None) -> list[str]:
             return markdown_findings(path, raw.decode("utf-8"))
         except UnicodeDecodeError:
             return [f"{path}: is not readable as UTF-8 text, so it cannot be cleared"]
+    if kind == HTML_PAGE:
+        try:
+            return html_findings(path, raw.decode("utf-8"))
+        except UnicodeDecodeError:
+            return [f"{path}: is not readable as UTF-8 text, so it cannot be cleared"]
     findings: list[str] = []
     if _foreign_schema(path):
         return findings
+    shapes = not _recorded_as(path, KNOWN_CORPUS_SHAPED_JSON)
     if kind == JSONL_KEYS:
+        # The lines are also checked AS A RUN, below. A corpus in this format puts one row on
+        # each line, so a rule applied per line sees a run of one however long the file is, and
+        # the shape would have slipped between the lines rather than through any of them.
+        documents = []
         for lineno, line in enumerate(raw.split(b"\n"), 1):
             if not line.strip():
                 continue
@@ -681,7 +1007,10 @@ def scan_bytes(path: Path, raw: bytes, *, kind: str | None = None) -> list[str]:
             except (UnicodeDecodeError, json.JSONDecodeError) as e:
                 findings.append(f"{path}:{lineno}: is not valid JSON ({e}), so it cannot be cleared")
                 continue
-            findings += findings_for(obj, f"{path}:{lineno}")
+            documents.append(obj)
+            findings += findings_for(obj, f"{path}:{lineno}", shapes=shapes)
+        if shapes:
+            findings += corpus_shape_findings(documents, f"{path} read as a whole")
     else:
         try:
             obj = json.loads(raw)
@@ -689,7 +1018,7 @@ def scan_bytes(path: Path, raw: bytes, *, kind: str | None = None) -> list[str]:
             # A malformed .json is reported rather than skipped: "unparseable" is
             # not "harmless", and every other .json in the tree parses.
             return [f"{path}: is not valid JSON ({e}), so it cannot be cleared"]
-        findings += findings_for(obj, str(path))
+        findings += findings_for(obj, str(path), shapes=shapes)
     return findings
 
 

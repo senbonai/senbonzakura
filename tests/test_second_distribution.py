@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The checker is a separate distribution, and the separation is a property rather than a plan.
 
-DECISION Q-29 (2026-09-11). `roadmap.md` scores this project against the six properties shared
+The checker is its own distribution. Planning notes score this project against the six properties shared
 by tools that took a domain in under two years and calls "adoption cost near zero" the largest
 single gap: installing senbonzakura means torch and a GPU, where every fast comparator installs
 in seconds and touches nothing. `senbonzakura-check` is that distribution.
@@ -22,10 +21,9 @@ agreement between the two distributions is asserted, because all three are invis
 
 WHAT IS NOT ASSERTED HERE, and is owed: resolving the checker's dependencies in a clean
 environment and confirming torch is absent from the resolution. That needs a network and a
-build, so it lives in CI rather than in the suite, and `DEFERRED.md` carries it until it does.
+build, so it lives in CI rather than in the suite, and an open item records it until it does.
 """
 import ast
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -233,11 +231,14 @@ def test_both_distributions_report_the_same_version():
         f"against one cannot be traced to the commit that built the other.")
 
 
-def test_the_console_scripts_do_not_collide(checker_cfg, main_cfg):
-    """With both installed, `senbonzakura check` and `senbonzakura-check` are the same command
-    reached two ways. Two distributions claiming one script name is a file conflict.
+def test_neither_distribution_declares_a_console_script(checker_cfg, main_cfg):
+    """There is no typeable command, so neither distribution declares one.
+
+    This used to assert that the two distributions' script names did not collide. The names are
+    gone, so the check is now that neither table exists. The module routes are covered elsewhere.
     """
-    assert set(main_cfg["project"]["scripts"]) & set(checker_cfg["project"]["scripts"]) == set()
+    assert "scripts" not in main_cfg["project"], "the abliterator declares a console script again"
+    assert "scripts" not in checker_cfg["project"], "the checker declares a console script again"
 
 
 def test_the_two_distributions_own_disjoint_import_packages(checker_cfg):
@@ -261,10 +262,14 @@ def test_the_two_distributions_own_disjoint_import_packages(checker_cfg):
 # ── the licence travels with it ──────────────────────────────────────────────────────────────
 
 def test_the_checker_ships_its_own_licence(checker_cfg):
-    """AGPL section 4 wants the licence with the work, and "the other distribution has it" is
-    not a copy the recipient of this one received.
+    """The licence has to travel with the work, and "the other distribution has it" is not a copy
+    the recipient of this one received.
+
+    Updated on 2026-12-16: the checker is part of the core
+    and is licensed under PolyForm Noncommercial 1.0.0, so its declared licence and its LICENSE
+    file follow the core's.
     """
-    assert checker_cfg["project"]["license"] == "AGPL-3.0-or-later"
+    assert checker_cfg["project"]["license"] == "PolyForm-Noncommercial-1.0.0"
     assert "LICENSE" in checker_cfg["project"]["license-files"]
     licence = CHECKER / "LICENSE"
     assert licence.is_file() and not licence.is_symlink(), (
@@ -273,7 +278,7 @@ def test_the_checker_ships_its_own_licence(checker_cfg):
 
 
 def test_the_checker_ships_a_notice_saying_it_carries_no_third_party_code(checker_cfg):
-    """DECISION Q-32 (2026-09-12). The question an auditor asks of an AGPL distribution is what
+    """The question an auditor asks of an AGPL distribution is what
     third-party code is in it and whether section 5(a) applies. For this one the answer is
     "none", and that answer was previously only reachable by reading the other distribution's
     notices and noticing which files they name.
@@ -315,59 +320,9 @@ def test_the_checker_has_a_readme_that_says_what_it_costs():
     that it pulls nothing.
     """
     readme = (CHECKER / "README.md").read_text(encoding="utf-8")
-    assert "pip install senbonzakura-check" in readme
+    # The checker's command line and hook were removed from its README on 2026-12-17, when the
+    # public command line was retired, so the README states what the checker costs and stops there.
     assert "No torch" in readme or "no torch" in readme
-
-
-# ── every install site installs the checker first: RETIRED 2026-10-02 ─────────────
-#
-# `test_every_site_that_installs_this_project_installs_the_checker_first` lived here, with the
-# ordering helpers it needed, and its own closing line said to delete it once `senbonzakura-check`
-# was published. It is published: PyPI carries 0.4.0 and 0.4.1, confirmed on 2026-10-02 by
-# reading the project JSON, and `pyproject.toml` asks for `senbonzakura-check>=0.4.0,<0.5`, which
-# both of those satisfy. So a plain `pip install .` resolves the dependency off the index and the
-# local ordering it enforced is no longer a requirement anywhere.
-#
-# It was removed rather than left failing because it had started to fail honestly: the mutation
-# job in `supply-chain.yml` installs this project without the checker's tree and is correct to,
-# and a red test whose premise has expired teaches a reader to ignore red tests. The condition
-# that replaces it is not local, it is the index, and the thing that guards the index is the test
-# below, which keeps the publish order right so a future version can never open the same window.
-
-# ── the publish order, which is the one install site that is not a pip command ────────
-
-PUBLISH_WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
-
-
-def test_the_publish_workflow_uploads_the_checker_before_the_package_that_needs_it():
-    """The upload steps are ordered, and the order is asserted rather than remembered.
-
-    Every other site in this file is a `pip install`. This one is an upload, and it was missed
-    for exactly that reason: the list of places the order matters was written as a list of
-    install commands, so the workflow that puts the names on the index in the first place was
-    never on it. Until 2026-09-26 the job handed the whole of `dist/` to one upload action, in
-    whatever order the glob produced.
-
-    On a first release that is the difference between a working `pip install senbonzakura` and a
-    window in which the headline package cannot resolve its own dependency, and a version number
-    on PyPI can never be replayed, so the window cannot be closed by uploading again.
-    """
-    text = PUBLISH_WORKFLOW.read_text(encoding="utf-8")
-
-    uploads = [(m.start(), m.group(1)) for m in
-               re.finditer(r"packages-dir:\s*(\S+)", text)]
-    assert len(uploads) >= 2, (
-        "publish.yml no longer names a `packages-dir` per distribution, so the two uploads have "
-        "been merged back into one and their order is whatever the glob produces")
-
-    first = uploads[0][1]
-    assert "checker" in first, (
-        f"the first upload in publish.yml points at {first!r}, and it must be the checker's "
-        f"directory: `senbonzakura` declares Requires-Dist on `senbonzakura-check`, so uploading "
-        f"the other way round leaves a window where the install cannot resolve")
-    assert any("checker" not in d for _pos, d in uploads[1:]), (
-        "publish.yml uploads the checker and nothing else, so the abliterator would never reach "
-        "the index")
 
 
 # ── the expression has to cover what the artefact carries ─────────────────────────────────────────
@@ -375,7 +330,7 @@ def test_the_publish_workflow_uploads_the_checker_before_the_package_that_needs_
 #: Data files that ship inside the wheel under terms the code's own licence does not cover, and the
 #: SPDX identifier each one needs the declared expression to contain.
 #:
-#: WHAT PROMPTED IT, 2026-09-28 (Q-41). `pyproject.toml` declared `AGPL-3.0-or-later` alone while the
+#: WHAT PROMPTED IT, 2026-09-28. `pyproject.toml` declared `AGPL-3.0-or-later` alone while the
 #: wheel carried the evaluation track, which is CC BY-NC 4.0 and is what `--track default` reads. A
 #: compliance scanner reads the expression and nothing else, so it cleared the package for commercial
 #: use; the only statements to the contrary were prose in the README and the notices, and a line
@@ -422,7 +377,7 @@ def test_the_files_that_need_covering_are_still_shipped():
 
     When the harmless side of the track is rebuilt from a permissive source and stops shipping,
     its entry leaves `RELEASE_DATA`, this test fails, and the answer then is to take the entry out
-    here too and return the expression to `AGPL-3.0-or-later`.
+    here too and return the expression to `PolyForm-Noncommercial-1.0.0`.
     """
     import importlib.util
     from pathlib import Path as _Path
@@ -442,5 +397,9 @@ def test_the_files_that_need_covering_are_still_shipped():
 
 
 def test_the_expression_still_declares_the_code_licence():
-    """The compound form must not have replaced the project's own licence with the data's."""
-    assert "AGPL-3.0-or-later" in _declared_expression()
+    """The compound form must not have replaced the project's own licence with the data's.
+
+    Updated on 2026-12-16: the code licence is now
+    PolyForm Noncommercial 1.0.0. Earlier published versions stay AGPL-3.0-or-later.
+    """
+    assert "PolyForm-Noncommercial-1.0.0" in _declared_expression()

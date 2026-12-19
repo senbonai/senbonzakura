@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the refusal-separation statistic (cli._halves, _held_out_separation, _null_...).
 
 WHY THIS FILE EXISTS
@@ -181,7 +180,7 @@ def _floor(bad, good, size, seed=0, n_null=4, basis=None):
 
 
 def test_the_null_floor_is_a_stated_quantile_of_the_draws():
-    """CHANGED BY Q-22, 2026-09-02. It asserted `floor == max(samples)`.
+    """CHANGED ON 2026-09-02. It asserted `floor == max(samples)`.
 
     The maximum was replaced because it made the DRAW COUNT a hidden gate setting: the maximum of
     n draws climbs with n without limit, so raising the count to steady the estimate would have
@@ -205,7 +204,7 @@ def test_the_null_floor_is_a_stated_quantile_of_the_draws():
 
 
 def test_the_null_floor_does_not_move_with_the_draw_count():
-    """The property Q-22 bought, and the one the maximum could never have.
+    """The property the change bought, and the one the maximum could never have.
 
     More draws must mean a better-located floor, not a stricter one. Without this the draw count
     is a gate setting wearing the clothes of a precision setting, which is how it behaved before.
@@ -286,7 +285,7 @@ def test_the_smallest_allowed_cluster_can_still_be_split():
 
 
 def test_there_is_more_than_one_null_per_layer():
-    # Renamed by Q-22 (2026-09-02): the floor is drawn once per CANDIDATE at that candidate's own
+    # Renamed on 2026-09-02: the floor is drawn once per CANDIDATE at that candidate's own
     # row count, not once per layer at the median cluster's. The count also has to be high enough
     # to locate a 95th percentile rather than merely to beat one draw.
     assert cli.NULL_DIRECTIONS_PER_CANDIDATE >= 20

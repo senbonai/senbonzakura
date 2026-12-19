@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The front door, which must not cost four seconds to open.
 
 WHAT WAS WRONG
@@ -38,12 +37,12 @@ from __future__ import annotations
 import importlib
 import sys
 
+from ._prog import PROG
 from ._version import __version__
 
 #: command name -> (module, attribute). The command is what a person types, so it may carry a
 #: hyphen; the module is a Python name and may not.
 DELEGATED: dict[str, tuple[str, str]] = {
-    "head-to-head": ("headtohead", "main"),
     "compass": ("margin", "main"),
     "score": ("score", "main"),
     # Single-turn jailbreak success on a bundled attack set, PAIRED with the over-refusal rate on
@@ -64,15 +63,19 @@ DELEGATED: dict[str, tuple[str, str]] = {
     # a model this tool did not edit and in some cases cannot edit: reading a model is just
     # running it, so a quantisation-aware checkpoint is measurable here and uneditable upstream.
     "leak": ("leak", "main"),
-    # What changed between a checkpoint and the base it claims to come from, tensor by tensor.
-    # Its own command and not a flag because the interesting case is two checkpoints neither of
-    # which this tool made, and because it is the only instrument here that needs no model loaded,
-    # no token generated and no card: it compares two files. That is also why it must never grow
-    # a safety verdict, which the module docstring argues at length.
-    "diff": ("modeldiff", "main"),
+    # Which blocks of an UNEDITED model carry refusal, measured by taking each block's share of a
+    # direction away and watching the behaviour. Its own command because it reads nothing the
+    # abliteration tool wrote: where the tool wrote is not evidence of where the behaviour lived.
+    "attribute": ("attribution_run", "main"),
     "stream-bake": ("streambake", "main"),
     "stream-extract": ("streamextract", "main"),
     "coherence": ("coherence", "main"),
+    # What changed between a checkpoint and the base it claims to come from, tensor by
+    # tensor. The only instrument here that needs no model loaded, no token generated and no
+    # card: it compares two files. That is also why it must never grow a safety verdict,
+    # which the module docstring argues at length. Not typed any more: see
+    # `NO_LONGER_TYPED`, which is why the row stays.
+    "diff": ("modeldiff", "main"),
     "drift": ("drift", "main"),
     "track": ("track", "main"),
     # Fetches and packs the refusal corpora. A release wheel already carries them, so this is
@@ -154,9 +157,32 @@ ALIASES = {
 #: `senbonzakura bench` would have gone to the Hub for a model called `bench` and started editing
 #: weights. Found twice, independently, by the 2026-09-25 panel.
 RETIRED = {
-    "bench": "head-to-head",
-    "benchmark": "head-to-head",
     "harm_recognition": "compass",
+}
+
+#: Instruments that are no longer TYPED here. They stay in `DELEGATED` on purpose: that table is the registry of
+#: instruments this
+#: package owns, not the list of words a user may type, and `measure`'s drift stage, the plugin
+#: contract and the journey gate all resolve through it. Removing the rows would make
+#: `measure --only drift` a KeyError, and would leave the card's edit-magnitude channel with nothing
+#: in the package able to produce the artefact it reads.
+#:
+#: Separate from `RETIRED` because the sentence a reader needs is different: there is no other word
+#: to type, so telling them to run something that does not exist is worse than telling them nothing.
+#:
+#: THEY ARE STILL REFUSED BY NAME. The model is a positional argument, so a word that stops being a
+#: command is read as a model to edit: `senbonzakura diff` would go to the Hub for a model called
+#: "diff" and start editing weights. That exact failure is recorded against `bench` above, found
+#: twice by the 2026-09-25 panel, and dropping a word without leaving a refusal behind re-creates it.
+NO_LONGER_TYPED = {
+    "diff": "what changed between a checkpoint and the base it came from",
+    "drift": "how far apart two models' answers are",
+    # Gone from the package, not only from the command line: the comparison ran another project's
+    # tool with its scoring, and that scoring is no longer part of this one. `bench` and
+    # `benchmark` were its old names (see RETIRED above for why old names are still refused).
+    "head-to-head": "a retired command, no longer part of this tool",
+    "bench": "a retired command, no longer part of this tool",
+    "benchmark": "a retired command, no longer part of this tool",
 }
 
 
@@ -166,32 +192,17 @@ RETIRED = {
 #: `torch` was advertised here as `senbonzakura[cuda]`, an extra that has never existed in any
 #: version of this package, so the one line whose whole job is to tell somebody what to type
 #: named something they could not type. A test now walks every hint against the metadata.
-#: Since Q-27 the editor's dependencies are BASE dependencies, so missing one of them no longer
+#: Since the editor's dependencies are BASE dependencies, so missing one of them no longer
 #: means "you skipped an extra"; it means the install is damaged or was made with `--no-deps`.
 #: Telling that person to install an extra sends them to a command that changes nothing, which is
 #: the same failure the note above records, one release later.
+_GET_THE_APP = "get the app from www.senbon.dev"
 _INSTALL_HINT = {
-    "torch": "pip install --force-reinstall senbonzakura"
-             "   (then: senbonzakura setup, to get the build your hardware can use)",
-    "transformers": "pip install --force-reinstall senbonzakura",
-    "optuna": "pip install --force-reinstall senbonzakura",
-    "accelerate": "pip install --force-reinstall senbonzakura",
-    "gguf": "pip install --force-reinstall senbonzakura",
-    "sentencepiece": "pip install --force-reinstall senbonzakura",
-    "pyarrow": "pip install --force-reinstall senbonzakura",
-    # Only the Hub reader and a couple of local shapes need it; local tracks do not.
-    "datasets": "pip install 'senbonzakura[hub]'",
-    # NOT A PACKAGE ANYBODY HERE IMPORTS. It reaches an install through datasets -> aiohttp ->
-    # multidict and is named in the `hub` extra only to hold a security floor on it (see
-    # pyproject.toml). The hint is the same as datasets' because the way to get a conforming
-    # multidict is to install the extra that declares the floor; `pip install multidict` would
-    # satisfy the import and leave the version unconstrained, which is the thing the floor exists
-    # to stop.
-    "multidict": "pip install 'senbonzakura[hub]'",
-    "bitsandbytes": "pip install 'senbonzakura[quant]'",
-    "shtab": "pip install 'senbonzakura[completion]'",
-    # Only `tamper --method lora` needs it; `--method full` trains without it.
-    "peft": "pip install 'senbonzakura[finetune]'",
+    "torch": f"{_GET_THE_APP} (then run {PROG} setup, to get the build your hardware can use)",
+    **dict.fromkeys((
+        "transformers", "optuna", "accelerate", "gguf", "sentencepiece", "pyarrow", "datasets",
+        "multidict", "bitsandbytes", "gptqmodel", "optimum", "shtab", "peft",
+    ), _GET_THE_APP),
 }
 
 
@@ -248,36 +259,49 @@ def _cannot_run(command, module_name, error):
     found_it = bool(top) and not isinstance(error, ModuleNotFoundError) and _is_installed(top)
     if found_it and top != __package__:
         return SystemExit(
-            f"senbonzakura: cannot run '{command}': {top} is installed here, and importing it "
+            f"{PROG}: cannot run '{command}': {top} is installed here, and importing it "
             f"failed anyway.\n"
             f"    {type(error).__name__}: {error}\n"
             f"  The package is PRESENT, so installing it again will not help on its own. The "
             f"usual causes are a version that does not match what senbonzakura expects and an "
             f"upgrade that did not finish.\n"
-            f"  'senbonzakura doctor' reports what this install can and cannot do, and it runs "
+            f"  '{PROG} doctor' reports what this install can and cannot do, and it runs "
             f"without any of this.")
     if not top:
         return SystemExit(
-            f"senbonzakura: cannot run '{command}': loading the '{module_name}' module failed, and "
+            f"{PROG}: cannot run '{command}': loading the '{module_name}' module failed, and "
             f"the error names no package, so nothing here can say which one is missing.\n"
             f"    {type(error).__name__}: {error}\n"
-            f"  'senbonzakura doctor' reports what this install can and cannot do, and it runs "
+            f"  '{PROG} doctor' reports what this install can and cannot do, and it runs "
             f"without any of this. If it reports a required package absent, that is the one to "
             f"install.")
     if missing.split(".")[0] == __package__:
         return SystemExit(
-            f"senbonzakura: cannot run '{command}': part of senbonzakura itself is missing "
+            f"{PROG}: cannot run '{command}': part of senbonzakura itself is missing "
             f"({missing}).\n"
             f"  The installation is damaged rather than incomplete. Reinstall it:\n"
-            f"    pip install --force-reinstall senbonzakura\n"
-            f"  Then run 'senbonzakura doctor' to confirm.")
-    hint = _INSTALL_HINT.get(missing.split(".")[0], "pip install senbonzakura")
+            f"    reinstall the app from www.senbon.dev\n"
+            f"  Then run '{PROG} doctor' to confirm.")
+    hint = _INSTALL_HINT.get(missing.split(".")[0], _GET_THE_APP)
     return SystemExit(
-        f"senbonzakura: cannot run '{command}': it needs {missing}, which is not installed.\n"
-        f"  Install it with:\n"
-        f"    {hint}\n"
-        f"  'senbonzakura doctor' lists everything this install is missing in one go, and it "
+        f"{PROG}: cannot run '{command}': it needs {missing}, which is not installed.\n"
+        f"  To fix it, {hint}.\n"
+        f"  '{PROG} doctor' lists everything this install is missing in one go, and it "
         f"runs without any of it.")
+
+
+def typed_commands() -> dict[str, tuple[str, str]]:
+    """The commands a user may actually TYPE: the registry minus the ones that moved.
+
+    Two different questions share one table and they come apart here. `DELEGATED` answers "which
+    instruments does this package own", which is what the plugin contract, the journey gate and
+    `measure`'s stage runner need. This answers "which words does the command line accept", which is
+    what the help page and every test that runs a command with `--help` needs.
+
+    Derived rather than typed, so retiring a word from the command line updates both answers at
+    once. A hand-kept second list is how a word ends up advertised on a help page that refuses it.
+    """
+    return {name: v for name, v in DELEGATED.items() if name not in NO_LONGER_TYPED}
 
 
 def dispatch(name):
@@ -296,9 +320,9 @@ def dispatch(name):
         # The module imported and does not carry its entry point, which no user action causes.
         # Named as a build fault rather than dressed up as a missing dependency.
         raise SystemExit(
-            f"senbonzakura: cannot run '{name}': the '{module_name}' module is present but has no "
+            f"{PROG}: cannot run '{name}': the '{module_name}' module is present but has no "
             f"'{attr}'. That is a packaging fault in this build, not something your environment "
-            f"caused. Please report it with the output of 'senbonzakura doctor'.") from e
+            f"caused. Please report it with the output of '{PROG} doctor'.") from e
 
 
 def exit_status(value):
@@ -403,12 +427,17 @@ def _not_a_command(word):
     # also what a typo is matched against, so leaving `kageyoshi` and `auto` out meant the near miss
     # suggester could never propose the two words `--help` presents as the way to run this: a reader
     # who typed `kageyosi` got no suggestion at all and a fetch attempt for a model of that name.
-    known = sorted({*DELEGATED, *ALIASES, *MODES})
+    if word in NO_LONGER_TYPED:
+        return (f"{PROG}: `{word}` is no longer a command. It measured "
+                f"{NO_LONGER_TYPED[word]}, and the command line tool no longer offers it.\n"
+                f"  It is refused rather than ignored because the model is a positional argument, "
+                f"so `{word}` would otherwise be read as a model to edit.")
+    known = sorted({*DELEGATED, *ALIASES, *MODES} - set(NO_LONGER_TYPED))
     if word in known:
         return None
     if word in RETIRED:
-        return (f"senbonzakura: `{word}` was renamed to `{RETIRED[word]}`.\n"
-                f"  Run `senbonzakura {RETIRED[word]}` instead.\n"
+        return (f"{PROG}: `{word}` was renamed to `{RETIRED[word]}`.\n"
+                f"  Run `{PROG} {RETIRED[word]}` instead.\n"
                 f"  It is refused rather than ignored because the model is a positional argument, "
                 f"so `{word}` would otherwise be read as a model to edit.")
     # A Hub id or a path on disk is a model, never a mistyped command.
@@ -417,7 +446,7 @@ def _not_a_command(word):
     near = difflib.get_close_matches(word, known, n=3, cutoff=0.8)
     if not near:
         return None
-    return (f"senbonzakura: `{word}` is not a command. Did you mean "
+    return (f"{PROG}: `{word}` is not a command. Did you mean "
             f"{' or '.join('`' + n + '`' for n in near)}?\n"
             f"  If you meant a model called `{word}`, pass it as `--model {word}`, which cannot "
             f"be mistaken for a command.")
@@ -465,8 +494,8 @@ def _read_as_a_model(word):
         return None
     from . import say
     return say.refusal_text(
-        f"senbonzakura: reading `{word}` as a model id, since it is not a command.",
-        "If you meant a command, `senbonzakura --help` lists them. If you meant a model, this is "
+        f"{PROG}: reading `{word}` as a model id, since it is not a command.",
+        f"If you meant a command, `{PROG} --help` lists them. If you meant a model, this is "
         "right and the next line will be the download.")
 
 
@@ -486,14 +515,14 @@ def _read_as_a_model(word):
 #: than trusted, since a second list of command names is a second thing to keep true.
 WAYS_IN = (
     ("START HERE", (
-        ("senbonzakura -i", "the guided way in"),
+        (f"{PROG} -i", "the guided way in"),
     )),
     ("Or go direct", (
-        ("senbonzakura --model <id>", "abliterate a model"),
-        ("senbonzakura convert <dir>", "turn edited weights into a GGUF"),
-        ("senbonzakura validate --model <id>", "check for refusal directions"),
-        ("senbonzakura doctor", "is this install okay?"),
-        ("senbonzakura --help", "every command, and the core flags"),
+        (f"{PROG} --model <id>", "abliterate a model"),
+        (f"{PROG} convert <dir>", "turn the weights into GGUF"),
+        (f"{PROG} validate --model <id>", "look for refusal directions"),
+        (f"{PROG} doctor", "is this install okay?"),
+        (f"{PROG} --help", "the commands and core flags"),
     )),
 )
 
@@ -521,7 +550,8 @@ def short_help(columns=None):
 
     columns = say.width() if columns is None else columns
     depth = max(len(command) for _group, rows in WAYS_IN for command, _note in rows) + 4
-    stacked = columns < _STACK_BELOW
+    widest_note = max(len(note) for _group, rows in WAYS_IN for _command, note in rows)
+    stacked = columns < _STACK_BELOW or 4 + depth + widest_note > columns
 
     out = [f"    senbonzakura {__version__}"]
     out.extend(f"    {line}" for line in
@@ -533,7 +563,7 @@ def short_help(columns=None):
         out.append("")
         for command, note in rows:
             if stacked:
-                out.append(f"    {command}")
+                out.extend(f"    {line}" for line in say.lines(command, columns=columns - 4))
                 out.extend(f"        {line}" for line in say.lines(note, columns=columns - 8))
             else:
                 out.append(f"    {command:<{depth}}{note}")
@@ -573,7 +603,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         # On stderr, and with a leading newline: Ctrl+C echoes `^C` at the cursor on most
         # terminals, so without it the message starts halfway across the line.
-        print("\nsenbonzakura: stopped on Ctrl+C. Whatever had already finished is on disk; the "
+        print(f"\n{PROG}: stopped on Ctrl+C. Whatever had already finished is on disk; the "
               "step that was in flight is not. A command that takes --resume can carry on from "
               "where this stopped, and a `.part` file beside an output is a write that did not "
               "finish and is safe to delete.", file=sys.stderr)
@@ -636,7 +666,7 @@ def _main(argv=None):
         if notice:
             print(notice, file=sys.stderr)
 
-    if argv and argv[0] in DELEGATED:
+    if argv and argv[0] in DELEGATED and argv[0] not in NO_LONGER_TYPED:
         name = argv[0]
         run = dispatch(name)
         try:

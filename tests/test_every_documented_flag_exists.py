@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A flag the documentation tells you to pass has to be a flag the tool accepts.
 
 `test_every_flag_is_documented.py` checks that every flag the tool has appears in the docs. This
@@ -28,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from senbonzakura.entry import DELEGATED
+from senbonzakura.entry import typed_commands
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = [*sorted((ROOT / "docs" / "guide").glob("*.md")), ROOT / "README.md"]
@@ -76,7 +75,8 @@ def _sweep():
     Cached because it shells out once per command and this file parametrises over every flag the
     guide names, which would otherwise pay for the whole sweep on each one.
     """
-    invocations = [[c, "--help"] for c in [*sorted(DELEGATED), "abliterate", "kageyoshi", "auto"]]
+    invocations = [[c, "--help"]
+                   for c in [*sorted(typed_commands()), "abliterate", "kageyoshi", "auto"]]
     invocations += [[c, sub, "--help"] for c, subs in sorted(SUBCOMMANDS.items()) for sub in subs]
     # THE LONG HELP FOR THE DEFAULT COMMAND. `--help` shows 16 of its 69 flags since the page was
     # split, so sweeping the short form would have quietly narrowed this guard to a quarter of the

@@ -18,13 +18,13 @@ labels: bug
 
 **Your environment**
 
-- senbonzakura version (`senbonzakura --version`):
+- Senbonzakura version (the app or engine version you ran):
 - Python version:
 - Operating system:
 - GPU, or none:
 
 <!--
-`senbonzakura doctor` checks whether this install can do what it claims, and its output
+The engine's self check reports whether this install can do what it claims, and its report
 answers most of the above in one paste.
 
 Please do NOT include model generations or the prompts that produced them; see CONTRIBUTING.md.

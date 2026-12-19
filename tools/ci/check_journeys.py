@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Count the journey suite, measure what it covers, and hold the ratchet.
 
 WHY THIS EXISTS
@@ -11,7 +10,7 @@ On 2026-09-28 three defects were found by driving the real CLI through a pty, an
 was visible to 6,500 unit tests, because each lived in a SEQUENCE rather than in a function: a
 pre-flight board that said "all clear" about a run the tool then refused, a guided walk that
 produced a command its own pre-flight rejects, and a menu answer that was a valid index until the
-menu grew. Decision Q-43 answered that with a suite of scripted sessions, plus a ratchet, because
+menu grew. The journey suite answered that with a suite of scripted sessions, plus a ratchet, because
 a suite with no floor shrinks the first week somebody is in a hurry.
 
 WHAT A JOURNEY IS

@@ -1,14 +1,13 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura check`, which lives in the `senbonzakura-check` distribution.
 
 WHY THIS SHIM EXISTS
 
-Decision Q-29 ships the checker as its own distribution so that `pip install senbonzakura-check`
+The checker ships as its own distribution so that `pip install senbonzakura-check`
 costs seconds and pulls nothing, while `pip install senbonzakura` keeps meaning "I want to
-abliterate a model" (Q-27). Two distributions cannot both own files inside one import package,
+abliterate a model". Two distributions cannot both own files inside one import package,
 so the checker owns `senbonzakura_check` and this package depends on it.
 
 That leaves `senbonzakura check` needing somewhere to dispatch to, and this is it. The direction
@@ -17,8 +16,8 @@ matters: the big package imports the small one, never the other way round. Nothi
 true, because an upward import would silently put torch back into the torch-free distribution
 and would only show up on somebody else's machine.
 
-Both spellings reach the same code. `senbonzakura check` is here for people who already have the
-full install; `senbonzakura-check` is the console script the small distribution provides.
+The checker's own route is `python -m senbonzakura_check`, which needs nothing but the small
+distribution. Both routes reach the same code.
 """
 from senbonzakura_check.cli import build_parser, main
 

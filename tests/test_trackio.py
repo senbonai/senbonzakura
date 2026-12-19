@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Reading and writing a track's tables without `datasets`, and proving the two agree.
 
 WHAT THIS SUITE IS ACTUALLY FOR
@@ -62,8 +61,8 @@ def _need_datasets():
             raise
         pytest.skip(
             "`datasets` is not installed, so the cross-backend claim (the on-disk format did not "
-            "change) was NOT checked on this run. It is an optional extra: pip install "
-            "'senbonzakura[hub]'. The pyarrow-only tests below still ran.")
+            "change) was NOT checked on this run. It comes with the app from "
+            "www.senbon.dev. The pyarrow-only tests below still ran.")
     return datasets
 
 
@@ -440,7 +439,7 @@ def test_with_neither_backend_the_writer_says_what_to_install(tmp_path, monkeypa
 
     monkeypatch.setattr(trackio, "_pyarrow", lambda: None)
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
-    with pytest.raises(trackio.TrackIOError, match="pip install pyarrow"):
+    with pytest.raises(trackio.TrackIOError, match=r"www\.senbon\.dev"):
         trackio.write_text_column(tmp_path / "t", ROWS)
 
 
@@ -462,7 +461,7 @@ def test_with_no_datasets_an_unreadable_shape_names_the_extra(tmp_path, monkeypa
 
     monkeypatch.setattr(builtins, "__import__", _no_datasets)
     monkeypatch.delitem(__import__("sys").modules, "datasets", raising=False)
-    with pytest.raises(trackio.TrackIOError, match=r"senbonzakura\[hub\]"):
+    with pytest.raises(trackio.TrackIOError, match=r"needs the `datasets` package"):
         trackio.read_text_column(p)
 
 
@@ -511,7 +510,7 @@ def _drop_shards(directory):
     THE TWO TESTS BELOW WERE PINNED TO ONE LIBRARY VERSION. A recent `datasets` writes an empty
     set as `state.json` and `dataset_info.json` and no Arrow file at all, which is the shape that
     makes `dataset_info.json` load-bearing for the column names. `datasets` 2.15, which was the
-    declared floor until Q-72 raised it to 5.0.1 on 2026-10-01, writes `data-00000-of-00001.arrow`
+    declared floor until it was raised to 5.0.1 on 2026-10-01, writes `data-00000-of-00001.arrow`
     for the same empty set, so on the floors job these read `[{'filename': ...}]` where they
     expected `[]` and failed. The construction below is kept rather than simplified: it is what
     makes the shape under test a fact about this test rather than about whichever `datasets` the
@@ -806,7 +805,7 @@ def test_a_missing_pyarrow_is_named_as_a_damaged_install_not_a_missing_extra(tmp
     monkeypatch.setattr(trackio, "_pyarrow", lambda: None)
     monkeypatch.setattr(builtins, "__import__", _neither)
     monkeypatch.delitem(__import__("sys").modules, "datasets", raising=False)
-    with pytest.raises(trackio.TrackIOError, match="force-reinstall"):
+    with pytest.raises(trackio.TrackIOError, match="install is damaged"):
         trackio.read_text_column(p)
 
 

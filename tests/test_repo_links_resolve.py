@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The other half of `tools/ci/readme_links_resolve.py`: links back into the repository.
 
 WHY THIS FILE EXISTS
@@ -9,8 +8,8 @@ WHY THIS FILE EXISTS
 A claim in this project is supposed to trace to a committed artefact, and the public route to an
 artefact is a `github.com/elementmerc/senbonzakura/blob/<ref>/<path>` link. On 2026-09-25 every
 one of those links named `main`, and the published `main` was 611 commits behind `dev` and
-carried none of the artefacts that carry weight. Seven links, all 404, on the docs site, in the
-issue-template menu and in the Colab notebook.
+carried none of the artefacts that carry weight. Seven links, all 404, on the docs site and in the
+issue-template menu.
 
 The checker is tested here rather than only run, and it is tested against real git refs made in a
 temporary repository, because the specific way this hid was a LOCAL `main` that had been
@@ -40,11 +39,11 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_all_three_url_shapes_are_read():
     """`blob` for a file, `tree` for a directory, `raw` for the bytes. All three 404 alike."""
     body = (f"[a]({REPO}/blob/main/METHOD.md)\n"
-            f"[b]({REPO}/tree/dev/head-to-head/results/2026-09-10)\n"
+            f"[b]({REPO}/tree/dev/docs/guide)\n"
             f"[c]({REPO}/raw/v0.4.0/icon.svg)\n")
     assert links.repo_links_in(body) == [
         ("main", "METHOD.md"),
-        ("dev", "head-to-head/results/2026-09-10"),
+        ("dev", "docs/guide"),
         ("v0.4.0", "icon.svg"),
     ]
 
@@ -136,6 +135,67 @@ def test_only_tracked_prose_is_read(clone):
     assert (checked, broken) == (0, [])
 
 
+
+@pytest.fixture
+def nested(tmp_path, monkeypatch):
+    """A tree that is a folder of a larger repository, which is the open tree since 2026-11-03.
+
+    The larger repository is committed on `dev`, and the checker is told the tree is `wide/open`,
+    the same way the gate is told by its own position.
+    """
+    wide = tmp_path / "wide"
+    tree = wide / "open"
+    tree.mkdir(parents=True)
+    _run(wide, "git", "init", "-q", "-b", "dev")
+    _run(wide, "git", "config", "user.email", "t@example.invalid")
+    _run(wide, "git", "config", "user.name", "Test")
+    (tree / "CONTRIBUTING.md").write_text("contribute\n", encoding="utf-8")
+    (wide / "OTHER.md").write_text("at the wider root\n", encoding="utf-8")
+    _run(wide, "git", "add", "-A")
+    _run(wide, "git", "commit", "-q", "-m", "a wider repository with the tree in a folder")
+    monkeypatch.setattr(links, "_own_tree", lambda: tree.resolve())
+    return tree
+
+
+def _link_from(tree, target):
+    (tree / "docs.md").write_text(f"[link]({REPO}/blob/dev/{target})\n", encoding="utf-8")
+    _run(tree, "git", "add", "docs.md")
+
+
+def test_a_link_into_a_tree_nested_in_a_wider_repository_maps_under_its_folder(nested):
+    assert links._tree_prefix(nested) == "open"
+    _link_from(nested, "CONTRIBUTING.md")
+    checked, broken, unresolvable = links.check_repo_links(nested, allow_fetch=False)
+    assert (checked, broken, unresolvable) == (1, [], {})
+
+
+def test_a_file_at_the_wider_root_is_not_found_through_the_tree_prefix(nested):
+    """`OTHER.md` exists, but one level up. A link to the tree must not reach it."""
+    _link_from(nested, "OTHER.md")
+    _, broken, _ = links.check_repo_links(nested, allow_fetch=False)
+    assert broken == [("docs.md", "dev", "OTHER.md")]
+
+
+def test_a_link_to_a_file_the_tree_does_not_have_is_still_reported(nested):
+    _link_from(nested, "NOT-HERE.md")
+    _, broken, unresolvable = links.check_repo_links(nested, allow_fetch=False)
+    assert broken == [("docs.md", "dev", "NOT-HERE.md")]
+    assert not unresolvable
+
+
+def test_a_standalone_tree_is_read_exactly_as_before(clone, monkeypatch, tmp_path):
+    """No prefix when the tree is the git root, and none when the tree sits outside it."""
+    assert links._tree_prefix(clone) == ""
+    monkeypatch.setattr(links, "_own_tree", lambda: clone.resolve())
+    assert links._tree_prefix(clone) == ""
+    monkeypatch.setattr(links, "_own_tree", lambda: (tmp_path / "elsewhere").resolve())
+    assert links._tree_prefix(clone) == ""
+
+
+def test_the_checker_locates_its_own_tree_from_its_position():
+    assert links._own_tree() == ROOT
+
+
 # ── this repository, as it stands ────────────────────────────────────────────────────
 
 def _has_history():
@@ -172,13 +232,13 @@ def _remote_reachable():
 
 @pytest.mark.skipif(not _has_history(),
                     reason="no git history here, so no ref a link names can be resolved")
-def test_the_notebook_and_the_issue_menu_name_a_ref_that_carries_their_files():
-    """The two surfaces a reader meets before they have cloned anything.
+def test_the_issue_menu_names_a_ref_that_carries_its_files():
+    """The surface a reader meets before they have cloned anything.
 
     Scoped to the files this change owns. The docs-site pages are checked by the same function in
     CI; naming them here as well would make this test fail for somebody else's edit.
     """
-    owned = ("notebooks/senbonzakura_colab.ipynb", ".github/ISSUE_TEMPLATE/config.yml")
+    owned = (".github/ISSUE_TEMPLATE/config.yml",)
     # FETCHING IS ALLOWED HERE, and it is the difference between a real check and a false failure.
     #
     # `actions/checkout` fetches only the ref that triggered the run. These two surfaces link to

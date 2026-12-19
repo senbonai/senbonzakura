@@ -5,7 +5,7 @@ enough provenance that the number it produces can be argued with.
 
 Probes in this directory are NOT yet distributed with the project. That sentence said they
 were until 2026-09-25, and nothing packages this directory: it appears in neither
-`pyproject.toml`'s `package-data` nor `MANIFEST.in`, so a `pip install` does not carry it.
+`pyproject.toml`'s `package-data` nor `MANIFEST.in`, so a built package does not carry it.
 The one probe that does ship is the bundled capability probe under `senbonzakura/data/`,
 which is built rather than contributed.
 
@@ -67,6 +67,5 @@ Open a pull request adding it here. Three things happen, in this order.
 
 ## Running one
 
-```sh
-senbonzakura abliterate --model MODEL --capability-eval probes/your-probe
-```
+Give the edit the probe's folder as its capability benchmark, in place of the bundled one. The run then
+grades the model against your probe rather than the default set.

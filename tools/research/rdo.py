@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 r"""Refusal Direction Optimisation: find directions that ABLATE refusal, not directions that
 describe how harmful prompts differ.
 
@@ -34,7 +33,7 @@ subtracted, and a direction that removes refusal by damaging the model scores pe
 term that makes "this is the refusal direction" different from "this direction wrecks the model".
 
 Usage:
-  python tools/research/rdo.py --model <hf-id> --track <dir> --k 4 --out dirs.pt \
+  python tools/research/rdo.py --model <hf-id> --track <dir> --k 4 --out dirs.safetensors \
       [--steps 150] [--layer-frac auto] [--preserve 1.0] [--induce 0.2] [--indep 0.5]
 
 The output is a [NL+1, K, H] tensor in the same layout as `Abliterator.dirs_multi`, so the
@@ -49,7 +48,7 @@ import sys
 import torch
 import torch.nn.functional as F
 
-from senbonzakura import cli
+from senbonzakura import cli, streambake
 
 
 # ── the differentiable ablation ───────────────────────────────────────────────────────
@@ -470,7 +469,12 @@ def main(argv=None):
             "score": own.score,
             "dir_prompts": own.dir_prompts, "layer_frac": str(own.layer_frac),
             "history": history, "seed": own.seed}
-    torch.save({"dirs_multi": to_dirs_multi(dirs, a.NL, a.H, start), **meta}, own.out)
+    # safetensors, not torch.save: `validate --directions-from` reads this file, and a pickle would
+    # run code in whoever opens it. The full `history` stays in the sidecar beside it.
+    streambake.save_directions(
+        own.out, to_dirs_multi(dirs, a.NL, a.H, start).numpy(),
+        model=own.model, mode="per_layer",
+        provenance={k: v for k, v in meta.items() if k != "history"})
     log(f"written to {own.out}")
     with cli.atomic_write(own.out + ".json") as f:
         json.dump(meta, f, indent=2)

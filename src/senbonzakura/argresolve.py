@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Arguments a command can work out for itself, resolved in one place.
 
 WHY A MODULE RATHER THAN A FUNCTION IN EACH COMMAND
@@ -27,6 +26,7 @@ defect `entry.py` exists to prevent. The standard library is the whole budget.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import argparse
 import math
 import os
@@ -51,6 +51,22 @@ SLICES_ROWS = frozenset({
     "--dir-prompts", "--eval-refusal", "--eval-refusal-final", "--eval-kl", "--trials",
     "--capability-n", "--probe-n", "--top-rescore",
 })
+
+
+def calendar_date(what):
+    """An argparse `type=` for a day written YYYY-MM-DD, kept as that text.
+
+    The check is `firsttoken.check_template_date`, imported when a date is actually given so that a
+    help page, which never gives one, still doesn't load the machine-learning libraries.
+    """
+    def parse(value):
+        from .firsttoken import check_template_date
+        try:
+            check_template_date(value)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(f"{what}: {e}.") from None
+        return value
+    return parse
 
 
 def whole_number(what, *, minimum=0):
@@ -123,7 +139,7 @@ def real_number(what, *, minimum=None, maximum=None):
     return parse
 
 
-def pick_model(positional, flag, *, command="senbonzakura", long_form=None):
+def pick_model(positional, flag, *, command=PROG, long_form=None):
     """One model out of two spellings, or a refusal naming both ways to give one.
 
     TAKES THE TWO VALUES RATHER THAN THE NAMESPACE, deliberately. Reading `args.model_positional`
@@ -195,6 +211,42 @@ def explain_that_the_output_is_positional(ap, *, takes):
     return ap
 
 
+def shortest_invocation(parser):
+    """The smallest command line this parser accepts, as a string, or None if it needs nothing.
+
+    WHY A SUBCOMMAND OWES THIS AND argparse DOES NOT GIVE IT. argparse's refusal for the commonest
+    mistake there is reads `the following arguments are required: --baseline, --current`, which
+    names what is missing and nothing about what to type. Readers 3 and 5 both came to set
+    something up and stopped there, because the next move after that sentence is to go and read
+    `--help` and work out the shape for yourself.
+
+    Built from the parser's own required actions rather than written per command, so the twenty
+    delegated commands get it at once and a flag that becomes required later is included without
+    anybody remembering. The value shown is the `metavar` where a command declared one, which is
+    the word that command's own help uses, and the uppercased `dest` otherwise.
+
+    POSITIONALS COME FIRST, in declaration order, because that is the order they have to be typed
+    in. Flags are sorted, because their order does not matter and two runs should print one line.
+    """
+    positionals, flags = [], []
+    for action in parser._actions:  # noqa: SLF001
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            continue
+        if not action.option_strings:
+            # A positional with `nargs="?"` is optional however `required` reads, and argparse
+            # does not set `required` on positionals at all.
+            if action.nargs not in ("?", "*"):
+                positionals.append(action.metavar or action.dest.upper())
+            continue
+        if action.required:
+            value = "" if action.nargs == 0 else f" {action.metavar or action.dest.upper()}"
+            flags.append(f"{action.option_strings[0]}{value}")
+    parts = positionals + sorted(flags)
+    if not parts:
+        return None
+    return f"{parser.prog} {' '.join(parts)}"
+
+
 def unknown_long_flags(parser, argv):
     """Every `--flag` in `argv` that this parser does not declare.
 
@@ -239,16 +291,34 @@ class ParserThatNamesUnknownFlags(argparse.ArgumentParser):
 
     def error(self, message):
         if "required" in message and not self._has_subcommands():
+            from . import say
+
             unknown = unknown_long_flags(self, getattr(self, "_argv_as_given", []))
             if unknown:
-                from . import say
-
                 named = ", ".join(unknown)
                 verb = "is not a flag" if len(unknown) == 1 else "are not flags"
                 message += "\n" + "\n".join(say.lines(
                     f"Also, {named} {verb} this command has, so adding the missing one above would "
                     f"leave it silently ignored. Check the spelling against --help.",
                     indent="  ", first="  "))
+            # AND WHAT TO TYPE, added 2026-10-10 for the ledger item behind readers 3 and 5. Naming
+            # what is missing is not the same as showing the shape, and the next move after
+            # argparse's own sentence is to go away and read `--help`. The shortest accepted
+            # invocation is four spaces in so it stays pasteable: `say.reflow` passes a four-space
+            # line through verbatim, which is the same rule `baseline`'s hand-written refusal uses.
+            #
+            # STRICTLY ADDITIVE, like the paragraph above it and for the same reason: this never
+            # refuses anything that parses today, it adds to a refusal that was already happening.
+            #
+            # It does NOT close with its own `--help` pointer. It used to, and `_refuse` below now
+            # ends every refusal with one, so keeping both printed the same sentence twice in a row.
+            shortest = shortest_invocation(self)
+            if shortest:
+                message += "\n" + "\n".join([
+                    *say.lines("The shortest command line this accepts:",
+                               indent="  ", first="  "),
+                    f"    {shortest}",
+                ])
         self._refuse(message)
 
     def _refuse(self, message):
@@ -383,29 +453,29 @@ def refuse_unusable_device(device, *, offload_dir=None):
         # The two command lines keep their own indentation: `say` leaves an indented line alone
         # deliberately, because an indented line is something somebody has to paste.
         raise SystemExit(say.refusal_text(
-            "senbonzakura: --device is 'cuda' and this machine has no usable CUDA device.",
+            f"{PROG}: --device is 'cuda' and this machine has no usable CUDA device.",
             "Checked before the model is downloaded, because finding out afterwards costs the "
             "download and tells you the same thing.",
             ("What to do:\n"
              "    run on the processor instead:  --device cpu   (correct, and much slower)\n"
-             "    or fix the install:            senbonzakura setup --apply"
+             f"    or fix the install:            {PROG} setup --apply"
              if not offload_dir else
              "What to do:\n"
              "    drop BOTH flags:               --device cpu, and no --offload-dir\n"
-             "    or fix the install:            senbonzakura setup --apply\n"
+             f"    or fix the install:            {PROG} setup --apply\n"
              "  --offload-dir cannot be kept here. Spilling to disk is something accelerate does "
              "while it places a model across a card, host memory and disk, and a processor run is "
              "placed by a plain copy it never sees. So on the processor the whole checkpoint has "
              "to fit in memory, and a model too large for that needs a card rather than a "
              "different flag."),
-            "`senbonzakura doctor` reports the same thing as an advisory and runs without a "
+            f"`{PROG} doctor` reports the same thing as an advisory and runs without a "
             "card."))
     if kind == "mps" and not getattr(getattr(torch.backends, "mps", None), "is_available",
                                      lambda: False)():
         raise SystemExit(
-            "senbonzakura: --device is 'mps' and this build of torch reports no MPS device.\n"
+            f"{PROG}: --device is 'mps' and this build of torch reports no MPS device.\n"
             "  Use --device cpu, or install a torch built with MPS support.\n"
-            "  `senbonzakura doctor` reports what this install can and cannot do.")
+            f"  `{PROG} doctor` reports what this install can and cannot do.")
     # AND FINALLY, WHETHER IT IS A DEVICE AT ALL. Everything above asks whether a KNOWN device is
     # usable; nothing asked whether the string names a device, so `--device banana` fell straight
     # through to `model.to("banana")` and reached the user as fourteen frames of traceback out of
@@ -418,12 +488,12 @@ def refuse_unusable_device(device, *, offload_dir=None):
     # torch's own message is a comma-separated dump of twenty backend names with no advice in it.
     if kind not in KNOWN_DEVICES:
         raise SystemExit(say.refusal_text(
-            f"senbonzakura: --device {device!r} is not a device this tool knows.",
+            f"{PROG}: --device {device!r} is not a device this tool knows.",
             "Checked here rather than at load time, because torch raises on it only after the model "
             "has been downloaded and placed, and then says so in twenty frames.",
             "What to pass:\n"
             "    --device cpu       every machine, correct and slow\n"
             "    --device cuda      an NVIDIA card\n"
             "    --device cuda:1    a specific card when there are several",
-            "`senbonzakura doctor` says what this machine actually has."))
+            f"`{PROG} doctor` says what this machine actually has."))
     return device

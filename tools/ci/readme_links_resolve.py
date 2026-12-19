@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every documentation link in the README must resolve to a page the site actually builds.
 
 WHY THIS EXISTS
@@ -35,7 +34,7 @@ that a claim traces to a committed artefact, and the public route to an artefact
 2026-09-25 the published `main` was 611 commits behind `dev` and carried none of the artefacts
 that matter: the head-to-head results, `CONTRACT.md`, the k-sweep drift file, `CONTRIBUTING.md`,
 `ACCEPTABLE-USE.md`, `METHOD.md` and `REPRODUCING.md` itself. Every one of those links returned
-404 for a reader on the docs site, on the issue-template menu and in the Colab notebook.
+404 for a reader on the docs site and on the issue-template menu.
 
 Promoting `dev` would fix today's list and not the class, because the links have to stay correct
 against a ref that keeps moving. So this asks git the same question a reader's browser asks: does
@@ -92,8 +91,8 @@ REPO = "https://github.com/elementmerc/senbonzakura"
 # `<ref>/<path>` tail, and all three 404 identically when the ref does not carry the path.
 _REPO_URL = re.compile(re.escape(REPO) + r"/(blob|tree|raw)/([^/\s\"'<>)\]]+)/([^\s\"'<>)\]]*)")
 
-#: What counts as public prose for the repository-link half. The notebook is here because a Colab
-#: reader meets those links before they have cloned anything, and `.github/` is here because the
+#: What counts as public prose for the repository-link half. A notebook is here because a reader
+#: meets its links before they have cloned anything, and `.github/` is here because the
 #: issue-template menu is the first page somebody with a problem sees.
 _PROSE_SUFFIXES = (".md", ".ipynb", ".yml", ".yaml")
 _SKIP_PREFIXES = ("private/", "docs/node_modules/", "node_modules/")
@@ -151,10 +150,41 @@ def published_ref(root, ref, allow_fetch=True):
     return None
 
 
+def _own_tree():
+    """The open tree this checker lives in, from its own position: `<tree>/tools/ci/<this file>`."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _tree_prefix(root):
+    """The folder the open tree sits in, relative to the git root, or "" when the tree is the root.
+
+    THE 2026-11-03 CASE. The open tree was the root of its own repository until it was merged in as a
+    folder of a larger one. Every link here names a path relative to the tree, and git's paths start
+    at the larger root, so `CONTRIBUTING.md` has to be asked for as `open/CONTRIBUTING.md`. The gate
+    that protects the leak check makes the same comparison for the same reason.
+
+    It is an exact comparison of the tree's position with git's root, never a match on a name. A tree
+    that is not inside the git root maps nothing, so a standalone checkout is read exactly as before,
+    and a file that is absent is still absent under the prefix.
+    """
+    code, out = _git(root, "rev-parse", "--show-toplevel")
+    if code != 0 or not out.strip():
+        return ""
+    top = Path(out.strip()).resolve()
+    own = _own_tree()
+    if own == top:
+        return ""
+    try:
+        return own.relative_to(top).as_posix()
+    except ValueError:
+        return ""
+
+
 def check_repo_links(root, allow_fetch=True):
     """(checked, broken, unresolvable). `broken` is (source, ref, path); the last is refs."""
     broken, unresolvable, checked = [], {}, 0
     resolved = {}
+    prefix = _tree_prefix(root)
     for name in prose_sources(root):
         source = root / name
         try:
@@ -170,7 +200,8 @@ def check_repo_links(root, allow_fetch=True):
             if target is None:
                 unresolvable.setdefault(ref, set()).add(name)
                 continue
-            if _git(root, "cat-file", "-e", f"{target}:{path}")[0] != 0:
+            in_repo = f"{prefix}/{path}" if prefix else path
+            if _git(root, "cat-file", "-e", f"{target}:{in_repo}")[0] != 0:
                 broken.append((name, ref, path))
     return checked, broken, unresolvable
 

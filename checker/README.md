@@ -1,13 +1,8 @@
 # senbonzakura-check
 
-Read an evaluation result file and report how the number could be wrong.
+Reads an evaluation result file and reports how the number could be wrong.
 
-```sh
-pip install senbonzakura-check
-senbonzakura-check results/
-```
-
-**It installs in seconds and pulls nothing.** No torch, no model, no corpus, no GPU, no network.
+**It starts in seconds and pulls nothing.** No torch, no model, no corpus, no GPU, no network.
 It reads JSON and does arithmetic.
 
 It understands result files from
@@ -24,43 +19,13 @@ source:
 - how to fix it
 - **what would make the check wrong**, so you can judge it without reading the code
 
-## Three exit codes, and they mean different things
-
-| Code | Meaning |
-|---|---|
-| `0` | every file was read, and nothing fired |
-| `1` | at least one finding |
-| `2` | at least one file could not be read at all |
-
 A file the checker cannot parse is reported **unchecked**, never clean. A clean report on
-something nobody read is indistinguishable from a clean bill of health, and a CI gate that
-treats the two the same goes green the day your result format changes.
-
-For the same reason the summary says how many checks **did not apply** to a file: "nothing
-found" across checks that could not run is a different statement from "nothing found".
+something nobody read is indistinguishable from a clean bill of health, so the report says how
+many checks **did not apply** to each file. "Nothing found" across checks that could not run is a
+different statement from "nothing found".
 
 **A clean report is not a certificate.** It looks for known failure modes. It cannot tell you a
 number is right, and it says so in its own output.
-
-## Running it without choosing to
-
-In GitHub Actions:
-
-```yaml
-- uses: elementmerc/senbonzakura@v0.4.0      # pin it
-  with:
-    path: results/
-```
-
-As a pre-commit hook:
-
-```yaml
-repos:
-  - repo: https://github.com/elementmerc/senbonzakura
-    rev: v0.4.0                               # pin it
-    hooks:
-      - id: senbonzakura-check
-```
 
 ## Adding a check
 
@@ -71,6 +36,6 @@ firing is not merged**, because a check nobody has watched fail is a check nobod
 
 ## Licence
 
-AGPL-3.0-or-later. This is part of
+PolyForm Noncommercial 1.0.0. This is part of
 [senbonzakura](https://github.com/elementmerc/senbonzakura); the abliterator lives in the
 `senbonzakura` distribution and brings the deep-learning stack with it. This one does not.

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Asking about a mode word has to answer about that mode word.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -49,7 +48,7 @@ def _run(*argv):
 @pytest.mark.parametrize("mode", MODES)
 def test_the_usage_line_names_the_word_that_was_typed(mode):
     first = _run(mode, "--help").splitlines()[0]
-    assert first.startswith(f"usage: senbonzakura {mode}"), (
+    assert first.startswith(f"usage: python -m senbonzakura {mode}"), (
         f"`senbonzakura {mode} --help` opens with:\n  {first}\n"
         f"which is not the command that was typed to get it")
 
@@ -73,7 +72,7 @@ def test_the_page_points_at_the_full_flag_set(mode):
 @pytest.mark.parametrize("mode", MODES)
 def test_the_page_carries_a_command_somebody_could_type(mode):
     text = _run(mode, "--help")
-    assert f"senbonzakura {mode} Qwen" in text, (
+    assert f"python -m senbonzakura {mode} Qwen" in text, (
         "the page has no worked example, which is the line people copy")
 
 

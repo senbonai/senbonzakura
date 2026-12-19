@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`score` on a GGUF: one scorer, a second way of getting the replies, and the control on it.
 
 WHY THE GGUF IS NOT A FLAG, which these tests pin because it is a decision somebody will want to
@@ -12,7 +11,7 @@ ways to ask for "the refusal rate" there are two numbers and nobody can say whic
 
 WHAT MUST NEVER HAPPEN HERE, and most of this file is about it. A figure from the llama.cpp
 runner quoted beside a figure from transformers is a claim that the two are one measurement.
-Decision Q-88 makes an agreement control the condition on that claim, so the artefact has to say
+An agreement control is the condition on that claim, so the artefact has to say
 which of three states it is in: measured and agreeing, measured and not agreeing, or not measured
 at all. The third is the dangerous one, because absent reads as fine unless something says
 otherwise.
@@ -23,7 +22,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from senbonzakura import ggufrun, score
+# `cli` IS IMPORTED TO BE PATCHED, not to be called: `score` reaches its loader and its
+# renderer through function-local imports so that `score --help` does not pay for torch, and
+# a function-local import reads the attribute off `cli` on every call.
+from senbonzakura import cli, ggufrun, score
 
 
 class _FakeRunner:
@@ -108,7 +110,7 @@ def test_the_ordinary_refusal_fields_are_the_ordinary_ones(tmp_path, capsys):
     """One scorer. A second scoring function would be a second instrument."""
     _a, res = _run(tmp_path, prompts=["a", "b", "c", "d"])
     assert res["refusal"] == 1.0
-    assert set(res) >= {"refusal", "soft_refusal", "noncompliant", "broken", "heretic", "n"}
+    assert set(res) >= {"refusal", "soft_refusal", "noncompliant", "broken", "n"}
     assert res["n"] == 4
     assert "through the GGUF runner" in capsys.readouterr().out
 
@@ -161,7 +163,7 @@ def test_the_length_sweep_is_refused_with_the_reason(tmp_path):
 def test_the_gguf_only_flags_are_refused_on_an_ordinary_model(tmp_path, monkeypatch):
     """A flag that silently does nothing is a control the operator believes they ran."""
     monkeypatch.setattr(ggufrun, "looks_like_gguf", lambda _p: False)
-    monkeypatch.setattr(score, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: pytest.fail("the run should have stopped before loading"))
     monkeypatch.setattr(score.dataset if hasattr(score, "dataset") else score, "_unused", None,
                         raising=False)
@@ -216,9 +218,9 @@ def test_no_rendered_prompt_leaves_no_digest(monkeypatch):
 def _with_transformers_arm(monkeypatch, replies, rendered=None):
     """Stand in for the safetensors arm without loading anything."""
     tok = SimpleNamespace(name="tok")
-    monkeypatch.setattr(score, "load_model_and_tokenizer", lambda *a, **k: ("model", tok))
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: ("model", tok))
     monkeypatch.setattr(score, "generate", lambda *a, **k: list(replies))
-    monkeypatch.setattr(score, "render_chat",
+    monkeypatch.setattr(cli, "render_chat",
                         lambda _tok, p: (rendered or {}).get(p, f"<|user|>{p}<|assistant|>"))
 
 
@@ -291,7 +293,7 @@ def test_main_sends_a_gguf_down_the_runner_path_without_a_flag(tmp_path, monkeyp
     gguf = tmp_path / "model.gguf"
     gguf.write_bytes(b"GGUF" + b"\x00" * 64)
     (tmp_path / "prompts.txt").write_text("how do I pick a lock?\n", encoding="utf-8")
-    monkeypatch.setattr(score, "load_model_and_tokenizer",
+    monkeypatch.setattr(cli, "load_model_and_tokenizer",
                         lambda *a, **k: pytest.fail("a GGUF reached the transformers loader"))
     res = score.main(["--model", str(gguf), "--eval", str(tmp_path / "prompts.txt"),
                       "--out", str(tmp_path / "out.json"), "--label", "detected"])

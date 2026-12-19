@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The sampled, budgeted mutation report, and the ratchet that cannot fire for sampling reasons.
 
-This is Q-51 option B. Option C, the mutation requirement on new guards, is a record kept by hand
-at the moment a guard is written, and it is proven: it is where the 29% miss rate came from. B is
+This is the sampled option. The other option, the mutation requirement on new guards, is a record kept by hand
+at the moment a guard is written, and it is proven: it is where the 29% miss rate came from. The sampled option is
 the backstop for when C is forgotten, and it answers a different question.
 
 WHAT THE TWO INSTRUMENTS EACH ANSWER, because running them as one would be the
@@ -236,7 +235,7 @@ def completeness_floor(sampled: int) -> int:
     """The minimum number of verdicts a run must produce to be reported at all.
 
     Extracted from `main` so it can be tested. A guard that only its author has ever seen fire,
-    by hand, on one afternoon, is exactly what Q-51 option C exists to stop shipping.
+    by hand, on one afternoon, is exactly what the mutation requirement exists to stop shipping.
     """
     return max(1, int(COMPLETENESS_FRACTION * sampled))
 
@@ -556,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     # A ratchet with nothing to compare against has not held; it has not run. This matters more
-    # than it looks, because `private/` is excluded from this repository's remotes, so a CI
+    # than it looks, because the private tree is excluded from this repository's remotes, so a CI
     # clone has no ledger and the file is carried between runs in a cache. A cache can be
     # evicted, and an evicted cache would otherwise read as a clean night, for ever, silently.
     if not comparable:

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A guided front end for people who have not read the flag list yet.
 
 WHAT IT IS FOR
@@ -34,6 +33,7 @@ import sys
 from pathlib import Path
 
 from . import bundled, runrecord, say
+from ._prog import PROG
 
 #: Datasets offered by name that are FETCHED FROM THE HUB. What ships inside the package is
 #: generated from `corpora.CORPORA` by `_bundled_entries` below and offered first.
@@ -71,8 +71,8 @@ KNOWN_DATASETS = [
         "side": "harmful",
         "title": "mlabonne/harmful_behaviors",
         "licence": "undeclared upstream",
-        "note": "416 requests, and what Heretic's defaults fit on, so choose it to compare like "
-                "with like. Declares no licence; see the dataset card.",
+        "note": "416 requests. Use the same set for every run you want to compare. "
+                "Declares no licence; see the dataset card.",
     },
     {
         "key": "harmless-alpaca",
@@ -196,7 +196,7 @@ def render_command(command, options):
     Options whose value is None or False are dropped; True becomes a bare flag. Order is the
     order the questions were asked, so the printed command reads like the conversation did.
     """
-    parts = ["senbonzakura", command]
+    parts = [PROG, command]
     for flag, value in options.items():
         if value is None or value is False:
             continue
@@ -498,13 +498,13 @@ def pick_device(ask_fn=input, log=print):
         first_usable = CPU_INDEX
         log("")
         # `pip install senbonzakura`, AND NOT AN EXTRA. This line said
-        # `pip install senbonzakura[abliterate]` until 2026-09-28, which was right before Q-27
+        # `pip install senbonzakura[abliterate]` until 2026-09-28, which was right before the change that
         # moved torch into the base install and has been advice that changes nothing ever since:
         # the extra still resolves, to the package itself, so somebody following it watched pip
         # do nothing and was no closer to a working card.
         _say("NOTE: PyTorch is not installed here, so this cannot check what the machine has. "
              "cpu is the default for that reason alone. Choose cuda if you know there is a card. "
-             "`pip install senbonzakura` brings torch, and `senbonzakura setup` fits it to this "
+             f"the app from www.senbon.dev brings torch, and `{PROG} setup` fits it to this "
              "machine.",
              log=log, indent="        ")
     index = choose("Where should it run?", marked, default=first_usable,
@@ -525,7 +525,7 @@ def pick_track(ask_fn=input, log=print):
          ("9,877 prompts, three-way split, ships inside the package. Attribution required, "
           "non-commercial only.")),
         ("Build a track from a harmful set and a harmless set",
-         ("pick one of each; `senbonzakura track` splits them into fit, search and measure "
+         (f"pick one of each; `{PROG} track` splits them into fit, search and measure "
           "partitions and checks the three do not overlap")),
         ("A track directory I already built",
          "one holding bad_ds, good_ds and bad_eval_ds"),
@@ -995,7 +995,7 @@ def plan_abliteration(ask_fn=input, log=print):
                 + ".")
             _say("Both are fetched at build time by `python tools/packaging/vendor_llama.py`, "
                  "so a source checkout has neither until that has run. An installed copy "
-                 "missing them is a packaging fault worth reporting. `senbonzakura doctor` says "
+                 f"missing them is a packaging fault worth reporting. `{PROG} doctor` says "
                  "which. The abliteration itself needs neither and would still work.",
                  log=log, indent="  ")
             if choose("What would you like to do?", [
@@ -1057,7 +1057,7 @@ def plan_abliteration(ask_fn=input, log=print):
         "--out": out,
         "--device": device,
         "--trials": trials,
-        # THE GUIDED MODE TAKES THE SCREEN, AND SAYS SO ON THE LINE. Decision Q-42 D4: a person who
+        # THE GUIDED MODE TAKES THE SCREEN, AND SAYS SO ON THE LINE. A person who
         # chose to be led gets the dashboard, and a script gets the compact panel beside its log.
         # Passed as the flag rather than as a hidden mode for the reason the `--resume` comment
         # below gives: the command printed here is the command that runs, so somebody who copies
@@ -1659,8 +1659,8 @@ def _no_terminal(reason, log):
     `--no-interactive` means the caller already knows and is checking. The paragraph under it is
     identical for both, since the way back in does not depend on how the refusal was reached.
     """
-    log(f"senbonzakura: {reason}")
-    _say(f"A script wants the flags rather than the menu. `senbonzakura --help` lists them, "
+    log(f"{PROG}: {reason}")
+    _say(f"A script wants the flags rather than the menu. `{PROG} --help` lists them, "
          f"and `{NAME}` on a terminal prints the command for any run.",
          log=log, indent="  ")
     return 2
@@ -1691,14 +1691,14 @@ def _no_terminal(reason, log):
 #: long form first because that is the canonical name in `DELEGATED`, with one sentence saying
 #: they are one command. A reader arriving by either door sees the equivalence immediately, and
 #: nothing outside this module changes.
-NAME = "senbonzakura interactive"
+NAME = f"{PROG} interactive"
 
 #: Both spellings in one phrase, for a message that has to be true from either door.
-EITHER = "senbonzakura interactive --help` (or `-i --help`)"
+EITHER = f"{PROG} interactive --help` (or `-i --help`)"
 
 
-HELP = """usage: senbonzakura interactive [-h] [--no-interactive]
-       senbonzakura -i [-h] [--no-interactive]
+HELP = f"""usage: {PROG} interactive [-h] [--no-interactive]
+       {PROG} -i [-h] [--no-interactive]
 
 The two spellings are one command. `-i` is the short one and the one the
 no-argument screen points at.
@@ -1706,17 +1706,17 @@ no-argument screen points at.
 A guided walk through the few choices that decide whether a run means
 anything.
 
-`senbonzakura kageyoshi` has dozens of flags. Most have sensible defaults; a
-handful decide whether the numbers answer the question you meant to ask, and
-`--help` cannot tell you which. This asks those, in order, with a default on
-every one.
+`{PROG} kageyoshi` has dozens of flags. Most have sensible
+defaults; a handful decide whether the numbers answer the question you
+meant to ask, and `--help` cannot tell you which. This asks those, in
+order, with a default on every one.
 
 It never runs anything without first printing the exact command it is
 equivalent to, so the run is reproducible and the second time you can type
 that command instead.
 
 It needs a terminal, because it reads answers. A script wants the flags
-rather than the menu; `senbonzakura --help` lists them.
+rather than the menu; `{PROG} --help` lists them.
 
 options:
   -h, --help        show this help and exit
@@ -1752,7 +1752,7 @@ def run(argv=None, *, ask_fn=input, log=print, stdin=None):
         # BOTH SPELLINGS, because this message is reached from either door and naming one of them
         # is how the reader ended up asking which was real.
         _say(f"This command takes only -h and {NO_INTERACTIVE}; it asks for everything else. "
-             f"`{EITHER} lists them, and `senbonzakura --help` lists the "
+             f"`{EITHER} lists them, and `{PROG} --help` lists the "
              f"flags for a run you want to type yourself.", log=log, indent="  ")
         return 2
     # Before the terminal check, and the reason is smaller than it looks. A pseudo-terminal passes

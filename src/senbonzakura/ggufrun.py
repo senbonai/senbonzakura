@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Replies out of a GGUF, through the pinned llama.cpp server, for the same scorers.
 
 WHY THIS EXISTS
@@ -9,7 +8,7 @@ WHY THIS EXISTS
 `score` loads a model through transformers, and transformers cannot read a GGUF. GGUF is how
 most people actually run these models on their own machines, and several of the models worth
 measuring are published in that format first. So a measurement tool that cannot open one cannot
-measure the artefact people are arguing about. Decision Q-88 commissioned this.
+measure the artefact people are arguing about. The project commissioned this.
 
 WHAT IT IS, AND WHAT IT DELIBERATELY IS NOT
 
@@ -499,7 +498,7 @@ class GgufRunner:
         }
 
 
-# ── the agreement control, which is the condition Q-88 attaches to all of the above ──
+# ── the agreement control, which is the condition the project attaches to all of the above ──
 def comparability(left, right):
     """Every condition the two paths disagree about, as (field, left, right, why).
 

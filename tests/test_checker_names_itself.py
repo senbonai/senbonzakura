@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The checker can say which build it is, and names the command the reader actually typed.
 
 WHAT PROMPTED IT, 2026-09-26
@@ -22,6 +21,7 @@ who copies the usage line and finds no such command. One of them did copy it.
 Neither is a wrong number. Both are the tool being unable to answer a question about itself, in a
 tool whose whole argument is that claims should be checkable.
 """
+import importlib.machinery
 import subprocess
 import sys
 from pathlib import Path
@@ -54,29 +54,31 @@ def test_the_version_is_the_checkers_own_name_and_number(capsys):
         f"because the two ship separately and a bug report has to be traceable to one of them.")
 
 
-@pytest.mark.parametrize(("argv0", "expected"), [
-    pytest.param("/usr/local/bin/senbonzakura-check", "senbonzakura-check", id="hyphenated-binary"),
-    pytest.param("senbonzakura-check", "senbonzakura-check", id="bare-hyphenated"),
-    pytest.param("/usr/local/bin/senbonzakura", "senbonzakura check", id="via-the-abliterator"),
-    pytest.param("", "senbonzakura check", id="no-argv0-at-all"),
+@pytest.mark.parametrize(("running_as", "expected"), [
+    pytest.param("senbonzakura.__main__", "python -m senbonzakura check", id="via-the-abliterator"),
+    pytest.param("senbonzakura_check.__main__", "python -m senbonzakura_check", id="via-the-checker"),
+    pytest.param(None, "python -m senbonzakura_check", id="not-run-as-a-module"),
 ])
-def test_the_usage_line_names_how_it_was_reached(monkeypatch, argv0, expected):
-    monkeypatch.setattr(sys, "argv", [argv0])
+def test_the_usage_line_names_the_route_it_was_reached_by(monkeypatch, running_as, expected):
+    """The `senbonzakura-check` console script was removed, so the usage line names the module
+    route that exists. The abliterator reaches this parser through its own module and says so.
+    """
+    spec = None if running_as is None else importlib.machinery.ModuleSpec(running_as, None)
+    monkeypatch.setattr(sys.modules["__main__"], "__spec__", spec)
     assert _invoked_as() == expected
 
 
-def test_it_really_names_itself_when_run_as_the_hyphenated_command():
-    """The unit tests above monkeypatch argv. This one runs the module as the installed script would.
+def test_it_really_names_itself_when_run_as_a_module():
+    """The unit tests above fake the running module. This one runs it the way a pipeline does.
 
-    Worth the subprocess: `prog` is computed at parser-build time from `sys.argv[0]`, and a refactor
-    that moved the call earlier or cached the parser would pass every test above and still print the
-    wrong name to a real user.
+    Worth the subprocess: `prog` is computed at parser-build time from the running module, and a
+    refactor that cached the parser or moved the call earlier would pass every test above and still
+    print the wrong route to a real user. The command must also exit 0, which is the only thing a
+    `python -m senbonzakura_check --help` step in CI.
     """
     done = subprocess.run(
-        [sys.executable, "-c",
-         ("import sys; sys.argv = ['senbonzakura-check', '--help'];"
-          "from senbonzakura_check.cli import build_parser; build_parser().print_usage()")],
+        [sys.executable, "-m", "senbonzakura_check", "--help"],
         capture_output=True, text=True, timeout=60, check=False,
         env={"PYTHONPATH": str(CHECKER_SRC), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("usage: senbonzakura-check"), done.stdout
+    assert done.stdout.startswith("usage: python -m senbonzakura_check"), done.stdout

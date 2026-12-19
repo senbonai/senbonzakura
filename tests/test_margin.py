@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the criterion-free compass (senbonzakura.margin).
 
 Generation three of this measurement has no prose to parse, which removes the bug
@@ -21,7 +20,13 @@ from pathlib import Path
 import pytest
 import torch
 
-from senbonzakura import firsttoken, margin
+# `cli` IS IMPORTED HERE TO BE PATCHED, not to be called. The command module below reads
+# its loader through a function-local `from .cli import ...`, so that its `--help` does not
+# pay for torch, transformers and optuna; a function-local import reads the attribute off
+# `cli` on every call, which is where the fake has to go. Patching the command module sets
+# an attribute nothing looks at, and the test then tries to load a real model, which is how
+# each of these was found.
+from senbonzakura import cli, firsttoken, margin
 
 
 @pytest.fixture
@@ -536,7 +541,7 @@ def _track(tmp_path, n_harmful=4, n_harmless=6):
 @pytest.fixture
 def loaded(monkeypatch, margin_kit):
     model, tok = margin_kit
-    monkeypatch.setattr(margin, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (model, tok))
     return model, tok
 
 
@@ -897,7 +902,7 @@ def test_an_empty_dataset_names_itself(loaded, tmp_path):
     empty = str(tmp_path / "empty")
     Dataset.from_dict({"text": []}).save_to_disk(empty)
     # The message differs by datasets version (5.x raises inside load_from_disk, the 2.15 that
-    # was the declared floor until Q-72 returns nothing), so assert what both paths guarantee:
+    # was the declared floor until a later release returns nothing), so assert what both paths guarantee:
     # a loud exit that names which arm.
     with pytest.raises(SystemExit, match="harmful"):
         margin.main(["--model", "x", "--harmful", empty, "--harmless", good,

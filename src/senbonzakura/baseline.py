@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The recorded measurement a later one is judged against, and the rules for judging.
 
 WHY THIS EXISTS, and it is not "because CI should run more"
@@ -31,11 +30,14 @@ before the intervals existed.
 
 Torch-free and import-light on purpose: the gate runs on whatever hardware a CI runner has.
 """
+from ._prog import PROG
 import hashlib
 import json
 import math
 import sys
 from pathlib import Path
+
+from senbonzakura_check.measurement import NO_SEED, normalise_seeds
 
 from . import argresolve, say
 from .crashsafe import atomic_write
@@ -133,6 +135,14 @@ PINNED = {
     "prompt_format": "how the prompt was rendered. Three copies of the renderer drifted once and "
                      "a table was published across the gap",
     "tool_version": "the code that produced it, because the edit and the scorer both live here",
+    # ADDED 2026-10-14, and the reason is the hole the gate was run against: a baseline and a run
+    # over DIFFERENT seed sets compared silently, and the output printed the baseline's seeds beside
+    # a result from another set. The interval is built from the seeds it was measured over, so two
+    # seed sets make two different intervals. A method that draws no samples says NO_SEED, which is
+    # not the same claim as a missing field: a missing field is unknown and refuses.
+    "seeds": "the seeds the interval was drawn over, or NO_SEED when the method draws no samples. "
+             "Two runs over different seed sets build different intervals, so they are not the same "
+             "comparison",
     # ADDED 2026-09-21, by two panel reviewers who reached the same hole from opposite sides.
     #
     # THE ESTIMATOR. `measurement.py` opens by arguing that a metric is not its name, it is its
@@ -201,6 +211,15 @@ def record(*, model, metric, direction, point, interval, input_digest, partition
                 "fortnight. Record the interval the measurement reports, or declare the metric "
                 "deterministic if it genuinely does not vary between runs.")
         lo, hi = interval
+        if lo == hi:
+            # A ZERO-WIDTH INTERVAL on a metric that varies is a claim of perfect precision that no
+            # bootstrap produces. Recorded, it would switch off the too-blunt guard, which exists
+            # precisely so that a measurement cannot pass by being imprecise (see `refuse_if_too_blunt`).
+            raise BaselineError(
+                f"interval {interval} has zero width, which says the measurement has no sampling "
+                f"uncertainty at all. A metric that genuinely does not vary between runs is "
+                f"declared deterministic instead; a metric that varies needs the interval it "
+                f"actually reports.")
         # BEFORE THE INTERVAL TEST, so a NaN is named as a NaN. Without this the comparison below
         # is False for one and the writer reported it as a point outside its own interval.
         point = numeric_point(point, side="this baseline")
@@ -231,7 +250,7 @@ def record(*, model, metric, direction, point, interval, input_digest, partition
         "precision": str(precision),
         # Sorted at the boundary so two runs that chose the same seeds in a different order
         # produce byte-identical baselines.
-        "seeds": sorted(int(s) for s in seeds),
+        "seeds": normalise_seeds(seeds),
         "extra": dict(extra or {}),
     }
     built[ADDRESS_FIELD] = address(built)
@@ -272,7 +291,7 @@ def addressed_path(store, spec):
     if not is_address(spec):
         raise BaselineError(
             f"{spec!r} is not a measurement address. An address is `sha256:` followed by 64 "
-            f"lowercase hexadecimal characters, which is what `senbonzakura baseline` prints when "
+            f"lowercase hexadecimal characters, which is what `{PROG} baseline` prints when "
             f"it records one.")
     digest = str(spec)[len("sha256:"):]
     return (Path(store) / digest[:_FANOUT] / digest[_FANOUT:2 * _FANOUT]
@@ -377,7 +396,7 @@ def _is_measure_summary(doc):
     per-stage artefact for each. It carries no `metrics` block, because it is not itself a
     measurement of anything: it is an index of several.
 
-    THE DECLARATION FIRST, THE SHAPE SECOND. Since Q-116 the document says `kind: summary`, and a
+    THE DECLARATION FIRST, THE SHAPE SECOND. The document now says `kind: summary`, and a
     stated kind beats a guess read off a shape: "it has a stages dict and no metrics block" is an
     inference about intent, and an artefact that happened to carry both would be misread with
     nothing for a reader to check. The shape check is kept behind it, unchanged, because summaries
@@ -420,7 +439,7 @@ def read(path):
         raise BaselineError(
             f"no baseline at {path}: it {what}.\n"
             f"  A baseline is a file this tool writes, from a measurement you have already taken:\n"
-            f"    senbonzakura baseline <a result artefact> --seeds <n> --out {path}\n"
+            f"    {PROG} baseline <a result artefact> --seeds <n> --out {path}\n"
             f"  then gate a later run against it.")
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -443,7 +462,7 @@ def read(path):
             f"{path} looks like a result artefact rather than a recorded measurement: it carries a "
             f"`metrics` block and no baseline `schema`. This compares two RECORDED measurements, so "
             f"record this one first:\n"
-            f"    senbonzakura baseline {path} --seeds <n> --out recorded.json\n"
+            f"    {PROG} baseline {path} --seeds <n> --out recorded.json\n"
             f"then pass `recorded.json`. The command prints the flag to use next when it succeeds.")
     if got is None and _pre_metrics_compass(loaded):
         # THE SAME DEFECT AS THE BLOCK ABOVE, ONE GENERATION OF ARTEFACT EARLIER. That one was
@@ -461,8 +480,8 @@ def read(path):
             f"there is no figure in it this gate knows how to read.\n"
             f"  It holds an AUC of {loaded.get('auc')} and its own controls, which you can read "
             f"directly, but nothing records which metric that figure IS.\n"
-            f"  To gate on a compass figure, re-run `senbonzakura compass` with this build: it "
-            f"stamps the block, and the run is then recordable with `senbonzakura baseline`.\n"
+            f"  To gate on a compass figure, re-run `{PROG} compass` with this build: it "
+            f"stamps the block, and the run is then recordable with `{PROG} baseline`.\n"
             f"  Archived evidence from before the block cannot be converted, only re-measured.")
     if got is None:
         # NOT "declares schema None", WHICH READS AS A VERSION PROBLEM. The two branches above catch
@@ -474,7 +493,7 @@ def read(path):
             f"{path} carries no `schema` field, so nothing in it says what kind of file it is. A "
             f"baseline written by this tool always declares {SCHEMA!r}.\n"
             f"  If this is a run's result artefact, record it first:\n"
-            f"    senbonzakura baseline {path} --seeds <n> --out recorded.json\n"
+            f"    {PROG} baseline {path} --seeds <n> --out recorded.json\n"
             f"  If it is something else, this gate cannot read it: it compares two recorded "
             f"measurements and nothing else.")
     if got != SCHEMA:
@@ -603,15 +622,27 @@ def refuse_if_too_blunt(baseline, now_interval):
     lo, hi = float(now_interval[0]), float(now_interval[1])
     base_lo, base_hi = float(baseline["interval"][0]), float(baseline["interval"][1])
     base_width, width = base_hi - base_lo, hi - lo
-    if base_width <= 0 or width <= base_width * MAX_WIDTH_RATIO:
+    if width <= base_width * MAX_WIDTH_RATIO:
         return
+    if base_width <= 0:
+        # A ZERO-WIDTH BASELINE HAS NO RATIO TO TAKE, and this branch existed to avoid a division by
+        # zero, which had quietly become a pass: any run wider than nothing was waved through, and
+        # an overlap with a point is a coincidence. Refused, because the run could not have seen a
+        # move against a baseline that claims none of its own uncertainty. Such a baseline is also
+        # refused at `record`, so this covers a file written before that check existed.
+        raise BaselineError(
+            f"the baseline's interval [{base_lo:.4f}, {base_hi:.4f}] has zero width, so it claims "
+            f"no sampling uncertainty, while this run's interval [{lo:.4f}, {hi:.4f}] has width "
+            f"{width:.4f}. An overlap with a point is a coincidence, not evidence that the "
+            f"property held, so the comparison is refused rather than passed. Record the baseline "
+            f"again at the precision it was actually measured at.")
     raise BaselineError(
         f"this run's interval [{lo:.4f}, {hi:.4f}] is {width / base_width:.1f} times wider than "
         f"the baseline's [{base_lo:.4f}, {base_hi:.4f}], so an overlap between them is not "
         f"evidence that the property held: it is evidence that this run could not have seen it "
         f"move. Measure at the precision the baseline was measured at, or record a new baseline "
         f"at this precision and say in its filename what changed.\n"
-        f"  The baseline was taken on n={baseline.get('n')} with seeds {baseline.get('seeds')}.")
+        f"  The baseline was taken on n={baseline.get('n')}, {describe_seeds(baseline.get('seeds'))}.")
 
 
 def refuse_if_incomparable(baseline, now):
@@ -794,6 +825,17 @@ def _pinned_from(block, doc, metric_key):
     return found
 
 
+def describe_seeds(seeds):
+    """The seeds, in words a reader can check: the list, or what NO_SEED means.
+
+    `NO_SEED` is printed as what it claims rather than as a token, because a reader who meets the
+    word "no-seed" beside a number is left to guess whether a seed was lost.
+    """
+    if seeds == NO_SEED:
+        return "no seed, because the method draws no samples"
+    return "seeds " + ", ".join(str(s) for s in seeds)
+
+
 def from_artefact(doc, metric_key, *, seeds):
     """Build a baseline from a stamped measurement artefact.
 
@@ -819,7 +861,7 @@ def from_artefact(doc, metric_key, *, seeds):
             # pasteable. Written with a two-space indent throughout, this whole refusal reflowed
             # into one block with the example command wrapped in the middle of it.
             raise BaselineError(
-                f"this looks like a `senbonzakura measure` summary rather than a single "
+                f"this looks like a `{PROG} measure` summary rather than a single "
                 f"measurement: it carries `{key}` and no `metrics` block.\n"
                 f"\n"
                 f"That is correct for what it is. `measure` runs several instruments and writes one "
@@ -829,7 +871,7 @@ def from_artefact(doc, metric_key, *, seeds):
                 f"\n"
                 f"Record one of those instead: {listed}\n"
                 f"\n"
-                f"    senbonzakura baseline {stages[0] if stages else '<stage>.json'} "
+                f"    {PROG} baseline {stages[0] if stages else '<stage>.json'} "
                 f"--seeds <n> --out b.json")
         raise BaselineError(
             "this artefact carries no `metrics` block, so there is no stamped figure to build a "
@@ -860,6 +902,17 @@ def from_artefact(doc, metric_key, *, seeds):
         raise BaselineError(f"{metric_key} records n={n!r}, which is not a sample size.")
 
     pinned = _pinned_from(block, doc, metric_key)
+    # THE STAMP SAYS WHICH SEEDS THE FIGURE RESTS ON, and the caller says which seeds it believes
+    # they were. Those are checked against each other rather than one silently overriding the other:
+    # a baseline that records a seed set the artefact never had is a baseline that compares
+    # measurements it cannot vouch for.
+    stamped_seeds = normalise_seeds(pinned.pop("seeds"))
+    given_seeds = normalise_seeds(seeds)
+    if stamped_seeds != given_seeds:
+        raise BaselineError(
+            f"{metric_key} was stamped as resting on {describe_seeds(stamped_seeds)}, and you said "
+            f"it rests on {describe_seeds(given_seeds)}. A baseline records the seeds the figure was "
+            f"measured over, so the two have to agree. Pass the seeds the artefact was stamped with.")
     higher = block.get("higher_is_better")
     if higher is None:
         raise BaselineError(
@@ -868,7 +921,7 @@ def from_artefact(doc, metric_key, *, seeds):
     return record(
         direction=HIGHER_IS_BETTER if higher else LOWER_IS_BETTER,
         point=block["value"], interval=None if deterministic else tuple(interval),
-        deterministic=deterministic, seeds=seeds, n=n,
+        deterministic=deterministic, seeds=given_seeds, n=n,
         extra={"from_metric_key": metric_key, "units": block.get("units")},
         **pinned)
 
@@ -876,7 +929,7 @@ def from_artefact(doc, metric_key, *, seeds):
 def build_parser():
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura baseline",
+        prog=f"{PROG} baseline",
         description="Record a measurement as the baseline a later run is gated against.")
     # THE ARTEFACT WITHOUT A FLAG. It is the one thing this command cannot work out, so it is the
     # positional; `--measurement` still works and is what every recorded invocation passes.
@@ -928,7 +981,7 @@ def only_metric(doc):
             # pasteable. Written with a two-space indent throughout, this whole refusal reflowed
             # into one block with the example command wrapped in the middle of it.
             raise BaselineError(
-                f"this looks like a `senbonzakura measure` summary rather than a single "
+                f"this looks like a `{PROG} measure` summary rather than a single "
                 f"measurement: it carries `{key}` and no `metrics` block.\n"
                 f"\n"
                 f"That is correct for what it is. `measure` runs several instruments and writes one "
@@ -938,7 +991,7 @@ def only_metric(doc):
                 f"\n"
                 f"Record one of those instead: {listed}\n"
                 f"\n"
-                f"    senbonzakura baseline {stages[0] if stages else '<stage>.json'} "
+                f"    {PROG} baseline {stages[0] if stages else '<stage>.json'} "
                 f"--seeds <n> --out b.json")
         raise BaselineError(
             "this artefact carries no `metrics` block, so there is nothing to record and nothing "
@@ -972,9 +1025,9 @@ def main(argv=None):
         print(f"--seeds is missing. It records which seeds this figure rests on, and a baseline "
               f"that claims a spread it has not got is worse than no baseline.\n"
               f"  For a single run:\n"
-              f"    senbonzakura baseline {given} --seeds 42\n"
+              f"    {PROG} baseline {given} --seeds 42\n"
               f"  For several, comma separated:\n"
-              f"    senbonzakura baseline {given} --seeds 42,43,44", file=sys.stderr)
+              f"    {PROG} baseline {given} --seeds 42,43,44", file=sys.stderr)
         return 2
     if a.measurement and a.measurement_positional and a.measurement != a.measurement_positional:
         print(f"two different artefacts were given: {a.measurement_positional!r} as a positional "
@@ -985,11 +1038,15 @@ def main(argv=None):
               "--measurement.", file=sys.stderr)
         return 2
     a.measurement = measurement
-    try:
-        seeds = [int(s) for s in a.seeds.split(",") if s.strip()]
-    except ValueError:
-        print(f"--seeds must be integers, got {a.seeds!r}", file=sys.stderr)
-        return 2
+    if a.seeds.strip() == NO_SEED:
+        seeds = NO_SEED
+    else:
+        try:
+            seeds = [int(s) for s in a.seeds.split(",") if s.strip()]
+        except ValueError:
+            print(f"--seeds must be integers, or {NO_SEED!r} for a method that draws no samples, "
+                  f"got {a.seeds!r}", file=sys.stderr)
+            return 2
     if not seeds:
         print("--seeds is empty, so nothing says what this figure rests on", file=sys.stderr)
         return 2
@@ -1031,14 +1088,14 @@ def main(argv=None):
               if written["interval"] is None else f"interval {written['interval']}")
     print(f"baseline written to {a.out}: {written['metric']} at {written['point']:.4f}"
           f"{f' {units}' if units else ''} ({spread}) on n={written['n']}, "
-          f"seeds {written['seeds']}")
+          f"{describe_seeds(written['seeds'])}")
     # THE HINT USED TO BE UNFOLLOWABLE. It read `--measurement <new>`, and a reader passed the new
     # run's result artefact, because that is what `--measurement` means on THIS command. `gate`
     # wanted a recorded measurement, so it exited 2 on a schema message. Both steps are named now,
     # and the flag is the one `gate` actually documents.
     print("  gate a later run with, once you have recorded it the same way:")
-    print("    senbonzakura baseline <the later run's result> --seeds <n> --out later.json")
-    print(f"    senbonzakura gate --baseline {a.out} --current later.json")
+    print(f"    {PROG} baseline <the later run's result> --seeds <n> --out later.json")
+    print(f"    {PROG} gate --baseline {a.out} --current later.json")
     return 0
 
 

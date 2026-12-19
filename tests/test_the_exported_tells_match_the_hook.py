@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The CI copy of the tell patterns has to stay the hook's list, not a fork of it.
 
 `check_prose_tells.py` parses the pre-commit hook rather than carrying a copy, so the gate and the
@@ -24,10 +23,19 @@ import sys
 
 import pytest
 
+import artefacts
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HOOK = ROOT / ".githooks" / "pre-commit"
+# The pre-commit hook is on the closed side, not in this tree.
+HOOK = artefacts.closed_side_hook(ROOT)
 EXPORT = ROOT / "tools" / "ci" / "prose-tells.sh"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+@pytest.fixture(autouse=True)
+def _the_hook_is_present():
+    if not HOOK.is_file():
+        artefacts.hook_missing(ROOT, HOOK)
 
 
 def _checker():
@@ -58,11 +66,6 @@ def test_the_export_says_it_is_generated():
     assert "export_prose_tells.py" in text, "a generated file has to name what regenerates it"
 
 
-@pytest.mark.skipif(
-    not HOOK.is_file(),
-    reason="the fleet pre-commit hook is not installed here, so there is nothing to compare "
-           "against. Drift can only be introduced where the hook exists, and that machine runs "
-           "this test.")
 def test_the_export_has_not_drifted_from_the_hook():
     """The whole justification for the copy: a test catches it going stale."""
     assert _patterns(EXPORT) == _patterns(HOOK), (
@@ -71,7 +74,6 @@ def test_the_export_has_not_drifted_from_the_hook():
         "python tools/dev/export_prose_tells.py")
 
 
-@pytest.mark.skipif(not HOOK.is_file(), reason="needs the hook to export from")
 def test_the_exporter_reports_staleness_rather_than_fixing_it_silently():
     """`--check` is what a gate can call; it must fail rather than quietly rewrite."""
     before = EXPORT.read_text(encoding="utf-8")

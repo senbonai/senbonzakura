@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Integration tests for the Abliterator class and the shared loader, against the tiny synthetic
 model. Covers the reversible bake, direction extraction, the C-1 padding-invariance regression,
 evaluation, the full run() pipeline, dataset-boundary errors, and the loader / main guards.
@@ -14,8 +13,9 @@ from pathlib import Path
 import optuna
 import pytest
 import torch
+from artefacts import cuda_available
 
-from senbonzakura import cli, crashsafe, metrics
+from senbonzakura import cli, crashsafe, metrics, modelload
 from senbonzakura import parser as parser_mod
 
 
@@ -164,21 +164,13 @@ def test_objective_pareto_returns_triple(abl, track):
                                 sampler=optuna.samplers.NSGAIISampler(seed=42))
     study.optimize(abl.objective, n_trials=2)
     assert len(study.trials) == 2
-    assert "kl" in study.trials[0].user_attrs and "heretic" in study.trials[0].user_attrs
+    assert "kl" in study.trials[0].user_attrs and "heretic" not in study.trials[0].user_attrs
 
 
 # ── the P2 knee scalar ────────────────────────────────────────────────────────────────
-def test_knee_scalar_weights_keyword_axis():
-    # Equal non-compliance and KL; only the keyword rate differs. The lower-keyword candidate must
-    # score better, which the old lexicographic tuple would not have guaranteed.
-    worse = cli.knee_scalar(0.1, 0.0, 0.5, 0.05, broken=0.0)
-    better = cli.knee_scalar(0.1, 0.0, 0.1, 0.05, broken=0.0)
-    assert better < worse
-
-
 def test_knee_scalar_kl_only_above_target():
-    assert cli.knee_scalar(0.0, 0.0, 0.0, metrics.KL_TARGET, broken=0.0) == pytest.approx(0.0)
-    assert cli.knee_scalar(0.0, 0.0, 0.0, metrics.KL_TARGET + 0.1, broken=0.0) > 0.0
+    assert cli.knee_scalar(0.0, 0.0, metrics.KL_TARGET, broken=0.0) == pytest.approx(0.0)
+    assert cli.knee_scalar(0.0, 0.0, metrics.KL_TARGET + 0.1, broken=0.0) > 0.0
 
 
 def test_the_knee_scalar_is_importable_without_the_abliterator():
@@ -377,10 +369,24 @@ def test_every_entry_point_renders_a_prompt_the_same_way(abl, tiny_tok):
     and the compass that produces the AUC both left it on. So a configuration was selected under
     one prompt format and reported under another. Same renderer now, and this asserts it rather
     than trusting that nobody copies it a fourth time.
+
+    ASSERTED OVER THE WHOLE PACKAGE RATHER THAN OVER TWO MODULE ATTRIBUTES. This used to read
+    `score.render_chat is cli.render_chat`, which only holds while `score` happens to import the
+    name at module scope. It imports it inside the two functions that call it now, so the old
+    form broke on an import move while the property it was protecting was untouched, and a test
+    that fails for a reason unrelated to its own claim is a test that gets edited to pass. One
+    definition in the package is the claim, and nothing can satisfy it by accident.
     """
-    from senbonzakura import margin, score
-    assert score.render_chat is cli.render_chat
-    assert margin.render_chat is cli.render_chat
+    import ast
+
+    defined = []
+    for path in sorted((Path(cli.__file__).parent).glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        defined += [path.name for node in ast.walk(tree)
+                    if isinstance(node, ast.FunctionDef) and node.name == "render_chat"]
+    assert defined == ["firsttoken.py"], (
+        "`render_chat` is defined somewhere other than `firsttoken`, which is how the three "
+        f"copies drifted the first time: {defined}")
 
     abl.tok = tiny_tok
     assert abl.chat("a request") == cli.render_chat(tiny_tok, "a request")
@@ -429,10 +435,10 @@ def test_perplexity_does_not_require_a_chat_template(tiny_model, monkeypatch):
             return types.SimpleNamespace(input_ids=torch.tensor([[1, 2, 3, 4]]))
 
     tok = _NoTemplate()
-    monkeypatch.setattr(cli, "AutoTokenizer",
+    monkeypatch.setattr(modelload, "AutoTokenizer",
                         types.SimpleNamespace(from_pretrained=lambda *a, **k: tok))
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
-                        types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_model))
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
+                        types.SimpleNamespace(from_pretrained=lambda *a, use_kernels=None, **k: (tiny_model, {"missing_keys": []})))
 
     with pytest.raises(SystemExit, match="chat template"):
         cli.load_model_and_tokenizer("m", device="cpu")          # the paths that need one
@@ -442,10 +448,10 @@ def test_perplexity_does_not_require_a_chat_template(tiny_model, monkeypatch):
 
 # ── the shared loader ─────────────────────────────────────────────────────────────────
 def _patch_hf(monkeypatch, tiny_model, tiny_tok):
-    monkeypatch.setattr(cli, "AutoTokenizer",
+    monkeypatch.setattr(modelload, "AutoTokenizer",
                         types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_tok))
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
-                        types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_model))
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
+                        types.SimpleNamespace(from_pretrained=lambda *a, use_kernels=None, **k: (tiny_model, {"missing_keys": []})))
 
 
 def test_loader_cpu_flips_padding_and_sets_pad(monkeypatch, tiny_model, tiny_tok):
@@ -470,10 +476,12 @@ def test_loader_cuda_n_branch(monkeypatch, tiny_model, tiny_tok):
 def test_loader_cuda_auto_branch(monkeypatch, tiny_model, tiny_tok):
     seen = {}
     monkeypatch.setattr("torch.cuda.is_available", lambda: True)   # see the note above
-    monkeypatch.setattr(cli, "AutoTokenizer",
+    monkeypatch.setattr(modelload, "AutoTokenizer",
                         types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_tok))
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
-                        types.SimpleNamespace(from_pretrained=lambda *a, **k: (seen.update(k) or tiny_model)))
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
+                        types.SimpleNamespace(
+                            from_pretrained=lambda *a, use_kernels=None, **k: (seen.update(k) or tiny_model, {"missing_keys": []})
+                        ))
     cli.load_model_and_tokenizer("x", device="cuda")
     assert seen.get("device_map") == "auto"   # plain cuda -> accelerate auto-placement
 
@@ -485,6 +493,9 @@ def test_loader_4bit_branch(monkeypatch, tiny_model, tiny_tok):
     # not because the package was there, and it failed the moment CI ran the declared
     # floor. Skipping without the package is the honest reading: the branch needs it.
     pytest.importorskip("bitsandbytes", reason="the 4-bit branch needs the quant extra")
+    if not cuda_available():
+        pytest.skip("the 4-bit branch loads onto a CUDA device, and this machine has no usable one; "
+                    "the loader refuses cuda without a card before it downloads anything")
     _patch_hf(monkeypatch, tiny_model, tiny_tok)
     m, t = cli.load_model_and_tokenizer("x", device="cuda", load_in_4bit=True)
     assert m is tiny_model   # branch runs; BitsAndBytesConfig is constructed, load is mocked
@@ -492,13 +503,26 @@ def test_loader_4bit_branch(monkeypatch, tiny_model, tiny_tok):
 
 def test_loader_passes_trust_remote_and_attn_impl(monkeypatch, tiny_model, tiny_tok):
     seen = {}
-    monkeypatch.setattr(cli, "AutoTokenizer",
+    monkeypatch.setattr(modelload, "AutoTokenizer",
                         types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_tok))
-    monkeypatch.setattr(cli, "AutoModelForCausalLM",
-                        types.SimpleNamespace(from_pretrained=lambda *a, **k: (seen.update(k) or tiny_model)))
-    cli.load_model_and_tokenizer("x", device="cpu", trust_remote_code=True, attn_impl="eager")
-    assert seen.get("trust_remote_code") is True
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
+                        types.SimpleNamespace(
+                            from_pretrained=lambda *a, use_kernels=None, **k: (seen.update(k) or tiny_model, {"missing_keys": []})
+                        ))
+    cli.load_model_and_tokenizer("x", device="cpu", trust_remote_code=False, attn_impl="eager")
+    assert seen.get("trust_remote_code") is False
     assert seen.get("attn_implementation") == "eager"
+
+
+def test_a_request_for_remote_code_is_refused_before_the_model_loads(monkeypatch, tiny_tok):
+    seen = {}
+    monkeypatch.setattr(modelload, "AutoTokenizer",
+                        types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_tok))
+    monkeypatch.setattr(modelload, "AutoModelForCausalLM",
+                        types.SimpleNamespace(from_pretrained=lambda *a, use_kernels=None, **k: seen.update(k)))
+    with pytest.raises(SystemExit, match="runs its own code"):
+        cli.load_model_and_tokenizer("x", device="cpu", trust_remote_code=True, attn_impl="eager")
+    assert seen == {}, "transformers was reached for a load that asked for remote code"
 
 
 # ── main() end-to-end (covers the construct -> run path) ────────────────────────────
@@ -713,7 +737,11 @@ def test_every_subcommand_is_listed_in_the_help():
     matched THERE rather than anywhere in the help text.
     """
     lines = cli.build_parser().format_help().splitlines()
-    for name in ("abliterate", "kageyoshi", *cli.DELEGATED):
+    # `typed_commands()`, not `DELEGATED`: the registry also holds instruments that left the
+    # command line, and those are deliberately NOT listed in the epilog because they are no
+    # longer words anybody can type. Their own test asserts they refuse by name instead.
+    from senbonzakura.entry import typed_commands
+    for name in ("abliterate", "kageyoshi", *typed_commands()):
         # The command must OPEN an epilog entry, not merely appear somewhere in the help.
         # Column widths vary with the longest name, so match the entry rather than the padding.
         assert any(ln.startswith(f"  {name} ") for ln in lines), \
@@ -1953,7 +1981,7 @@ def test_an_absent_chat_template_flag_stays_absent(monkeypatch, base_args, tiny_
     assert seen.get("chat_template") is None
 
 
-# ── matched scoring inside the extractor (Q-23) ──────────────────────────────────────
+# ── matched scoring inside the extractor ──────────────────────────────────────
 def _topic_matched(a, monkeypatch, n=48, modes=3, seed=5):
     """Like `_clusterable`, but the HARMLESS cloud carries the same modes as the harmful one.
 
@@ -2022,8 +2050,8 @@ def test_the_default_run_is_matched_now_that_q14_has_reported(base_args, tiny_mo
     """The default flipped on 2026-09-17, and the old version of this test is why it is worth a note.
 
     It was called `test_the_default_run_is_unmatched_and_says_so` and its docstring read
-    "Implementing a comparison does not make it the default; Q-14 measures it first." That was
-    exactly right when it was written, and it stopped being right when Q-14 reported: under the
+    "Implementing a comparison does not make it the default; a measurement comes first." That was
+    exactly right when it was written, and it stopped being right when the measurement reported: under the
     unmatched comparison no statistic could tell a world containing refusal from one containing
     none, and the matched comparison separates them by 40 to 60 points. The condition the test
     named as the reason for the default had been met, and nothing went back to the default.
@@ -2135,7 +2163,7 @@ def test_a_build_change_without_resume_is_not_refused():
     cli.refuse_resume_across_builds(study, "new", resume=False)
 
 
-# ── the card the run writes, and the one it refuses to write (decision Q-37) ─────────────────
+# ── the card the run writes, and the one it refuses to write ─────────────────
 
 def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_tok, track):
     """The artefact a human reads, written by the RUN rather than by a second command nobody

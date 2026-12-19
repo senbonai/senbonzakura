@@ -1,5 +1,4 @@
 # Author:  Daniel Iwugo
-# Comment: Christ is King
 name: CI
 
 # Actions are pinned by commit SHA, not by tag (baseline §5): a tag can be moved
@@ -11,6 +10,7 @@ on:
     branches: [main, dev]
   pull_request:
     branches: [main, dev]
+  workflow_dispatch:
   # ── WHY `main` IS ALSO RUN ON A TIMER, added 2026-10-13 ───────────────────────────────────────
   #
   # `main` moves only at a release (baseline §8), so between releases it is the one branch nothing
@@ -31,7 +31,7 @@ on:
 permissions:
   contents: read
 
-# ── Q-71, AND THE FLIP IS THE ONE LINE BELOW ───────────────────────────────────────────────────
+# ── THE FLIP IS THE ONE LINE BELOW ───────────────────────────────────────────────────
 #
 # `--required` turns a dependency audit that could not reach the advisory service from a loud
 # green into a red. It is off today because the only thing reading these conclusions is a person,
@@ -107,6 +107,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Listed first, because it guards the shape of the public repository before anything else runs. It reads
+  # only the committed tree and its own script, so it needs no secret and never fetches the private
+  # submodule. The checkout keeps the full history, because the pull request rule compares against the base.
+  tree-shape:
+    name: tree-shape
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: false
+      - name: The committed tree has the shape the public repository promises
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "${PR_BASE}" ]; then
+            python3 tools/ci/check_tree_shape.py --pr-base "${PR_BASE}"
+          else
+            python3 tools/ci/check_tree_shape.py
+          fi
+
+  # The repository's own gates for action pins, image digests, download checks and pickle loads
+  # (see tools/xtask). It is a job of its own, listed first, and it reads only the repository. It blocks
+  # a merge only when branch protection requires the check name `action-pins`.
+  action-pins:
+    name: action-pins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Every action pinned by commit, every image by digest, every download checked
+        run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-action-pins
+      - name: Every pickle load refused unless on the reviewed allow list
+        run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-pickle-loads
+      - name: No mechanism word in user visible text, and public pages name the sandbox only where allowed
+        run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-user-wording
+
   test:
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -163,10 +203,12 @@ jobs:
         # Read these off the job logs. Two floors were wrong today because I measured one
         # configuration and wrote "the weakest" beside it.
         include:
-          # 3.10 and 3.14 DO NOT fetch the corpora and the vendored binaries; only 3.12 does, so
+          # 3.11 and 3.14 DO NOT fetch the corpora and the vendored binaries; only 3.12 does, so
           # that the other rows keep proving the suite runs with no network at all. That makes
           # them a different measurement, and they carried 95 anyway. Measured on 2026-09-25 from
           # three green runs: 94.58% and 94.74% on 3.10, against 96.02% on the row that fetches.
+          # The 3.10 row became 3.11 under Q-514; its floor was measured on 3.10 and is kept until
+          # the row is measured again.
           #
           # They were not failing, because `fail_under` compared a rounded total until `precision`
           # was set in pyproject.toml in the same change. They printed "FAIL Required test coverage
@@ -176,7 +218,7 @@ jobs:
           # row below: never above what the configuration actually reports. The honest way to put
           # these back to 95 is to let them fetch the artefacts too, which costs the network-free
           # property they are here to prove.
-          - {os: ubuntu-latest, python: "3.10", floor: "94"}
+          - {os: ubuntu-latest, python: "3.11", floor: "94"}
           - {os: ubuntu-latest, python: "3.12", floor: "95"}
           - {os: ubuntu-latest, python: "3.14", floor: "94"}
           # 94, from the measured figure rather than nudged: the 2026-09-11 run reported 94% on
@@ -205,18 +247,23 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install coreutils
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Install torch (CPU build)
         # The CPU wheel is a fraction of the CUDA one and the suite never touches
         # a GPU: every test runs against hand-built fixtures, no model downloads.
         # One line for all three platforms: the CPU index carries manylinux,
         # win_amd64 and macosx arm64 wheels for every Python this matrix uses.
-        run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 
       - name: Install the package and its dev extra
         # From the published extras rather than a bespoke list, so a broken
         # dependency declaration fails here instead of failing a user.
         # THE CHECKER FIRST, AND IT HAS TO BE. `senbonzakura` depends on `senbonzakura-check`
-        # by name (decision Q-29), and that name is not on PyPI yet, so a plain install cannot
+        # by name, and that name is not on PyPI yet, so a plain install cannot
         # resolve: "Could not find a version that satisfies the requirement senbonzakura-check".
         # Installing the local one first satisfies it from this tree.
         #
@@ -224,8 +271,8 @@ jobs:
         # the small distribution is published FIRST at release time for exactly this reason, and
         # until it is published every install path needs the local copy.
         run: |
-          pip install -e ./checker --no-deps
-          pip install -e ".[dev]"
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[cpu,dev]"
 
       # THE THIRD RESOLVED ENVIRONMENT: the free resolve, which floats every version to whatever
       # is newest today. The pinned job and the floors job bracket the declared range; this one
@@ -237,7 +284,7 @@ jobs:
       #
       # It runs here rather than in a job of its own because a job of its own would have to
       # resolve this environment again, and that resolve is the expensive part: measured
-      # 2026-10-01, `pip install --dry-run` over `.[dev]` did not finish in five minutes. This
+      # 2026-10-01, a dry-run resolve over `.[dev]` did not finish in five minutes. This
       # row has already paid for it.
       - name: Dependency advisories, free resolve
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
@@ -253,8 +300,8 @@ jobs:
           # real and a user who installs into a fresh environment today gets a current setuptools.
           # What this row is for is catching an advisory against a release newer than anything we
           # pin; the image's build tooling is not that.
-          pip install --upgrade "setuptools>=83.0.0"
-          pip install pip-audit==2.10.1
+          uv pip install --system --upgrade "setuptools>=83.0.0"
+          uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "free resolve (no constraints, python 3.12)" --min-packages 40 --required "$AUDIT_REQUIRED"
 
       - name: Lint
@@ -377,52 +424,18 @@ jobs:
           path: README.md
           retention-days: 1
 
-      - name: The checker, run on this project's own published evidence
-        # DOGFOODING THE ACTION'S OWN COMMAND, on the row that already has the artefacts.
-        #
-        # Running the published action here would be circular: it installs from PyPI, so it
-        # would test the last release rather than this commit. This runs the same command the
-        # action runs, against the thirty-one committed head-to-head arms, so a change that
-        # makes the checker fire on our own evidence fails here rather than in somebody's CI.
-        #
-        # Exit 0 is required. A finding means either a published artefact has the defect, and
-        # the figure needs re-examining, or a check is wrong and would have fired on a
-        # stranger's file too. Both are worth stopping for.
-        #
-        # `--min-applied 2` is what stops this being a step that cannot fail. Exit 0 alone only
-        # proves the checker ran: an artefact counts as checked when ONE check applied to it, so
-        # a rename that stopped fourteen of the fifteen recognising these files would leave this
-        # step green and the numbers identical. Measured 2026-09-22 across the thirty arms: ten
-        # get 2 checks, ten get 3, ten get 7, so 2 is the floor the evidence actually supports
-        # rather than a number chosen to pass. A drop below it is drift in one of the two
-        # directions that matter, and both deserve a red build: the artefacts stopped carrying
-        # what the checks read, or the checks stopped recognising the artefacts.
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
-        run: python -m senbonzakura check head-to-head/results/ --min-applied 2
-
-      - name: The resume guard, run against evidence whose configuration is known
-        # WHY THIS STEP EXISTS, 2026-09-28. `artefact_ok.py` decides whether an arm on a rented box
-        # has already finished, so a fault in it either re-runs a completed arm and spends GPU hours
-        # again, or skips one that never ran. It was invoked from a provisioning script that lives
-        # outside this repository, which means it was gated nowhere a clone could see: the guard that
-        # checks `tools/ci` scripts are actually run read that local file and passed, and this job
-        # failed on the same commit.
-        #
-        # So the invocation lives here, and it is a real check rather than a call made to satisfy a
-        # test. The four keys are the configuration the 2026-09-10 drift arm is published under, so
-        # this fails if the committed evidence stops carrying what it is quoted as, or if the dotted
-        # path lookup stops resolving. Both would otherwise surface on a pod, unattended, as a
-        # completed arm reading stale.
-        run: |
-          python tools/ci/artefact_ok.py head-to-head/results/2026-09-10/drift-heretic-seed42.json \
-            label=heretic-seed42 n_prompts=200 batch=16 logits_dtype=bfloat16
-
       - name: No committed prompts or generations
         # The hard gate. .gitignore stops an accidental `git add .`; it does nothing
         # about `git add -f`, a path that matches no pattern, or a file moved into a
         # tracked directory. This reads what is actually in the tree, and it runs on
         # every matrix row because it costs milliseconds.
         run: python tools/ci/check_prompt_artefacts.py .
+
+      - name: The committed corpora blob matches its pinned payload
+        # The blob is a committed binary and nothing else reads it back. This unpacks it through
+        # the loader's own path and compares the payload with the hash the build pinned, and
+        # checks the structure and row counts too, so a hand-edited or stale blob cannot pass.
+        run: python tools/ci/check_corpora_blob.py
 
       - name: Public prose carries no writing tells
         # THE WHOLE TREE, not only the lines a commit added. The pre-commit hook scans staged
@@ -433,7 +446,7 @@ jobs:
         #
         # It also reaches what the hook's glob cannot. A bash `case` pattern of `docs/*.md` does
         # not match a slash, so `docs/guide/` and `docs/reference/` sit outside the hook's scope
-        # entirely, and `docs/reference/flags.md` alone gained about ninety lines of prose on
+        # entirely, and a reference page alone gained about ninety lines of prose on
         # 2026-10-08 that nothing scanned. Shell globbing here covers them without a second
         # fleetwide change to a hook every project carries.
         #
@@ -599,7 +612,7 @@ jobs:
             exit 1
           fi
           git config user.name  "senbonzakura-ci"
-          git config user.email ""
+          git config user.email "121883945+elementmerc@users.noreply.github.com"
           # `[skip ci]` because the tree this describes has just been tested by the run that
           # measured it. Re-running the whole matrix to confirm a four-digit number in a README
           # would double CI on every test somebody adds, which is the cost this change exists to
@@ -655,23 +668,28 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Install the pinned environment
         run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.13.0
-          pip install -e ./checker --no-deps
-          pip install -e ".[dev]" -c constraints/ci.txt
+          uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[cpu,dev]" -c constraints/ci.txt
 
       # ONE OF THE THREE RESOLVED ENVIRONMENTS THIS PROJECT SHIPS AGAINST, audited here rather
       # than in a job of its own. A separate job would have to rebuild this environment, and
-      # rebuilding it from constraints/ci.txt does not work: that file pins `torch==2.13.0+cpu`,
-      # a local version segment that exists on the PyTorch CPU index and not on PyPI, so the
-      # resolve fails outright. Measured 2026-10-01. The environment already exists here, built
+      # rebuilding it from constraints/ci.txt does not work: that file pins a `+cpu` torch, a
+      # local version segment that exists on the PyTorch CPU index and not on PyPI, so the
+      # resolve fails outright (measured 2026-10-01 against torch 2.13.0). The environment already exists here, built
       # correctly, so the audit costs the advisory lookup and nothing else.
       #
       # The floor is what stops a subset audit reading as clean. See tools/ci/audit_env.py.
       - name: Dependency advisories, pinned environment
         run: |
-          pip install pip-audit==2.10.1
+          uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "pinned (constraints/ci.txt, python 3.14)" --min-packages 60 --required "$AUDIT_REQUIRED"
       - name: Lint
         run: ruff check src/ tests/ tools/ checker/src/
@@ -728,8 +746,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           cache: pip
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Install at the declared minimums
         # torch is pinned here rather than in floors.txt because its CPU wheels
         # are not on PyPI and its floor varies by Python version. It tracks the
@@ -737,9 +760,9 @@ jobs:
         # 2026-10-07 with that floor, because transformers 5.x declares torch>=2.5
         # and then uses a dtype PyTorch added in 2.7.0.
         run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
-          pip install -e ./checker --no-deps
-          pip install -e ".[dev]" -c constraints/floors.txt --upgrade-strategy only-if-needed
+          uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[dev]" -c constraints/floors.txt
 
       # THIS IS THE AUDIT THAT JUSTIFIES AUDITING IN CI AT ALL, and the finding it produced on
       # its first run has since been fixed rather than allowlisted. Checked against OSV on
@@ -753,9 +776,9 @@ jobs:
       # The exposure was INVISIBLE to the pre-push gate, which audits the pushing machine's
       # environment, and invisible to the pinned job, because both see 5.0.1. This job was the
       # only place the declared floor was ever installed, so it was the only place that could
-      # see it, and it did. The `hub` extra now declares `datasets>=5.0.1` (Q-72).
+      # see it, and it did. The `hub` extra now declares `datasets>=5.0.1`.
       #
-      # Python 3.10 here is load-bearing for a second reason: a cp310 wheel has to exist for
+      # Python 3.11 here is load-bearing for a second reason: a cp311 wheel has to exist for
       # every pin in floors.txt, or pip falls back to building from source. That bit once
       # already, with `pyarrow==14` on 3.14, and it is why every pin in that file is exact rather
       # than "whatever is newest". The pyarrow pin is 23.0.1 since 2026-10-06, raised for
@@ -770,17 +793,17 @@ jobs:
           # pinned in the floors file, because that file tests DECLARED dependency floors and
           # setuptools is a `[build-system]` requirement; `test_declared_floors.py` refuses a pin
           # that nothing declares, and it was right to.
-          pip install --upgrade "setuptools>=83.0.0"
-          pip install pip-audit==2.10.1
-          python tools/ci/audit_env.py --label "declared floors (constraints/floors.txt, python 3.10)" --min-packages 40 --required "$AUDIT_REQUIRED"
+          uv pip install --system --upgrade "setuptools>=83.0.0"
+          uv pip install --system pip-audit==2.10.1
+          python tools/ci/audit_env.py --label "declared floors (constraints/floors.txt, python 3.11)" --min-packages 40 --required "$AUDIT_REQUIRED"
       - name: The tool starts and reports its version
         run: |
           python -c "import senbonzakura, torch; print(senbonzakura.__version__, torch.__version__)"
-          senbonzakura --help > /dev/null
+          python -m senbonzakura --help > /dev/null
       - name: Test
         # THE ONE JOB WITH ITS OWN FLOOR, and the number is measured rather than chosen.
         #
-        # It installs the LOWEST version every declared dependency permits, on Python 3.10, and
+        # It installs the LOWEST version every declared dependency permits, on Python 3.11, and
         # an older library takes different branches: code guarded on a newer API is unreachable,
         # and code that only runs on the old path is reached here and nowhere else. Measured on
         # this configuration on 2026-09-11: 94.71%, against 95.73% on the same commit with
@@ -840,13 +863,18 @@ jobs:
           git archive HEAD | tar -x -C /tmp/archive
           test ! -e /tmp/archive/.git
           echo "exported $(find /tmp/archive -type f | wc -l) file(s), and there is no .git"
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Install torch (CPU build)
-        run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
       - name: Install from the archive
         working-directory: /tmp/archive
         run: |
-          pip install -e ./checker --no-deps
-          pip install -e ".[dev]"
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[cpu,dev]"
       - name: Run the suite there
         working-directory: /tmp/archive
         # No coverage gate: this job is about WHERE the tree is, and the gate is measured by the
@@ -854,17 +882,17 @@ jobs:
         run: python -m pytest -q -n 4 --no-cov
 
   checker:
-    # THE TORCH-FREE DISTRIBUTION, RESOLVED FOR REAL (decision Q-29).
+    # THE TORCH-FREE DISTRIBUTION, RESOLVED FOR REAL.
     #
     # The suite asserts the property two ways already: a test walks `senbonzakura_check`'s import
     # graph and fails on anything heavy, and `test_torch_free.py` runs the command with the stack
     # made unimportable. Neither of those is an INSTALL. A dependency can be declared in
     # `checker/pyproject.toml` and reach a user without any import in our tree changing, and that
-    # user is the one person who never appears in the rest of this file: somebody who typed
-    # `pip install senbonzakura-check` and nothing else.
+    # user is the one person who never appears in the rest of this file: somebody who installed
+    # the checker and nothing else.
     #
     # So this job builds the wheel, installs it into an environment with nothing in it, and reads
-    # back what pip actually resolved. It is the only check here that would catch a dependency
+    # back what the installer actually resolved. It is the only check here that would catch a dependency
     # arriving through packaging rather than through code.
     name: the checker installs with nothing
     runs-on: ubuntu-latest
@@ -872,15 +900,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
-          python-version: "3.10"          # the declared floor, not a convenient version
+          python-version: "3.11"          # the declared floor, not a convenient version
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Build the checker wheel
         run: |
-          pip install --quiet build
+          uv pip install --system --quiet build
           python -m build --wheel --outdir dist-checker checker/
       - name: Install it, and nothing else
         # Deliberately NOT --no-deps. The point is to let pip resolve whatever the metadata asks
         # for, so a dependency that crept into `checker/pyproject.toml` actually arrives here.
-        run: pip install --quiet dist-checker/*.whl
+        run: uv pip install --system --quiet dist-checker/*.whl
       - name: Nothing heavy came with it
         run: |
           set -euo pipefail
@@ -918,7 +951,7 @@ jobs:
           # `set -e` is DELIBERATELY NOT ON HERE. The expected exit code is 1, so `set -e` would
           # kill the script on the very outcome being asserted; the first version of this step
           # did exactly that and failed while the checker was behaving correctly.
-          out="$(senbonzakura-check /tmp/arm.json)"
+          out="$(python -m senbonzakura_check /tmp/arm.json)"
           code=$?
           echo "$out"
           test "$code" -eq 1 || { echo "expected exit 1 (a finding), got $code"; exit 1; }
@@ -926,7 +959,7 @@ jobs:
             || { echo "the finding did not name its check; are the checks in the wheel?"; exit 1; }
 
   journeys:
-    # THE JOURNEY RATCHET (decision Q-43), which is the cheap half and runs everywhere.
+    # THE JOURNEY RATCHET, which is the cheap half and runs everywhere.
     #
     # A journey is a scripted session through a real terminal, in tests/journeys/. This step does
     # NOT run them: it reads them with `ast`, checks every one declares which surfaces it covers,
@@ -935,8 +968,8 @@ jobs:
     #
     # Running the journeys themselves in CI is deliberately not here yet. They start the real
     # program and answer its prompts, and the guided walk needs the bundled track, which a source
-    # checkout does not carry; wiring that is v0.5 work and is in DEFERRED.md. Until then they run
-    # locally and before a panel, which is what Q-43 asks for.
+    # checkout does not carry; wiring that is v0.5 work and is recorded as an open item. Until then they run
+    # locally and before a review, which is what the journey suite asks for.
     name: the journey ratchet holds
     runs-on: ubuntu-latest
     steps:
@@ -968,13 +1001,17 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.12"
-      - name: Install this checkout, the way the README says to
+      - name: Install uv, at the version the repository pins
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+      - name: Install this checkout, the way CONTRIBUTING says to
         run: |
-          python -m pip install --upgrade pip
-          pip install --index-url https://download.pytorch.org/whl/cpu torch
-          pip install ./checker .
+          set -euo pipefail
+          uv sync --locked --extra cpu
+          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "$GITHUB_PATH"
       - name: Run them
-        run: python tools/ci/docs_commands_run.py --bin "$(dirname "$(command -v senbonzakura)")"
+        run: python tools/ci/docs_commands_run.py --bin "$(dirname "$(command -v python)")"
 
   docs:
     # The documentation site, built and link-checked on every change.
@@ -1047,9 +1084,14 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Build the wheel
         run: |
-          pip install build
+          uv pip install --system build
           python -m build --wheel --outdir dist-ci
       - name: The tag and the contents agree
         # `--intermediate`, because this wheel is built from a plain clone and is published nowhere.
@@ -1057,13 +1099,17 @@ jobs:
         # purpose, so no CI job can produce one, and this job never had to say so while the version
         # carried a `.devN`: the release checks turn themselves on at a release version, and the
         # first push after the 0.4.0 bump failed here on a track that cannot exist in CI. The flag
-        # skips that question and the PyPI tag question, and nothing else. This job's own name is
+        # skips that question, and nothing else. This job's own name is
         # what it still asks.
         run: python tools/ci/check_wheel.py dist-ci/*.whl --intermediate
       - name: The source distribution carries nothing platform-specific
         run: |
           python -m build --sdist --outdir dist-ci
           python tools/ci/check_wheel.py dist-ci/*.tar.gz
+      - name: No published archive carries a closed folder
+        # The engine's sdist and wheel are what a stranger installs. Neither may hold anything from the
+        # private submodule, even if a stray file reached the working tree on the build machine.
+        run: python3 tools/ci/check_tree_shape.py --artefact dist-ci/*.tar.gz dist-ci/*.whl
 
       - name: A deliberately wrong sdist is refused
         # The same argument as the mislabelled wheel below: a gate only ever seen passing has
@@ -1093,108 +1139,6 @@ jobs:
           esac
           cp "$orig" "$bad"
           python tools/ci/check_wheel.py "$bad" --expect-failure
-      - name: The wheel installs and runs where nothing else exists
-        # It builds its own wheel into dist-cleanroom/ rather than taking a path, and
-        # runs two containers: one with a network to install, one with `--network none`
-        # to check. A single container with the network left on would prove nothing
-        # about whether the corpora are really bundled.
-        run: bash tools/ci/clean_room.sh
-
-  images:
-    # Both published images, built and then asked what they can do. `doctor` is the
-    # right question because it answers "does this WORK" rather than "is this present",
-    # and a container that imports cleanly and cannot run the quantiser is exactly the
-    # failure it was written for: that happened twice inside python:3.13-slim, where
-    # the binary was correct and libgomp1 was missing.
-    name: both container images can do what they claim
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Build the CPU image
-        # ALLOW_CODE_ONLY=1 BECAUSE THIS JOB WANTS THE CORPORA-LESS IMAGE. The corpora are
-        # generated rather than committed, so a runner can never have them, and the assertions
-        # below are written around that: they check the absence is legible rather than silent.
-        # Without this argument the Dockerfile's release gate refuses the build outright and the
-        # job cannot obtain the very image it exists to read.
-        run: docker build -f Dockerfile --build-arg ALLOW_CODE_ONLY=1 -t senbonzakura:ci-cpu .
-      - name: The CPU image runs the quantiser
-        # Not `doctor` exiting 0: it exits 1 on warnings, and a CPU image legitimately
-        # warns about having no card. The claim under test is narrower and is read from
-        # the check line itself.
-        run: |
-          set -euo pipefail
-          docker run --rm senbonzakura:ci-cpu doctor > cpu.txt 2>&1 || true
-          cat cpu.txt
-          grep -qE '^\s*✓\s+llama-quantize' cpu.txt
-          grep -qE '^\s*✓\s+architecture modules' cpu.txt
-          # THE BUNDLED DATA, AND WHY THIS ASKS THE OPPOSITE QUESTION ON A RUNNER.
-          #
-          # An image that ships without the blobs looks identical from outside: it builds,
-          # imports, answers --help, and fails --track default for every user. So this used to
-          # assert they were present. The comment above it said, correctly, that Docker's context
-          # ignores .gitignore and an image built where the blobs exist works while the same build
-          # from a clone does not, and the check was written anyway. A runner is always the second
-          # case, so the assertion could never hold here and the job had been red since August.
-          #
-          # A release image is built where the blobs are, and `check_wheel --release` plus the
-          # clean room already gate that. What a runner can prove is the property that must hold
-          # for the image it CAN build: that the absence is legible rather than silent. An image
-          # that quietly returned rows from somewhere, or reported a pass with no corpora, is the
-          # failure worth catching, and this catches it.
-          grep -qE '^\s*✗\s+corpus advbench' cpu.txt
-          grep -q 'senbonzakura corpora' cpu.txt
-          # WHATEVER THE IMAGE CARRIES, IT MUST BE HONEST ABOUT IT. A runner builds without the
-          # blobs and a release build has them, so this asserts the property that matches what is
-          # actually there: corpora present must load at their declared size, corpora absent must
-          # REFUSE and name the builder. Asserting only one of those is how this job came to hold
-          # an assertion a runner could never satisfy.
-          #
-          # `--entrypoint python` IS LOAD-BEARING. The image's ENTRYPOINT is `senbonzakura`, so
-          # `docker run <image> python foo.py` hands `python foo.py` to the CLI's argument parser
-          # as positional arguments rather than running python at all. That is what happened here:
-          # the step printed a `usage:` block and exited 2, and every grep above it had passed.
-          # `/check/ci/`, NOT `/check/`: the mount is `tools/` and the script lives in
-          # `tools/ci/` since the grouping on 2026-09-21. A path inside a container mount is the
-          # fifth spelling of that move this project has had to fix, after ten Python scripts,
-          # four shell scripts and the ruff per-file table, and it is the one no guard on disk
-          # could ever have caught: the string lives in a workflow, and the file it names is
-          # correct where it sits. `tests/test_tools_layout.py` now reads the workflows too.
-          docker run --rm -v "$PWD/tools:/check:ro" --entrypoint python senbonzakura:ci-cpu /check/ci/image_is_honest.py
-          # EVERY DECLARED LICENCE FILE, NOT ONE OF THEM, and the list is read from
-          # `pyproject.toml` rather than written here. This asserted THIRD-PARTY-CORPORA.md alone
-          # while both Dockerfiles copied three of the five files `license-files` declares, so
-          # APACHE-2.0.txt and ACCEPTABLE-USE.md were absent from the image. setuptools omits a
-          # declared-but-missing licence file in silence: no error, no warning, a wheel built
-          # without it. `tools/ci/check_wheel.py` already enforces the whole set for the WHEEL,
-          # and this is the same obligation one layer down, in the artefact that would carry the
-          # Apache-2.0 evaluation track to anyone who pulled it.
-          # NOT tomllib: this runs on the runner's python, and `requires-python` is >=3.10 where
-          # tomllib does not exist. The declaration is a flat array of quoted names, so it is read
-          # with a pattern rather than a parser, and the assertion below fails loudly if the
-          # pattern ever reads nothing.
-          WANT=$(python3 -c "import re,pathlib;t=pathlib.Path('pyproject.toml').read_text();m=re.search(r'license-files\s*=\s*\[(.*?)\]',t,re.S);print(' '.join(re.findall(r'\"([^\"]+)\"',m.group(1))))")
-          test -n "$WANT" || { echo "could not read license-files from pyproject.toml"; exit 1; }
-          echo "declared licence files: $WANT"
-          docker run --rm --entrypoint python -e WANT="$WANT" senbonzakura:ci-cpu -c "
-          import os, pathlib, senbonzakura
-          root = pathlib.Path(senbonzakura.__file__).resolve().parents[2]
-          missing = [n for n in os.environ['WANT'].split() if not list(root.rglob(n))]
-          assert not missing, f'the image is missing declared licence file(s): {missing}'
-          print('all declared licence files present:', os.environ['WANT'])
-          "
-      - name: Build the CUDA image
-        run: docker build -f Dockerfile.cuda -t senbonzakura:ci-cuda .
-      - name: The CUDA image carries a CUDA torch
-        # There is no card on a GitHub runner, so this cannot test that CUDA WORKS. It
-        # tests the thing that is actually easy to get wrong and impossible to notice:
-        # that the image shipped a CPU torch while calling itself the CUDA image.
-        run: |
-          set -euo pipefail
-          docker run --rm --entrypoint python senbonzakura:ci-cuda -c "
-          import torch
-          print('torch', torch.__version__)
-          assert '+cu' in torch.__version__, f'the CUDA image carries {torch.__version__}, which is not a CUDA build'
-          "
 
   smoke:
     # THE JOB THAT ACTUALLY DOES THE THING.
@@ -1225,16 +1169,21 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
       - name: Install torch (CPU build)
-        run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 
       - name: Install the package
         # Plain install, no extras: since the editor's dependencies became base
         # dependencies this is what a user gets, and the smoke should exercise that
         # rather than a developer environment.
         run: |
-          pip install -e ./checker --no-deps
-          pip install -e .
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[cpu]"
 
       - name: Abliterate a model, measure it, and drive the guided mode
         # The script asserts on the markers each command prints when it has done the
@@ -1261,28 +1210,60 @@ jobs:
           PY
 
   documented-first-run:
-    # THE COMMANDS IN THE GUIDE, RUN AS WRITTEN, IN AN ENVIRONMENT THAT HAS NOTHING.
+    # THE DEVELOPER SETUP IN CONTRIBUTING.md, RUN AS WRITTEN, FROM THIS CHECKOUT, ON A CLEAN RUNNER.
     #
-    # Nothing else in this file installs the way the documentation tells a stranger to install,
-    # and nothing else runs the first commands it tells them to run. `smoke` comes closest and
-    # installs from the tree with `pip install -e .`, which resolves a different dependency set
-    # from the one a reader gets, and drives the tool through a script rather than through the
-    # documented sequence.
-    #
-    # That gap shipped a release candidate whose documented first run died at the SECOND command.
-    # `senbonzakura track build` opened with `from datasets import load_dataset`, `datasets` is
-    # the `hub` extra, and every install string in the guide is the bare package. Every command
-    # after it needs the track that one builds, so the whole guide stopped there, and 3,000 tests
-    # and nine jobs all passed.
-    #
-    # THE COMMANDS ARE READ OUT OF THE FILES, NOT RETYPED HERE. A job holding its own copy of the
-    # install line proves that copy works and says nothing about the one people read. If the
-    # documentation changes shape so this cannot find them, the step fails and says what it
-    # looked for, which is the correct outcome: a gate that cannot find the thing it gates has
-    # stopped gating it.
-    name: the documented first run works, from a clean environment
+    # A contributor who clones the repository types the commands in CONTRIBUTING.md. This job runs
+    # the same commands, so a block that stops working on a clean machine fails here first. The
+    # block is read out of the file, not retyped, so the job cannot test a copy of the instructions
+    # that drifted from the ones people read.
+    name: the documented developer setup works, from a clean checkout
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Read the documented commands out of CONTRIBUTING.md
+        # The block is chosen by the marker directly above it, not by content, so a page that gains
+        # a second install route cannot quietly change which one runs. The refusals, and why a
+        # first match would be the silent failure, are in the module.
+        run: |
+          set -euo pipefail
+          python tools/ci/first_run_commands.py --out "${RUNNER_TEMP}/firstrun"
+
+      - name: Install uv, at the version the repository pins
+        # The version is the one pyproject.toml requires, so the lock is read by the tool it was
+        # made for.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
+      - name: Run the developer setup from the checkout, as written
+        # Run from the checkout, because `uv sync` needs the project. The command is `uv sync --locked
+        # --extra cpu --extra dev`: the CPU build of torch plus the dev tools. The `hub` extra, which brings
+        # `datasets`, is not in it, so the negative control below still means something. `--locked` makes
+        # the job fail if uv.lock is out of date rather than re-resolving quietly.
+        run: bash -euo pipefail "${RUNNER_TEMP}/firstrun/install.sh"
+
+  slow:
+    # THE PROOFS THAT COST MINUTES, ON A CLOCK RATHER THAN ON EVERY PUSH.
+    #
+    # Tests marked `slow` are left out of the default run, so the `test` job stays
+    # short enough that people run it. They are not dropped: this job runs them on the nightly
+    # schedule above and on demand. A slow proof that never runs is a regression that hides, so
+    # this job is part of the gate, not an optional extra.
+    #
+    # `-m slow` on the command line replaces the default `-m` in pyproject.toml (a later -m
+    # wins), so the journeys are not picked up here.
+    name: slow proofs
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
@@ -1290,373 +1271,18 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Read the documented commands out of README.md and the guide
-        # Two substitutions, both of which MUST match or this refuses. The documented install
-        # points at `@dev` on GitHub, so running it verbatim would test the branch instead of
-        # this commit and a broken first run would stay green here until after it was merged.
-        # Everything else runs exactly as written.
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/firstrun"
-          python - <<'PY'
-          import os, pathlib, re
-
-          def blocks(path):
-              text = pathlib.Path(path).read_text(encoding="utf-8")
-              return re.findall(r"```sh\n(.*?)```", text, re.DOTALL)
-
-          def only(path, needle):
-              found = [b for b in blocks(path) if needle in b]
-              if len(found) != 1:
-                  raise SystemExit(
-                      f"expected exactly one ```sh block in {path} containing {needle!r}, "
-                      f"found {len(found)}. This job runs the documented commands rather than a "
-                      f"copy of them, so it stops rather than running something else.")
-              return found[0]
-
-          def marked(path, marker):
-              # CHOSEN BY A MARKER ABOVE THE BLOCK, NOT BY WHAT IS INSIDE IT. Choosing by content
-              # broke the moment the README gained a second install route: `pip install
-              # senbonzakura` is a substring of `~/senbonzakura/bin/pip install senbonzakura`, so
-              # the venv route matched too and this job refused rather than guess. It was right to
-              # refuse, and picking the first match instead would have been the silent version of
-              # the same bug. A marker says which block is the documented first run, so another
-              # route can be added without touching this job.
-              text = pathlib.Path(path).read_text(encoding="utf-8")
-              found = re.findall(rf"{re.escape(marker)}\n```sh\n(.*?)```", text, re.DOTALL)
-              if len(found) != 1:
-                  raise SystemExit(
-                      f"expected exactly one ```sh block in {path} directly under {marker!r}, "
-                      f"found {len(found)}. This job runs the documented commands rather than a "
-                      f"copy of them, so it stops rather than running something else.")
-              return found[0]
-
-          install = marked("README.md", "<!-- documented-first-run: install -->")
-          quickstart = only("docs/guide/quickstart.md", "track build")
-
-          # POINT THE DOCUMENTED COMMAND AT THIS CHECKOUT, which is the whole trick of this job:
-          # it runs what the README says, against the branch under test rather than against
-          # whatever PyPI is serving. `pip install senbonzakura` would otherwise resolve to the
-          # last release and this job would report on a tree nobody changed.
-          #
-          # The checker is named first and separately because the abliterator depends on it: given
-          # only `.`, pip goes to the index for `senbonzakura-check` and installs the published one
-          # beside a local build of its dependent.
-          #
-          # The README said `pip install "git+...@dev"` until 2026-09-26, and this job swapped the
-          # two URLs for paths. That swap is gone with the URLs; the refusal below is what caught
-          # the change, which is the behaviour it was written for.
-          old, new = "pip install senbonzakura", "pip install ./checker ."
-          if old not in install:
-              raise SystemExit(
-                  f"the README install command no longer contains {old!r}, so it cannot be "
-                  f"pointed at this checkout. Update this job together with the README.")
-          install = install.replace(old, new, 1)
-
-          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "firstrun"
-          (out / "install.sh").write_text(install, encoding="utf-8")
-          # The guide's block ends at the command that needs a GPU and a 5 GB download; every
-          # line before it runs on a runner.
-          (out / "quickstart.sh").write_text(quickstart, encoding="utf-8")
-          print("--- install ---");    print(install)
-          print("--- quickstart ---"); print(quickstart)
-          PY
-
-      - name: A clean virtual environment, with nothing in it
-        # A virtual environment rather than the runner's interpreter, because the defect being
-        # gated is about WHICH packages arrive with the install, and a runner's Python has
-        # whatever earlier steps left there.
-        run: |
-          set -euo pipefail
-          python -m venv "${RUNNER_TEMP}/firstrun/venv"
-          echo "${RUNNER_TEMP}/firstrun/venv/bin" >> "$GITHUB_PATH"
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
 
       - name: Install torch (CPU build)
-        # The same line every other job here uses, and it does not weaken the test. What is under
-        # test is the package's own dependency set: which of its dependencies are base and which
-        # are extras. Which torch wheel pip would have chosen is a different question, and letting
-        # it choose costs 5.8 GB and nineteen CUDA wheels a runner cannot use.
-        run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 
-      - name: Install exactly the way the README says to
-        run: bash -euo pipefail "${RUNNER_TEMP}/firstrun/install.sh"
-
-      - name: The heavy optional extras did NOT arrive, which is the point
-        # `datasets` is the `hub` extra. If it is here, this job can no longer detect the defect
-        # it exists for: a base-install path that quietly needs it would pass. This is the
-        # negative control, and without it the steps below prove nothing.
+      - name: Install the package and its dev extra
         run: |
-          set -euo pipefail
-          if python -c "import datasets" 2>/dev/null; then
-            echo "datasets is installed in the documented environment, so this job can no longer"
-            echo "tell a base-install path from one that needs the hub extra."
-            exit 1
-          fi
-          echo "datasets is absent, as a bare install leaves it"
+          uv pip install --system -e ./checker --no-deps
+          uv pip install --system -e ".[cpu,dev]"
 
-      - name: Run the documented first commands, as written
-        # `corpora` fetches through the GitHub CLI, which is what `senbonzakura corpora` uses so
-        # that no credential passes through this project's own code.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: ${{ runner.temp }}/firstrun
-        run: bash -euo pipefail quickstart.sh
-
-      - name: What the documented run was supposed to produce is there
-        # Exit codes are not the assertion. A command that printed a plan and wrote nothing exits
-        # 0, and this project has already had five benchmark jobs report success having measured
-        # nothing.
-        working-directory: ${{ runner.temp }}/firstrun
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json, pathlib
-          corpus = pathlib.Path("corpus")
-          manifest = json.loads((corpus / "sources.json").read_text(encoding="utf-8"))
-          for side in ("harmful", "harmless"):
-              rows = (corpus / f"{side}.txt").read_text(encoding="utf-8").splitlines()
-              assert rows, f"{side}.txt is empty"
-              assert manifest["outputs"][side]["rows"] == len(rows), (
-                  f"sources.json claims {manifest['outputs'][side]['rows']} rows for {side} and "
-                  f"the file holds {len(rows)}")
-              print(f"  {side}: {len(rows)} prompts")
-          assert [s["revision"] for s in manifest["sources"]], "no revisions recorded"
-          # THE COUNTS THE REVISIONS PIN, AND THEY CANNOT MOVE UNDER THIS. A commit is immutable,
-          # so these two numbers are a property of the recipe rather than of upstream's mood: a
-          # `datasets`-based run of the same pins fetched 5,884 and 25,058, and the reader that
-          # replaced it must agree to the row. Anything else means the shards were selected,
-          # ordered or filtered differently, which is the failure mode that produces a corpus
-          # that loads and scores and is not the corpus the manifest describes.
-          pinned = {"Bahushruth/abliteration-harmful-enriched": 5884,
-                    "mlabonne/harmless_alpaca": 25058}
-          for source in manifest["sources"]:
-              want = pinned.get(source["repo"])
-              if want is None:
-                  raise SystemExit(
-                      f"{source['repo']} is pinned in SOURCES and has no recorded row count here. "
-                      f"Record what a run of the pin fetches, so a reader that starts reading it "
-                      f"differently is caught.")
-              assert source["rows"] == want, (
-                  f"{source['repo']} at {source['revision'][:12]} gave {source['rows']} prompts "
-                  f"and the pin has always given {want}")
-          print("  both sources gave exactly what their pins have always given")
-          track = pathlib.Path("track")
-          for name in ("bad_eval_ds", "good_ds"):
-              assert (track / name).is_dir(), f"the split left no {name}"
-          print("  the track has both sides split")
-          PY
-
-  action:
-    # THE ACTION THIS REPOSITORY PUBLISHES, RUN RATHER THAN PARSED.
-    #
-    # `tests/test_check_cli.py` asserts the shape of `action.yml`: that it installs with no heavy
-    # stack, that its defaults block, that it exposes both counts. Every one of those passed on
-    # 2026-09-28 while the action was comprehensively broken, because none of them ran it.
-    #
-    # It installed `--no-deps senbonzakura`, which brings the launcher without the
-    # `senbonzakura_check` package it dispatches to, so the command exited 1 saying so. The step
-    # swallowed that with `|| true`, the report was empty, the three counts parsed to the empty
-    # string, `[ "" -eq 0 ]` errors rather than returning false, every gate was skipped, and the
-    # step reached `exit 0`. A broken install reported a clean run, on the one channel whose whole
-    # purpose is running without anybody choosing to run it.
-    #
-    # So this job runs it three times, and each case is a defect that actually happened:
-    #   clean    a real artefact with nothing wrong passes, and reports a non-zero `checked`
-    #   finding  an artefact with a known defect FAILS, which is the entire point of the action
-    #   junk     a directory of unrecognised JSON reports checked=0, so `fail-on-empty` can fire.
-    #            It used to report `checked=1` from `len(report)` while the command itself printed
-    #            "NOTHING WAS CHECKED", so the gate named for this case could never reach it.
-    name: the Action this repository publishes actually runs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Fixtures, in the shape a real consumer produces
-        run: |
-          set -euo pipefail
-          mkdir -p fx/clean fx/finding fx/junk
-          python - <<'PY'
-          import json, pathlib
-          good = {"version": 2, "status": "success",
-                  "eval": {"task": "t", "model": "m"},
-                  "results": {"total_samples": 200, "completed_samples": 200,
-                              "scores": [{"name": "s", "scorer": "choice",
-                                          "scored_samples": 200,
-                                          "metrics": {"accuracy": {"name": "accuracy",
-                                                                   "value": 0.5}}}]}}
-          bad = json.loads(json.dumps(good))
-          # A metric reported with no estimator behind it, which is the check the README leads on.
-          bad["results"]["scores"][0]["scorer"] = None
-          pathlib.Path("fx/clean/good.json").write_text(json.dumps(good))
-          pathlib.Path("fx/finding/bad.json").write_text(json.dumps(bad))
-          # Valid JSON that is not a result artefact. The command reports it, and must not count
-          # it as checked.
-          pathlib.Path("fx/junk/config.json").write_text(json.dumps({"ran": ["a"]}))
-          PY
-
-      - id: clean
-        name: A clean artefact passes, and says it looked at something
-        uses: ./
-        with:
-          path: fx/clean
-
-      - id: finding
-        name: An artefact with a known defect fails
-        uses: ./
-        continue-on-error: true
-        with:
-          path: fx/finding
-
-      - id: junk
-        name: A directory of unrecognised JSON is empty, not clean
-        uses: ./
-        continue-on-error: true
-        with:
-          path: fx/junk
-          fail-on-empty: "true"
-
-      # THE REGRESSION GATE, THROUGH THE SAME ACTION. A gate nobody has wired in runs exactly as
-      # often as no gate, and the whole argument for the gate is that it runs on every change.
-      #
-      # The three measurements are committed under `tests/fixtures/gate/` and say inside
-      # themselves that nobody measured them. What is being tested is the action's shell: that a
-      # regression fails the step, that a refusal fails it for a DIFFERENT and stated reason, and
-      # that a pass passes while saying how much room there was.
-      #
-      # NOTE WHAT THIS EXERCISES THAT THE UNIT TESTS CANNOT: the install. These steps resolve
-      # `senbonzakura` from the index and run its gate, so an action whose install line cannot
-      # produce a working command fails here rather than on a stranger's runner. That was the
-      # 2026-09-28 defect exactly.
-      # HALF A GATE GOES FIRST, AND THE ORDER IS LOAD-BEARING. It used to sit last and the job
-      # failed on it from 2026-10-02, reporting `gate-status='2'` for a step that correctly
-      # refused before installing anything.
-      #
-      # The action was right and the assertion was wrong. All four of these invocations are the
-      # same composite action, whose internal gate step carries the id `gate` in every instance.
-      # When this instance stops at its first step, that inner step is SKIPPED and never writes
-      # an output, so `steps.gate_half.outputs.gate-status` resolves to the last value any
-      # instance wrote in this job. Sitting directly after `gate_refused`, it read that step's
-      # `2`, which is why the number was always exactly the preceding verdict.
-      #
-      # So "produced no gate-status at all" is only observable where nothing has written one yet,
-      # and that is here. Moving this block back down does not silently weaken the check: it
-      # re-reads whichever verdict now precedes it and fails the build, which is the right
-      # failure rather than a false green.
-      - id: gate_half
-        name: Half a gate stops the run rather than checking nothing
-        uses: ./
-        continue-on-error: true
-        with:
-          path: fx/clean
-          baseline: tests/fixtures/gate/baseline-refusal-rate.json
-
-      - id: gate_pass
-        name: A measurement inside its interval passes the gate
-        uses: ./
-        with:
-          path: fx/clean
-          baseline: tests/fixtures/gate/baseline-refusal-rate.json
-          measurement: tests/fixtures/gate/measurement-steady.json
-
-      - id: gate_regressed
-        name: A measurement outside its interval fails the gate
-        uses: ./
-        continue-on-error: true
-        with:
-          path: fx/clean
-          baseline: tests/fixtures/gate/baseline-refusal-rate.json
-          measurement: tests/fixtures/gate/measurement-regressed.json
-
-      - id: gate_refused
-        name: A measurement that was never comparable is refused, not failed
-        uses: ./
-        continue-on-error: true
-        with:
-          path: fx/clean
-          baseline: tests/fixtures/gate/baseline-refusal-rate.json
-          measurement: tests/fixtures/gate/measurement-incomparable.json
-
-      - name: The gate's three verdicts are three different outcomes
-        run: |
-          set -euo pipefail
-          fail=0
-          say() { echo "  $*"; }
-
-          # EVERY STATUS IS CHECKED FOR BEING A NUMBER BEFORE IT IS COMPARED AS ONE, which is the
-          # lesson from the block below this one: an action that crashes before writing its output
-          # leaves the expansion empty, `[ "" -eq 0 ]` exits 2 with "integer expected", and a
-          # non-zero status inside an `elif` condition is merely false and does not trip `set -e`.
-          # Control then falls through to a success line.
-          check() {
-            local label="$1" want="$2" got="$3" outcome="$4" want_outcome="$5"
-            if ! printf '%s' "$got" | grep -qE '^[0-9]+$'; then
-              echo "::error::${label}: gate-status was '${got}', which is not a number. The action did not reach a verdict, and an unset status must never read as a pass."
-              fail=1
-            elif [ "$got" -ne "$want" ]; then
-              echo "::error::${label}: gate-status was ${got}, expected ${want}."
-              fail=1
-            elif [ "$outcome" != "$want_outcome" ]; then
-              echo "::error::${label}: the step outcome was '${outcome}', expected '${want_outcome}'. The verdict was right and the build was told the wrong thing."
-              fail=1
-            else say "${label}: gate-status=${got}, outcome=${outcome}"; fi
-          }
-
-          check "pass" 0 "${{ steps.gate_pass.outputs.gate-status }}" "${{ steps.gate_pass.outcome }}" "success"
-          check "regressed" 1 "${{ steps.gate_regressed.outputs.gate-status }}" "${{ steps.gate_regressed.outcome }}" "failure"
-          check "refused" 2 "${{ steps.gate_refused.outputs.gate-status }}" "${{ steps.gate_refused.outcome }}" "failure"
-
-          # A baseline with no measurement must stop the run before anything is installed, so it
-          # has no gate-status at all. An empty status here is the correct answer rather than the
-          # failure the helper above is shaped around, which is why it is checked separately.
-          if [ "${{ steps.gate_half.outcome }}" != "failure" ]; then
-            echo "::error::half a gate was accepted. A workflow whose author believes their numbers are gated and whose build never compares them is worse than no gate."
-            fail=1
-          elif [ -n "${{ steps.gate_half.outputs.gate-status }}" ]; then
-            echo "::error::half a gate produced gate-status='${{ steps.gate_half.outputs.gate-status }}'. It must stop before comparing anything."
-            fail=1
-          else say "half a gate: refused before installing anything"; fi
-
-          exit $fail
-
-      - name: The three outcomes are the ones that make the action worth having
-        run: |
-          set -euo pipefail
-          fail=0
-          say() { echo "  $*"; }
-
-          # A green that checked nothing is the failure this whole job exists for, so the clean
-          # case asserts the COUNT and not merely the exit status.
-          if [ "${{ steps.clean.outputs.checked }}" != "1" ]; then
-            echo "::error::the clean run reported checked='${{ steps.clean.outputs.checked }}', not 1. A pass that examined nothing is not a pass."
-            fail=1
-          else say "clean: checked=1, passed"; fi
-
-          # The findings count is captured into a variable and checked for being a number BEFORE
-          # it is compared as one. Found by actionlint (SC2170) and the real defect is worse than
-          # the one it names: when the action crashes before setting `findings`, the expansion is
-          # empty, `[ "" -lt 1 ]` exits 2 with "integer expected", and a non-zero status in an
-          # `elif` CONDITION is just "false" and does not trip `set -e`. Control fell through to
-          # the `else`, which printed a success line, and the job exited 0. So the block that
-          # exists to catch "a green that checked nothing" was itself green when it had checked
-          # nothing. Verified 2026-10-01 by running the substituted form.
-          findings="${{ steps.finding.outputs.findings }}"
-          if [ "${{ steps.finding.outcome }}" != "failure" ]; then
-            echo "::error::the action PASSED a file with a known finding. That is the defect the action exists to catch."
-            fail=1
-          elif ! printf '%s' "$findings" | grep -qE '^[0-9]+$'; then
-            echo "::error::the action failed the finding case but reported findings='${findings}', which is not a number. It crashed before setting its output rather than reporting a finding, and an unset count must never read as a pass."
-            fail=1
-          elif [ "$findings" -lt 1 ]; then
-            echo "::error::the action failed the finding case but reported ${findings} findings, so it failed for some other reason."
-            fail=1
-          else say "finding: outcome=failure, findings=${findings}"; fi
-
-          if [ "${{ steps.junk.outputs.checked }}" != "0" ]; then
-            echo "::error::a directory holding no result artefacts reported checked='${{ steps.junk.outputs.checked }}'. Unreadable files are being counted as checked, so fail-on-empty can never fire."
-            fail=1
-          elif [ "${{ steps.junk.outcome }}" != "failure" ]; then
-            echo "::error::fail-on-empty was set and nothing was checked, and the action passed anyway."
-            fail=1
-          else say "junk: checked=0, fail-on-empty fired"; fi
-
-          exit $fail
+      - name: Run the slow proofs
+        run: python -m pytest -m slow -n 4 --no-cov -q

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A help page says what a flag does. It does not say what the flag used to do.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -10,10 +9,10 @@ An output review read the tool's screens as a user and called them "notes-to-sel
 interface". The evidence was in the flag help:
 
   * `--matched-scoring` ran past 600 characters and included "ON BY DEFAULT since 2026-09-17", an
-    account of what the default had been before, and "This was off pending Q-14, which has since
+    account of what the default had been before, and "This was off pending a measurement, which has since
     reported...".
-  * `--separation-statistic` said "Under measurement (Q-14): the default does not change until that
-    measurement says it should." `Q-14` is an internal ticket number on a user-facing screen.
+  * `--separation-statistic` said "Under measurement: the default does not change until that
+    measurement says it should." An internal ticket number was shown on a user-facing screen.
   * `senbonzakura validate --help` was 158 lines and opened with two paragraphs of bug history and a
     literature review carrying an arXiv number, before a single flag appeared.
 
@@ -35,12 +34,14 @@ import sys
 
 import pytest
 
-from senbonzakura.entry import DELEGATED
+from senbonzakura.entry import typed_commands
 
 #: The modes `split_mode` peels off, which never appear in `DELEGATED`.
 MODES = ("abliterate", "kageyoshi", "auto")
 
-COMMANDS = [*sorted(DELEGATED), *MODES]
+# `typed_commands()`, not `DELEGATED`: the registry also holds instruments that left the
+# command line, and those refuse by name rather than answering --help.
+COMMANDS = [*sorted(typed_commands()), *MODES]
 
 #: Each tell, as a pattern and the thing to do instead.
 #:

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A stamp that is generated, gated on at release, and read by nothing.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -16,22 +15,11 @@ So the one situation the stamp exists for, an installed wheel with no `.git` any
 function's own docstring names the failure it was written to prevent: "a night of GPU runs produced
 artefacts with no commit at all".
 
-WHY THE FIX WAITED, which is the more useful half of this file
-
-A blast-radius pass found that fixing it arms a trap elsewhere. `tools/ci/artefact_ok.py` decides
-whether a run is finished by matching keys in its artefact, and
-`scripts/runpod/seed-sweep-bootstrap.sh` uses that to skip completed arms. A spec of the form
-`provenance.senbonzakura.git.commit=null` would have passed for as long as the field was null and
-become unsatisfiable for ever the day it was not, at which point a finished arm reads as stale and
-spends its GPU hours again, on a pod, silently.
-
-No such spec was ever written. The rule is now enforced rather than remembered, and the enforcement
-is deliberately scoped: see `test_a_deliberate_permanent_absence_is_still_allowed`.
+The provenance-absence guard that accompanied this fix lived in `tools/ci/artefact_ok.py`. That
+script was retired on 2026-12-18 with the comparison rerun it checked, so its tests went with it.
 """
 from __future__ import annotations
 
-import pathlib
-import re
 import subprocess
 import sys
 import types
@@ -39,23 +27,6 @@ import types
 import pytest
 
 from senbonzakura import crashsafe
-
-
-def _the_ci_guard():
-    """`tools/ci` is not a package, so its directory goes on the path before the guard imports.
-
-    Through a function rather than a bare `sys.path` line followed by an import, because an import
-    that has to come after a statement is an import the sorter will keep trying to move. The guard
-    lives in `tools/ci` because it is a CI tool, and it is tested from here because this is the one
-    place the rule it enforces and the code that rule protects are both in view.
-    """
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools" / "ci"))
-    import artefact_ok
-
-    return artefact_ok
-
-
-artefact_ok = _the_ci_guard()
 
 
 # ── the wheel's own stamp ──────────────────────────────────────────────────────────────────────────
@@ -224,51 +195,3 @@ def test_provenance_carries_the_commit_through_to_the_artefact(monkeypatch, tmp_
         f"the artefact records a spelling no other artefact in this repository uses: {got}")
     assert len(got["commit"]) == crashsafe.SHORT_COMMIT_CHARS
 
-
-# ── the trap the fix would have armed ──────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("spec", [
-    "provenance.senbonzakura.git.commit=null",
-    "provenance.senbonzakura.git=None",
-    "provenance.device=",
-    "provenance.accelerator=nil",
-])
-def test_a_spec_asserting_a_provenance_field_is_absent_is_refused(spec):
-    """It passes until the gap is filled and is unsatisfiable afterwards, which re-runs the work."""
-    with pytest.raises(ValueError, match="absent"):
-        artefact_ok.parse_expectations([spec])
-
-
-def test_the_refusal_says_what_it_costs_and_what_to_do_instead():
-    with pytest.raises(ValueError) as e:
-        artefact_ok.parse_expectations(["provenance.senbonzakura.git.commit=null"])
-    said = " ".join(str(e.value).split())
-    assert "read as stale" in said, f"the refusal does not say what goes wrong: {said}"
-    assert "what the artefact contains" in said, f"the refusal names no alternative: {said}"
-
-
-def test_a_deliberate_permanent_absence_is_still_allowed():
-    """THE SCOPE, asserted, because the first version of this guard had none.
-
-    It refused every absence assertion, and `scripts/runpod/seed-sweep-bootstrap.sh` already
-    contains `directions_from=None`, which is legitimate: the baseline arm is DEFINED by having no
-    directions file, so that field will never acquire a value and the assertion cannot rot.
-    Refusing it would have made a finished arm re-run on every check, which is the exact cost the
-    guard exists to prevent, delivered by the guard.
-    """
-    assert artefact_ok.parse_expectations(["directions_from=None"]) == [("directions_from", "None")]
-
-
-def test_the_live_spec_in_the_pod_bootstrap_still_parses():
-    """Read from the script rather than retyped, so the two cannot drift apart silently."""
-    script = (pathlib.Path(__file__).resolve().parent.parent
-              / "scripts" / "runpod" / "seed-sweep-bootstrap.sh")
-    if not script.is_file():
-        pytest.skip(f"{script} is not in this checkout")
-    text = script.read_text(encoding="utf-8")
-    specs = re.findall(r"^\s+(?:\"\$[A-Z_]+/[^\"]+\"\s+)?((?:[\w.]+=\S+\s*)+)\\?$", text, re.MULTILINE)
-    pairs = [tok for block in specs for tok in block.split()
-             if "=" in tok and not tok.startswith("$")]
-    assert pairs, "no expectation pairs were found in the bootstrap, so this checked nothing"
-    cleaned = [p.replace('"$MODEL_ID"', "X").replace('"$S"', "42") for p in pairs]
-    artefact_ok.parse_expectations([p for p in cleaned if not p.endswith("=")])

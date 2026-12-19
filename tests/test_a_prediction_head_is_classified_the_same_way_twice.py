@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Four answers were published to one question, so the classifier gets a test rather than a regex.
 
 "How many checkpoints keep their prediction head inside the decoder stack" was answered 25, then
@@ -9,7 +8,7 @@
 each time reported as a fact about checkpoints. Two of those readings were wrong in ways a fixture
 can hold still, and both are below.
 
-The real corpus lives under `private/`, which a checkout does not have, so nothing here reads it.
+The real corpus lives in the private tree, which a checkout does not have, so nothing here reads it.
 These are hand-built records carrying the exact shapes that produced the wrong numbers.
 """
 from __future__ import annotations

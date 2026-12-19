@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for tools/research/direction_validation.py, the experiment that judges the directions.
 
 This is the instrument that decides whether the multi-direction claim survives, so the tests
@@ -15,8 +14,13 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from senbonzakura import cli
+from senbonzakura import cli, streambake
 from senbonzakura import validate as dv
+
+
+def _save_directions(path, dirs):
+    """Write a direction set in the format `validate --directions-from` reads."""
+    streambake.save_directions(path, dirs.numpy(), model="test", mode="per_layer")
 
 
 class _Stub:
@@ -319,7 +323,7 @@ def test_a_loaded_direction_set_installs_and_counts_itself(tmp_path):
     for li in range(2, a.NL + 1):
         dirs[li] = torch.eye(a.H)[:2]
     path = tmp_path / "d.pt"
-    torch.save({"dirs_multi": dirs}, path)
+    _save_directions(path, dirs)
 
     dv.load_directions(a, str(path), lambda m: None)
     assert a.dirs_per_layer[:2] == [0, 0]
@@ -331,7 +335,7 @@ def test_a_direction_set_from_another_model_is_refused(tmp_path):
     """Shapes that do not fit would otherwise be scored as though they did."""
     a = _LoadStub(NL=4, H=8)
     path = tmp_path / "d.pt"
-    torch.save({"dirs_multi": torch.zeros(9, 2, 64)}, path)   # a different model entirely
+    _save_directions(path, torch.zeros(9, 2, 64))   # a different model entirely
     with pytest.raises(SystemExit, match="does not fit this model"):
         dv.load_directions(a, str(path), lambda m: None)
 
@@ -350,7 +354,7 @@ def test_a_non_orthonormal_direction_set_is_refused(tmp_path):
     for li in range(2, a.NL + 1):
         dirs[li, 0], dirs[li, 1] = d0, near / near.norm()
     path = tmp_path / "d.pt"
-    torch.save({"dirs_multi": dirs}, path)
+    _save_directions(path, dirs)
 
     with pytest.raises(SystemExit, match="not orthonormal"):
         dv.load_directions(a, str(path), lambda m: None)
@@ -363,7 +367,7 @@ def test_a_single_direction_per_layer_is_not_called_non_orthonormal(tmp_path):
     for li in range(1, a.NL + 1):
         dirs[li, 0, 0] = 1.0
     path = tmp_path / "d.pt"
-    torch.save({"dirs_multi": dirs}, path)
+    _save_directions(path, dirs)
     dv.load_directions(a, str(path), lambda m: None)
     assert a.KMAX == 1
 
@@ -596,7 +600,7 @@ def test_prepare_can_install_an_external_direction_set(base_args, tiny_model, ti
     for li in range(1, a.NL + 1):
         dirs[li, 0, 0] = 1.0
     path = tmp_path / "d.pt"
-    torch.save({"dirs_multi": dirs}, path)
+    _save_directions(path, dirs)
 
     dv.prepare_for_bakes(a, lambda m: None, str(path))
     assert a.KMAX == 1

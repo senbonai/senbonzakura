@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura fetch`: get a model file and prove it is the file you asked for.
 
 WHY THIS IS NOT `wget`
@@ -28,6 +27,7 @@ the flag exists because some environments have no other route, and its help says
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import contextlib
 import hashlib
 import os
@@ -63,7 +63,7 @@ class FetchError(Exception):
 def build_parser():
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura fetch",
+        prog=f"{PROG} fetch",
         description="Download a model file and verify it is what was asked for.")
     ap.add_argument("source",
                     help="a Hub reference as repo_id:filename (e.g. "
@@ -229,20 +229,20 @@ def _the_hub_said_no(ref, filename, error, *, token=None):
     whole message: a token cannot help, and offering one is the same mistake in a quieter voice.
     """
     if hubmessage.repo_is_missing(ref, token=token):
-        return say.refusal_text("senbonzakura fetch: nothing was downloaded.",
+        return say.refusal_text(f"{PROG} fetch: nothing was downloaded.",
                                 hubmessage.no_such_model(ref, "repository"))
     if "Entry Not Found" in str(error):
         # A TOKEN CANNOT HELP HERE, so it is not offered. The repository answered, which means it
         # was read; what it does not have is this file, and the reader needs the list of names
         # rather than a second theory about their credentials.
         return say.refusal_text(
-            "senbonzakura fetch: nothing was downloaded.",
+            f"{PROG} fetch: nothing was downloaded.",
             f"{ref} is there, and on the revision asked for it has no file called {filename}. "
             f"Check the name against the repository's Files tab: they are case sensitive, and a "
             f"quantisation suffix such as Q4_K_M against Q4_0 is the easiest part to get wrong.")
     theirs = " ".join(hubmessage.useful_lines(error)).rstrip(".")
     return say.refusal_text(
-        f"senbonzakura fetch: the Hub would not give up {filename}.",
+        f"{PROG} fetch: the Hub would not give up {filename}.",
         f"It refused {ref}: {theirs}." if theirs else f"It refused {ref} without saying why.",
         # THE ADVICE AGAINST AN ARGUMENT IS LOAD BEARING and had a test on it before this rewrite:
         # a token on a command line is in the shell history and in every process listing on the box.
@@ -422,7 +422,7 @@ def _preflight_expectations(a):
             f"No download could satisfy it.")
     if bad:
         raise SystemExit(
-            "senbonzakura fetch: these expectations cannot be met by any file, and they are "
+            f"{PROG} fetch: these expectations cannot be met by any file, and they are "
             "checked before the download so that finding out costs nothing:\n" + "\n".join(bad))
 
 

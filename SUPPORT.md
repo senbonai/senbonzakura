@@ -6,7 +6,7 @@ Three places, depending on what you need.
 |---|---|
 | Ask how to use it, or what a number means | [Discussions](https://github.com/elementmerc/senbonzakura/discussions) |
 | Report something broken | [Issues](https://github.com/elementmerc/senbonzakura/issues) |
-| Report a security problem |, and see [SECURITY.md](SECURITY.md) |
+| Report a security problem | info@senbon.dev, and see [SECURITY.md](SECURITY.md) |
 
 ## Before you ask
 
@@ -18,13 +18,13 @@ answer most questions:
   if your question is whether a figure means what it looks like it means.
 - [Install](https://elementmerc.github.io/senbonzakura/guide/install), if the tool will not run.
 
-`senbonzakura doctor` checks that your install can actually do what it claims: the pinned tools,
-the architecture modules, the bundled data. Its output is the single most useful thing to paste
-into a question.
+The engine includes a self check that reports whether an install can actually do what it claims: the
+pinned tools, the architecture modules, the bundled data. Its report is the single most useful thing
+to paste into a question.
 
 ## What makes a question easy to answer
 
-The command you ran, what you expected, what happened, and the output of `senbonzakura doctor`.
+The steps you took, what you expected, what happened, and the self check report.
 If a number is the problem, the result file matters more than the number: the file carries the
 conditions the figure was taken under, and the conditions are usually the answer.
 

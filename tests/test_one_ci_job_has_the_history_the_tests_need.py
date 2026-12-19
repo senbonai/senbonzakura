@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Nine guards skip without git history, and one workflow line is what stops them skipping always.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -37,6 +36,8 @@ from pathlib import Path
 
 import pytest
 
+import artefacts
+
 ROOT = Path(__file__).resolve().parent.parent
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
@@ -53,7 +54,7 @@ def _jobs():
     absent would be the very failure this file is about.
     """
     if not CI.is_file():
-        pytest.skip(f"{CI} is not in this checkout")
+        artefacts.tracked_missing(".github/workflows/ci.yml", CI)
     jobs, name = {}, None
     for line in CI.read_text(encoding="utf-8").splitlines():
         top = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)

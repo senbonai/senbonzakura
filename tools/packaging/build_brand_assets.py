@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Build the social sharing images from the Bloom kit, at each platform's own pixel spec.
 
 WHY A GENERATOR AND NOT A FOLDER OF PNGs
@@ -200,7 +199,7 @@ def glow(size, radius_frac=0.62, strength=0.30):
 
 
 #: The brand's own face, vendored beside the mark with its licence. Hanken Grotesk is what the SITE
-#: loads (`next/font/google` in the landing page's layout, now in its own repository); the documentation site uses Inter. Hanken is
+#: loads (`next/font/google` in `web/app/layout.tsx`); the documentation site uses Inter. Hanken is
 #: the right one for a card because a reader who clicks a card lands on the site, so the preview
 #: should look like the place it leads.
 #:

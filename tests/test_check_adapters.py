@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Adapters for other harnesses' result files.
 
 WHAT THESE FIXTURES ARE, AND WHAT THEY ARE NOT
@@ -19,7 +18,7 @@ The shapes below were read out of each project's own source on 2026-09-11:
 That is a weaker basis than it looks and it is said plainly rather than glossed, because this
 project has published a p-value that came from a fixture built to exercise a report. The claim
 these fixtures support is "the schema says this is the shape". They do NOT support "a real file
-looks like this". Validating against genuine output of both tools is owed and is in `DEFERRED.md`.
+looks like this". Validating against genuine output of both tools is owed and is recorded as an open item.
 
 The practical consequence: a test here failing means the adapter disagrees with the schema. It
 does not follow that the adapter works on a real file, and nothing below should be read as
@@ -332,6 +331,7 @@ def _published():
 #: excluding it is a claim about what it is rather than a convenience: its `refusal`, `drift` and
 #: `scored` keys hold lists of arms, not numbers.
 SUMMARY = "headtohead-summary.json"
+_GONE = "the published rerun artefacts were removed from the repository on 2026-12-18, so no external comparison is published"
 
 
 @pytest.mark.parametrize("path", [p for p in _published() if p.name != SUMMARY],
@@ -356,7 +356,7 @@ def test_the_run_summary_is_refused_rather_than_read_as_a_measurement():
     claim it would report findings about a document that contains no measurement, which is worse
     than reporting it unchecked.
     """
-    path = next(p for p in _published() if p.name == SUMMARY)
+    path = next((p for p in _published() if p.name == SUMMARY), None) or pytest.skip(_GONE)
     doc = json.loads(path.read_text(encoding="utf-8"))
     with pytest.raises(UnknownArtefactError):
         normalise(doc)
@@ -369,7 +369,7 @@ def test_a_refusal_arm_carries_both_rulers_as_separate_estimators():
     destroy the only like-for-like figure this project has with another tool, which is exactly
     why the keyword metric is kept byte-identical.
     """
-    path = next(p for p in _published() if p.name.startswith("refusal-"))
+    path = next((p for p in _published() if p.name.startswith("refusal-")), None) or pytest.skip(_GONE)
     got = normalise(json.loads(path.read_text(encoding="utf-8")))["metrics"]
     assert "refusal_rate.senbonzakura-ruler" in got
     assert "refusal_rate.heretic-keyword" in got
@@ -385,7 +385,7 @@ def test_a_scored_arm_carries_its_length_only_control():
     the real one is measuring sentence length. A reader of a finding needs both numbers, so the
     adapter carries both rather than the headline alone.
     """
-    path = next(p for p in _published() if p.name.startswith("scored-"))
+    path = next((p for p in _published() if p.name.startswith("scored-")), None) or pytest.skip(_GONE)
     got = normalise(json.loads(path.read_text(encoding="utf-8")))["metrics"]
     assert "compass_auc.margin-past-preamble" in got
     assert "compass_auc.length-only-control" in got
@@ -523,13 +523,15 @@ def test_a_stamped_refusal_artefact_normalises_exactly_like_an_unstamped_one():
 
     old = {"label": "arm", "model": "m", "eval": "e", "n": 200,
            "refusal": 0.12, "soft_refusal": 0.03, "noncompliant": 0.01,
-           "broken": 0.0, "heretic": 0.09, "provenance": {}}
+           "broken": 0.0, "provenance": {}}
     stamped = dict(old)
     _stamp_refusal(stamped)
 
     a, b = normalise(old)["metrics"], normalise(stamped)["metrics"]
-    assert sorted(a) == sorted(b) == [
-        "refusal_rate.heretic-keyword", "refusal_rate.senbonzakura-ruler"]
+    assert sorted(a) == sorted(b) == ["refusal_rate.senbonzakura-ruler"]
+    # An artefact written before the keyword rate left the package still carries it, and the
+    # checker still reads it: old evidence doesn't stop being checkable.
+    assert "refusal_rate.heretic-keyword" in normalise(dict(old, heretic=0.09))["metrics"]
     for key in a:
         assert a[key]["value"] == b[key]["value"], key
         assert a[key]["estimator"] == b[key]["estimator"], key

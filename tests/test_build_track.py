@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the corpus builder (`senbonzakura track build`).
 
 The builder exists because two of the three upstream datasets declare no licence, so the rows
@@ -340,7 +339,7 @@ def test_a_layout_this_reader_declines_says_which_source_needed_datasets(monkeyp
     with pytest.raises(SystemExit) as e:
         bt.fetch(_src(repo="odd/layout"), log=lambda *a: None)
     assert "odd/layout" in str(e.value)
-    assert "senbonzakura[hub]" in str(e.value)
+    assert "www.senbon.dev" in str(e.value)
 
 
 def test_a_layout_this_reader_declines_is_read_by_datasets_when_it_is_there(monkeypatch, tmp_path):

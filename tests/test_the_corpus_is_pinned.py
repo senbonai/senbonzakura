@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`evidence/README.md` has demanded a pinned dataset revision since the 2026-09-25 panel, and
 nothing produced one.
 
@@ -141,7 +140,7 @@ def test_provenance_records_the_block_when_there_is():
 
 
 def test_the_old_name_is_gone_rather_than_silently_accepted():
-    """Q-52: the key was `track` for one afternoon, and `track` means something else nearby.
+    """The key was `track` for one afternoon, and `track` means something else nearby.
 
     A margin manifest already carries a top-level `track` naming the directory its skip boundary
     came from, beside a `provenance` block. Renaming to `corpus` cost nothing because no artefact
@@ -188,7 +187,7 @@ def test_every_provenance_call_in_score_pins_the_corpus_it_measured():
     everywhere, so it is deliberately strict: every `provenance(` in this module must pass
     `corpus`.
 
-    The keyword this matches moved from `track=` to `corpus=` on 2026-10-01 (Q-52). It matches the
+    The keyword this matches moved from `track=` to `corpus=` on 2026-10-01. It matches the
     keyword rather than the value because the value is a call, and the parameter name is the thing
     that has to stay wired.
     """

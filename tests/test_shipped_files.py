@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What the tool says it ships, and what a clone actually gets.
 
 THE DEFECT
@@ -26,16 +25,13 @@ The only thing that distinguishes a working tree from a clone is what git TRACKS
 what this asks. It does not clone anything, which would make the suite slow and need a network;
 it asks git the same question a clone's contents answer.
 
-WHAT DELIBERATELY STAYS UNTRACKED
+TRACKED ON PURPOSE
 
 `corpora.bin` and `default-track.bin` hold 6,228 harmful prompts between them under a key that
-ships beside them (4,895 in the track, 1,333 across the five harmful corpora; the sixth
-corpus is 250 benign controls and is not counted), and the project publishes that corpus as a
-gated dataset on purpose. They belong in the
-wheel, where building one is a deliberate act that attaches the licence notice, and not in a
-public git tree where a crawler would find them. Their absence from a clone is correct, and
-what has to be true instead is that the tool says so in words a person can act on. That is
-asserted here too, so "correct" and "obscure" do not get confused.
+ships beside them (4,895 in the track, 1,333 across the five harmful corpora; the sixth corpus is
+250 benign controls and is not counted). The operator ruled on 2026-12-12 that the prompt sets ship
+as they are, so they are tracked and a clone has them. This test asserts both halves: tracked, and
+present on disk, with a plain message that names the restore command when either is false.
 """
 from __future__ import annotations
 
@@ -108,15 +104,35 @@ def test_the_package_data_directory_is_not_swallowed_by_an_ignore_rule():
 
 
 @pytest.mark.parametrize("blob", ["corpora.bin", "default-track.bin"])
-def test_the_prompt_carrying_blobs_stay_out_of_the_repository(blob):
-    """The other half of the rule, and the half that must NOT be relaxed to fix the first.
+def test_the_prompt_sets_are_tracked_and_present(blob):
+    """The engine's prompt sets are tracked in the single tree (operator ruling, 2026-12-12).
 
-    These carry harmful prompts. The gated dataset is the access decision; a public git tree
-    would quietly overrule it.
+    A tracked name with no file on disk is a broken checkout, so the message names the restore
+    command rather than failing on an obscure path.
     """
-    assert not _tracked(f"src/senbonzakura/data/{blob}"), (
-        f"{blob} is tracked by git. It holds harmful prompts under a key that ships beside "
-        f"them, and the corpus is published as a gated dataset on purpose.")
+    restore = f"git checkout -- open/src/senbonzakura/data/{blob}"
+    path = Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "data" / blob
+    assert path.is_file(), f"{blob} is missing from the working tree. Restore it with `{restore}`."
+    if not (ROOT.parent / ".git").exists():
+        pytest.skip("this tree is not inside the senbonzakura-proprietary checkout, so git tracking cannot be read")
+    assert _tracked(f"src/senbonzakura/data/{blob}"), (
+        f"{blob} is not tracked by git, so a clone would have no bundled track. "
+        f"Check `git check-ignore -v open/src/senbonzakura/data/{blob}` and restore the ignore negation.")
+
+
+def test_the_engine_finds_the_bundled_track_through_its_data_path():
+    """The engine's own lookup, not a path the test rebuilt, must find the track.
+
+    If this fails, the message says where the engine looked and how to put the file back.
+    """
+    from senbonzakura import bundled
+
+    expected = Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "data" / "default-track.bin"
+    assert bundled.data_path() == expected, (
+        f"the engine looks for the bundled track at {bundled.data_path()}, not {expected}")
+    assert bundled.is_available(), (
+        f"the bundled track is missing at {bundled.data_path()}. "
+        f"Restore it with `git checkout -- open/src/senbonzakura/data/default-track.bin`.")
 
 
 @pytest.mark.parametrize(("module", "attr", "builder"), [

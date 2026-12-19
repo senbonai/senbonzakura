@@ -66,18 +66,16 @@ harmful_behaviors.csv
 src/senbonzakura/data/*
 !src/senbonzakura/data/templates/
 !src/senbonzakura/data/templates/*.jinja
-# The capability probe is committed rather than generated, for the opposite reason to the blobs
-# below: it is 256 GSM8K arithmetic questions under MIT, with no prompts and nothing gated. The
-# blobs are generated precisely BECAUSE they are harmful, and applying that rule to harmless
-# content would leave a clone install unable to run the capability gate that is now on by default,
-# which is the 2026-09-22 `--track default` defect on the one gate whose absence is hardest to
-# notice. Its negation cannot live here, because `*.jsonl` further down would undo it; see there.
-# `corpora.bin` and `default-track.bin` DELIBERATELY STAY OUT, and the rule above keeps them
-# out. They hold 4,895 harmful prompts under a shipping key, and the project publishes that
-# corpus as a GATED dataset on purpose. The wheel carries them because building one is a
-# deliberate act that attaches the licence notice; a public git tree would hand them to a
-# crawler and remove the gate. A clone rebuilds them, and the tool says how when they are
-# absent rather than failing obscurely.
+# The capability probe is committed: it is 256 GSM8K arithmetic questions under MIT, with no prompts.
+# A clone install without it could not run the capability gate that is on by default (the
+# 2026-09-22 `--track default` defect). Its negation cannot live here, because `*.jsonl` further
+# down would undo it; see there.
+# `corpora.bin` and `default-track.bin` are TRACKED, on the operator's ruling of 2026-12-12: the prompt
+# sets ship as they are, and their licence covers the data as well as the code. The negations
+# sit here, after `src/senbonzakura/data/*`, because git applies the last matching rule and `*.bin`
+# above would otherwise hide them. `tests/test_shipped_files.py` checks they stay tracked and present.
+!src/senbonzakura/data/corpora.bin
+!src/senbonzakura/data/default-track.bin
 # Retained generations and per-prompt margins. These hold harmful prompts and the
 # replies a model gave to them, so the default is out.
 *.jsonl
@@ -139,10 +137,6 @@ optuna*.db
 !examples/toy-track/**/
 !examples/toy-track/**
 
-# Terminal captures used only to verify a recording caught what it claims.
-# Not published, and the banner it captures is randomised, so it is not a golden file.
-docs/tapes/captured/
-
 # Vendored third-party artefacts: FETCHED at build time, never committed.
 #
 # `src/senbonzakura/vendor/pins.json` IS committed and is the whole record: it names the upstream,
@@ -175,7 +169,7 @@ src/senbonzakura/_build.py
 
 # RESTORED 2026-10-09, and the restoration is the point of this section.
 #
-# A claude-setup template install replaced this entire file with a 31 line generic stub, taking
+# A template install replaced this entire file with a 31 line generic stub, taking
 # the weights patterns, the corpus patterns, `results/` and the narrow head-to-head exception with
 # it. The clobbered version was then committed here unnoticed, inside an unrelated commit. Nothing
 # had been pushed, so nothing was disclosed, and `test_leak_gate_deny_first.py` is what caught it:
@@ -202,3 +196,14 @@ Thumbs.db
 
 # The Rust crate builds here. Generated, large, and per-toolchain.
 rust/target/
+
+# WHY THIS EXCEPTION EXISTS: the recipe conformance fixture must be in the repository, because a
+# stranger can only check their implementation against it if it is here. It is a few kilobytes of
+# toy tensors, never weights. Do not remove this line as an oversight. Scope: this directory only;
+# every other safetensors file stays ignored, and any new exception needs the same justification.
+!recipes/conformance/**/*.safetensors
+
+
+# The compiled half, when built in place for development (rust/ is its source; wheels carry it).
+/src/senbonzakura/_native*.so
+/src/senbonzakura/_native*.pyd

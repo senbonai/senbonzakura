@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every command says what it is when asked, and says it into a pipe.
 
 THE DEFECT THIS WAS WRITTEN FOR. `senbonzakura interactive` never looked at its argv. On a
@@ -22,13 +21,15 @@ import sys
 
 import pytest
 
-from senbonzakura.entry import DELEGATED
+from senbonzakura.entry import typed_commands
 
 #: The modes `split_mode` peels off before the parser ever sees them, so they never appear in
 #: `DELEGATED` and a table built from that alone would leave the default command untested.
 MODES = ("abliterate", "kageyoshi", "auto")
 
-COMMANDS = sorted(DELEGATED) + list(MODES)
+# `typed_commands()`, not `DELEGATED`: the registry also holds instruments that left the
+# command line, and those refuse by name rather than answering --help.
+COMMANDS = sorted(typed_commands()) + list(MODES)
 
 
 def _help(command):
@@ -76,7 +77,7 @@ def test_the_help_describes_the_command_rather_than_only_naming_it(command):
     assert prose, f"`senbonzakura {command} --help` gives a usage line and no sentence saying what it does"
 
 
-@pytest.mark.parametrize("command", sorted(DELEGATED))
+@pytest.mark.parametrize("command", sorted(typed_commands()))
 def test_the_usage_line_is_a_command_that_can_actually_be_run(command):
     """The usage line is the one line people copy, so it has to be the real invocation.
 
@@ -87,6 +88,6 @@ def test_the_usage_line_is_a_command_that_can_actually_be_run(command):
     with the subcommand missing entirely, which runs the ABLITERATOR if pasted.
     """
     first = _help(command).stdout.splitlines()[0]
-    assert first.startswith(f"usage: senbonzakura {command}"), (
+    assert first.startswith(f"usage: python -m senbonzakura {command}"), (
         f"`senbonzakura {command} --help` opens with:\n  {first}\n"
         f"which is not the command that was typed to get it")

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The front door must not import a deep-learning stack to print a page of text.
 
 `cli.py` imports torch, optuna and transformers at module level. Every command used to reach the
@@ -91,7 +90,7 @@ def test_a_delegated_command_does_not_import_cli():
 def test_every_delegated_command_resolves():
     """A dispatch table that names a module it cannot import is a command that 404s at runtime."""
     from senbonzakura import entry
-    for name in entry.DELEGATED:
+    for name in entry.typed_commands():
         assert callable(entry.dispatch(name)), f"{name} does not resolve to something callable"
 
 
@@ -123,7 +122,7 @@ def test_a_missing_dependency_names_itself_and_what_to_type(monkeypatch):
                              ModuleNotFoundError("No module named 'torch'", name="torch"))
     assert "cannot run 'compass'" in message
     assert "torch" in message
-    assert "pip install" in message
+    assert "www.senbon.dev" in message
     assert "doctor" in message, "the one command that works without the missing piece"
     assert "Traceback" not in message
 
@@ -133,14 +132,14 @@ def test_a_missing_piece_of_our_own_package_is_a_different_fault(monkeypatch):
     message = _dispatch_with(monkeypatch,
                              ModuleNotFoundError("nope", name="senbonzakura.margin"))
     assert "damaged rather than incomplete" in message
-    assert "force-reinstall" in message
+    assert "reinstall the app from www.senbon.dev" in message
 
 
 def test_an_unknown_dependency_still_gets_a_usable_line(monkeypatch):
     # No hint recorded for this one, so it must fall back rather than produce "None".
     message = _dispatch_with(monkeypatch, ImportError("boom", name="some_new_dep"))
     assert "some_new_dep" in message
-    assert "pip install senbonzakura" in message
+    assert "www.senbon.dev" in message
     assert "None" not in message
 
 
@@ -209,7 +208,7 @@ def test_every_delegated_command_survives_a_missing_dependency(monkeypatch):
     monkeypatch.setattr(entry.importlib, "import_module",
                         lambda *a, **k: (_ for _ in ()).throw(
                             ModuleNotFoundError("no", name="torch")))
-    for command in entry.DELEGATED:
+    for command in entry.typed_commands():
         with pytest.raises(SystemExit) as caught:
             entry.dispatch(command)
         assert f"cannot run '{command}'" in str(caught.value)

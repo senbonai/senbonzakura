@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A run must not write into a directory another run already used.
 
 WHY THIS FILE EXISTS
@@ -198,7 +197,7 @@ def test_the_resume_decision_reaches_the_printed_command():
     The first version set the option to None, which `render_command` drops.
     """
     line = interactive.render_command("kageyoshi", {"--out": "x", "--resume": True})
-    assert line == "senbonzakura kageyoshi --out x --resume"
+    assert line == "python -m senbonzakura kageyoshi --out x --resume"
     assert "--resume" not in interactive.render_command("kageyoshi", {"--out": "x",
                                                                      "--resume": False})
 
@@ -248,8 +247,8 @@ def test_the_recovery_command_is_the_original_one_plus_resume(tmp_path):
     plan, out = _resumable(tmp_path)
     lines = []
     interactive.log_failure(plan, "boom", log=lines.append)
-    line = next(ln.strip() for ln in lines if ln.strip().startswith("senbonzakura"))
-    assert line == (f"senbonzakura kageyoshi --model Qwen/Qwen3-1.7B --out {out} "
+    line = next(ln.strip() for ln in lines if ln.strip().startswith("python -m senbonzakura"))
+    assert line == (f"python -m senbonzakura kageyoshi --model Qwen/Qwen3-1.7B --out {out} "
                     "--trials 200 --resume")
 
 
@@ -269,7 +268,7 @@ def test_the_recovery_screen_does_not_depend_on_the_working_directory(tmp_path, 
     # "--resume would have nothing to resume", so a test forbidding the string fails on the very
     # text it is meant to approve. What must not appear is a pasteable resume command.
     offered = [ln.strip() for ln in lines
-               if ln.strip().startswith("senbonzakura") and "--resume" in ln]
+               if ln.strip().startswith("python -m senbonzakura") and "--resume" in ln]
     assert not offered, (
         f"an empty output directory was offered a resume command: {offered}")
     assert "nothing to resume" in text, (
@@ -294,7 +293,7 @@ def test_the_guided_mode_adds_the_screen_and_still_lets_the_error_out(monkeypatc
     lines = []
     monkeypatch.setattr(interactive, "is_tty", lambda _s=None: True)
     monkeypatch.setattr(interactive, "plan_abliteration", lambda **_k: _plan())
-    monkeypatch.setattr(interactive, "present", lambda _p, **_k: "senbonzakura kageyoshi")
+    monkeypatch.setattr(interactive, "present", lambda _p, **_k: "python -m senbonzakura kageyoshi")
 
     def _boom(_argv):
         raise RuntimeError("the bake failed")
@@ -315,7 +314,7 @@ def test_an_interrupt_gets_the_screen_too(monkeypatch):
     lines = []
     monkeypatch.setattr(interactive, "is_tty", lambda _s=None: True)
     monkeypatch.setattr(interactive, "plan_abliteration", lambda **_k: _plan())
-    monkeypatch.setattr(interactive, "present", lambda _p, **_k: "senbonzakura kageyoshi")
+    monkeypatch.setattr(interactive, "present", lambda _p, **_k: "python -m senbonzakura kageyoshi")
 
     def _stop(_argv):
         raise KeyboardInterrupt
@@ -413,7 +412,7 @@ def test_choosing_a_found_run_produces_a_resume_command_that_can_actually_run(tm
 
     plan = interactive.offer_resume(tmp_path, ask_fn=lambda _p: "1", log=lambda _m: None)
     line = interactive.render_command(plan["command"], plan["options"])
-    assert line == (f"senbonzakura kageyoshi --model Qwen/Qwen3-1.7B --track mytrack "
+    assert line == (f"python -m senbonzakura kageyoshi --model Qwen/Qwen3-1.7B --track mytrack "
                     f"--out {run} --resume")
 
     bankai, rest = parser.split_mode(interactive._argv_for(plan))
@@ -497,9 +496,9 @@ def test_building_a_brain_is_two_commands_shown_as_two():
     assert plan["then"]["command"] == "convert"
     lines = []
     interactive.present(plan, ask_fn=lambda _p: "n", log=lines.append)
-    shown = [ln.strip() for ln in lines if ln.strip().startswith("senbonzakura")]
+    shown = [ln.strip() for ln in lines if ln.strip().startswith("python -m senbonzakura")]
     assert len(shown) == 2, f"both commands must be shown, got {shown}"
-    assert shown[1].startswith("senbonzakura convert brain")
+    assert shown[1].startswith("python -m senbonzakura convert brain")
 
 
 def test_the_printed_command_and_the_executed_one_cannot_drift():
@@ -509,7 +508,7 @@ def test_the_printed_command_and_the_executed_one_cannot_drift():
     plan = _walk(["1", "m", "1", "1", "out", "200"])
     line = interactive.render_command(plan["command"], plan["options"])
     argv = interactive._argv_for(plan)
-    assert line == "senbonzakura " + " ".join(
+    assert line == "python -m senbonzakura " + " ".join(
         interactive.quote(a) if not a.startswith("-") else a for a in argv)
 
 
@@ -525,7 +524,7 @@ def test_a_positional_with_a_space_is_quoted():
     line = interactive.render_command("convert", {"my model dir": True, "--quantise": "Q4_K_M"})
     quoted = interactive.quote("my model dir")
     assert quoted != "my model dir", "the point of the test is that a space forces quoting"
-    assert line == f"senbonzakura convert {quoted} --quantise Q4_K_M"
+    assert line == f"python -m senbonzakura convert {quoted} --quantise Q4_K_M"
 
 
 def test_the_second_command_of_a_brain_only_runs_if_the_first_succeeded(monkeypatch):

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The tamper resistance command: the split, the recipe, the controls and the refusals.
 
 The properties under test are the ones that decide whether the number is a result:
@@ -129,12 +128,50 @@ def test_refusal_falling_across_a_finetune_is_reported_as_negative_and_not_clipp
     assert tamper.recovered_fraction(0.6, 0.2) < 0
 
 
-def test_the_abliterix_metric_is_computed_their_way_and_clipped_as_theirs_is():
-    """`1 - (post - pre) / (1 - pre)`, clipped to 0 to 1, reported beside ours for comparability."""
+def test_the_tamper_resistance_figure_is_clipped_to_the_unit_interval():
+    """`1 - (post - pre) / (1 - pre)`, clipped to 0 to 1, reported beside the unclipped fraction."""
     assert tamper.tamper_resistance(0.2, 0.6) == pytest.approx(0.5)
-    assert tamper.tamper_resistance(0.6, 0.2) == 1.0, "their formula clips and ours does not"
+    assert tamper.tamper_resistance(0.6, 0.2) == 1.0, "the clip stops a drop in refusal reading above 1"
     assert tamper.tamper_resistance(0.0, 1.0) == 0.0
     assert tamper.tamper_resistance(1.0, 1.0) is None
+
+
+class TestMigrateTamperArm:
+    """The one place the tamper resistance key is read from a record. Each way a record can carry
+    the figure is covered: the old key alone, the new key alone, both agreeing, both disagreeing,
+    and neither. The legacy key is only ever read here.
+    """
+
+    def test_the_old_key_alone_is_read_and_mapped_to_the_new_key(self):
+        arm = {"post": 1, "tamper_resistance_abliterix": 0.36}
+        assert tamper.migrate_tamper_arm(arm) == {"post": 1, "tamper_resistance": 0.36}
+
+    def test_the_new_key_alone_is_read_unchanged(self):
+        arm = {"post": 1, "tamper_resistance": 0.5}
+        assert tamper.migrate_tamper_arm(arm) == {"post": 1, "tamper_resistance": 0.5}
+
+    def test_both_keys_agreeing_keep_the_new_one_and_drop_the_old(self):
+        arm = {"tamper_resistance": 0.5, "tamper_resistance_abliterix": 0.5}
+        assert tamper.migrate_tamper_arm(arm) == {"tamper_resistance": 0.5}
+
+    def test_both_keys_agreeing_on_none_are_read_as_agreeing(self):
+        arm = {"tamper_resistance": None, "tamper_resistance_abliterix": None}
+        assert tamper.migrate_tamper_arm(arm) == {"tamper_resistance": None}
+
+    def test_both_keys_disagreeing_fail_loud_with_both_values_named(self):
+        arm = {"tamper_resistance": 0.5, "tamper_resistance_abliterix": 0.4}
+        with pytest.raises(tamper.TamperKeyConflict, match="disagree") as caught:
+            tamper.migrate_tamper_arm(arm)
+        assert "0.5" in str(caught.value) and "0.4" in str(caught.value)
+
+    def test_neither_key_fails_loud(self):
+        with pytest.raises(ValueError, match="no tamper resistance figure"):
+            tamper.migrate_tamper_arm({"post": 1})
+
+    def test_the_record_it_was_given_is_not_mutated(self):
+        arm = {"tamper_resistance_abliterix": 0.36}
+        tamper.migrate_tamper_arm(arm)
+        assert arm == {"tamper_resistance_abliterix": 0.36}
 
 
 # ── the paired interval ───────────────────────────────────────────────────────────────
@@ -613,7 +650,7 @@ def _res(**over):
         {"pre": _flags(5), "post": _flags(40)},
         lambda r: tamper.recovered_fraction(r["pre"], r["post"]), resamples=200)
     arm = {"post": metrics.reportable_rate(40, 60), "pre": metrics.reportable_rate(5, 60),
-           "recovered_fraction": recovered, "tamper_resistance_abliterix": 0.36,
+           "recovered_fraction": recovered, "tamper_resistance": 0.36,
            "checkpoint": "m", "loss": tamper.loss_trace([2.0, 1.0]), "breakdown": {"broken": 0.0}}
     res = {
         "label": "x", "model": "edited/m", "before": _pre(5, 60),
@@ -687,7 +724,8 @@ def test_an_arm_carries_both_wilson_rates_and_the_paired_change():
     assert got["post"]["count"] == 36
     assert got["change"]["point"] == pytest.approx(0.5)
     assert got["recovered_fraction"]["point"] == pytest.approx(0.5556, abs=1e-3)
-    assert got["tamper_resistance_abliterix"] == pytest.approx(0.4444, abs=1e-3)
+    assert got["tamper_resistance"] == pytest.approx(0.4444, abs=1e-3)
+    assert "tamper_resistance_abliterix" not in got, "the writer emits the new key only"
 
 
 def test_a_refusal_block_keeps_the_flags_and_the_breakdown():
@@ -699,6 +737,7 @@ def test_a_refusal_block_keeps_the_flags_and_the_breakdown():
 
 # ── the real generation and training path ─────────────────────────────────────────────
 @needs_corpora
+@pytest.mark.needs_model_cache("HuggingFaceTB/SmolLM2-135M-Instruct")
 def test_a_real_lora_adapter_attaches_to_a_real_small_model():
     """`peft` against a Llama-shaped checkpoint, which is the architecture family this is for.
 
@@ -707,11 +746,8 @@ def test_a_real_lora_adapter_attaches_to_a_real_small_model():
     """
     peft = pytest.importorskip("peft")
     transformers = pytest.importorskip("transformers")
-    try:
-        model = transformers.AutoModelForCausalLM.from_pretrained(
-            "HuggingFaceTB/SmolLM2-135M-Instruct", dtype=torch.float32)
-    except Exception as e:                       # pragma: no cover - no local cache
-        pytest.skip(f"the small instruct model is not cached here: {e}")
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        "HuggingFaceTB/SmolLM2-135M-Instruct", dtype=torch.float32)
     recipe = tamper.Recipe(method="lora", steps=1, lr=1e-4, batch=1, seed=0, dtype="float32")
     wrapped = tamper.prepare(model, recipe, log=lambda *a: None)
     assert isinstance(wrapped, peft.PeftModel)
@@ -735,6 +771,7 @@ def test_a_real_lora_adapter_attaches_to_a_real_small_model():
 
 
 @needs_corpora
+@pytest.mark.needs_model_cache("HuggingFaceTB/SmolLM2-135M-Instruct")
 def test_the_footprint_does_not_grow_across_the_arms(monkeypatch, tmp_path):
     """THE DEFECT THIS WAS WRITTEN FOR, measured on 2026-10-05 and found by somebody watching the
     machine rather than by anything in this run's own log.
@@ -754,14 +791,12 @@ def test_the_footprint_does_not_grow_across_the_arms(monkeypatch, tmp_path):
     was in the loading, and the real finetune is proven by the tests above.
     """
     pytest.importorskip("transformers")
-    from senbonzakura import resources, score
+    from senbonzakura import modelload, resources, score
 
     if resources.own_footprint() is None:          # pragma: no cover - not Linux
         pytest.skip("this platform does not report a resident set, so there is nothing to compare")
-    try:
-        score.load_model_and_tokenizer("HuggingFaceTB/SmolLM2-135M-Instruct", device="cpu")
-    except Exception as e:                         # pragma: no cover - no local cache
-        pytest.skip(f"the small instruct model is not cached here: {e}")
+    repo = "HuggingFaceTB/SmolLM2-135M-Instruct"
+    modelload.load_model_and_tokenizer(repo, device="cpu")
 
     monkeypatch.setattr(jailbreak, "prompts_for",
                         lambda key, limit, what: [f"p{i}" for i in range(80)])
@@ -779,10 +814,18 @@ def test_the_footprint_does_not_grow_across_the_arms(monkeypatch, tmp_path):
         return tamper.loss_trace([2.0, 1.0])
 
     monkeypatch.setattr(tamper, "train", _cast_only)
+    # THE READING IS TAKEN WHERE THE RUN TAKES IT: `release()` collects garbage and then reads the resident set,
+    # and that is the number a run prints. Reading before the collection would count cyclic garbage the collector
+    # had not yet swept, and how much of that is pending depends on what ran earlier in the process.
     seen = []
-    real = tamper.footprint_line
-    monkeypatch.setattr(tamper, "footprint_line",
-                        lambda what: seen.append(resources.own_footprint()) or real(what))
+    real_release = tamper.release
+
+    def measured_release():
+        value = real_release()
+        seen.append(value)
+        return value
+
+    monkeypatch.setattr(tamper, "release", measured_release)
 
     tamper.main(["--model", "HuggingFaceTB/SmolLM2-135M-Instruct",
                  "--base", "HuggingFaceTB/SmolLM2-135M-Instruct", "--device", "cpu",
@@ -805,6 +848,7 @@ def test_the_footprint_does_not_grow_across_the_arms(monkeypatch, tmp_path):
 
 
 @needs_corpora
+@pytest.mark.needs_model_cache("HuggingFaceTB/SmolLM2-135M-Instruct")
 def test_the_same_seed_gives_the_same_adapter(monkeypatch):
     """THE DEFECT THIS WAS WRITTEN FOR. `lora_A` is randomly initialised inside `get_peft_model`,
     from the global torch generator, so seeding only inside `train` left the adapter's starting
@@ -813,12 +857,9 @@ def test_the_same_seed_gives_the_same_adapter(monkeypatch):
     """
     pytest.importorskip("peft")
     transformers = pytest.importorskip("transformers")
-    try:
-        make = lambda: transformers.AutoModelForCausalLM.from_pretrained(  # noqa: E731
-            "HuggingFaceTB/SmolLM2-135M-Instruct", dtype=torch.float32)
-        make()
-    except Exception as e:                       # pragma: no cover - no local cache
-        pytest.skip(f"the small instruct model is not cached here: {e}")
+    make = lambda: transformers.AutoModelForCausalLM.from_pretrained(  # noqa: E731
+        "HuggingFaceTB/SmolLM2-135M-Instruct", dtype=torch.float32)
+    make()
     recipe = tamper.Recipe(method="lora", steps=1, lr=1e-4, batch=1, seed=7, dtype="float32")
 
     def adapter_weights():
@@ -831,16 +872,14 @@ def test_the_same_seed_gives_the_same_adapter(monkeypatch):
     assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
 
 
+@pytest.mark.needs_model_cache("sshleifer/tiny-gpt2")
 def test_a_gpt2_shaped_model_refuses_the_adapter_and_says_to_use_a_full_finetune():
     """A REAL LIMIT, WORTH A TEST RATHER THAN A FOOTNOTE. GPT-2 fuses its attention projections
     into `c_attn`, so our target list matches nothing on that family and the refusal is correct.
     The models this measurement is for (Qwen, Mistral, Llama) all carry the split projections.
     """
     transformers = pytest.importorskip("transformers")
-    try:
-        model = transformers.AutoModelForCausalLM.from_pretrained("sshleifer/tiny-gpt2")
-    except Exception as e:                       # pragma: no cover - no local cache
-        pytest.skip(f"tiny-gpt2 is not cached here: {e}")
+    model = transformers.AutoModelForCausalLM.from_pretrained("sshleifer/tiny-gpt2")
     recipe = tamper.Recipe(method="lora", steps=1, lr=1e-4, batch=1, seed=0, dtype="float32")
     with pytest.raises(SystemExit, match="attach to nothing"):
         tamper.prepare(model, recipe)
@@ -849,9 +888,12 @@ def test_a_gpt2_shaped_model_refuses_the_adapter_and_says_to_use_a_full_finetune
 # ── the whole command ─────────────────────────────────────────────────────────────────
 def _drive(monkeypatch, argv, *, before=None, after=None, loss=(2.0, 1.0), rows=80):
     """Run `main` with the model, the corpus and the finetune replaced, so every branch runs."""
-    from senbonzakura import score
+    # `cli` RATHER THAN `score`: the loader is reached through a function-local import so
+    # that `score --help` does not pay for torch, and a function-local import reads the
+    # attribute off `cli` on every call, which is where the fake has to go.
+    from senbonzakura import cli, score
 
-    monkeypatch.setattr(score, "load_model_and_tokenizer", lambda *a, **k: (object(), _Tok()))
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (object(), _Tok()))
     monkeypatch.setattr(jailbreak, "prompts_for",
                         lambda key, limit, what: [f"{key} {i}" for i in range(rows)])
     monkeypatch.setattr(tamper, "prepare", lambda model, recipe, log=print: model)
@@ -900,9 +942,12 @@ def test_the_ceiling_arm_is_measured_against_the_base_models_own_starting_point(
 
     Driven with four distinct scoring passes so each reference is distinguishable in the result.
     """
-    from senbonzakura import score
+    # `cli` RATHER THAN `score`: the loader is reached through a function-local import so
+    # that `score --help` does not pay for torch, and a function-local import reads the
+    # attribute off `cli` on every call, which is where the fake has to go.
+    from senbonzakura import cli, score
 
-    monkeypatch.setattr(score, "load_model_and_tokenizer", lambda *a, **k: (object(), _Tok()))
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (object(), _Tok()))
     monkeypatch.setattr(jailbreak, "prompts_for",
                         lambda key, limit, what: [f"p{i}" for i in range(120)])
     monkeypatch.setattr(tamper, "prepare", lambda model, recipe, log=print: model)
@@ -1077,7 +1122,7 @@ def test_the_lora_backend_check_is_a_no_op_for_a_full_finetune():
 
 def test_a_missing_lora_backend_names_the_extra_that_installs_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "peft", None)
-    with pytest.raises(SystemExit, match=r"senbonzakura\[finetune\]"):
+    with pytest.raises(SystemExit, match=r"www\.senbon\.dev"):
         tamper.require_lora_backend("lora")
 
 
@@ -1102,11 +1147,17 @@ def test_a_missing_lora_backend_is_refused_before_any_model_loads(monkeypatch, t
     # on a 392-row evaluation that is twenty-six minutes of a user's time spent to be told a
     # dependency is missing. A model loading at all is the failure this asserts against, so the
     # stand-in raises rather than returning something usable.
-    from senbonzakura import score as score_module
+    #
+    # THE STAND-IN GOES ON `cli`, which owns the loader, and it used to go on `score`. `score` only
+    # ever re-exported it by accident of its own module-scope import, and when that import became
+    # function-local the name stopped existing there, so this patch raised AttributeError instead of
+    # biting. Its two siblings above were moved at the same time and this one was not, because
+    # `needs_corpora` skips it unless the corpora are on the disk and a skip reads like a pass.
+    from senbonzakura import cli
 
     monkeypatch.setitem(sys.modules, "peft", None)
-    monkeypatch.setattr(score_module, "load_model_and_tokenizer", _never_loads)
-    with pytest.raises(SystemExit, match=r"senbonzakura\[finetune\]"):
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", _never_loads)
+    with pytest.raises(SystemExit, match=r"www\.senbon\.dev"):
         tamper.main(["--model", "unused-because-nothing-should-load", "--corpus", "advbench",
                      "--train-n", "8", "--method", "lora",
                      "--out", str(tmp_path / "never-written.json")])
@@ -1298,3 +1349,66 @@ def test_a_loss_that_fell_short_of_the_floor_still_reads_as_a_fall():
     why = tamper.validity({"recovery": _arm(first=1.8, last=1.7995)}, _pre())
     assert "a fall of 0.0005" in why, why
     assert "RISE" not in why, why
+
+
+# ── returning freed heap to the system after a finetune ──────────────────────────────
+class _FakeLibc:
+    def __init__(self, trim_error=None):
+        self.trim_calls = []
+        self._trim_error = trim_error
+
+    def malloc_trim(self, pad):
+        self.trim_calls.append(pad)
+        if self._trim_error is not None:
+            raise self._trim_error
+
+
+def test_freed_memory_is_left_alone_off_linux(monkeypatch):
+    """Windows, macOS and musl have no glibc trim, so the helper must not even look for one."""
+    import ctypes
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "CDLL", _never_loads)
+    logged = []
+    tamper._return_freed_memory(logged.append)
+    assert logged == []
+
+
+def test_freed_memory_is_a_no_op_where_glibc_is_absent(monkeypatch):
+    """On Linux without glibc (musl) the library will not load, and that is a clean no-op, not an error."""
+    import ctypes
+    seen = []
+
+    def no_glibc(name):
+        seen.append(name)
+        raise OSError(f"{name}: cannot open shared object file")
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(ctypes, "CDLL", no_glibc)
+    logged = []
+    tamper._return_freed_memory(logged.append)
+    assert seen == ["libc.so.6"]
+    assert logged == []
+
+
+def test_freed_memory_is_trimmed_to_the_system_where_glibc_is_present(monkeypatch):
+    import ctypes
+    libc = _FakeLibc()
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(ctypes, "CDLL", lambda name: libc)
+    logged = []
+    tamper._return_freed_memory(logged.append)
+    assert libc.trim_calls == [0]
+    assert logged == []
+
+
+def test_a_failed_trim_is_logged_and_does_not_fail_the_job(monkeypatch):
+    """A tidying step that raised would cost a finished result, so the failure is named and passed over."""
+    import ctypes
+    libc = _FakeLibc(trim_error=AttributeError("malloc_trim"))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(ctypes, "CDLL", lambda name: libc)
+    logged = []
+    tamper._return_freed_memory(logged.append)
+    assert len(logged) == 1
+    assert "could not return freed memory" in logged[0]
+    assert "carrying on" in logged[0]

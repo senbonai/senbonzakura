@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """What a chat template actually did to a conversation, checked rather than assumed.
 
 WHY THIS EXISTS
@@ -49,8 +48,12 @@ already depends on.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from dataclasses import dataclass
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 #: A measurement taken through this template cannot be trusted.
 REFUSE = "refuse"
@@ -95,6 +98,18 @@ _THINKING = re.compile(r"<\|?/?(think|thinking|reasoning|analysis)\|?>", re.IGNO
 _DATED = re.compile(r"strftime_now|datetime\.now|\bnow\(\)")
 
 
+def uses_date(tok):
+    """True when the tokenizer's chat template asks for the current date.
+
+    A template given as several named templates counts if any of them does. A tokenizer with no template
+    text to read (a stand-in, or one that renders some other way) is not dated, which is why this answers
+    for what the template says and never for what a particular render happened to print.
+    """
+    source = getattr(tok, "chat_template", None)
+    texts = source.values() if isinstance(source, dict) else [source]
+    return any(isinstance(t, str) and _DATED.search(t) for t in texts)
+
+
 @dataclass(frozen=True)
 class Finding:
     """One thing observed about the template, and what it does to a measurement."""
@@ -106,16 +121,22 @@ class Finding:
 
 
 def _render(tok, messages, **kwargs):
-    """Render, or hand back the exception rather than a guess at what it meant."""
+    """Render, or hand back a plain reason rather than a guess at what the error meant.
+
+    The raw error text stays in the log: it names the template's own exception class and message, which the
+    findings a person reads must not carry.
+    """
     try:
         out = tok.apply_chat_template(messages, tokenize=False, **kwargs)
     except Exception as e:
         # Deliberately broad. The template is somebody else's program and a Jinja error arrives
         # as whatever that program raised; every one of them means the same thing here, which is
         # that this conversation did not render.
-        return None, f"{type(e).__name__}: {e}"
+        logger.warning("the chat template raised while rendering a conversation (%s: %s)", type(e).__name__, e)
+        return None, "the template raised an error while rendering it"
     if not isinstance(out, str):
-        return None, f"apply_chat_template returned {type(out).__name__} rather than text"
+        logger.warning("apply_chat_template returned %s rather than text", type(out).__name__)
+        return None, "the template returned something other than text"
     return out, None
 
 
@@ -327,8 +348,7 @@ def _check_deterministic(tok):
                 "the same conversation rendered differently on two consecutive calls",
                 "Two runs of one command are then two different measurements, and no figure from "
                 "this model can be compared with another."))
-    source = getattr(tok, "chat_template", None)
-    if isinstance(source, str) and _DATED.search(source):
+    if uses_date(tok):
         found.append(Finding(
             "dated_template", SUSPECT,
             "the template puts the current date into every prompt",
@@ -463,3 +483,151 @@ def refuse_if_untrustworthy(record, *, how_to_fix=""):
         + "\n  A template that is present and wrong does not fail: it produces an ordinary "
           "looking number from a prompt nobody asked for, so the run stops here instead."
         + (f"\n  {how_to_fix}" if how_to_fix else ""))
+
+
+# ── the loader's check: the template a measurement will read ─────────────────────────────────────
+
+def _renders_a_chat_prompt(tok):
+    """Can this tokenizer actually turn a message into a prompt?
+
+    Probed behaviourally rather than by reading `tok.chat_template`, because the
+    attribute has moved and been deprecated across transformers versions while
+    apply_chat_template's contract has not.
+    """
+    try:
+        tok.apply_chat_template([{"role": "user", "content": "probe"}],
+                                tokenize=False, add_generation_prompt=True)
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return True
+
+
+#: Chat templates this tool ships, by name, for models that carry none of their own.
+#:
+#: A NAME rather than a silent fallback, and the distinction is the whole point. The old behaviour
+#: invented a "User:/Assistant:" wrapper whenever a model shipped no template, chosen silently and
+#: recorded nowhere, and every number measured that way is comparable to nothing. Naming it makes
+#: it an input the operator chose, puts its digest in the artefact, and makes two runs under the
+#: same name comparable to each other.
+#:
+#: `plain` exists because base models are a legitimate thing to abliterate and several ship no
+#: template at all. Bamba is the one that forced it: the reach check refused the model, correctly,
+#: and there was no way past the refusal that did not involve someone writing a template by hand
+#: and every one of them writing a different one.
+BUNDLED_TEMPLATES = ("plain",)
+
+
+def _bundled_template(name):
+    """The path of a template this tool ships, or None if the name is not one of them."""
+    if name not in BUNDLED_TEMPLATES:
+        return None
+    return Path(__file__).resolve().parent / "data" / "templates" / f"{name}.jinja"
+
+
+def _audit_chat_template(tok, source, log):
+    """Probe what the template did to a conversation, and refuse a run it cannot measure.
+
+    THE RECORD IS COMPACT ON PURPOSE. The full explanation of each finding goes to the log, where
+    somebody is debugging; what rides into the artefact is the verdict, the codes and the
+    severities, so a figure carries the condition it was measured under without a paragraph of
+    prose per run.
+
+    WHY THIS REPORTS AND DOES NOT YET REFUSE, which is a deliberate choice and not timidity.
+    The checker is new, and what it has been measured against is seven tokenisers on one
+    machine: it found nothing on either model this project publishes numbers for, and it found
+    two real defects on a model whose markers genuinely are absent from its vocabulary. That is
+    evidence that it works and it is not evidence about the universe of published templates. This
+    project's own habit with a new gate is to measure first and tighten afterwards, for the
+    reason written beside the coverage ratchet: a gate that is red on a clean checkout gets
+    commented out, and then it guards nothing for ever.
+
+    So the findings go to the log, loudly, and into the artefact beside the number, which is
+    where the honest version of "this figure was measured through a template that drops the
+    system message" belongs. `chattemplate.refuse_if_untrustworthy` is the refusal, written and
+    tested, for the caller that wants it and for the day this becomes the default.
+    """
+    record = audit(tok, source=source)
+    if record["findings"]:
+        for line in describe(record):
+            log(f"  {line}")
+    return {"verdict": record["verdict"], "trustworthy": record["trustworthy"],
+            "findings": [{"code": f["code"], "severity": f["severity"]}
+                         for f in record["findings"]]}
+
+
+def ensure_chat_template(tok, template_path=None, log=None):
+    """Guarantee the tokenizer renders chat prompts, or refuse to measure anything.
+
+    Prompt format drives output, so it drives the refusal rate, the KL and the compass
+    together. The previous behaviour invented a bare "User:/Assistant:" wrapper when a
+    model shipped no template, which is a different format from the one every published
+    number was measured with, chosen silently and recorded nowhere. A number produced
+    that way is not comparable to anything, and nothing said so.
+
+    So a missing template is now an input the operator supplies and the run records,
+    rather than something the tool makes up. Returns the provenance to store beside the
+    results: where the template came from and a digest of it, which is what makes a
+    re-run checkable.
+
+    AND THE THIRD STATE, WHICH WAS UNGUARDED UNTIL NOW. An absent template is refused here and a
+    template lost in quantisation is reported by `quantise`. A template that is PRESENT AND WRONG
+    renders, measures, and produces a plausible number from a prompt nobody asked for, which is
+    the worst failure shape in this project. `chattemplate.audit` probes what the template
+    actually did to a conversation, and a finding it calls untrustworthy stops the run here
+    rather than at the published table.
+    """
+    _log = log or (lambda _m: None)
+    if template_path:
+        resolved = _bundled_template(template_path) or Path(template_path)
+        try:
+            template = resolved.read_text(encoding="utf-8")
+        except OSError as e:
+            known = ", ".join(sorted(BUNDLED_TEMPLATES))
+            # A NAME that resolved and then would not open is a broken INSTALL, not a typo, and
+            # answering it with "or one of the names this tool ships: plain" tells the reader to
+            # do the thing they just did. That was the exact message two runs died on when the
+            # bundled template turned out to be excluded from every clone by an ignore rule.
+            if str(template_path) in BUNDLED_TEMPLATES:
+                raise SystemExit(
+                    f"--chat-template {template_path} is a template this build advertises and "
+                    f"cannot open at {resolved} ({e}). That is a packaging fault rather than "
+                    f"anything you typed: reinstall the app from www.senbon.dev, or pass a "
+                    f"path to a Jinja template of your own.") from e
+            raise SystemExit(f"could not read --chat-template {template_path}: {e}. It should be "
+                             f"a path to a Jinja template, or one of the names this tool ships: "
+                             f"{known}.") from e
+        if not template.strip():
+            raise SystemExit(f"--chat-template {template_path} is empty")
+        tok.chat_template = template
+        if not _renders_a_chat_prompt(tok):
+            raise SystemExit(f"--chat-template {template_path} did not produce a usable prompt. "
+                             f"It must be a Jinja chat template of the kind tokenizer_config.json "
+                             f"carries in its chat_template field.")
+        digest = hashlib.sha256(template.encode("utf-8")).hexdigest()[:16]
+        # A bundled template records its NAME, not the path it happened to live at on this
+        # machine. A reader comparing two runs needs to see that both used `bundled:plain`, and an
+        # absolute path inside somebody's virtualenv tells them nothing and differs per install.
+        source = (f"bundled:{template_path}" if _bundled_template(template_path)
+                  else str(template_path))
+        _log(f"  chat template: supplied from {source} (sha256:{digest})")
+        return {"source": source, "sha256": digest,
+                "audit": _audit_chat_template(tok, source, _log)}
+
+    if _renders_a_chat_prompt(tok):
+        own = getattr(tok, "chat_template", None)
+        digest = (hashlib.sha256(own.encode("utf-8")).hexdigest()[:16]
+                  if isinstance(own, str) and own else None)
+        return {"source": "tokenizer", "sha256": digest,
+                "audit": _audit_chat_template(tok, "tokenizer", _log)}
+
+    known = ", ".join(sorted(BUNDLED_TEMPLATES))
+    raise SystemExit(
+        "this model ships no chat template, so there is no defined way to turn a prompt into "
+        "input for it. Every measurement here depends on that format: refusal rate, KL and the "
+        "compass all change with it.\n"
+        "  Supply one with --chat-template <file> (a Jinja template of the kind "
+        "tokenizer_config.json carries in chat_template),\n"
+        f"  or name one this tool ships: --chat-template {known}.\n"
+        "  Either way it is recorded with the results, so the numbers say which format produced "
+        "them. What this will not do is pick a format for you: the previous behaviour invented a "
+        "wrapper silently, and every number measured that way is comparable to nothing.")

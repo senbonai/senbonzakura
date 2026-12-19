@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The chat template validator: one test per way a template can render and still be wrong.
 
 WHY THE FAKES ARE THE RIGHT SHAPE HERE
@@ -89,21 +88,27 @@ def test_a_template_held_as_something_other_than_text_has_no_digest():
 
 
 # ── it will not render at all ────────────────────────────────────────────────────
-def test_a_template_that_raises_is_refused_and_the_error_is_passed_on():
+def test_a_template_that_raises_is_refused_with_a_plain_reason(caplog):
     def boom(_messages, **_kwargs):
-        raise ValueError("Conversation roles must alternate")
+        raise ValueError("RAWMARKER Conversation roles must alternate")
 
-    record = chattemplate.audit(_Tok(boom))
+    with caplog.at_level("WARNING", logger="senbonzakura.chattemplate"):
+        record = chattemplate.audit(_Tok(boom))
     assert _codes(record) == {("renders", REFUSE)}
-    assert "Conversation roles must alternate" in record["findings"][0]["what"]
+    assert record["findings"][0]["what"].endswith("the template raised an error while rendering it")
     assert record["trustworthy"] is False
     assert record["rendered_probe"] is None
+    shown = " ".join(f["what"] + " " + f["why"] for f in record["findings"])
+    assert "RAWMARKER" not in shown
+    assert "ValueError" not in shown
+    assert "RAWMARKER" in caplog.text, "the raw error must reach the log"
 
 
 def test_a_template_that_returns_something_other_than_text_is_refused():
     record = chattemplate.audit(_Tok(lambda _m, **_k: [1, 2, 3]))
     assert _codes(record) == {("renders", REFUSE)}
-    assert "returned list rather than text" in record["findings"][0]["what"]
+    assert "the template returned something other than text" in record["findings"][0]["what"]
+    assert "list" not in record["findings"][0]["what"]
 
 
 def test_a_template_that_renders_nothing_is_refused():

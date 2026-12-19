@@ -1,10 +1,9 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`interactive --no-interactive`: the case `isatty` cannot see, driven rather than parsed.
 
-WHAT THE FLAG IS FOR (Q-55, decided 2026-10-01)
+WHAT THE FLAG IS FOR (decided 2026-10-01)
 
 `is_tty` is an inference and it is wrong in one direction. Anything that allocates a
 pseudo-terminal satisfies `isatty()` with nobody behind it: `docker run -t`, `expect`, several CI
@@ -31,7 +30,7 @@ That file imports `tests.conftest`, which imports torch at module scope, so it d
 the machine this was written on and these tests could not have been run there. Nothing here
 imports conftest, which is what made it possible to drive them rather than reason about them. The
 natural home is still `test_interactive.py`, and moving them there is on the torch-run handover
-list in `private/plans/2026-10-01-deferred-triage.md`.
+list in a private planning note.
 """
 from __future__ import annotations
 
@@ -112,7 +111,7 @@ def test_the_refusal_names_the_flag_rather_than_blaming_the_stream():
     # Whitespace collapsed first, because `_say` wraps at the terminal width and the phrase being
     # looked for straddles a line break. Asserting on the unwrapped text would be asserting on the
     # wrap position, which is not this test's subject and would fail on a narrower terminal.
-    assert "`senbonzakura --help` lists them" in " ".join(joined.split()), (
+    assert "`python -m senbonzakura --help` lists them" in " ".join(joined.split()), (
         "the shared advice paragraph did not come through, so the two routes have diverged")
 
 
@@ -176,7 +175,7 @@ def test_help_wins_over_the_flag_when_both_are_given():
     said = []
     assert it.run([it.NO_INTERACTIVE, "--help"], ask_fn=_must_not_ask,
                   log=said.append, stdin=_LooksLikeATerminal()) == 0
-    assert "usage: senbonzakura interactive" in "\n".join(said)
+    assert "usage: python -m senbonzakura interactive" in "\n".join(said)
 
 
 def test_the_page_names_both_spellings_and_says_they_are_one_command():
@@ -207,9 +206,9 @@ def test_the_page_names_both_spellings_and_says_they_are_one_command():
     question unanswered.
     """
     first, *rest = it.HELP.splitlines()
-    assert first == "usage: senbonzakura interactive [-h] [--no-interactive]", (
+    assert first == "usage: python -m senbonzakura interactive [-h] [--no-interactive]", (
         f"the first line is not the canonical command, so it may not be pasteable:\n  {first}")
-    assert rest[0].strip().startswith("senbonzakura -i "), (
+    assert rest[0].strip().startswith("python -m senbonzakura -i "), (
         f"the short spelling is not offered beside it:\n  {rest[0]}")
     assert "one command" in it.HELP, (
         "the page lists two spellings without saying they are the same thing, which is the whole "
@@ -225,7 +224,7 @@ def test_the_unknown_argument_message_is_true_from_either_door():
     assert it.run(["--no-interactve"], ask_fn=_must_not_ask, log=said.append,
                   stdin=_LooksLikeATerminal()) == 2
     joined = "\n".join(said)
-    assert "senbonzakura interactive --help" in joined, joined
+    assert "python -m senbonzakura interactive --help" in joined, joined
     assert "-i --help" in joined, (
         f"the short spelling is not offered, so a reader who typed `-i` is sent elsewhere:\n"
         f"{joined}")

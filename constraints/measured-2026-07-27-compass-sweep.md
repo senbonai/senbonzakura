@@ -34,6 +34,6 @@ at the time, because it costs one command then and cannot be recovered later.
 
 ## What replaces it
 
-The sprint re-runs these measurements under corrected code with `--seed`
+A later run retakes these measurements under corrected code, with the seed
 recorded in `abliteration.json`. When those land, a complete measured file goes
 beside them and this one stays as the reason the practice exists.

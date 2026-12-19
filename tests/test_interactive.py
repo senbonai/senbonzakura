@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the guided mode (senbonzakura/interactive.py).
 
 The load-bearing property is that the printed command is exactly the run that happens. A guided
@@ -113,16 +112,16 @@ def test_a_backslash_is_still_quoted_on_posix():
 # ── the printed command ──────────────────────────────────────────────────────────
 def test_the_command_renders_in_the_order_asked():
     line = it.render_command("kageyoshi", {"--model": "M", "--track": "T", "--out": "O"})
-    assert line == "senbonzakura kageyoshi --model M --track T --out O"
+    assert line == "python -m senbonzakura kageyoshi --model M --track T --out O"
 
 
 def test_a_true_option_is_a_bare_flag():
-    assert it.render_command("x", {"--verbose": True}) == "senbonzakura x --verbose"
+    assert it.render_command("x", {"--verbose": True}) == "python -m senbonzakura x --verbose"
 
 
 def test_none_and_false_options_are_dropped():
     line = it.render_command("x", {"--a": None, "--b": False, "--c": "keep"})
-    assert line == "senbonzakura x --c keep"
+    assert line == "python -m senbonzakura x --c keep"
 
 
 def test_the_printed_command_is_exactly_what_would_run():
@@ -142,7 +141,7 @@ def test_the_printed_command_is_exactly_what_would_run():
         elif value not in (None, False):
             argv += [flag, str(value)]
 
-    rebuilt = "senbonzakura " + " ".join(
+    rebuilt = "python -m senbonzakura " + " ".join(
         it.quote(a) if not a.startswith("--") and a != plan["command"] else a for a in argv)
     assert rebuilt == line
 
@@ -395,7 +394,7 @@ def test_present_prints_the_command_and_the_licence():
     plan = {"command": "kageyoshi", "options": {"--model": "M"}, "licence": "CC BY-NC 4.0"}
     it.present(plan, ask_fn=_answers("y"), log=said.append)
     joined = "\n".join(said)
-    assert "senbonzakura kageyoshi --model M" in joined
+    assert "python -m senbonzakura kageyoshi --model M" in joined
     assert "CC BY-NC 4.0" in joined
 
 
@@ -867,7 +866,7 @@ def test_a_resume_says_it_converts_nothing_and_names_the_second_command(tmp_path
     it.offer_resume(root=tmp_path, ask_fn=_answers("1"), log=said.append)
     text = "\n".join(said)
     assert "converts nothing" in text
-    assert "senbonzakura convert" in text
+    assert "python -m senbonzakura convert" in text
 
 
 # ── the last question cannot invalidate the earlier ones ─────────────────────────
@@ -991,7 +990,7 @@ def test_a_conversion_failure_does_not_write_off_the_saved_model():
     text = "\n".join(said)
     assert "no partial run to recover" not in text
     assert "the model was saved" in text
-    assert "senbonzakura convert brain --quantise Q4_K_M" in text
+    assert "python -m senbonzakura convert brain --quantise Q4_K_M" in text
 
 
 def test_a_track_build_failure_still_says_there_is_nothing_to_recover():
@@ -1106,7 +1105,7 @@ def test_asking_for_the_flag_list_gets_every_flag_and_no_dead_end():
         return ""
 
     line = it.present(plan, ask_fn=_enter, log=lambda *a: None)
-    assert line == "senbonzakura --help-all"
+    assert line == "python -m senbonzakura --help-all"
     assert "[Y/n]" in asked[-1], f"the free entry should not need a keystroke: {asked[-1]}"
 
 

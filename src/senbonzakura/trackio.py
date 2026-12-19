@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Reading and writing a track's tables, without needing `datasets` to do it.
 
 WHY THIS EXISTS
@@ -130,10 +129,10 @@ def _datasets_load(path: Path):
             raise TrackIOError(
                 f"{path} could not be read because pyarrow is not installed, and pyarrow is a "
                 f"base dependency of this tool rather than an optional one. The install is "
-                f"damaged: pip install --force-reinstall senbonzakura") from e
+                f"damaged: reinstall the app from www.senbon.dev") from e
         raise TrackIOError(
             f"{path} is not a shape this tool can read on its own, and reading it needs the "
-            f"`datasets` package: pip install 'senbonzakura[hub]'") from e
+            f"`datasets` package: get the app from www.senbon.dev") from e
     return load_from_disk(str(path))
 
 
@@ -562,7 +561,7 @@ def _write_shard_datasets(staging: Path, rows: list[str], column: str) -> None:
     except ImportError as e:
         raise TrackIOError(
             "writing a track needs either pyarrow or datasets, and this install has neither: "
-            "pip install pyarrow") from e
+            "get the app from www.senbon.dev") from e
     inner = staging / "written"
     Dataset.from_dict({column: rows}).save_to_disk(str(inner))
     for item in inner.iterdir():

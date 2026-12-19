@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The six defects the streaming journey found on 2026-10-13, each pinned where it was found.
 
 All six came out of one session of USING the released build rather than reading it: a journey
@@ -186,8 +185,12 @@ def test_the_direction_file_records_the_count_as_well_as_the_cap():
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "dirs.safetensors"
         streambake.save_directions(path, arr, model="m", mode="per_layer", provenance={"seed": 1})
+        # Read the raw map, then flatten it the way any reader of this format does. The fields
+        # live inside one canonical entry since 2026-10-14, because a safetensors metadata map of
+        # more than one entry is reordered on every write and the file's bytes have to be
+        # reproducible. The fields themselves are unchanged, which is what this test is about.
         with safetensors.safe_open(str(path), framework="np") as handle:
-            meta = handle.metadata()
+            meta = streambake.flatten_metadata(handle.metadata())
 
     assert meta["K"] == "3", "the cap must still be recorded; a bake allocates against it"
     assert meta["directions_found"] == "4", meta
@@ -370,10 +373,10 @@ def test_both_loaders_catch_a_malformed_file_and_not_only_a_missing_one():
     was that only `OSError` was caught, so a file that is PRESENT and is not what it claims went
     to the top of the interpreter as a traceback.
     """
-    from senbonzakura import cli
+    from senbonzakura import modelload
 
-    text = pathlib.Path(cli.__file__).read_text(encoding="utf-8")
-    for call in ("AutoTokenizer.from_pretrained", "AutoModelForCausalLM.from_pretrained"):
+    text = pathlib.Path(modelload.__file__).read_text(encoding="utf-8")
+    for call in ("load_pretrained_tokenizer(AutoTokenizer", "load_pretrained_model(AutoModelForCausalLM"):
         # To the next `except` block's end rather than a fixed window: the explanation above each
         # one runs past any window short enough to be meaningful, and a window that has to grow
         # whenever a comment does is a guard that fails for the wrong reason.

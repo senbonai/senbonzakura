@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Read a GGUF file's header, and say what the file actually is.
 
 WHY THIS IS HAND-ROLLED AND NOT THE `gguf` PACKAGE
@@ -349,7 +348,7 @@ def verify(path, *, expect_quant=None, expect_arch=None, min_tensors=1):
     if head["tensor_count"] < min_tensors:
         raise GGUFError(
             f"{path} holds {head['tensor_count']} tensors, fewer than the {min_tensors} expected. "
-            f"A container with a valid header and no weights in it loads and answers nonsense.")
+            f"A GGUF file with a valid header and no weights in it loads and answers nonsense.")
 
     if expect_arch and head["architecture"] != expect_arch:
         raise GGUFError(

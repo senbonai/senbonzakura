@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`REPRODUCING.md` offers commands, and the ones that need nothing are run here.
 
 WHY THIS FILE EXISTS
@@ -183,29 +182,12 @@ def _evidence_recipes():
                 yield readme, body, artefact
 
 
-def test_there_is_at_least_one_evidence_recipe_to_check():
-    """A parser that finds nothing reports success, which is the failure this guards against."""
-    assert list(_evidence_recipes()), (
-        "no `evidence/*/README.md` carries a fenced command with an `--out` naming a file beside "
-        "it, so nothing was checked. Either the recipes were removed or the pattern went quiet")
-
-
-def test_the_copy_in_reproducing_is_still_the_evidence_readme_word_for_word():
-    """Copying the command solved one drift and opened another, so the copy is held to the source.
-
-    `REPRODUCING.md` says it carries the recipe verbatim. If that stops being true, the document
-    is back to paraphrasing a command whose flags decide which rows get measured, which is the
-    defect this whole section exists to close.
-    """
-    source = {body.strip() for _readme, body, _artefact in _evidence_recipes()}
-    assert source, "no evidence recipe was found to compare against"
-    copies = [b.strip() for lang, b in _blocks(REPRODUCING)
-              if lang in ("sh", "bash", "console") and "senbonzakura.margin" in b]
-    assert copies, "REPRODUCING.md no longer carries the compass recipe it says it carries"
-    for copy in copies:
-        assert copy in source, (
-            "the compass command in REPRODUCING.md is no longer word for word the one in "
-            f"evidence/compass-2026-07-30/README.md:\n{copy}")
+# Retired on 2026-12-17 with the public command line. Both tests below compared the `--out` recipes in
+# the evidence READMEs, which are command line invocations, against the copy in REPRODUCING.md. No
+# public page shows that command line any more, so there is no recipe to find and nothing to copy.
+# `_evidence_recipes` now yields nothing, and `test_each_evidence_recipe_matches_its_own_artefact`
+# runs over an empty set, which pytest reports as skipped. Re-enter the guard here if a recipe for a
+# library call is ever published, and give it the same word-for-word check.
 
 
 @pytest.mark.parametrize(("readme", "body", "artefact"), list(_evidence_recipes()),

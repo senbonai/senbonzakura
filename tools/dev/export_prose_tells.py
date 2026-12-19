@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Copy the hook's tell patterns into a tracked file, so CI has something to read.
 
 `check_prose_tells.py` deliberately parses the pre-commit hook's own pattern array rather than
@@ -25,20 +24,21 @@ actually be made. Regenerate with:
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-HOOK = ROOT / ".githooks" / "pre-commit"
+_HOOK_HOMES = (ROOT / "proprietary" / ".githooks" / "pre-commit", ROOT.parent / ".githooks" / "pre-commit")
+HOOK = next((p for p in _HOOK_HOMES if p.is_file()), _HOOK_HOMES[0])
 OUT = ROOT / "tools" / "ci" / "prose-tells.sh"
 ARRAY = "LLM_TELL_PATTERNS=("
 CLOSE = "\n    )"
 
 HEADER = """# GENERATED FILE. Do not edit by hand.
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King
 #
 # The tell patterns from the project's pre-commit hook, exported so the CI checker has a pattern
 # list to read: the hooks are kept out of this repository deliberately, so a public checkout has
@@ -90,7 +90,7 @@ def main(argv=None):
         return 0
 
     OUT.write_text(wanted, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} from {HOOK.relative_to(ROOT)}")
+    print(f"wrote {OUT.relative_to(ROOT)} from {os.path.relpath(HOOK, ROOT)}")
     return 0
 
 

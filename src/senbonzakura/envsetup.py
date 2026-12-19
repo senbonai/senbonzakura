@@ -1,17 +1,16 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura setup`: put the right build of torch on THIS machine.
 
 WHY A COMMAND RATHER THAN PACKAGING
 
-pip cannot do this. Environment markers (PEP 508) expose the interpreter, the operating system and
+uv cannot do this. Environment markers (PEP 508) expose the interpreter, the operating system and
 the machine architecture, and there is no marker for "has an NVIDIA GPU". A wheel executes no code
 at install time, so it cannot look. And PyPI forbids depending on an external index, which is where
 every CUDA-variant and CPU-variant build of torch actually lives.
 
-So what `pip install senbonzakura` gets you is decided by platform alone, and platform is a poor
+So what installing senbonzakura gets you is decided by platform alone, and platform is a poor
 proxy for hardware:
 
     Linux x86_64    torch's CUDA build, plus 15 nvidia-* packages, whether or not a card exists
@@ -39,6 +38,8 @@ make it blind to the only fault it was written for. The driver is asked instead,
 """
 from __future__ import annotations
 
+import json
+import os
 import platform
 import re
 import shutil
@@ -47,22 +48,21 @@ import sys
 import textwrap
 
 from . import argresolve, say
+from ._prog import PROG
 
-#: PyTorch's own channels, newest first. A build for a given CUDA version needs a driver that
-#: supports at least that version, so the pick is the newest channel the driver can carry.
-#: Read from download.pytorch.org rather than invented; `cu132` is the newest at time of writing.
+#: The one CUDA build this app ships, with the driver CUDA version it needs. A driver below that
+#: gets the CPU build, never an older CUDA build: the app ships no build it does not test, so there
+#: is no step-down to go wrong on. Read from download.pytorch.org; `cu132` is the newest at time of
+#: writing.
 CUDA_CHANNELS: tuple[tuple[tuple[int, int], str], ...] = (
     ((13, 2), "cu132"),
-    ((13, 0), "cu130"),
-    ((12, 9), "cu129"),
-    ((12, 8), "cu128"),
-    ((12, 6), "cu126"),
-    ((12, 4), "cu124"),
-    ((12, 1), "cu121"),
-    ((11, 8), "cu118"),
 )
 
 INDEX = "https://download.pytorch.org/whl"
+#: The torch release every channel install is pinned to (open/pyproject.toml, the cpu and cuda extras).
+#: A channel install names this exact version, so a newer build on the channel can never be swapped in
+#: by a setup run on a machine that did not ask for it.
+TORCH_PIN = "2.15.0"
 
 #: The oldest GPU each channel's wheels actually carry kernels for, as a compute capability.
 #: A driver's CUDA ceiling is necessary and NOT sufficient: a GTX 1080 (sm_61) on a current driver
@@ -71,9 +71,7 @@ INDEX = "https://download.pytorch.org/whl"
 #: is exactly the late failure this command exists to move forward. Approximate by design, and
 #: deliberately generous: this warns, it does not refuse.
 CHANNEL_ARCH_FLOOR: dict[str, tuple[int, int]] = {
-    "cu132": (7, 5), "cu130": (7, 5),
-    "cu129": (5, 0), "cu128": (5, 0), "cu126": (5, 0), "cu124": (5, 0), "cu121": (5, 0),
-    "cu118": (3, 7),
+    "cu132": (7, 5),
 }
 
 #: A channel name we are willing to build an index URL from without having seen it in the table.
@@ -83,9 +81,14 @@ CHANNEL_ARCH_FLOOR: dict[str, tuple[int, int]] = {
 #: advice, and `--cuda` walked straight past it.
 _CHANNEL_SHAPE = re.compile(r"^(?:cpu|cu\d{3,4}|rocm[0-9.]+|nightly(?:/[a-z0-9.]+)?)$")
 
-#: A pip install of torch is hundreds of megabytes and can stall on a half-open connection. Every
+#: A uv install of torch is hundreds of megabytes and can stall on a half-open connection. Every
 #: other subprocess in this module is bounded; baseline 2.1 says this one must be too.
 PIP_TIMEOUT = 3600
+
+
+def uv_command(args):
+    """The uv command that runs `args` (pip-style, starting with the verb) against this interpreter."""
+    return ["uv", "pip", args[0], "--python", sys.executable, *args[1:]]
 
 #: When the table above was last checked against the index, and how long that is good for. The
 #: same shape as `vendor/pins.json`: a hardcoded list of somebody else's versions rots, and a list
@@ -149,6 +152,30 @@ def check_channel(channel, table=None):
 _LOCAL = re.compile(r"\+(?P<tag>[a-z][a-z0-9.]*)$")
 
 
+#: Where the driver installs `nvidia-smi` when it is not on PATH. Under WSL it lives in
+#: `/usr/lib/wsl/lib`, which a login shell adds to PATH and an ssh session or an app started from a
+#: menu does not: measured on a WSL laptop 2026-10-16, where `setup --json` said "no NVIDIA GPU" on a
+#: machine with an RTX 3060 and the desktop app would have installed the CPU build without a word.
+NVIDIA_SMI_PLACES = (
+    "/usr/lib/wsl/lib/nvidia-smi",
+    "/usr/bin/nvidia-smi",
+    r"%SystemRoot%\System32\nvidia-smi.exe",
+    r"%ProgramFiles%\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+)
+
+
+def find_nvidia_smi():
+    """The `nvidia-smi` to ask: the one on PATH, else the first known install place, else None."""
+    exe = shutil.which("nvidia-smi")
+    if exe:
+        return exe
+    for place in NVIDIA_SMI_PLACES:
+        path = os.path.expandvars(place)
+        if "%" not in path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def nvidia_gpus():
     """GPU names from the DRIVER, or None when the question could not be asked.
 
@@ -156,7 +183,7 @@ def nvidia_gpus():
     one whose driver is not installed, and those need different advice. Saying "none found" for
     both is the kind of confident wrong answer this project keeps having to withdraw.
     """
-    exe = shutil.which("nvidia-smi")
+    exe = find_nvidia_smi()
     if not exe:
         return None
     try:
@@ -174,7 +201,7 @@ def driver_cuda_version():
     This is NOT the CUDA toolkit version installed on the machine, and it is not what torch was
     built against. It is the ceiling: a driver reporting 13.0 runs any build up to 13.0.
     """
-    exe = shutil.which("nvidia-smi")
+    exe = find_nvidia_smi()
     if not exe:
         return None
     try:
@@ -198,7 +225,7 @@ def compute_capability():
     The oldest, because a build has to carry kernels for every card it will be asked to run on,
     and the weakest one decides.
     """
-    exe = shutil.which("nvidia-smi")
+    exe = find_nvidia_smi()
     if not exe:
         return None
     try:
@@ -211,8 +238,11 @@ def compute_capability():
     caps = []
     for line in (out.stdout or "").splitlines():
         m = re.match(r"\s*(\d+)\.(\d+)\s*$", line)
-        if m:
-            caps.append((int(m.group(1)), int(m.group(2))))
+        if not m:
+            # One unreadable line means a card we cannot see the capability of, and that card may
+            # be the oldest. Skipping it would let the others decide, so the answer is "unknown".
+            return None
+        caps.append((int(m.group(1)), int(m.group(2))))
     return min(caps) if caps else None
 
 
@@ -234,19 +264,6 @@ CUDA_PROBE_NO_DEVICE = 3
 
 #: The probe loads torch and initialises a CUDA context, which on a cold driver is not instant.
 CUDA_PROBE_TIMEOUT = 300
-
-
-def next_channel_below(tag):
-    """The next older published channel after `tag`, or None when there is none.
-
-    For the case where the newest channel the driver claims to support turns out not to work: the
-    honest next move is one step down, not a guess.
-    """
-    tags = [t for _, t in CUDA_CHANNELS]
-    if tag not in tags:
-        return None
-    i = tags.index(tag)
-    return tags[i + 1] if i + 1 < len(tags) else None
 
 
 #: What a CUDA channel install actually costs, measured rather than estimated. Taken from the user
@@ -280,14 +297,10 @@ def is_wsl():
 #: that matters. Written once because `plan` and the post-crash message both need it, and the two
 #: drifting apart is how a reader ends up with two different accounts of one problem.
 def _wsl_caveat(channel):
-    nxt = next_channel_below(channel)
-    # NOT "and that one works". The next channel down is the next thing to TRY, and on the one
-    # machine this was measured on the working channel was two steps down rather than one. Naming
-    # a channel as known-good when nothing measured it here is the kind of confident wrong answer
-    # this module keeps having to withdraw.
-    step = (f"If it segfaults, step down a channel at a time, starting with `--cuda {nxt}`."
-            if nxt else
-            "If it segfaults, there is no older channel to try and the driver needs updating.")
+    # NOT "and that one works". The CPU build is the only fallback there is, and nothing measured
+    # the card on this machine, so the caveat says what to try and no more.
+    step = ("If it segfaults, the CPU build is the fallback: `--cuda cpu`, and the driver needs "
+            "updating to use the card.")
     return (f" THIS IS WSL, where the usable CUDA version is capped by the libcuda the Windows "
             f"driver ships, which can be older than nvidia-smi reports. So {channel} is the right "
             f"answer to what the driver claims and may still not run here. {step} The install "
@@ -372,6 +385,115 @@ def pick_cuda_channel(driver, compute=None):
     return None
 
 
+def recommend_channel(*, system, gpus, driver, compute):
+    """`(channel, reason)` for an environment being built from nothing, as the desktop app does.
+
+    Different from `plan`, which advises on a torch that is already installed: here nothing is
+    installed yet, so the question is only which build to fetch first. `channel` is None when the
+    platform's default wheel is right (macOS), else a PyTorch channel tag.
+
+    No GPU means "cpu", not the default wheel. On Linux the default is the CUDA build with fifteen
+    nvidia packages, a few gigabytes nobody without a card should download.
+    """
+    if system == "Darwin":
+        return None, "macOS: the default build is right, Metal on Apple silicon and CPU on Intel"
+    # None is "could not ask", and [] is "asked, and there is no card". The log is read to learn
+    # which one happened, so the two must not share a sentence.
+    if gpus is None:
+        return "cpu", ("the NVIDIA driver could not be asked whether there is a graphics card "
+                       "(nvidia-smi is missing or did not answer), so the CPU build, which is also "
+                       "the smaller download")
+    if not gpus:
+        return "cpu", ("no NVIDIA GPU was found, so the CPU build, which is also the smaller "
+                       "download")
+    if driver is None:
+        return "cpu", ("an NVIDIA GPU is present but the CUDA version its driver supports could "
+                       "not be read, so the CPU build is the one that is sure to run")
+    # The driver is checked first: when the card and the driver are both too old, updating the
+    # driver is the first thing to do, and the card's age is only a question once it is new enough.
+    if driver < SHIPPED_CUDA:
+        return "cpu", (f"an NVIDIA GPU is present, but its driver supports CUDA "
+                       f"{driver[0]}.{driver[1]} and the graphics card build needs "
+                       f"{SHIPPED_CUDA[0]}.{SHIPPED_CUDA[1]}, so the CPU build")
+    if compute is None:
+        return "cpu", ("an NVIDIA GPU is present but its compute capability could not be read, so "
+                       "the CPU build is the one that is sure to run")
+    channel = pick_cuda_channel(driver, compute)
+    if channel is None:
+        return "cpu", (f"an NVIDIA GPU is present, but its compute capability is "
+                       f"{compute[0]}.{compute[1]} and the graphics card build needs "
+                       f"{SHIPPED_ARCH_FLOOR[0]}.{SHIPPED_ARCH_FLOOR[1]} or newer, so the CPU build")
+    return channel, (f"an NVIDIA GPU is present and its driver supports CUDA "
+                     f"{driver[0]}.{driver[1]}, so {channel}")
+
+
+#: The driver's CUDA version the shipped build needs. Named so the answer and the reason cannot
+#: disagree about which version they are talking about.
+SHIPPED_CUDA = CUDA_CHANNELS[0][0]
+
+#: The compute capability the shipped build's kernels start at, for the same reason.
+SHIPPED_ARCH_FLOOR = CHANNEL_ARCH_FLOOR[CUDA_CHANNELS[0][1]]
+
+
+def driver_update_needed(*, system, gpus, driver):
+    """Whether an NVIDIA card is here whose driver has to be updated before the card can be used.
+
+    True when a card is present and the driver's CUDA version is below the shipped build's, or
+    cannot be read at all: the card is idle either way, and the fix is the same. False when
+    nvidia-smi is missing or lists no card, because nothing here can tell there is a card to
+    update the driver for, so the app says nothing about one.
+    """
+    if system == "Darwin" or not gpus:
+        return False
+    return driver is None or driver < SHIPPED_CUDA
+
+
+def card_too_old(*, system, gpus, driver, compute):
+    """Whether the oldest card here is below the shipped build's kernels, with a driver that is new enough.
+
+    Only reported when the driver is fine: a card that is too old on an old driver gets the driver
+    reason alone, because the driver is the first thing to fix. Never true on macOS or with no card.
+    """
+    if system == "Darwin" or not gpus:
+        return False
+    if driver_update_needed(system=system, gpus=gpus, driver=driver):
+        return False
+    return compute is not None and compute < SHIPPED_ARCH_FLOOR
+
+
+def card_unchecked(*, system, gpus, driver, compute):
+    """Whether a card is here whose compute capability could not be read, on a driver that is fine.
+
+    Fails safe to the CPU build. Like `card_too_old`, the driver reason wins when the driver is old.
+    """
+    if system == "Darwin" or not gpus:
+        return False
+    if driver_update_needed(system=system, gpus=gpus, driver=driver):
+        return False
+    return compute is None
+
+
+def fallback_channels(channel):
+    """The channels an installer may fall back to, in order, if `channel` will not start. The CPU build
+    is the only one there is. Whether an installer takes it is the installer's decision: the desktop
+    app does not swap a graphics card build that will not start for the CPU build."""
+    return [] if channel in (None, "cpu") else ["cpu"]
+
+
+def machine_answer(*, system, machine, gpus, driver, compute, wsl):
+    """Everything an installer needs to choose torch, as one JSON-ready dict. Pure."""
+    channel, reason = recommend_channel(system=system, gpus=gpus, driver=driver, compute=compute)
+    return {"v": 1, "system": system, "machine": machine, "wsl": wsl, "gpus": gpus or [],
+            "driver": list(driver) if driver else None,
+            "compute": list(compute) if compute else None,
+            "channel": channel, "reason": reason, "fallbacks": fallback_channels(channel),
+            "driver_update": driver_update_needed(system=system, gpus=gpus, driver=driver),
+            "card_too_old": card_too_old(system=system, gpus=gpus, driver=driver, compute=compute),
+            "card_unchecked": card_unchecked(system=system, gpus=gpus, driver=driver,
+                                             compute=compute),
+            "index": INDEX}
+
+
 def installed_torch():
     """(version, variant) of the installed torch, or (None, None).
 
@@ -453,13 +575,13 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
     if torch_version is None:
         reason = ("torch is not installed at all, so nothing here can run. It is a base "
                   "dependency, so this is a damaged install or one made with --no-deps: "
-                  "`pip install --force-reinstall senbonzakura`, then run this again to get the "
-                  "build your hardware can use.")
+                  "reinstall the app from www.senbon.dev, then run this again to get the build "
+                  "your hardware can use.")
         return ("blocked", reason, None)
 
     def swap(channel):
         return ["install", "--upgrade", "--force-reinstall",
-                "--index-url", f"{INDEX}/{channel}", "torch"]
+                "--index-url", f"{INDEX}/{channel}", f"torch=={TORCH_PIN}"]
 
     if system == "Darwin":
         # Metal needs Apple silicon. An Intel Mac was being told it uses Metal because this
@@ -499,7 +621,7 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
             reason = ("an NVIDIA GPU is present and the CUDA version this driver supports could "
                       "not be read, so the right channel cannot be chosen for you. torch here is "
                       "a CPU-only build, so the card is idle. Pass --cuda with a channel "
-                      "(cu130, cu128, ...) from https://pytorch.org/get-started/locally/.")
+                      "(cu132, or cpu) from https://pytorch.org/get-started/locally/.")
             return ("unknown", reason, None)
         channel = pick_cuda_channel(driver, compute)
         if channel is None:
@@ -507,11 +629,12 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
                 reason = (f"an NVIDIA GPU is present and the driver is new enough (CUDA "
                           f"{driver[0]}.{driver[1]}), but the card is compute capability "
                           f"{compute[0]}.{compute[1]} and no channel this tool knows still ships "
-                          f"kernels that old. Pass --cuda with an older channel, or use the CPU "
+                          f"kernels that old. Pass --cuda with a channel you have checked, or use the CPU "
                           f"build deliberately.")
                 return ("blocked", reason, None)
             reason = (f"an NVIDIA GPU is present and the driver reports CUDA "
-                      f"{driver[0]}.{driver[1]}, which is older than any build PyTorch publishes. "
+                      f"{driver[0]}.{driver[1]}, which is older than the CUDA "
+                      f"{SHIPPED_CUDA[0]}.{SHIPPED_CUDA[1]} build this tool ships. "
                       f"Update the driver, or pass --cuda to choose a channel yourself.")
             return ("blocked", reason, None)
         if variant and variant.startswith("cu"):
@@ -535,19 +658,20 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
                         reason = (f"an NVIDIA GPU is present and torch is {torch_version}, a "
                                   f"CPU-only build, so the card is idle. The CUDA version this "
                                   f"driver supports could not be read, so the right channel "
-                                  f"cannot be chosen for you: pass --cuda with a channel (cu130, "
-                                  f"cu128, ...) from https://pytorch.org/get-started/locally/.")
+                                  f"cannot be chosen for you: pass --cuda with a channel (cu132, "
+                                  f"or cpu) from https://pytorch.org/get-started/locally/.")
                         return ("unknown", reason, None)
                     too_old = (compute is not None and pick_cuda_channel(driver) is not None)
                     reason = (
                         (f"an NVIDIA GPU is present, the driver is new enough (CUDA "
                          f"{driver[0]}.{driver[1]}), but the card is compute capability "
                          f"{compute[0]}.{compute[1]} and no channel this tool knows still ships "
-                         f"kernels that old. Pass --cuda with an older channel.")
+                         f"kernels that old. Pass --cuda with a channel you have checked.")
                         if too_old else
                         (f"an NVIDIA GPU is present and the driver reports CUDA "
-                         f"{driver[0]}.{driver[1]}, which is older than any build PyTorch "
-                         f"publishes. Update the driver, or pass --cuda yourself."))
+                         f"{driver[0]}.{driver[1]}, which is older than the CUDA "
+                         f"{SHIPPED_CUDA[0]}.{SHIPPED_CUDA[1]} build this tool ships. Update the "
+                         f"driver, or pass --cuda yourself."))
                     return ("blocked", reason, None)
                 reason = (f"an NVIDIA GPU is present and torch is {torch_version}, a CPU-only "
                           f"build, so the card is idle.")
@@ -590,11 +714,11 @@ def plan(*, system=None, machine=None, gpus=None, driver=None, torch_version=Non
         # stay on disk as orphans. `main` prints the second command that actually frees them.
         reason = ("no NVIDIA GPU, and the default Linux wheel drags 15 CUDA packages that cannot "
                   "be used here. Swapping torch for the CPU build is the first half; the CUDA "
-                  "packages have to be removed separately, because pip never removes anything a "
+                  "packages have to be removed separately, because uv never removes anything a "
                   "replaced package left behind.")
         return ("slim", reason, swap("cpu"))
 
-    reason = f"no advice for {system}/{machine}; the default wheel is what pip chose."
+    reason = f"no advice for {system}/{machine}; the default wheel is what the installer chose."
     return ("unknown", reason, None)
 
 
@@ -635,17 +759,36 @@ def _describe(system, machine, gpus, driver, torch_version, variant, log, comput
 def main(argv=None):
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura setup",
-        description="Put the right build of torch on this machine. pip cannot do this itself: "
+        prog=f"{PROG} setup",
+        description="Put the right build of torch on this machine. uv cannot do this itself: "
                     "there is no environment marker for a GPU, and PyPI cannot depend on "
                     "PyTorch's index.")
     p.add_argument("--apply", action="store_true",
-                   help="actually run the pip command. Without this, nothing is changed and the "
+                   help="actually run the uv command. Without this, nothing is changed and the "
                         "command is only printed.")
+    p.add_argument("--json", action="store_true",
+                   help="print what this machine needs as one JSON object and change nothing. "
+                        "For an installer building an environment from nothing.")
+    p.add_argument("--probe-cuda", action="store_true",
+                   help="check, in a separate process, that the installed torch can start CUDA, "
+                        "and print the answer as JSON. Changes nothing.")
     p.add_argument("--cuda", metavar="CHANNEL",
-                   help="force a PyTorch channel (cpu, cu128, cu130, ...) instead of the one the "
+                   help="force a PyTorch channel (cpu, cu132, ...) instead of the one the "
                         "driver implies. For a machine whose driver this cannot read.")
     a = p.parse_args(argv)
+    if (a.json or a.probe_cuda) and (a.apply or a.cuda):
+        p.error("--json and --probe-cuda only report; they cannot be combined with --apply or "
+                "--cuda")
+    if a.probe_cuda:
+        state, detail = cuda_initialises()
+        print(json.dumps({"v": 1, "state": state, "detail": detail}, sort_keys=True))
+        return 0
+    if a.json:
+        print(json.dumps(machine_answer(
+            system=platform.system(), machine=platform.machine(), gpus=nvidia_gpus(),
+            driver=driver_cuda_version(), compute=compute_capability(), wsl=is_wsl()),
+            sort_keys=True))
+        return 0
 
     gpus = nvidia_gpus()
     driver = driver_cuda_version()
@@ -653,7 +796,7 @@ def main(argv=None):
     torch_version, variant = installed_torch()
     system, machine = platform.system(), platform.machine()
 
-    print("senbonzakura setup")
+    print(f"{PROG} setup")
     _describe(system, machine, gpus, driver, torch_version, variant, print, compute=compute)
 
     if a.cuda and torch_version is not None:
@@ -672,7 +815,7 @@ def main(argv=None):
         if a.cuda.startswith("cu") and is_wsl():
             reason += _wsl_caveat(a.cuda)
         args = ["install", "--upgrade", "--force-reinstall",
-                "--index-url", f"{INDEX}/{a.cuda}", "torch"]
+                "--index-url", f"{INDEX}/{a.cuda}", f"torch=={TORCH_PIN}"]
     else:
         # `plan` checks "torch is not installed at all" first, and that answer outranks --cuda:
         # proposing a channel for a package that is not there sends the reader to the wrong fix.
@@ -708,7 +851,7 @@ def main(argv=None):
         # fix rather than the code.
         for line in textwrap.wrap(
                 "This exits 0 because nothing is wrong that it can see, not because the question "
-                "was answered. `senbonzakura doctor` is the one that gates: it exits 1 on an "
+                f"was answered. `{PROG} doctor` is the one that gates: it exits 1 on an "
                 "advisory and 2 on a failure, so a CI step should read that one.",
                 width=say.width(), initial_indent="    ", subsequent_indent="    "):
             print(line)
@@ -719,14 +862,14 @@ def main(argv=None):
         # when the install cannot do its job.
         return 3 if verdict == "blocked" else 0
 
-    printable = " ".join([sys.executable, "-m", "pip", *args])
+    printable = " ".join(uv_command(args))
     print(f"\n  {printable}")
 
     orphans = cuda_orphans() if verdict == "slim" else []
     if orphans:
         print(f"\n  and then, to actually free the space, because the line above replaces torch "
               f"and leaves these {len(orphans)} packages behind:\n")
-        print("  " + " ".join([sys.executable, "-m", "pip", "uninstall", "-y", *orphans]))
+        print("  " + " ".join(uv_command(["uninstall", *orphans])))
 
     # HOW BIG, BEFORE IT STARTS. Journey 1 ran this not knowing, and found out 21 minutes later.
     # The figure is the one that journey measured rather than one read from the index: a pip
@@ -749,22 +892,22 @@ def main(argv=None):
 
     print("\n  running it...")
     try:
-        rc = subprocess.run([sys.executable, "-m", "pip", *args], check=False,
+        rc = subprocess.run(uv_command(args), check=False,
                             timeout=PIP_TIMEOUT).returncode
     except subprocess.TimeoutExpired:
         # THE COMMAND, NOT A POINTER TO IT. This said "run the command above by hand", on stderr,
         # about a line printed to stdout: redirect either stream and the instruction refers to
         # something that is not there. A failure message carries what the reader has to type.
-        print(f"\n  pip did not finish within {PIP_TIMEOUT}s and was stopped. torch may be "
+        print(f"\n  uv did not finish within {PIP_TIMEOUT}s and was stopped. torch may be "
               f"half-installed. Run this by hand to see where it gets stuck:\n"
               f"    {printable}",
               file=sys.stderr)
         return 2
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"\n  FAILED to run pip: {e}", file=sys.stderr)
+        print(f"\n  FAILED to run uv: {e}", file=sys.stderr)
         return 2
     if rc != 0:
-        print(f"\n  pip exited {rc}. Nothing here can fix that; this is the command to debug:\n"
+        print(f"\n  uv exited {rc}. Nothing here can fix that; this is the command to debug:\n"
               f"    {printable}", file=sys.stderr)
         return rc
     # AND NOW CHECK THAT WHAT WE JUST INSTALLED CAN ACTUALLY START, which until 2026-10-12 nothing
@@ -780,12 +923,8 @@ def main(argv=None):
         print("\n  checking that the new torch can actually start...")
         state, detail = cuda_initialises()
         if state == "crashed":
-            nxt = next_channel_below(channel)
-            step_down = (f"\n  Try the next channel down:\n"
-                         f"    {sys.executable} -m pip install --upgrade --force-reinstall "
-                         f"--index-url {INDEX}/{nxt} torch" if nxt else
-                         "\n  There is no older channel to try, so this needs a driver update or a "
-                         "report.")
+            step_down = ("\n  What to do: nothing by hand. Update the NVIDIA driver, then run the "
+                         "setup again from the app.")
             print(f"\n  THE INSTALL SUCCEEDED AND THE RESULT DOES NOT WORK.\n"
                   f"  torch from the {channel} channel installed cleanly, and {detail}.\n"
                   f"  So this machine cannot run that build, even though the driver reports a CUDA\n"
@@ -811,7 +950,7 @@ def main(argv=None):
             print(f"\n  putting back the torch that was here before ({torch_version})...",
                   file=sys.stderr)
             try:
-                back_rc = subprocess.run([sys.executable, "-m", "pip", *back], check=False,
+                back_rc = subprocess.run(uv_command(back), check=False,
                                          timeout=PIP_TIMEOUT).returncode
             except (OSError, subprocess.SubprocessError) as e:
                 print(f"\n  the restore could not be run: {e}", file=sys.stderr)
@@ -823,14 +962,14 @@ def main(argv=None):
             else:
                 # THE COMMAND, NOT A POINTER TO IT, matching the timeout branch above: a reader
                 # whose restore failed is the one least able to reconstruct it themselves.
-                printable_back = " ".join([sys.executable, "-m", "pip", *back])
-                print(f"\n  THE RESTORE ALSO FAILED (pip exited {back_rc}), so this environment "
+                printable_back = " ".join(uv_command(back))
+                print(f"\n  THE RESTORE ALSO FAILED (uv exited {back_rc}), so this environment "
                       f"has no working torch. Run this by hand to get back to where you were:\n"
                       f"    {printable_back}", file=sys.stderr)
             return 2
         if state == "no-device":
             print("\n  torch starts and still reports no CUDA device. That is not what this "
-                  "command set out to achieve, and `senbonzakura doctor` will say the same. The "
+                  f"command set out to achieve, and `{PROG} doctor` will say the same. The "
                   "usual causes are a driver that needs a restart, or a card held by another "
                   "operating system.", file=sys.stderr)
             return 2
@@ -838,10 +977,10 @@ def main(argv=None):
             # NOT A FAILURE OF THE INSTALL. Reported as unverified rather than broken, because an
             # unreadable probe is not evidence that the thing it probed is wrong.
             print(f"\n  the new torch was installed and could NOT be verified: {detail}. "
-                  f"Run `senbonzakura doctor` before relying on it.", file=sys.stderr)
+                  f"Run `{PROG} doctor` before relying on it.", file=sys.stderr)
             return 0
         print(f"\n  verified: {detail}.")
-    print("\n  done. `senbonzakura doctor` will confirm what this install can now do.")
+    print(f"\n  done. `{PROG} doctor` will confirm what this install can now do.")
     return 0
 
 

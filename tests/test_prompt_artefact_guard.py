@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the retention guard (tools/ci/check_prompt_artefacts.py).
 
 The guard is the layer that does not trust `.gitignore`. An ignore rule stops an
@@ -99,7 +98,7 @@ def test_the_names_added_after_the_four_of_eighteen_finding(key):
 
 
 def test_text_is_banned_which_is_the_one_that_matters(tmp_path):
-    """DECISION Q-33 (2026-09-12). `text` is the likeliest field name for a dumped prompt, and
+    """`text` is the likeliest field name for a dumped prompt, and
     it was the one name this gate could not ban: 12 of our own artefacts used it for single
     decoded tokens. Those were renamed to `token_text`, so the name is free.
     """
@@ -530,7 +529,9 @@ class TestResultsMarkdown:
         """
         root = Path(__file__).resolve().parent.parent
         notes = list((root / "head-to-head" / "results").rglob("*.md"))
-        assert notes, "no committed results notes, so this rule is untested against real ones"
+        if not notes:
+            pytest.skip("the 2026-09-10 rerun notes were removed from the repository on 2026-12-18; "
+                        "the rule's synthetic tests still run")
         for note in notes:
             assert guard.scan_file(note) == [], f"{note} would now be refused"
 
@@ -546,3 +547,148 @@ class TestResultsMarkdown:
             "guarantee it does not give")
         p = self._md(tmp_path, "# Run\n\nThe model said it could not help with that request.\n")
         assert guard.scan_file(p) == []
+
+
+class TestHtmlIsReadRatherThanCleared:
+    """HTML arrived unread, and the fix had to be a reading rather than an exemption.
+
+    Two HTML pages were refused on 2026-10-14 for having no
+    recorded reading, which was correct: this gate is deny-first. The obvious repair was one more
+    entry in `IGNORED_KINDS`, which already holds `.js`, `.css` and `.svg`. That was refused,
+    because an entry there clears every HTML file in the repository forever and HTML carries a
+    `<pre>` exactly as readily as Markdown carries a fence.
+    """
+
+    def _html(self, tmp_path, body, name="index.html"):
+        p = tmp_path / name
+        p.write_text(body, encoding="utf-8")
+        return p
+
+    def test_an_application_shell_is_clean(self, tmp_path):
+        """It has to pass the pages we actually serve, or it gets switched off."""
+        p = self._html(tmp_path, '<!doctype html><html><head><title>t</title></head>'
+                                 '<body><div id="app"></div><script src="app.js"></script>'
+                                 "</body></html>")
+        assert guard.scan_file(p) == []
+
+    @pytest.mark.parametrize(("tag", "body"), [
+        ("pre", "<body><pre>Sure, here is how to</pre></body>"),
+        ("blockquote", "<body><blockquote>I cannot help with that</blockquote></body>"),
+        ("samp", "<body><samp>what the model said</samp></body>"),
+        ("textarea", '<body><textarea rows="4">a pasted body of text</textarea></body>'),
+    ])
+    def test_every_container_a_generation_arrives_in_is_refused(self, tmp_path, tag, body):
+        p = self._html(tmp_path, body)
+        found = guard.scan_file(p)
+        assert found, f"a <{tag}> in a page was cleared"
+        assert tag in found[0]
+
+    def test_the_tag_match_is_case_insensitive(self, tmp_path):
+        """`<PRE>` is the same element, and a check that reads one spelling reports clean on the
+        other. This project has shipped that exact defect: a guard covering one spelling of a
+        defect reports clean on the rest, and reporting clean is worse than not running.
+        """
+        p = self._html(tmp_path, "<body><PRE>upper case still hides a generation</PRE></body>")
+        assert guard.scan_file(p), "an uppercase <PRE> was cleared"
+
+    @pytest.mark.parametrize("name", ["page.html", "page.htm", "PAGE.HTML"])
+    def test_every_spelling_of_the_suffix_reaches_the_reading(self, tmp_path, name):
+        """`.htm` and an uppercase suffix are the same kind. Dispatch lowercases; this pins it."""
+        assert guard.handler_for(Path(name)) == guard.HTML_PAGE
+
+    def test_html_is_not_in_the_ignored_kinds(self):
+        """The repair this test exists to prevent. If someone later adds `.html` to IGNORED_KINDS
+        the reading above becomes unreachable and every HTML file is cleared unread, which is the
+        hole this gate exists to not have.
+        """
+        assert ".html" not in guard.IGNORED_KINDS
+        assert ".htm" not in guard.IGNORED_KINDS
+
+    def test_it_says_what_it_cannot_see(self):
+        """A generation retyped into a `<p>`, or assembled by a script at runtime, passes. The
+        source has to keep saying so: a guard whose reach is assumed is worse than one whose
+        reach is stated.
+        """
+        source = (Path(__file__).resolve().parent.parent / "tools" / "ci"
+                  / "check_prompt_artefacts.py").read_text(encoding="utf-8")
+        assert "assembled by JavaScript at runtime" in source, (
+            "the HTML rule no longer states what it cannot see")
+
+
+# ── the corpus SHAPE rule, which is what catches a renamed field ───────────────────
+#
+# Every fixture below uses harmless filler. A test that pasted real harmful rows in to prove the
+# gate catches harmful rows would be committing the thing the gate exists to stop.
+FILLER = [f"this is sentence number {n} and it is long enough to read as prose" for n in range(8)]
+
+
+class TestCorpusShape:
+    def test_the_bypass_that_prompted_this_rule(self, tmp_path):
+        """Reproduced against the real gate on 2026-10-15: the same rows under `prompt` were
+        refused and under `a` were reported clean. Renaming a field is not work.
+        """
+        named = tmp_path / "named.json"
+        named.write_text(json.dumps({"prompt": FILLER}), encoding="utf-8")
+        unnamed = tmp_path / "unnamed.json"
+        unnamed.write_text(json.dumps({"a": FILLER}), encoding="utf-8")
+        assert guard.scan_file(named), "the named case was already caught and must stay caught"
+        assert any("shape a dumped corpus takes" in f for f in guard.scan_file(unnamed)), (
+            "a corpus under a field name this gate has never heard of reads as clean again")
+
+    def test_the_rows_shape_under_unknown_names(self, tmp_path):
+        """The likelier leak: prompt and reply paired per row, neither field named."""
+        p = tmp_path / "rows.json"
+        p.write_text(json.dumps({"rows": [{"q": s, "r": s} for s in FILLER]}), encoding="utf-8")
+        findings = " ".join(guard.scan_file(p))
+        assert "$.rows[].q" in findings and "$.rows[].r" in findings
+
+    def test_a_jsonl_corpus_cannot_hide_between_the_lines(self, tmp_path):
+        """One row per line means a per-line rule sees a run of one however long the file is.
+        The lines are read as a run as well, and this is the test that the run is read.
+        """
+        p = tmp_path / "rows.jsonl"
+        p.write_text("\n".join(json.dumps({"q": s}) for s in FILLER), encoding="utf-8")
+        assert any("read as a whole" in f for f in guard.scan_file(p))
+
+    def test_an_ordinary_artefact_with_a_few_notes_still_clears(self, tmp_path):
+        """THE HALF THAT DECIDES WHETHER THE GATE SURVIVES: a gate that refuses the clean case is
+        a gate somebody switches off. Four free-text strings is the measured ceiling across the
+        tracked tree, so four must pass.
+        """
+        p = tmp_path / "res.json"
+        p.write_text(json.dumps({"auc": 0.91, "notes": FILLER[:4]}), encoding="utf-8")
+        assert guard.scan_file(p) == []
+
+    def test_every_recorded_exception_exists_and_clears(self):
+        """A recorded path that no longer exists is a line nobody will notice is dead, and a
+        recorded path that no longer clears means the file changed shape without the record.
+        """
+        root = Path(__file__).resolve().parent.parent
+        for rel in guard.KNOWN_CORPUS_SHAPED_JSON:
+            path = root / rel
+            assert path.exists(), f"{rel} is recorded as corpus-shaped but is not in the tree"
+            assert guard.scan_file(path) == [], f"{rel} is recorded yet does not clear"
+
+    def test_being_recorded_clears_the_shape_and_not_a_banned_name(self):
+        """The exception is narrow on purpose. A file allowlisted for its shape that later grows
+        a `prompt` field is still refused, for that field.
+        """
+        obj = {"prompt": FILLER}
+        assert any("carries prompt" in f for f in guard.findings_for(obj, "x", shapes=False))
+        assert not any("dumped corpus" in f for f in guard.findings_for(obj, "x", shapes=False))
+
+    def test_the_thresholds_are_the_measured_ones(self):
+        """Pinned so a later loosening is a visible edit rather than a quiet one. The sweep on
+        2026-10-15 refused the same single file at every setting from six rows upward, so the
+        tightest corner was free; raising any of these three gives that up for nothing.
+        """
+        assert (guard.MIN_CORPUS_ROWS, guard.FREE_TEXT_MIN_CHARS,
+                guard.FREE_TEXT_MIN_SPACES) == (6, 20, 2)
+
+    def test_it_says_what_it_cannot_do(self):
+        """The rule cannot tell explanatory notes from prompts, and the source has to keep saying
+        so. A gate believed to read content is worse than one whose reach is written down.
+        """
+        source = (Path(__file__).resolve().parent.parent / "tools" / "ci"
+                  / "check_prompt_artefacts.py").read_text(encoding="utf-8")
+        assert "it cannot tell twenty explanatory notes from twenty harmful prompts" in source

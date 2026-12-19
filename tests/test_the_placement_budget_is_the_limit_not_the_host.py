@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """How much host RAM a placement may use, when a cgroup and `/proc/meminfo` disagree.
 
 THE DEFECT THIS CLOSES. accelerate decides how much of a model to place in host RAM from
@@ -222,7 +221,7 @@ def test_a_capped_box_gets_the_cgroup_figure_with_every_device_entry_kept(monkey
     assert out == {0: 48 * 10**9, 1: 48 * 10**9, "cpu": 7 * 10**9}
     joined = " ".join(said)
     assert "a cgroup limits this process" in joined
-    assert "that file describes the host" in joined
+    assert "that file describes the whole host" in joined
 
 
 def test_a_budget_is_never_raised_above_what_accelerate_already_chose(monkeypatch):

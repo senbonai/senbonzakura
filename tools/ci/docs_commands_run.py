@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every command the documentation shows, run against a real install.
 
 WHY THIS EXISTS
@@ -71,10 +70,9 @@ RULES: list[tuple[str, str, str]] = [
      "an instruction to look at a directory, which only exists after a step the harness cannot run"),
 
     # ── environment setup, run by this harness itself rather than re-run per page ────
-    (r"^pip install |^python -m pip install |^\.venv/bin/pip ", SKIP,
-     ("the harness installs the package under test itself; re-running an install from a page "
-      "would measure pip rather than this project")),
-    (r"^python -m venv |^python3 -m venv ", SKIP, "creating a virtualenv is the harness's own job"),
+    (r"^uv sync( |$)", SKIP,
+     ("the harness installs the checkout under test itself; re-running the sync from a page "
+      "would measure uv rather than this project")),
 
     # ── templates, which are not commands anybody can run literally ──────────────────
     # `--model my-abliterated-model` and `--harmful mytrack/bad_eval_ds` are placeholders standing
@@ -134,18 +132,13 @@ RULES: list[tuple[str, str, str]] = [
      "ships in no wheel: `tools/` is repository-only, which is itself documented"),
     (r"^(git|cd|export|source|\.) ", SKIP, "shell housekeeping, not this project's surface"),
 
-    # ── the manual page, which is part of what the wheel ships ───────────────────────
-    # `man` reads; it does not write, and grouping it with `rm` and `apt-get` below meant the one
-    # documented command that proves the manual page SHIPS was skipped under a reason that was not
-    # true of it. `run_one` puts the install under test first on PATH, and `man` builds its search
-    # path from PATH, so this resolves to the page inside the environment being checked.
-    (r"^man senbonzakura$", RUN, "the manual page ships in the wheel and is documented"),
-
     # ── changes the machine, or needs the repository ─────────────────────────────────
     (r"^(rm|mv|cp|mkdir|apt-get|tee) ", SKIP, "changes the machine rather than exercising the tool"),
     (r"^python3? -m build\b", SKIP, "builds a distribution: slow, and needs the source tree"),
     (r"^(bash|sh) tools/|^python3? -m senbonzakura\.", SKIP,
      "repository-only: `tools/` and the private module entry points ship in no wheel"),
+    (r"^senbonzakura interactive\b", SKIP,
+     "needs a terminal: the no-terminal refusal is driven by test_a_stated_intent_beats_an_inferred_terminal.py"),
 
     # ── needs an artefact no documentation page produces first ───────────────────────
     (r"^senbonzakura track\b", SKIP,
@@ -209,7 +202,7 @@ def make_scratch() -> pathlib.Path:
     artefacts = sorted(evidence.glob("*/*.json")) if evidence.is_dir() else []
     if artefacts:
         shutil.copy(artefacts[0], scratch / "run.json")
-        for name in ("results", "head-to-head/results"):
+        for name in ("results",):
             d = scratch / name
             d.mkdir(parents=True, exist_ok=True)
             for a in artefacts[:3]:
@@ -345,6 +338,7 @@ def commands():
 
 
 def classify(line: str):
+    line = _canonical(line)
     # Plumbing is decided before the rules, because a pipeline's FIRST word is what the
     # rules match on, and running only that word is a different command. `senbonzakura
     # --print-completion bash | sudo tee /etc/bash_completion.d/senbonzakura` is documented,
@@ -357,19 +351,39 @@ def classify(line: str):
     return None, ""
 
 
+#: The commands the documentation shows, mapped to the module each one runs. There is no console
+#: script, so the install under test is reached through its own interpreter.
+_MODULE_ROUTES = {"senbonzakura": "senbonzakura", "senbonzakura-check": "senbonzakura_check"}
+
+#: A page may write the module form, `python -m senbonzakura check`, which is what the app's
+#: users are told to use. It is read as the command it stands for, so the rules below apply to it.
+_MODULE_FORM = re.compile(r"^python3? -m (senbonzakura_check|senbonzakura)(?=\s|$)")
+
+
+def _canonical(line: str) -> str:
+    m = _MODULE_FORM.match(line)
+    if m is None:
+        return line
+    name = "senbonzakura-check" if m.group(1) == "senbonzakura_check" else "senbonzakura"
+    return name + line[m.end():]
+
+
 def run_one(line: str, binary_dir: pathlib.Path, timeout: int, cwd: pathlib.Path):
     """Run a documented command, with the install under test first on PATH."""
     try:
-        argv = shlex.split(line)
+        argv = shlex.split(_canonical(line))
     except ValueError as exc:
         return False, f"the page does not parse as a shell command: {exc}"
     env_path = f"{binary_dir}:{__import__('os').environ.get('PATH', '')}"
     env = dict(__import__("os").environ, PATH=env_path)
+    run_argv = argv
+    if argv[0] in _MODULE_ROUTES:
+        run_argv = [str(binary_dir / "python"), "-m", _MODULE_ROUTES[argv[0]], *argv[1:]]
     try:
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+        done = subprocess.run(run_argv, capture_output=True, text=True, timeout=timeout,
                               check=False, cwd=cwd, env=env)
     except FileNotFoundError:
-        return False, f"{argv[0]}: not found on PATH"
+        return False, f"{run_argv[0]}: not found on PATH"
     except subprocess.TimeoutExpired:
         return False, f"still running after {timeout}s"
     # `doctor` exits 1 for advisories and says so in its own output; that is a working command.

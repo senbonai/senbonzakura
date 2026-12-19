@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A sweep that dies at four thousand files has still told you about the first four thousand.
 
 The checker used to build a list of every file's result and render after the loop, so a run that
@@ -18,7 +17,7 @@ accumulating one, because the output looks complete. So a partial report carries
 status line at all, and that absence is what tells a reader it is partial.
 
 THE HEARTBEAT IS ON STDERR, and that is asserted rather than trusted. `--json` on stdout is read
-by `action.yml` and by the pre-commit entry point, and a progress line in that stream turns a
+by CI and by the pre-commit entry point, and a progress line in that stream turns a
 clean run into a parse error on somebody else's CI. This project also has the opposite scar: a
 quiet mode once suppressed warnings because a recorded decision's premise about which stream
 carried what was false.
@@ -121,7 +120,7 @@ class TestTheOutputArrivesBeforeTheEnd:
     def test_an_interrupted_json_report_is_not_parseable(self, many, monkeypatch):
         """Which is the correct outcome, not a shortcoming.
 
-        `action.yml` reads this report and a file it cannot parse is reported as "nothing about
+        CI reads this report and a file it cannot parse is reported as "nothing about
         this run is known", never as a clean sweep. The closing bracket is written last and
         nowhere else, so a report that has one is a report that finished.
         """

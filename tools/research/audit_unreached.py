@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Find public names in the package that nothing in the package reaches.
 
 THE SIBLING OF `audit_flags.py`, and the same defect from the other end. That one finds a flag the
@@ -57,13 +56,24 @@ import sys
 TOP_LEVEL = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
+def package_modules(src):
+    """Every module in the package, sub-packages included.
+
+    A non-recursive glob here made every module inside a sub-package invisible: their public names
+    were never listed, and their calls never counted as references, so a live function they used
+    read as unreached.
+    """
+    return sorted(src.rglob("*.py"))
+
+
 def public_definitions(src):
-    """Every top-level public name in the package, as {name: ["file.py:line", ...]}."""
+    """Every top-level public name in the package, as {name: ["path/file.py:line", ...]}."""
     out = {}
-    for path in sorted(src.glob("*.py")):
+    for path in package_modules(src):
+        where = path.relative_to(src).as_posix()
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
             if isinstance(node, TOP_LEVEL) and not node.name.startswith("_"):
-                out.setdefault(node.name, []).append(f"{path.name}:{node.lineno}")
+                out.setdefault(node.name, []).append(f"{where}:{node.lineno}")
     return out
 
 
@@ -112,7 +122,7 @@ def unreached(root):
         raise SystemExit(
             f"{src} yielded no public definitions, which cannot be right and means this read the "
             f"wrong tree rather than that the package is empty.")
-    product = references(sorted(src.glob("*.py")) + sorted((root / "tools").rglob("*.py")),
+    product = references(package_modules(src) + sorted((root / "tools").rglob("*.py")),
                          strings=False)
     tested = references(sorted((root / "tests").rglob("*.py")), strings=True)
     rows = [(name, where, len(tested.get(name, ())))

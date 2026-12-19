@@ -1,14 +1,13 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The conformance suite for `modelmap`: one case per structural fact a map cannot assume.
 
 WHAT THIS IS AND WHY IT IS THE DELIVERABLE RATHER THAN A BONUS. The 2026-10-08 plan's own words
 were that consistency across architectures is a test matrix, and that a family with no test in
 that matrix is a family this backend does not support, said out loud. This file is that matrix.
 The specification is the sixteen numbered findings in
-`private/research/2026-10-08-what-is-actually-in-a-checkpoint.md`, each measured on a real
+a note in the private tree, each measured on a real
 checkpoint, and each one gets a case here.
 
 THREE DISCIPLINES, AND THEY ARE WHAT MAKE IT WORTH HAVING.
@@ -61,7 +60,7 @@ UNTESTED = "untested"              # no instance on this disk, so nothing has be
 #: happens to have been downloaded for a run, which is a handful of recent families, while the
 #: corpus holds the configs of hundreds of published models and no weights at all.
 #:
-#: It lives under `private/`, which is excluded from git, so a fresh clone has neither this nor
+#: It lives in the private tree, which is excluded from git, so a fresh clone has neither this nor
 #: the hub cache and every family falls through to `UNTESTED` with its reason. That is the right
 #: outcome and it is the same discipline the rest of this file turns on.
 CORPUS = (pathlib.Path(__file__).resolve().parents[1]
@@ -128,8 +127,14 @@ FAMILIES = (
      "mechanism_values": (), "count_key": "n_layer", "expect_blocks": 12,
      "expect_experts": None},
     {"family": "gemma4 sliding-window dense", "decoder_type": "Sparse omnimodal MoE",
-     "repo": "google/gemma-4-31b-it", "mechanism_values": ("sliding_attention", "full_attention"),
+     "repo": "google/gemma-4-31B-it", "mechanism_values": ("sliding_attention", "full_attention"),
      "count_key": "num_hidden_layers", "expect_blocks": 60, "expect_experts": None},
+    # The E4B shape, which the 31B row does not cover: per-layer input embeddings, 18 KV-shared layers and
+    # vision and audio towers beside a 42-layer text decoder. Read from the local corpus record only, so
+    # this row is config-only and proves the map's reading of the config, not the edit (test_gemma4_*).
+    {"family": "gemma4 per-layer-embedding dense", "decoder_type": "Dense",
+     "repo": "google/gemma-4-E4B-it", "mechanism_values": ("sliding_attention", "full_attention"),
+     "count_key": "num_hidden_layers", "expect_blocks": 42, "expect_experts": None},
 
     # ── Sparse mixture of experts ──────────────────────────────────────────────────────────────
     {"family": "qwen3-moe", "decoder_type": "Sparse MoE", "repo": "Qwen/Qwen3-30B-A3B-Instruct-2507",
@@ -271,7 +276,7 @@ def local_config(repo):
 
 #: Whether the architecture corpus is on this machine at all.
 #:
-#: It lives under `private/`, which is excluded from git, so a fresh clone and every CI runner has
+#: It lives in the private tree, which is excluded from git, so a fresh clone and every CI runner has
 #: neither it nor a populated hub cache. The file's own docstring says that is the right outcome
 #: and that every family then falls through to UNTESTED, and it is right. What it did NOT account
 #: for is that two tests below compare the measured set of gaps against a recorded list, and on a

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """On every public surface, what this does comes before how to do it.
 
 FOUND BY A HOSTILE OUTSIDE REVIEW, 2026-09-17, and the reviewer's own summary is the fairest
@@ -34,6 +33,8 @@ from pathlib import Path
 
 import pytest
 
+import artefacts
+
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 
@@ -47,7 +48,10 @@ CONSEQUENCE = re.compile(
     r"|without saying what it is",
     re.IGNORECASE)
 
-pytestmark = pytest.mark.skipif(not DOCS.is_dir(), reason="no docs tree in this checkout")
+@pytest.fixture(autouse=True)
+def _the_docs_tree_is_present():
+    if not DOCS.is_dir():
+        artefacts.tracked_missing("the docs tree (docs/)", DOCS)
 
 
 def _first_match(pattern, text):
@@ -74,7 +78,7 @@ class TestEveryPageThatGivesACommandSaysWhatItMakesFirst:
     def test_the_consequence_precedes_the_first_command(self, page):
         path = DOCS / "guide" / page
         if not path.is_file():
-            pytest.skip(f"{page} is not in this checkout")
+            artefacts.tracked_missing(f"docs/guide/{page}", path)
         text = path.read_text(encoding="utf-8")
 
         consequence = _first_match(CONSEQUENCE, text)
@@ -115,7 +119,7 @@ class TestTheReadmeIsWhatPypiRenders:
 
     def test_the_consequence_comes_before_the_install_command(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("pip install senbonzakura")
+        install = text.find("## Install")
         consequence = _first_match(CONSEQUENCE, text)
         assert install != -1, "the README no longer shows an install command"
         assert consequence is not None, "the README never says what the tool produces"
@@ -126,7 +130,7 @@ class TestTheReadmeIsWhatPypiRenders:
     def test_the_bundled_corpus_is_disclosed_before_the_install_command(self):
         """The operator decided on 2026-09-17 that the corpus ships. Disclosure is the condition."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("pip install senbonzakura")
+        install = text.find("## Install")
         disclosed = text.find("6,200 harmful prompts")
         assert disclosed != -1, "the README no longer discloses the bundled harmful prompts"
         assert disclosed < install, (

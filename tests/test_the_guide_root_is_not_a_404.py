@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`/guide/` on the published site was a 404.
 
 FOUND BY A READER WITH NO KNOWLEDGE OF THE PROJECT, 2026-09-27. Confirmed against the live site:
@@ -18,10 +17,17 @@ from pathlib import Path
 
 import pytest
 
+import artefacts
+
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 INDEX = DOCS / "guide" / "index.md"
 
-pytestmark = pytest.mark.skipif(not DOCS.is_dir(), reason="no docs tree in this wheel")
+@pytest.fixture(autouse=True)
+def _the_docs_tree_is_present():
+    if not DOCS.is_dir():
+        artefacts.tracked_missing("the docs tree (docs/)", DOCS)
+    if not INDEX.is_file():
+        artefacts.tracked_missing("docs/guide/index.md", INDEX)
 
 
 def test_the_guide_has_a_root_page():
@@ -30,7 +36,6 @@ def test_the_guide_has_a_root_page():
         "a directory root from its index.md and from nothing else.")
 
 
-@pytest.mark.skipif(not INDEX.is_file(), reason="no guide index to check")
 def test_every_link_on_the_guide_root_resolves():
     body = INDEX.read_text(encoding="utf-8")
     # Site-absolute links only. These are the ones VitePress resolves against docs/, and the ones

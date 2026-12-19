@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The MIT notice is a precondition of placing the vendored binaries, not a courtesy.
 
 WHAT WENT WRONG. `extract()` copied `vendor/src/LICENSE` beside the extracted binaries only if
@@ -125,19 +124,6 @@ class TestTheFetchOrder:
 
 
 class TestTheArtefactIsAsserted:
-    def test_the_distribute_workflow_reads_the_image_not_the_tool(self):
-        """A gate that reads the tool's intent is the shape that let this escape.
-
-        `vendor_llama.py` carried a comment saying a re-vendor could not drop the notice while it
-        was dropping it on every run. So the workflow now looks inside the built image, before
-        the push, for a LICENSE in every platform directory.
-        """
-        text = (REPO / ".github" / "workflows" / "distribute.yml").read_text(encoding="utf-8")
-        gate = text.index("MIT notice ships beside the object code")
-        push = text.rindex("push: true")
-        assert gate < push, "the notice check runs after the push, so it cannot gate it"
-        assert "vendor/bin" in text[gate:push]
-
     def test_the_checked_in_tree_carries_the_notice_when_it_carries_binaries(self):
         """Skipped where nothing is vendored, which is every clean checkout and most of CI."""
         root = REPO / "src" / "senbonzakura" / "vendor" / "bin"

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Read and rewrite a checkpoint one tensor at a time, never holding the model.
 
 THE PROBLEM THIS SOLVES. Abliterating a model today means loading it: `load_model_and_tokenizer`
@@ -39,8 +38,9 @@ extract the direction in the first place. That needs a forward pass and therefor
 is the open half of the v0.5 spike. This module is the bake half, which needs neither a GPU nor a
 model, and is the part that can be tested on any machine.
 """
+from ._prog import PROG
 import collections
-import contextlib
+import hashlib
 import itertools
 import json
 import os
@@ -48,8 +48,9 @@ import pathlib
 import re
 import struct
 import sys
+import warnings
 
-from . import modelmap
+from . import modelmap, writers
 
 #: safetensors pads its header to this boundary. Writing a header that is not padded produces a
 #: file every reader still accepts, which is worse than one they reject: it diverges quietly.
@@ -89,7 +90,7 @@ CHUNK = 1 << 22
 #: whether an abliteration should reach a multi-token-prediction head is a question about what the
 #: edit is for, not a question about arithmetic. Nobody has measured what editing it does. So the
 #: map carries both numbers, this path keeps the one it was built on, and the choice is recorded
-#: in DEFERRED.md rather than made silently by a consolidation.
+#: as an open item rather than made silently by a consolidation.
 LAYER_COUNT_KEYS = modelmap.LAYER_COUNT_KEYS
 
 #: An integer path component, which is how every architecture spells an index:
@@ -141,18 +142,20 @@ MAX_HEADER_BYTES = 100 * 1024 * 1024
 
 def _too_deep(path):
     # ONE SENTENCE FOR BOTH WAYS OF BEING TOO DEEP, and it doesn't name the interpreter. Whether a
-    # parse reaches the recursion limit depends on the stack the process has: the same header
-    # raises RecursionError on a small stack and parses on a larger one, so the same hostile file
-    # took one branch on a developer's machine and the other under CI's parallel workers. Wording
-    # that named the branch made two tests contradict each other, each demanding the arm it had
-    # happened to see.
+    # parse reaches the recursion limit depends on the stack the process has: the same 100,001-bracket
+    # header raises RecursionError on an 8 MB stack and parses on a 64 MB one. A wording that names
+    # the branch would make one hostile file read differently from one machine to the next.
     from senbonzakura_check.registry import MAX_ARTEFACT_DEPTH
     return (f"{path}: header nests deeper than this reads, which is more than {MAX_ARTEFACT_DEPTH} "
-            f"levels. A safetensors header is a flat object of tensor entries, so nesting this "
-            f"deep is damage or a crafted file rather than an unusual checkpoint.")
+            f"levels. A safetensors header is a flat object of tensor entries, so nesting this deep "
+            f"is damage or a crafted file rather than an unusual checkpoint.")
 
 
-def read_header(path):
+def _open_binary(path):
+    return open(path, "rb")
+
+
+def read_header(path, *, opener=_open_binary):
     """The header of a safetensors shard, and the offset its tensor data starts at.
 
     Validated rather than trusted. The failure being guarded against is not a corrupt file, which
@@ -181,7 +184,9 @@ def read_header(path):
     # The read and the judgement are kept apart: only the read can raise OSError, and wrapping the
     # validation in the same try would turn a future bug in it into "cannot be read".
     try:
-        with open(path, "rb") as fh:
+        # The opener is injected so a caller that has already checked the path can open it through
+        # that check, rather than by the default, which follows a link in the last component.
+        with opener(path) as fh:
             raw = fh.read(8)
             size = os.fstat(fh.fileno()).st_size
             length = struct.unpack("<Q", raw)[0] if len(raw) == 8 else None
@@ -277,12 +282,39 @@ def read_tensor(path, tensor):
     return raw
 
 
-def rewrite_shard(path, edit, *, log=None):
+class _HashingWriter:
+    """A file object that writes through and hashes what it writes, so the output's digest costs no second read."""
+
+    def __init__(self, fh):
+        self._fh = fh
+        self.digest = hashlib.sha256()
+
+    def write(self, data):
+        self.digest.update(data)
+        return self._fh.write(data)
+
+    def flush(self):
+        self._fh.flush()
+
+    def fileno(self):
+        return self._fh.fileno()
+
+
+def rewrite_shard(path, edit, *, log=None, expect=None, before_commit=None):
     """Stream a shard through, replacing the tensors `edit` chooses to replace.
 
     `edit` is called with each `Tensor` and must return the replacement bytes, or None to leave it
     alone. It is called in offset order and one tensor at a time, so a caller that edits every
     tensor still never holds more than one.
+
+    `expect`, when given, is the set of tensor names the caller planned to replace. The rewrite
+    refuses unless exactly those were replaced, and it does so before the rename. After the rename the
+    shard is the edited one, so a caller that found the gap afterwards and retried would apply the edit
+    to the tensors that did change a second time.
+
+    `before_commit`, when given, is called with the sha256 of the verified output, after the checks and
+    before the rename. A caller that records intent there has a record in place for every rename that can
+    happen, so a kill after the rename is recoverable from the record and the file alone.
 
     Returns the number of tensors replaced. The header, including `__metadata__`, is written back
     byte for byte: an edit that preserved dtype and shape did not change any of it, and rewriting
@@ -292,8 +324,10 @@ def rewrite_shard(path, edit, *, log=None):
     header_blob, data_start = _header_blob(path)
     tmp = f"{path}.rewriting"
     replaced = 0
+    replaced_names = []
     try:
-        with open(path, "rb") as src, open(tmp, "wb") as out:
+        with open(path, "rb") as src, open(tmp, "wb") as raw_out:
+            out = _HashingWriter(raw_out)
             out.write(struct.pack("<Q", len(header_blob)))
             out.write(header_blob)
             cursor = 0
@@ -311,6 +345,7 @@ def rewrite_shard(path, edit, *, log=None):
                 else:
                     out.write(_same_size(new, tensor, path))
                     replaced += 1
+                    replaced_names.append(tensor.name)
                     if log:
                         log(f"  rewrote {tensor.name} {tensor.shape}")
                 cursor = tensor.end
@@ -319,17 +354,40 @@ def rewrite_shard(path, edit, *, log=None):
             _copy_range(src, out, data_start + cursor, src.tell() - (data_start + cursor))
             out.flush()
             os.fsync(out.fileno())
-    except BaseException:
+        if expect is not None and set(replaced_names) != set(expect):
+            missed = sorted(set(expect) - set(replaced_names))
+            extra = sorted(set(replaced_names) - set(expect))
+            raise ShardError(  # noqa: TRY301  (the except below must see this error to clean up the temporary file)
+                f"{path}: the rewrite replaced a different set of tensors from the plan (planned but not "
+                f"replaced: {missed}; replaced but not planned: {extra}). The shard was left as it was.")
+        if before_commit is not None:
+            before_commit(out.digest.hexdigest())
+    except BaseException as primary:
         # No `.rewriting` left behind, per baseline 2.1. The failure this matters for is the disk
         # filling during the copy, where the leftover is itself part of what filled it.
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
+        _discard_temp(tmp, primary)
         raise
 
     # Rename last. An interrupted rewrite leaves the original shard exactly as it was, rather than
     # a file that is neither the original nor the edited one and cannot say which.
     os.replace(tmp, path)
     return replaced
+
+
+def _discard_temp(tmp, primary):
+    """Remove a failed rewrite's temporary file, and say so loudly if that removal fails.
+
+    The error that stopped the rewrite stays the one raised. A failed removal is a warning naming the file,
+    and a note on that error, because a leftover temporary file can fill the disk the next run needs.
+    """
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        return
+    except OSError as cleanup:
+        message = f"could not remove the temporary file {tmp} ({cleanup}); remove it by hand before the next run"
+        warnings.warn(message, RuntimeWarning, stacklevel=3)
+        primary.add_note(message)
 
 
 def _exactly(raw, tensor, path):
@@ -397,13 +455,17 @@ class LayerIndex:
     not part of any layer: embeddings, the final norm, the language-model head.
     """
 
-    __slots__ = ("count", "head", "head_indices", "layers", "root", "shared")
+    __slots__ = ("count", "decoder_prefixes", "head", "head_indices", "layers", "root", "shared")
 
-    def __init__(self, root, count, layers, shared, head=None, head_indices=()):
+    def __init__(self, root, count, layers, shared, head=None, head_indices=(), decoder_prefixes=None):
         self.root = pathlib.Path(root)
         self.count = count
         self.layers = layers
         self.shared = shared
+        #: The declared decoder stacks the layers were read from, or None for an undeclared text-only
+        #: checkpoint read without one. Every tensor outside them sits in `shared`, and that includes
+        #: a vision or audio tower, which is named there so a report can say it was skipped.
+        self.decoder_prefixes = tuple(decoder_prefixes) if decoder_prefixes is not None else None
         #: A multi-token prediction head stored INSIDE the decoder stack, kept apart from both the
         #: layers and `shared`. Apart from the layers because the declared count is right to
         #: exclude it and a caller walking `count` blocks must not meet it; apart from `shared`
@@ -416,7 +478,7 @@ class LayerIndex:
         """On-disk bytes of layer `i`. What one layer costs to read, and the preflight's unit."""
         return sum(t.nbytes for _shard, t in self.layers[i].values())
 
-    def writers(self, i, ablate_conv=True):
+    def writers(self, i, ablate_conv=True, family=None):
         """The tensors in layer `i` that write to the residual stream, which are the edited ones.
 
         From `writers.py`, which is the SAME list the editor walks and the snapshot estimator
@@ -430,7 +492,7 @@ class LayerIndex:
         """
         from .writers import is_writer_tensor
         return {name: entry for name, entry in self.layers[i].items()
-                if is_writer_tensor(name, ablate_conv)}
+                if is_writer_tensor(name, ablate_conv, family=family)}
 
     def widest(self):
         """(index, bytes) of the largest layer.
@@ -604,7 +666,7 @@ def _prediction_head_hint(names, count):
 
     This only corrects the DIAGNOSIS. Accepting the checkpoint and editing 0 to 60 while leaving
     the head alone is the right behaviour and it is a change to what the editor will attempt, so
-    it is recorded in DEFERRED.md rather than made here. A wrong reason in a refusal costs an hour
+    it is recorded as an open item rather than made here. A wrong reason in a refusal costs an hour
     of somebody's evening; a silent change to what gets edited costs more.
     """
     from . import modelmap
@@ -630,8 +692,98 @@ def _nth_index(name, position):
     return None
 
 
-def index_layers(model_dir):
+def model_type(model_dir):
+    """The `model_type` a checkpoint declares, read from its config.json, or None when it has none.
+
+    A multimodal config keeps the decoder's name under `text_config`, which is what the writer
+    layout is keyed by, so that is read when the top level has none.
+    """
+    try:
+        with open(pathlib.Path(model_dir) / "config.json", encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cfg, dict):
+        return None
+    name = cfg.get("model_type")
+    inner = cfg.get("text_config")
+    if not isinstance(name, str) and isinstance(inner, dict):
+        name = inner.get("model_type")
+    return name if isinstance(name, str) else None
+
+
+def _check_index_matches(model_dir, located):
+    """Refuse a shard index that disagrees with the shards it names, before any edit is planned.
+
+    transformers reads `model.safetensors.index.json` to decide which file holds each tensor, and a
+    tensor the index does not list is never loaded. This reader globs the shards instead, so without
+    this check an index that lost an entry (or named the wrong shard) would be edited while the loader
+    ignored it, and the reported edit would not be the one a reader gets. Read only when an index
+    exists; a single-file checkpoint has none.
+    """
+    index_path = model_dir / "model.safetensors.index.json"
+    if not index_path.exists():
+        return
+    try:
+        with open(index_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        weight_map = doc["weight_map"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise ShardError(f"{index_path}: cannot be read as a shard index ({type(e).__name__}: {e})") from e
+    if not isinstance(weight_map, dict):
+        raise ShardError(f"{index_path}: weight_map is not an object")
+    actual = {name: shard.relative_to(model_dir).as_posix() for name, (shard, _t) in located.items()}
+    missing = sorted(set(actual) - set(weight_map))
+    dangling = sorted(set(weight_map) - set(actual))
+    moved = sorted(n for n in set(actual) & set(weight_map) if weight_map[n] != actual[n])
+    if missing or dangling or moved:
+        parts = []
+        if missing:
+            parts.append(f"{len(missing)} tensor(s) in the shards are not in the index, e.g. {missing[:3]}")
+        if dangling:
+            parts.append(f"{len(dangling)} index entr(y/ies) name no tensor in any shard, e.g. {dangling[:3]}")
+        if moved:
+            parts.append(f"{len(moved)} tensor(s) are indexed to the wrong shard, e.g. {moved[:3]}")
+        raise ShardError(
+            f"{index_path.name} disagrees with the shards it indexes: " + "; ".join(parts) +
+            ". A loader follows the index, so the edit would not be the one it reads. Nothing was edited.")
+
+
+def top_config(model_dir):
+    """The top-level config.json as a dict, or None when it is missing or unreadable."""
+    try:
+        with open(pathlib.Path(model_dir) / "config.json", encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return cfg if isinstance(cfg, dict) else None
+
+
+def _declared_decoder_prefixes(model_dir):
+    """The decoder stack prefixes a family declares, or None for an undeclared text-only checkpoint.
+
+    An undeclared family whose config shows a tower is refused here, before any layer is read. A
+    reader that indexed its layers without knowing where the decoder is would count the tower's layers
+    as the decoder's, which is what happened to Gemma 4 E4B on 2026-11-04: the tower's layer 0 was
+    filed under decoder layer 0 and planned for an edit.
+    """
+    cfg = top_config(model_dir)
+    family = writers.family_for_config(cfg)
+    if family is not None:
+        return family.decoder_prefixes
+    towers = writers.config_towers(cfg)
+    if towers:
+        raise ShardError(f"{model_dir}: " + writers.undeclared_family_message(
+            writers.model_type_of_config(cfg), towers))
+    return None
+
+
+def index_layers(model_dir, *, decoder_prefixes=None):
     """Map a checkpoint to its layers, reading headers and no weights.
+
+    `decoder_prefixes` says where the decoder's layer stack is. None reads the family's declaration
+    from the config; an undeclared text-only checkpoint then has no declared prefix and is read
+    whole, as before, which is what the sizing commands need. A tower is never read as a layer.
 
     Refuses loudly rather than returning a partial answer. A streaming run that silently skipped
     a layer would produce a model that loads, generates, and was edited in 47 places out of 48,
@@ -639,6 +791,8 @@ def index_layers(model_dir):
     """
     model_dir = pathlib.Path(model_dir)
     count, _key = layer_count(model_dir)
+    if decoder_prefixes is None:
+        decoder_prefixes = _declared_decoder_prefixes(model_dir)
 
     located = {}
     for shard in sorted(model_dir.rglob("*.safetensors")):
@@ -657,27 +811,50 @@ def index_layers(model_dir):
             located[tensor.name] = (shard, tensor)
     if not located:
         raise ShardError(f"{model_dir}: no safetensors shards, so there is nothing to index")
+    _check_index_matches(model_dir, located)
 
-    axis = _layer_axis(located, count)
+    # THE LAYER AXIS IS READ FROM THE DECODER'S TENSORS ONLY. Read from every tensor, a tower with
+    # its own indexed stack lets the tower's indices cover the decoder's range, and then the tower's
+    # layers are filed as decoder layers. Restricting the search to the declared stacks is the fix.
+    if decoder_prefixes is None:
+        decoder = located
+    else:
+        decoder = {name: entry for name, entry in located.items()
+                   if writers.under_decoder(name, decoder_prefixes)}
+        if not decoder:
+            raise ShardError(
+                f"{model_dir}: the family declares its decoder under {list(decoder_prefixes)}, and no "
+                f"tensor sits there. Nothing was read as a layer. Check the family's declaration in "
+                f"writers.FAMILY_LAYOUTS against this checkpoint's tensor names.")
+
+    axis = _layer_axis(decoder, count)
     head_indices = ()
     if axis is None:
         # The stack may hold a prediction head, which puts one more index at the layer position
         # than the config declares. That is a checkpoint this reader can walk, not a layout it
         # does not know, and `_prediction_head_hint` has been saying so in a refusal for a week.
-        axis, head_indices = _layer_axis_with_head(located, count)
+        axis, head_indices = _layer_axis_with_head(decoder, count)
     if axis is None:
         raise ShardError(
             f"{model_dir}: the config declares {count} layers and no position in the tensor "
             f"names carries exactly the indices 0 to {count - 1}. This is a naming layout this "
             f"reader does not know, not a checkpoint without layers, and guessing which tensors "
             f"belong to which layer is how a streaming run edits 47 layers of 48 in silence"
-            + _prediction_head_hint(located, count))
+            + _prediction_head_hint(decoder, count))
 
     layers = [{} for _ in range(count)]
     shared, head = {}, {}
     for name, entry in located.items():
+        if name not in decoder:
+            shared[name] = entry
+            continue
         i = _nth_index(name, axis)
         if i is None:
+            if decoder_prefixes is not None:
+                raise ShardError(
+                    f"{model_dir}: {name!r} sits under the declared decoder stack but carries no layer "
+                    f"index, so it cannot be placed in a layer. Nothing was edited. A writer here would "
+                    f"be missed silently, so the declaration or the naming needs checking first.")
             shared[name] = entry
         elif 0 <= i < count:
             layers[i][name] = entry
@@ -698,7 +875,8 @@ def index_layers(model_dir):
         raise ShardError(
             f"{model_dir}: the config declares {count} layers and layer(s) {empty} hold no "
             f"tensors. A streaming run would walk straight past them and report success")
-    return LayerIndex(model_dir, count, layers, shared, head=head, head_indices=head_indices)
+    return LayerIndex(model_dir, count, layers, shared, head=head, head_indices=head_indices,
+                      decoder_prefixes=decoder_prefixes)
 
 
 # ── loading one layer ────────────────────────────────────────────────────────────────────────
@@ -895,15 +1073,15 @@ def build_budget_parser():
 
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura budget",
+        prog=f"{PROG} budget",
         description="Work out whether a streaming run fits on this machine, before it starts.",
-        epilog="""\
+        epilog=f"""\
 examples:
-  senbonzakura budget --model ./Qwen3-4B
+  {PROG} budget --model ./Qwen3-4B
       measure this machine, read the checkpoint's headers, and say whether a search
       would fit and roughly how long it would take
 
-  senbonzakura budget --model ./Qwen3-4B --trials 64 --prompts 48 --tokens 48
+  {PROG} budget --model ./Qwen3-4B --trials 64 --prompts 48 --tokens 48
       the same, for the run you are actually about to launch
 
 Reads the checkpoint's headers and no weights, so this costs about a second on a 61 GB
@@ -949,6 +1127,11 @@ checkpoint could not be read.
 
 
 def _budget_json(budget):
+    # IMPORTED HERE, like `describe` does with `Checkpoint` and `main` does with the module. This
+    # file is reached by `senbonzakura budget`, which is one of the commands that must start on a
+    # machine with no torch, and the import discipline is the reason it can.
+    from . import resources
+
     return {
         "layers": budget.checkpoint.layers,
         "shards": budget.checkpoint.shards,
@@ -969,6 +1152,17 @@ def _budget_json(budget):
                                                 for label, n in pool.needs],
                    "total_bytes": pool.total, "available_bytes": pool.available,
                    "fits": pool.fits} for pool in budget.pools],
+        # WHAT ELSE WOULD FIT, which is the other question somebody asks of a budget and the one
+        # it could not answer. The policy travels with the numbers rather than being left in a
+        # constant: raw free video memory counts torch's own allocator as used, so a ceiling taken
+        # on a warm box means something different from one taken on a cold one, and a reader who
+        # cannot tell which they have cannot reproduce either.
+        "ceiling_policy": resources.CEILING_POLICY,
+        "ceilings": [{"pool": c.pool, "term": c.label, "term_bytes": c.term_bytes,
+                      "other_bytes": c.other_bytes, "available_bytes": c.available,
+                      "budget_bytes": c.budget, "ceiling_bytes": c.ceiling_bytes,
+                      "headroom_bytes": c.headroom}
+                     for c in resources.ceilings(budget)],
     }
 
 
@@ -1001,6 +1195,11 @@ def main(argv=None):
     # read to 81 columns on a test's temporary directory, which is shorter than most.
     say.say(f"budget for {a.model}")
     resources.report(budget)
+    # AND WHAT ELSE WOULD FIT. The report above answers "does this one fit", which is the question
+    # somebody asks before a run; this answers "what is the largest this box can do", which is the
+    # question they ask before choosing a model, and until now the tool could only answer it by
+    # being pointed at a candidate they had already downloaded.
+    resources.report_ceilings(budget)
     if a.out:
         # Written through a sibling and renamed, like every other artefact this tool emits, so a
         # crash mid write cannot leave a truncated budget that reads as a complete one. Through

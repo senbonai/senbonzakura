@@ -1,8 +1,7 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
-"""Q-116, option E of Q-54: `measure.json` is a declared summary, not a measurement.
+"""`measure.json` is a declared summary, not a measurement.
 
 THE PROBLEM IN ONE PICTURE. `measure` runs several instruments and writes one file. Every
 measurement file must stamp the fields saying under what conditions its number was taken, and the

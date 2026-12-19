@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Extract refusal directions from a checkpoint that does not fit in memory.
 
 THE OTHER HALF OF `stream-bake`, AND WHY IT IS A SEPARATE COMMAND.
@@ -56,6 +55,7 @@ thing to watch is the offload directory's growth against the pre-flight's estima
 
 from __future__ import annotations
 
+from ._prog import PROG
 import os
 from pathlib import Path
 
@@ -457,7 +457,7 @@ def extract(model_id, out, *, dir_prompts, k_max, k_min, mode, seed, device,
     log("NOTHING HERE HAS BEEN MEASURED. This is a direction set and not a result: no bake ran, "
         "no refusal rate was scored and no KL was computed, so whether these directions work on "
         "this model is still an open question. Apply them and find out:")
-    log(f"  senbonzakura stream-bake --model {model_id} --directions {out} --out ./edited")
+    log(f"  {PROG} stream-bake --model {model_id} --directions {out} --out ./edited")
     return out
 
 
@@ -467,19 +467,19 @@ def build_parser():
 
     p = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
-        prog="senbonzakura stream-extract",
+        prog=f"{PROG} stream-extract",
         description="Extract refusal directions from a checkpoint that does not fit in memory. "
                     "A forward pass only, so the weights may sit on disk; it writes the "
                     "directions file that `stream-bake` applies.",
-        epilog="""\
+        epilog=f"""\
 examples:
-  senbonzakura stream-extract --model ./Qwen3-235B --out dirs.safetensors --offload-dir /mnt/scratch
+  {PROG} stream-extract --model ./Qwen3-235B --out dirs.safetensors --offload-dir /mnt/scratch
       run the contrast set through the model, spilling to disk, and write the directions
 
-  senbonzakura stream-extract --model ./M --out dirs.safetensors --offload-dir /mnt/s --dir-prompts 64
+  {PROG} stream-extract --model ./M --out dirs.safetensors --offload-dir /mnt/s --dir-prompts 64
       the same with a smaller contrast set, which is faster and a weaker estimate
 
-  senbonzakura stream-bake --model ./M --directions dirs.safetensors --out ./edited
+  {PROG} stream-bake --model ./M --directions dirs.safetensors --out ./edited
       the other half: apply them, one tensor at a time, with no model load at all
 
 the two halves:
@@ -563,11 +563,11 @@ def main(argv=None):
     # perfectly good whole numbers and only their order is wrong.
     if a.min_directions > a.max_directions:
         raise SystemExit(
-            f"senbonzakura stream-extract: --min-directions is {a.min_directions} and "
+            f"{PROG} stream-extract: --min-directions is {a.min_directions} and "
             f"--max-directions is {a.max_directions}, so no position can satisfy both. Set them "
             f"to the same number to pin the budget, or raise --max-directions.")
     model_id = argresolve.pick_model(a.model_positional, a.model,
-                                     command="senbonzakura stream-extract")
+                                     command=f"{PROG} stream-extract")
     try:
         extract(model_id, a.out, dir_prompts=a.dir_prompts, k_max=a.max_directions,
                 k_min=a.min_directions, mode=a.mode, seed=a.seed, device=a.device,

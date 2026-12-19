@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`--track default` works for the people who install this, or the release does not go out.
 
 WHAT WAS WRONG, measured 2026-09-10
@@ -84,7 +83,7 @@ def test_somebody_else_s_wheel_is_left_alone(name):
     assert not cw.is_release_artefact(Path(name))
 
 
-# ── two distributions owe different things (Q-29) ────────────────────────────────────
+# ── two distributions owe different things ────────────────────────────────────
 
 def _licensed(tmp_path, name, licences=("LICENSE",), entries=()):
     """A wheel carrying licence files where `license-files` actually puts them."""

@@ -1,11 +1,10 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Tests for the journey gate: tools/ci/check_journeys.py and scripts/hooks/journey-check.sh.
 
 The suite this gate guards exists because three defects escaped 6,500 unit tests on 2026-09-28,
-each of them living in a SEQUENCE rather than in a function (decision Q-43). So the gate's own
+each of them living in a SEQUENCE rather than in a function. So the gate's own
 failure modes are the ones worth testing, and they are all the same shape: a gate that reports a
 number which is not true.
 
@@ -21,6 +20,8 @@ tests/journeys/, so none of them changes meaning when a journey is added tomorro
 """
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +36,13 @@ sys.modules["check_journeys"] = cj
 _SPEC.loader.exec_module(cj)
 
 HOOK = REPO / "scripts" / "hooks" / "journey-check.sh"
+
+#: The hook shells out to `git`, so the environment has to reach git wherever this machine keeps it.
+#: A fixed "/usr/bin:/bin" does not on NixOS, where the hook then exits silently and the test reads
+#: that silence as "no prompt" rather than as a run that never happened.
+HOOK_PATH = os.pathsep.join(dict.fromkeys(
+    ["/usr/bin", "/bin"] + ([os.path.dirname(shutil.which("git"))] if shutil.which("git") else [])))
+
 
 #: SKIPPED WHERE THE HOOK IS NOT, and that is the normal case rather than a broken one.
 #:
@@ -200,7 +208,8 @@ def test_the_universe_reads_the_real_tables_of_this_repository():
     one test holds it against the shipped source.
     """
     surfaces = cj.universe(REPO / "src")
-    assert {"command:doctor", "command:head-to-head", "command:kageyoshi"} <= surfaces
+    assert {"command:doctor", "command:score", "command:kageyoshi"} <= surfaces
+    assert "command:head-to-head" not in surfaces
     assert "state:no-tty" in surfaces
 
 
@@ -354,14 +363,14 @@ def repo(tmp_path):
             git("add", "-A")
             git("commit", "-qm", "change")
         return subprocess.run(["bash", str(HOOK)], cwd=work, capture_output=True, text=True,
-                              env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+                              env={"PATH": HOOK_PATH, "HOME": str(tmp_path),
                                    "CLAUDE_PROJECT_DIR": str(work)}, check=False)
     return run
 
 
 @needs_the_hook
 def test_the_hook_asks_for_a_journey_when_a_user_facing_file_moved(repo):
-    """The prompt fires on CHANGED SURFACE, which is what Q-43 chose over a commit count."""
+    """The prompt fires on CHANGED SURFACE, which is what was chosen over a commit count."""
     done = repo("src/senbonzakura/parser.py")
     assert done.returncode == 0
     assert "parser.py" in done.stdout
@@ -403,7 +412,7 @@ def test_a_brand_new_untracked_journey_answers_the_prompt(repo):
 def test_the_hook_is_silent_and_successful_outside_a_repository(tmp_path):
     """Fail-open: an advisory hook must never be the reason a session or a commit stops."""
     done = subprocess.run(["bash", str(HOOK)], cwd=tmp_path, capture_output=True, text=True,
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+                          env={"PATH": HOOK_PATH, "HOME": str(tmp_path),
                                "CLAUDE_PROJECT_DIR": str(tmp_path)}, check=False)
     assert done.returncode == 0
     assert done.stdout.strip() == ""

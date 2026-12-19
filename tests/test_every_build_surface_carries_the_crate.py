@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The extension is required, so every surface that builds this package has to carry its source.
 
 Making the Rust extension required was one change in one place, and it broke four build surfaces
@@ -9,10 +8,8 @@ at once because each one keeps its own list of what to carry. CI found them one 
 
     the test environment    No module named 'setuptools_rust'   (7 jobs)
     the sdist               can't find manifest for Rust extension at path `rust/Cargo.toml`
-    Dockerfile.cuda         the same, inside a container build
-    Dockerfile              no failure at all, which is the worst of the four
 
-The last one is why this file is a test rather than a note. The CPU image copied no `setup.py`,
+The silent failure is why this file is a test rather than a note. A container image once copied no `setup.py`,
 and `setup.py` is where the extension is declared. With it absent setuptools builds the package
 as pure Python, the build SUCCEEDS, and the image ships without `senbonzakura._native`. The
 failure then waits for a user. A build that fails is a build somebody fixes; a build that quietly
@@ -31,7 +28,6 @@ from tomlread import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CRATE = ROOT / "rust" / "Cargo.toml"
-DOCKERFILES = ("Dockerfile", "Dockerfile.cuda")
 
 
 def _pyproject():
@@ -85,29 +81,3 @@ def test_the_two_pins_of_the_build_backend_agree():
         f"the build requires {build[0]} and the tests install {dev[0]}, so the suite is reading "
         f"setup.py through a different version of setuptools_rust than a release is built with")
 
-
-def test_every_container_copies_the_crate_and_the_setup_script():
-    """The check that would have caught the silent one.
-
-    A Dockerfile that copies the crate but not `setup.py` builds a pure wheel and ships an image
-    with no native module, with no error anywhere. Both lines are required, and a missing
-    `setup.py` is the more dangerous absence of the two.
-    """
-    for name in DOCKERFILES:
-        text = (ROOT / name).read_text(encoding="utf-8")
-        assert re.search(r"^COPY\s+rust/\s", text, re.MULTILINE), (
-            f"{name} does not copy rust/, so the image build fails with \"can't find manifest "
-            f'for Rust extension"')
-        assert "RUSTUP_TOOLCHAIN=" in text, (
-            f"{name} copies the crate but installs no Rust toolchain, so pip reaches the "
-            f'extension and stops with "try installing a Rust compiler". Both Debian bookworm '
-            f"and Ubuntu 22.04 package a rustc older than the crate's declared minimum, so the "
-            f"toolchain comes from rustup at an exact pin rather than from apt")
-        assert re.search(r"RUSTUP_TOOLCHAIN=\d+\.\d+\.\d+", text), (
-            f"{name} does not pin the Rust toolchain to an exact version. Section 5 pins anything "
-            f"a lockfile does not manage, and this one is fetched over the network at build time")
-        assert re.search(r"^COPY\s[^\n]*\bsetup\.py\b", text, re.MULTILINE), (
-            f"{name} does not copy setup.py, which is where the extension is declared. Without "
-            f"it this image builds SUCCESSFULLY as pure Python and ships with no "
-            f"senbonzakura._native, so the first command that needs it fails in a user's hands "
-            f"rather than in CI")

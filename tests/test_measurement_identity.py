@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Every number carries its name, its estimator and its units, and the registry refuses the rest.
 
 Item D of the non-GPU shortlist. The incident is 2026-08-05: four published claims withdrawn
@@ -321,7 +320,9 @@ def test_every_declared_metric_has_something_that_stamps_it():
         f"{sorted(stamped)}.")
 
 
-@pytest.mark.parametrize("name", sorted(UNSTAMPED))
+@pytest.mark.parametrize("name", sorted(UNSTAMPED) or [pytest.param(
+    None, id="no-unstamped-allowances", marks=pytest.mark.skip(
+        reason="UNSTAMPED is empty: every declared metric has a stamp call site, so there is no allowance to check"))])
 def test_each_unstamped_allowance_still_names_a_declared_metric(name):
     """An allowance for something the registry no longer declares is dead text that hides the
     next one. The companion half of the gate above, in the shape `test_declared_floors.py` uses
@@ -332,7 +333,9 @@ def test_each_unstamped_allowance_still_names_a_declared_metric(name):
         f"declared metric. Remove the allowance.")
 
 
-@pytest.mark.parametrize("name", sorted(UNSTAMPED))
+@pytest.mark.parametrize("name", sorted(UNSTAMPED) or [pytest.param(
+    None, id="no-unstamped-allowances", marks=pytest.mark.skip(
+        reason="UNSTAMPED is empty: every declared metric has a stamp call site, so there is no allowance to check"))])
 def test_each_unstamped_allowance_is_still_unstamped(name):
     """The other half: an allowance kept after the writer was added reads as a known gap that is
     no longer one, and the next reader trusts it.

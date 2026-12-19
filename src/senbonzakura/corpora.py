@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The corpora that ship inside the wheel, and what each one is actually for.
 
 WHY THEY SHIP RATHER THAN DOWNLOAD
@@ -34,6 +33,7 @@ would produce a refusal rate that means nothing at all.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 import csv
 import io
 import json
@@ -479,14 +479,14 @@ def load(key, *, root=None, log=print, attribute=True):
     if not path.is_file():
         raise CorpusError(
             f"the bundled corpora are not installed at {path}. A source checkout does not carry "
-            f"them until `senbonzakura corpora` has been run; a wheel should. Point "
-            f"--track at your own corpus, or build one with `senbonzakura track`.")
+            f"them until `{PROG} corpora` has been run; a wheel should. Point "
+            f"--track at your own corpus, or build one with `{PROG} track`.")
     try:
         doc = _json.loads(bundled.unpack(path.read_bytes()).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:
         raise CorpusError(
             f"the bundled corpora at {path} could not be read ({e}). Re-run "
-            f"`senbonzakura corpora`.") from e
+            f"`{PROG} corpora`.") from e
 
     prompts = (doc.get("corpora") or {}).get(key)
     if prompts is None:

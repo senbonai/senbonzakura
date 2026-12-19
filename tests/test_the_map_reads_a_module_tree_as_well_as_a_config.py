@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`modelmap`'s other half: what a LIVE module tree exposes, as opposed to what a config claims.
 
 WHY THE TWO HALVES ARE TESTED SEPARATELY AND WHY BOTH EXIST. A config is a claim a checkpoint makes
@@ -575,7 +574,7 @@ def test_a_flat_config_says_it_is_not_nested_rather_than_leaving_the_field_blank
     (object(), {}),
 ])
 def test_a_config_is_read_whatever_shape_it_arrives_in(given, expected):
-    assert mm._config_dict(given) == expected
+    assert mm.config_dict(given) == expected
 
 
 def test_a_config_object_exposing_to_dict_is_read_through_it():
@@ -583,7 +582,7 @@ def test_a_config_object_exposing_to_dict_is_read_through_it():
         def to_dict(self):
             return {"num_hidden_layers": 7}
 
-    assert mm._config_dict(WithToDict()) == {"num_hidden_layers": 7}
+    assert mm.config_dict(WithToDict()) == {"num_hidden_layers": 7}
 
 
 def test_a_to_dict_that_does_not_return_a_dict_falls_through_to_the_attributes():
@@ -596,7 +595,7 @@ def test_a_to_dict_that_does_not_return_a_dict_falls_through_to_the_attributes()
         def to_dict(self):
             return "not a dict"
 
-    assert mm._config_dict(Odd()) == {"num_hidden_layers": 5}
+    assert mm.config_dict(Odd()) == {"num_hidden_layers": 5}
 
 
 def test_private_attributes_on_a_config_object_are_not_carried_into_the_record():
@@ -605,7 +604,7 @@ def test_private_attributes_on_a_config_object_are_not_carried_into_the_record()
             self.num_hidden_layers = 3
             self._cache = {"something": "internal"}
 
-    assert mm._config_dict(WithPrivates()) == {"num_hidden_layers": 3}
+    assert mm.config_dict(WithPrivates()) == {"num_hidden_layers": 3}
 
 
 def test_the_summary_names_the_nesting_the_experts_and_the_broken_head_identity():
@@ -725,7 +724,7 @@ def test_every_family_passes_the_editors_writer_guard(prefix, who):
 
 
 class _Cfg:
-    """A config object shaped the way `modelmap._config_dict` reads one."""
+    """A config object shaped the way `modelmap.config_dict` reads one."""
 
     def __init__(self, **kw):
         self.__dict__.update(kw)

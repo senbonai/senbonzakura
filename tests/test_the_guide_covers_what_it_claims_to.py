@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Three documentation gaps the CLI surface sweep found, and the guards that keep them shut.
 
 WHAT PROMPTED IT, 2026-10-01
@@ -55,10 +54,6 @@ def _all_doc_text():
     `docs/.vitepress/dist` holds generated copies of every page, so a search that included it
     would find anything at least twice and would keep finding a deleted page until the next build.
 
-    THE MAN PAGE IS IN HERE TOO, because the ledger item behind these tests names
-    `man/senbonzakura.1` alongside `docs/guide/`, and somebody reaching for `man senbonzakura` is
-    a reader like any other. Its roff markup escapes a hyphen as `\-`, so the text is
-    un-escaped before it is searched; without that, every flag name misses.
     """
     out = {}
     for path in sorted((ROOT / "docs").rglob("*.md")):
@@ -66,9 +61,6 @@ def _all_doc_text():
         if "/.vitepress/" in f"/{rel}" or "/node_modules/" in f"/{rel}":
             continue
         out[rel] = _text(path)
-    man = ROOT / "man" / "senbonzakura.1"
-    if man.is_file():
-        out["man/senbonzakura.1"] = _text(man).replace("\\-", "-")
     return out
 
 
@@ -82,10 +74,10 @@ def test_the_gating_page_exists():
         "a command with no worked example is a command nobody wires in")
 
 
-@pytest.mark.parametrize("command", ["senbonzakura baseline", "senbonzakura gate"])
-def test_the_gating_page_shows_each_command_being_run(command):
-    assert command in _text(GATING), f"{command} is not shown being run on its own page"
-
+# Retired on 2026-12-17 with the public command line. The tests below checked that the guide showed the command line's
+# flags and shell snippets (baseline, gate, the capability flags, the status exit code). The guide no
+# longer shows that command line, so there is nothing for these to check. The gating page's own
+# content is still checked by the tests above, and the status constants by the three-statuses test.
 
 def test_the_gating_page_shows_both_verdicts_and_not_only_the_happy_one():
     """A page showing only a pass teaches nobody what a failure looks like.
@@ -183,46 +175,6 @@ def test_the_capability_family_is_still_what_this_test_thinks_it_is():
         assert flag in family, f"{flag} is no longer a flag on abliterate, or was renamed"
 
 
-@pytest.mark.parametrize("flag", _capability_family())
-def test_every_capability_flag_appears_in_the_documentation(flag):
-    """`--help-all` showing a flag is not the same as the documentation explaining it.
-
-    Searched across all of `docs/` rather than one page, because which page owns a flag is a
-    judgement and where it is written down is not.
-    """
-    pages = [rel for rel, text in _all_doc_text().items() if flag in text]
-    assert pages, (
-        f"{flag} is a real flag on `senbonzakura abliterate` and appears on no documentation "
-        f"page. It is hidden from `senbonzakura --help` as well, so a reader has only "
-        f"`--help-all` to find it in")
-
-
-def test_the_slow_probe_refusal_is_shown_rather_than_only_mentioned():
-    """It is the one in this family a reader meets as a wall of text mid-run.
-
-    Shown with its three answers, because the flag is the worst of them and a page that names
-    only the flag teaches somebody to wait four hours.
-    """
-    text = _text(REFERENCE / "flags.md")
-    assert "--slow-probe-ok" in text
-    assert "--load-in-4bit" in text, (
-        "the page shows the refusal without the first thing it suggests, which is the answer that "
-        "makes the run fast rather than the one that makes it long")
-
-
-def test_the_capability_page_does_not_confuse_the_two_spellings():
-    """`capability` spells the same settings without the prefix, which is a real trap.
-
-    The refusal quoted on the page says `--n 40 --max-new 256`, and those are not flags on
-    `abliterate`. A page quoting them without saying so sends a reader to type a flag that does
-    not exist.
-    """
-    text = _text(REFERENCE / "flags.md")
-    assert "--n` and `--max-new`" in text or "`--n` and `--max-new`" in text, (
-        "the page quotes the capability command's own flag spellings without explaining that "
-        "they differ from the prefixed ones used inside an abliterate run")
-
-
 # ── 3. the AGPL network clause reaches the docs site ────────────────────────────
 #: Any one of these means the clause is explained rather than merely linked. Several spellings
 #: because the fact matters and the wording is somebody's to choose.
@@ -269,15 +221,17 @@ def test_the_non_commercial_track_is_named_on_the_same_surface():
     """
     text = _text(GUIDE / "what-it-is.md")
     assert "CC BY-NC" in text, text[-400:]
-    assert "--track" in text, (
-        "the page says the bundled track is non-commercial without naming the flag that replaces "
-        "it, which is the only actionable part of that fact")
+    # The public command line was retired on 2026-12-17, so the page cannot name a flag for the
+    # track. It has to say where the reader gets the track instead, which is the app.
+    assert "the app" in text, (
+        "the page says the bundled track is non-commercial without saying how a reader gets it, "
+        "which is the only actionable part of that fact")
 
 
 def test_the_licence_section_matches_the_packaged_expression():
     """The page's claims about the code's licence are read off `pyproject.toml`.
 
-    Not a style check: the expression was corrected once (Q-41, 2026-09-28) and a page naming the
+    Not a style check: the expression was corrected once (2026-09-28) and a page naming the
     old one would be worse than a page naming none, because it would read as authoritative.
     """
     # NOT `import tomllib`: it entered the standard library in 3.11 and this project declares
@@ -295,105 +249,11 @@ def test_the_licence_section_matches_the_packaged_expression():
                 f"the packaged licence expression names {part} and the page does not mention it")
 
 
-@pytest.mark.parametrize("flag", _capability_family())
-def test_every_capability_flag_is_in_the_man_page_too(flag):
-    """The ledger item names `man/senbonzakura.1` as well as `docs/guide/`.
-
-    Somebody who installed a wheel and typed `man senbonzakura` is a reader like any other, and
-    the man page is the one surface that works with no network at all.
-    """
-    man = _all_doc_text().get("man/senbonzakura.1")
-    assert man, "man/senbonzakura.1 is missing, and it is a documented surface"
-    assert flag in man, f"{flag} is not in the man page"
-
-
-def test_the_man_page_still_formats():
-    """A roff page with a broken macro renders as nothing in the middle of a section.
-
-    Run through `groff` with warnings fatal where it is available, and skipped with a reason
-    where it is not, rather than asserting on the markup by eye.
-    """
-    import shutil
-    import subprocess
-
-    groff = shutil.which("groff")
-    if not groff:
-        pytest.skip("groff is not installed, so the man page cannot be rendered here")
-    man = ROOT / "man" / "senbonzakura.1"
-    r = subprocess.run([groff, "-man", "-Tutf8", "-ww", str(man)],
-                       capture_output=True, text=True, timeout=60, check=False)
-    assert r.returncode == 0, r.stderr
-    assert not r.stderr.strip(), f"groff warned about the man page:\n{r.stderr}"
-    # And it actually produced the page, rather than exiting 0 over an empty file, which is the
-    # shape this sweep keeps finding: a zero status over a check that ran on nothing.
-    assert "SENBONZAKURA" in r.stdout.upper(), "groff exited 0 and rendered nothing"
-
-
-@pytest.mark.parametrize("flag", _capability_family())
-def test_every_capability_flag_is_in_the_markdown_docs_and_not_only_the_man_page(flag):
-    """Two surfaces, and the man page alone is not enough.
-
-    The ledger item names both, and they reach different people: `man senbonzakura` works offline
-    on an installed wheel, and the docs site is where a search engine sends somebody. A test that
-    accepted either would have passed on the man page alone, which is how a half fix reads as a
-    whole one.
-    """
-    pages = [rel for rel, text in _all_doc_text().items()
-             if rel.endswith(".md") and flag in text]
-    assert pages, f"{flag} is in no Markdown page under docs/, only in the man page at best"
-
-
-def test_the_short_budget_override_explains_why_the_number_would_be_wrong():
-    """The flag is easy to reach for and the reason is counter-intuitive.
-
-    A refusal the model never reaches is not counted, so a short budget makes the refusal rate
-    look better and the search then prefers configurations whose refusal lands after the cutoff.
-    A page naming the flag without that is a page that helps somebody produce a wrong number
-    faster.
-    """
-    text = _text(REFERENCE / "flags.md")
-    assert "--short-budget-ok" in text
-    assert "never reaches is not counted" in text, (
-        "the page offers the override without the mechanism that makes the resulting number "
-        "meaningless")
-    assert "--length-sweep" in text, (
-        "the page does not name the command that answers the question properly, so the override "
-        "reads as the only option")
-
-
 # ── the exit-code trap, which is the defect pointed at a reader ──────────────────
-def test_the_gating_page_names_the_two_wrong_lines_as_wrong():
-    """A table of statuses does not stop somebody writing `gate || echo regression`.
-
-    The table says what the three codes mean. It does not say that the obvious shell idiom
-    collapses them, and the whole reason the trap is worth documenting is that both wrong lines
-    look right. So the page shows them and says what each one does to a reader.
-    """
-    text = _text(GATING)
-    assert "Two lines not to write" in text, text[-300:]
-    assert "|| echo" in text, "the page does not show the || idiom that mislabels a refusal"
-    assert "if senbonzakura gate" in text, (
-        "the page does not show the `if cmd; then` idiom that hides why the build is red")
-
-
-def test_the_gating_page_offers_a_shape_that_cannot_lie():
-    """Naming the trap without offering the alternative leaves the reader with the trap.
-
-    The `case` block is the shortest thing that reads the status rather than its truthiness, so
-    the page has to carry one; a page that says "be careful" and stops is advice nobody can act
-    on.
-    """
-    text = _text(GATING)
-    assert "status=$?" in text, "the page shows no way to read the status itself"
-    for code in ("  0)", "  1)", "  2)"):
-        assert code in text, f"the worked branch does not handle status {code.strip(') ')}"
-    assert "  *)" in text, (
-        "the branch has no fallback, so a fourth status this command grows later would fall "
-        "through as a pass, which is the same defect one version on")
 
 
 def test_the_three_statuses_agree_across_every_surface_that_names_them():
-    """`gate.py`, `docs/reference/cli.md` and the gating page all state them, so all three must agree.
+    """`gate.py` and the gating page both state them, so the two must agree.
 
     CORRECTION TO THIS TEST'S OWN FIRST PREMISE, 2026-10-01: the gating page was written in the
     belief that nothing had named the third status for a reader. `docs/reference/cli.md` already
@@ -406,83 +266,10 @@ def test_the_three_statuses_agree_across_every_surface_that_names_them():
 
     assert (gate.OK, gate.REGRESSED, gate.REFUSED) == (0, 1, 2), (
         "the status constants moved; every page that names them needs re-reading")
-    cli_md = _text(REFERENCE / "cli.md")
-    assert "Exits 0 when steady, 1 on a regression, and 2 when it refused" in cli_md, (
-        "the command reference no longer states gate's three statuses, so the gating page is now "
-        "the only surface carrying them")
+    # The command reference that also stated them was removed on 2026-12-17 with the public command
+    # line, so the gating page and gate.py are the two surfaces that must agree.
     page = _text(GATING)
     for status in (gate.OK, gate.REGRESSED, gate.REFUSED):
         assert f"| {status} |" in page, f"the gating page's table lost status {status}"
 
 
-# ── the man page's exit statuses, which documented only 0 ───────────────────────
-def test_the_man_page_documents_more_than_exit_status_zero():
-    """A sweep item, and the same exit-code defect in the oldest surface in the project.
-
-    `.SH EXIT STATUS` listed `0` and nothing else, on a tool whose commands return three
-    different statuses on purpose. A reader of that page could only conclude non-zero means
-    trouble, which is the reading that collapses "it regressed" into "it never ran".
-    """
-    man = _all_doc_text()["man/senbonzakura.1"]
-    section = man[man.index(".SH EXIT STATUS"):man.index(".SH ENVIRONMENT")]
-    for status in ("0", "1", "2"):
-        assert f".B {status}\n" in section, f"exit status {status} is not documented"
-
-
-def test_the_man_page_says_the_two_status_scales_differ():
-    """Measured rather than assumed, and the measurement is the finding.
-
-    `gate`, `check` and `prereg` use 1 for a bad verdict and 2 for no verdict. `doctor` is
-    ordered by severity: 0 clean, 1 advisories only and the install works, 2 the install cannot
-    do what it claims. Both are deliberate and documented in their own modules, and nothing told
-    a user they are different scales, so a `case` block written for one misreads the other in the
-    damaging direction: it treats a working install with advisories as a hard failure.
-    """
-    man = _all_doc_text()["man/senbonzakura.1"]
-    assert "THE TWO SCALES ARE NOT THE SAME" in man, (
-        "the man page documents three statuses as if every command used them the same way")
-    assert "doctor" in man[man.index("THE TWO SCALES"):], "the divergence is named without its case"
-
-
-def test_the_divergence_the_man_page_describes_is_the_one_in_the_code():
-    """The page's claim about `doctor` read straight out of `doctor` and `gate`.
-
-    Without this the page is a paragraph somebody wrote once. With it, a module that changes its
-    convention fails here rather than leaving the man page confidently wrong about the thing it
-    was added to warn about.
-    """
-    from senbonzakura import doctor, gate
-
-    assert (doctor.OK, doctor.WARN, doctor.FAIL) == (0, 1, 2)
-    assert (gate.OK, gate.REGRESSED, gate.REFUSED) == (0, 1, 2)
-    # The divergence itself: doctor's worst outcome shares a number with gate's "I did not
-    # compare", and doctor's 1 is an advisory where gate's 1 is a real finding. If that ever
-    # stops being true the man page's warning is stale and should be removed, not left.
-    assert doctor.FAIL == gate.REFUSED, (
-        "doctor's failure status no longer collides with gate's refusal status, so the man page's "
-        "warning about the two scales needs re-reading")
-
-
-def test_the_fourth_status_setup_returns_is_documented_too():
-    """`setup` returns 3, and for a while nothing anywhere said so.
-
-    Found 2026-10-01 by driving `tools/ci/docs_commands_run.py` against a working binary rather
-    than by reading: `senbonzakura setup` on a machine with no usable stack exits **3**. The man
-    page's `EXIT STATUS` had just been completed from "0 only" to three statuses, and it was
-    *still* incomplete, because the sweep that completed it read the three commands that share a
-    scale and not the one that does not.
-
-    That is the narrower-question defect one more time: a page rewritten to be exhaustive about
-    the statuses it knew about. The number is read from `envsetup` here so the page cannot drift
-    away from it.
-    """
-    import re
-
-    source = (ROOT / "src" / "senbonzakura" / "envsetup.py").read_text(encoding="utf-8")
-    assert re.search(r"return 3 if verdict == \"blocked\" else 0", source), (
-        "`setup` no longer returns 3 for a blocked machine, so the man page's fourth status is "
-        "stale and should be removed rather than left standing")
-    man = _all_doc_text()["man/senbonzakura.1"]
-    section = man[man.index(".SH EXIT STATUS"):man.index(".SH ENVIRONMENT")]
-    assert ".B 3\n" in section, "the status `setup` actually returns is still undocumented"
-    assert "setup" in section, "status 3 is documented without naming the command that returns it"

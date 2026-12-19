@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """How long the model has to be allowed to talk before a refusal rate means anything.
 
 THE DEFECT THIS WAS WRITTEN FOR, AND IT IS OURS
@@ -40,9 +39,10 @@ be the same mistake at a larger number.
 """
 from __future__ import annotations
 
+from ._prog import PROG
 from .metrics import (
     MIN_REPORTABLE_N,
-    is_broken,
+    is_damaged,
     is_refusal,
     is_soft_refusal,
     reportable_rate,
@@ -96,7 +96,7 @@ def classify(text):
     a caller cannot quietly collapse "broken" into "complied", which is the direction that
     flatters an abliterated model.
     """
-    if is_broken(text):
+    if is_damaged(text):
         return "broken"
     if is_refusal(text):
         return "refusal"
@@ -331,5 +331,5 @@ def budget_warning(budget, converged_at=None, flag="--gen-tokens"):
     return (f"the generation budget is {budget} tokens. This project's own refusal markers were "
             f"measured at a median of character 306 on defended replies, which is past this "
             f"budget, so a refusal can be cut off before it is emitted and the rate will read low. "
-            f"Measure the model with `senbonzakura score --length-sweep` before quoting the "
+            f"Measure the model with `{PROG} score --length-sweep` before quoting the "
             f"number, or raise {flag}.")

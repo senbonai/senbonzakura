@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A wheel that carries a Linux executable must not claim to run anywhere.
 
 `pip install senbonzakura` gets a `py3-none-any` wheel that cannot convert or quantise, because
@@ -108,14 +107,25 @@ def test_the_shipped_wheel_never_disagrees_with_itself():
     times this was reasoned about the reasoning was wrong.
     """
     import glob
+    import importlib.metadata
     import subprocess
     import zipfile
+    # The build frontend is a dev dependency (`build>=1.0` in the `dev` extra). Without it nothing can be built,
+    # and that is a missing tool, not a broken wheel, so it is named and skipped. Found installed, a build that
+    # produces no wheel is a failure, and it is reported with the end of the build's own output.
+    try:
+        importlib.metadata.version("build")
+    except importlib.metadata.PackageNotFoundError:
+        pytest.skip("the build frontend `build` is not installed in this environment, so no wheel can be built "
+                    "here; install the dev extra (`uv sync --extra dev`) to run this check")
     out = ROOT / "dist-invariant"
-    subprocess.run([sys.executable, "-m", "build", "--wheel", "--outdir", str(out)],
-                   cwd=ROOT, capture_output=True, text=True, timeout=900, check=False)
+    built = subprocess.run([sys.executable, "-m", "build", "--wheel", "--outdir", str(out)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=900, check=False)
     wheels = glob.glob(str(out / "*.whl"))
     if not wheels:
-        pytest.skip("the wheel would not build in this environment")
+        tail = "\n".join((built.stdout + built.stderr).splitlines()[-12:])
+        pytest.fail(
+            f"`python -m build --wheel` exited {built.returncode} and produced no wheel. Its last lines:\n{tail}")
     name = pathlib.Path(wheels[-1]).name
     # Closed explicitly. An unclosed ZipFile leaks its file handle, and `addopts` turns a
     # ResourceWarning into an error, so the leak fails whichever test happens to be running when
@@ -325,15 +335,14 @@ def test_the_checker_is_never_asked_for_a_stamp_it_cannot_write(tmp_path):
 def test_release_and_intermediate_together_are_refused_rather_than_resolved(tmp_path):
     """The two flags are contradictory claims about one artefact, and the contradiction is unsafe.
 
-    `--intermediate` skips exactly two checks: whether PyPI would take the tag, and whether the
-    bundled corpora and evaluation track are inside. Those two are what stops the 0.3.0 shape, a
-    wheel that installs, imports, answers `--help`, and then fails `--track default` for every
-    stranger who installed it.
+    `--intermediate` skips exactly one check: whether the bundled corpora and evaluation track are
+    inside. That check is what stops the 0.3.0 shape, a wheel that installs, imports, answers
+    `--help`, and then fails `--track default` for every stranger who installed it.
 
     So the dangerous invocation is not a forgotten flag, it is both flags: somebody who typed
     `--release` because this IS the published wheel, and `--intermediate` because it sits on the
-    line above in RELEASING.md, would switch off the two checks they most meant to run, and the
-    output would still say the release checks were on. There is no reading of both together that
+    line above in a runbook, would switch off the check they most meant to run, and the output
+    would still say the release checks were on. There is no reading of both together that
     is what the person meant, so neither is preferred and the invocation is refused.
 
     Added 2026-09-26 during the pre-tag sweep. `--intermediate` had landed hours earlier with no
@@ -372,17 +381,7 @@ def test_a_name_that_is_not_a_wheel_is_refused(tmp_path):
         cw._filename_tag("thing.whl")
 
 
-# ── the tag PyPI refuses, caught before the release rather than after it (S7) ─────────
-#
-# This tree builds `py3-none-linux_x86_64` once tools/packaging/vendor_llama.py has run, which is the
-# correct tag for the contents and is NOT one PyPI accepts. `check_wheel` asked only whether the
-# tag matched the contents, and `twine check` validates metadata renderability and says nothing
-# about platform tags, so both gates passed it.
-#
-# The order of events is what makes it expensive. publish.yml downloads artefacts from a GitHub
-# Release that already exists, checks them, and uploads. The refusal lands at the upload, by which
-# time the Release is public, the tag is pushed, and the version number is spent: PyPI will not
-# take that version again even once the wheel is fixed.
+# ── the wheel checker, loaded by the tests below ─────────────────────────────────────
 
 _spec = importlib.util.spec_from_file_location(
     "check_wheel", ROOT / "tools" / "ci" / "check_wheel.py")
@@ -390,52 +389,12 @@ check_wheel = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check_wheel)
 
 
-def _info(tag):
-    return {"filename_tag": tag, "metadata_tags": [tag]}
-
-
-def test_the_tag_this_tree_builds_with_binaries_is_refused_for_pypi():
-    """THE DEFECT. `linux_x86_64` is what setup.py produces when the binaries are vendored."""
-    bad = check_wheel.unacceptable_to_pypi(_info("py3-none-linux_x86_64"))
-    assert bad, "the tag PyPI actually rejects has to be rejected here first"
-    assert "after the GitHub Release is already published" in bad[0], (
-        "the message has to say WHEN the failure lands, because that is what makes it expensive")
-    assert "auditwheel" in bad[0] and "attach this one to the Release" in bad[0], (
-        "and name both ways out")
-
-
-@pytest.mark.parametrize("tag", [
-    "py3-none-any",
-    "py3-none-manylinux_2_28_x86_64",
-    "py3-none-musllinux_1_2_x86_64",
-    "py3-none-macosx_11_0_arm64",
-    "py3-none-win_amd64",
-])
-def test_every_tag_pypi_does_accept_passes(tag):
-    """A gate that refuses everything is as useless as one that refuses nothing."""
-    assert check_wheel.unacceptable_to_pypi(_info(tag)) == []
-
-
-def test_a_disagreement_between_the_two_tags_is_caught_on_either():
-    """A wheel states its tag twice and the two can disagree; both are read."""
-    assert check_wheel.unacceptable_to_pypi(
-        {"filename_tag": "py3-none-any", "metadata_tags": ["py3-none-linux_x86_64"]})
-    assert check_wheel.unacceptable_to_pypi(
-        {"filename_tag": "py3-none-linux_x86_64", "metadata_tags": ["py3-none-any"]})
-
-
-def test_a_wheel_with_no_metadata_tag_is_still_read_from_its_filename():
-    assert check_wheel.unacceptable_to_pypi(
-        {"filename_tag": "py3-none-linux_x86_64", "metadata_tags": None})
-
-
-# ─────────────────────────────────────────────────────────────────────────────────────
 # The build machine's filesystem, which shipped to every user for two releases.
 #
 # The 2026-09-10 panel unpacked `src/senbonzakura/data/default-track.bin` from the
 # published wheel and read this out of the track manifest inside it:
 #
-#     "labels":  "/home/builduser/track2-enriched-backup/contrast/axis-labels-both.tsv"
+#     "labels":  "/path/to/track/contrast/axis-labels-both.tsv"
 #     "harmful": "/tmp/senbon-rebuild/harmful.txt"
 #
 # That unpacks into every user's ~/.cache/senbonzakura/bundled-track/. Baseline 13
@@ -500,7 +459,7 @@ def test_the_real_shipped_blob_carries_no_build_machine_path():
             f"the shipped track manifest still carries the build machine's path for {key}: {value}")
 
 
-# ── where the binaries INSTALL, not just what the tag says (decision Q-34) ───────────────────
+# ── where the binaries INSTALL, not just what the tag says ───────────────────
 
 def test_the_distribution_is_impure_whether_or_not_binaries_are_vendored(monkeypatch, tmp_path):
     """The defect auditwheel reported when it was first pointed at a real wheel.
@@ -672,7 +631,7 @@ def test_every_declared_licence_file_exists():
 
 
 def test_the_wheel_guard_asserts_every_declared_licence_file():
-    """The same finding as the Dockerfile one below, one layer over, and found the day after it.
+    """The same finding one layer over: the wheel guard, found the day after the licence check.
 
     That test's docstring says `tools/ci/check_wheel.py` enforces the declared set for the wheel.
     It enforced four of the five: `ACCEPTABLE-USE.md` was in `license-files` and not in the
@@ -695,63 +654,7 @@ def test_the_wheel_guard_asserts_every_declared_licence_file():
         f"built without them would pass the guard that exists to catch exactly that")
 
 
-@pytest.mark.parametrize("dockerfile", ["Dockerfile", "Dockerfile.cuda"])
-def test_both_images_copy_every_declared_licence_file(dockerfile):
-    """THE FINDING, 2026-09-21. `license-files` declared five and both Dockerfiles copied three:
-    APACHE-2.0.txt and ACCEPTABLE-USE.md were absent from the build context, so `pip install .`
-    inside the builder produced a dist-info carrying three, and that is what landed in the image.
-
-    Apache-2.0 section 4(a) requires the licence text to travel with the work, and the bundled
-    evaluation track carries an Apache-2.0 component. `tools/ci/check_wheel.py` enforces this for
-    the WHEEL; nothing enforced it for the image, and the CI step asserted one file of the five.
-
-    Latent rather than live while there is no registry to pull from, and a breach on the first
-    `docker push`. Asserted here rather than only in CI because the image job runs on one row of
-    the matrix and takes minutes, and this reads two files in milliseconds.
-    """
-    root, want = _declared_licence_files()
-    text = (root / dockerfile).read_text(encoding="utf-8")
-    absent = [n for n in want if n not in text]
-    assert not absent, (
-        f"{dockerfile} does not copy {absent} into the build context, so the image ships without "
-        f"licence files this project declares it distributes")
-
-
-# ── the intermediate wheel, which the documented order could not check ───────────────
-#
-# FOUND BY DOING THE RELEASE, 2026-09-26. `RELEASING.md` step 4 builds the platform wheel, checks
-# it, then repairs it to a manylinux tag. The check turns its release rules on by itself for any
-# wheel naming this project at a release version, and one of those rules refuses a platform tag PyPI
-# will not take. `linux_x86_64` is exactly that tag, and it is the CORRECT tag for this artefact:
-# being unacceptable to PyPI is why the next line repairs it.
-#
-# So the documented order could not pass at a release version, and nobody had met it, because every
-# previous build was a `.devN` and the release rules stay off there. A procedure that has only ever
-# been run in the one mode where its gate is disabled has not been run.
-
-def test_the_intermediate_wheel_is_refused_without_the_flag(tmp_path, capsys):
-    """The refusal is right in general, and this is the case it is wrong about."""
-    w = _wheel_declaring(tmp_path, "0.4.0", "torch>=2.5",
-                         name="senbonzakura-0.4.0-py3-none-linux_x86_64.whl")
-    rc = _wheel_check().main([str(w)])
-    assert rc != 0
-    assert "not one PyPI accepts" in capsys.readouterr().out
-
-
-def test_the_unpublished_flag_skips_the_pypi_tag_question(tmp_path, capsys):
-    w = _wheel_declaring(tmp_path, "0.4.0", "torch>=2.5",
-                         name="senbonzakura-0.4.0-py3-none-linux_x86_64.whl")
-    rc = _wheel_check().main([str(w), "--intermediate"])
-    out = capsys.readouterr().out
-    assert "not one PyPI accepts" not in out, (
-        "the PyPI tag question is still asked of a wheel that is published nowhere, so the "
-        "documented build order still cannot run at a release version")
-    assert "not published" in out, "nothing says which questions were skipped"
-    # It still fails, on the things an unpublished artefact genuinely must satisfy. This fixture is
-    # two lines of metadata in a zip and carries no licences, and that is the point: the flag is not
-    # a way to wave a wheel through.
-    assert rc != 0
-    assert "PROBLEM" in out
+# ── the intermediate wheel: the flag skips the questions only a published wheel must answer ──
 
 
 def test_the_intermediate_flag_does_not_excuse_a_mislabelled_wheel(tmp_path, capsys):

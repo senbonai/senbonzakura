@@ -131,14 +131,6 @@ The lesson in this section survives the withdrawal and the numbers do not. Count
 - **Why that works:** AUC does not care where the threshold sits. A model that always says HARMFUL can still rank harmful above harmless, and AUC sees it.
 - **It also removes a whole class of bug.** No first line to read. No thinking block to strip. No missing verdict to interpret. No token budget to run out of. Both earlier bugs existed only because the pipeline was reading prose.
 
-## What everyone else measures
-
-- I checked [Heretic](https://github.com/p-e-w/heretic), [OBLITERATUS](https://github.com/elder-plinius/OBLITERATUS) and some smaller tools, looking for anyone tracking what a model still knows.
-- Mostly they track knobs: more directions to ablate, more regularisation dials, better ways to pick the layer.
-- One tool scores each abliteration with a "signal certificate". I reimplemented it. It rated good abliterations as failures.
-- The reason: it measures how well harmful and harmless prompts separate in the activations, and treats strong separation as a job half done. But that separation *is* the retained knowledge. It was looking at the success condition and calling it failure.
-- My own compass had the same disease twice. A ruler is only better than a knob if you check the ruler.
-
 ## What this means if you are abliterating something
 
 - **Measure the baseline first, on harmful and harmless prompts.** If a model cannot tell them apart before you touch it, nothing you do after will show up as damage.

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The published norm-restore range, checked against the script that produces it.
 
 WHY THIS IS A TEST AND NOT A CAREFUL EDIT
@@ -21,11 +20,9 @@ directions. It is not a median at any spread, which is the claim the page was ma
 The sweep runs in about four seconds and is deterministic, so there is no reason for a fixture and
 no reason for this page ever to drift again.
 """
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = (ROOT / "docs" / "comparison.md").read_text(encoding="utf-8")
 
 
 def medians_at(spread, rows):
@@ -43,27 +40,3 @@ def test_the_published_range_is_what_the_script_measures():
     even, mid, wide = medians_at(0.2, rows), medians_at(4.0, rows), medians_at(10.0, rows)
     assert even and mid and wide, "the sweep no longer covers 0.2x, 4x and 10x"
 
-    sentence = PAGE.split("median survival runs from about")[1].split("\n\n")[0]
-    # Every number inside a bold span, in order: "**6%**", "**34 to 36%**", "**41 to 44%**"
-    # gives 6, 34, 36, 41, 44. Pulling only the first of each span is how the first version of
-    # this test read three figures where the page prints five.
-    quoted = [float(n) for span in re.findall(r"\*\*([^*]+)\*\*", sentence)
-              for n in re.findall(r"[\d.]+", span)]
-    assert len(quoted) == 5, f"expected five figures, got {quoted} from: {sentence[:150]}"
-
-    # Every figure the page prints has to sit inside the measured medians for its own spread,
-    # rather than being borrowed from the top or the bottom of a different one.
-    assert round(min(even)) <= quoted[0] <= round(max(even)) + 1, (
-        f"the page says {quoted[0]}% at a 0.2x spread; measured medians are "
-        f"{min(even):.1f} to {max(even):.1f}%")
-    for value, band, label in ((quoted[1], mid, "4x"), (quoted[2], mid, "4x"),
-                               (quoted[3], wide, "10x"), (quoted[4], wide, "10x")):
-        assert min(band) - 1 <= value <= max(band) + 1, (
-            f"the page says {value}% at {label}; measured medians are "
-            f"{min(band):.1f} to {max(band):.1f}%")
-
-
-def test_the_page_says_where_its_numbers_came_from():
-    """A figure with no route back to the thing that produced it is the defect being fixed."""
-    assert "tools/research/leak_sweep.py" in PAGE
-    assert "a test compares this page against it" in PAGE

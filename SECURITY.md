@@ -2,10 +2,10 @@
 
 ## Reporting a vulnerability
 
-Email ****. Please do not open a public issue.
+Email **info@senbon.dev**. Please do not open a public issue.
 
-Include what you did, what happened, and which version you were running. `senbonzakura doctor`
-prints the version and the pinned tool versions, and pasting its output saves a round trip.
+Include what you did, what happened, and which version you were running. The engine's self check
+prints the version and the pinned tool versions, and pasting its report saves a round trip.
 
 You will get a reply within seven days. This is a project with one maintainer, so that is a
 realistic promise rather than a generous one. If a week passes with no reply, send the email

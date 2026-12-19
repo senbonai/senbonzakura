@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The check registry: the engine, and every shipped check's own control.
 
 TWO KINDS OF TEST IN HERE, and the second kind is the point.
@@ -623,7 +622,7 @@ def test_the_check_files_are_declared_as_package_data():
     installed, imported and answered `--help` perfectly while `--track default` failed for every
     user, because a generated artefact was missing and nothing checked the glob.
 
-    Declared in the CHECKER's own pyproject since decision Q-29 moved it to its own
+    Declared in the CHECKER's own pyproject since it moved to its own
     distribution, so this reads that file rather than the abliterator's.
     """
     from pathlib import Path
@@ -642,8 +641,8 @@ def test_the_check_files_are_declared_as_package_data():
 def test_the_check_subpackage_imports_nothing_heavy():
     """The torch-free boundary, asserted at the import graph rather than at install time.
 
-    `roadmap.md` calls a torch-free checker the largest single adoption lever this project has,
-    and Q-29 settled that it ships as its own distribution. Nothing under `check/` may reach the
+    the planning notes call a torch-free checker the largest single adoption lever this project has,
+    and the checker ships as its own distribution. Nothing under `check/` may reach the
     deep-learning stack, and the failure mode is silent: importing something convenient from the
     abliterator side breaks nothing on any developer machine and only shows up for a user.
 
@@ -685,7 +684,8 @@ def test_the_checker_finds_nothing_wrong_with_our_own_published_arms(path):
     """POINTED AT OUR OWN EVIDENCE, which is the only honest way to calibrate a checker.
 
     These thirty-one artefacts are the 2026-09-10 head-to-head, committed to this repository and
-    recomputed by `test_published_head_to_head.py`. If a check fires on one, either the artefact
+    recomputed by `test_published_head_to_head.py` until that command left the tool on 2026-10-18.
+    If a check fires on one, either the artefact
     has the defect, in which case the published figure needs re-examining, or the check is wrong,
     in which case it would have fired on a stranger's artefact too.
 

@@ -1,12 +1,11 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura setup` puts the right build of torch on the machine it is actually run on.
 
 WHY THIS EXISTS
 
-`pip install senbonzakura` now brings torch, so the tool works out of the box. What pip cannot do
+Installing senbonzakura now brings torch, so the tool works out of the box. What uv cannot do
 is choose the RIGHT torch: PEP 508 markers describe the interpreter, the operating system and the
 architecture, and there is no marker for "has an NVIDIA GPU". A wheel runs no code at install time,
 and PyPI forbids depending on an external index, which is where every CUDA and CPU variant lives.
@@ -27,10 +26,58 @@ driver is asked instead, and `plan()` is pure so every machine in the table can 
 including the ones nobody in this project owns.
 """
 import subprocess
+import sys
 
 import pytest
 
 from senbonzakura import envsetup
+
+
+@pytest.fixture(autouse=True)
+def _no_driver_outside_path(monkeypatch):
+    # These tests fake the driver by faking `which`. A real nvidia-smi at a known install place
+    # (every WSL machine has one) would answer behind the fake, so the places are emptied here and
+    # tested on their own below.
+    monkeypatch.setattr(envsetup, "NVIDIA_SMI_PLACES", ())
+
+
+def test_nvidia_smi_off_path_is_found_at_a_known_place(monkeypatch, tmp_path):
+    smi = tmp_path / "nvidia-smi"
+    smi.write_text("")
+    smi.chmod(0o755)
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(envsetup, "NVIDIA_SMI_PLACES", (str(tmp_path / "absent"), str(smi)))
+    assert envsetup.find_nvidia_smi() == str(smi)
+
+
+def test_path_wins_over_a_known_place_and_nothing_found_is_none(monkeypatch, tmp_path):
+    smi = tmp_path / "nvidia-smi"
+    smi.write_text("")
+    smi.chmod(0o755)
+    monkeypatch.setattr(envsetup, "NVIDIA_SMI_PLACES", (str(smi),))
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: "/on/path/nvidia-smi")
+    assert envsetup.find_nvidia_smi() == "/on/path/nvidia-smi"
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(envsetup, "NVIDIA_SMI_PLACES", (r"%NO_SUCH_VAR_SENBON%\nvidia-smi.exe",
+                                                        str(tmp_path / "absent")))
+    assert envsetup.find_nvidia_smi() is None
+
+
+def test_a_found_off_path_smi_is_the_one_asked(monkeypatch, tmp_path):
+    smi = tmp_path / "nvidia-smi"
+    smi.write_text("")
+    smi.chmod(0o755)
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(envsetup, "NVIDIA_SMI_PLACES", (str(smi),))
+    asked = []
+
+    def fake_run(cmd, **kw):
+        asked.append(cmd[0])
+        return subprocess.CompletedProcess(cmd, 0, stdout="GPU 0: NVIDIA GeForce RTX 3060\n")
+
+    monkeypatch.setattr(envsetup.subprocess, "run", fake_run)
+    assert envsetup.nvidia_gpus() == ["GPU 0: NVIDIA GeForce RTX 3060"]
+    assert asked == [str(smi)]
 
 
 def verdict(**kw):
@@ -52,16 +99,16 @@ def test_a_windows_box_with_a_card_is_told_its_torch_cannot_use_it():
     nothing says so.
     """
     got = envsetup.plan(system="Windows", machine="AMD64", gpus=["GPU 0: RTX 3060"],
-                        driver=(13, 0), torch_version="2.14.0", variant=None)
+                        driver=(13, 2), torch_version="2.14.0", variant=None)
     assert got[0] == "fix"
     assert "CPU-only" in got[1]
     assert got[2] == ["install", "--upgrade", "--force-reinstall",
-                      "--index-url", "https://download.pytorch.org/whl/cu130", "torch"]
+                      "--index-url", "https://download.pytorch.org/whl/cu132", "torch==2.15.0"]
 
 
 def test_a_windows_box_already_on_cuda_is_left_alone():
-    assert verdict(system="Windows", machine="AMD64", gpus=["GPU 0: RTX 3060"], driver=(13, 0),
-                   torch_version="2.14.0+cu130", variant="cu130") == "ok"
+    assert verdict(system="Windows", machine="AMD64", gpus=["GPU 0: RTX 3060"], driver=(13, 2),
+                   torch_version="2.14.0+cu132", variant="cu132") == "ok"
 
 
 def test_a_windows_box_with_no_card_is_correct_already():
@@ -85,10 +132,10 @@ def test_a_linux_box_with_a_card_needs_nothing():
 
 
 def test_a_linux_box_with_a_card_but_a_cpu_build_is_fixed():
-    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: A100"], driver=(12, 8),
+    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: A100"], driver=(13, 2),
                         torch_version="2.14.0+cpu", variant="cpu")
     assert got[0] == "fix"
-    assert "cu128" in " ".join(got[2])
+    assert "cu132" in " ".join(got[2])
 
 
 def test_a_linux_box_with_no_card_is_offered_the_slim_build():
@@ -102,7 +149,7 @@ def test_a_linux_box_with_no_card_is_offered_the_slim_build():
     # separate step, or the command is a promise the tool does not keep.
     assert "separately" in got[1]
     assert "reclaims several gigabytes" not in got[1]
-    assert got[2][-3:] == ["--index-url", "https://download.pytorch.org/whl/cpu", "torch"]
+    assert got[2][-3:] == ["--index-url", "https://download.pytorch.org/whl/cpu", "torch==2.15.0"]
 
 
 def test_a_linux_box_already_slim_is_not_offered_it_again():
@@ -156,17 +203,20 @@ def test_an_unrecognised_platform_offers_nothing_rather_than_guessing():
 # ── the channel table ───────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("driver", "want"), [
-    ((13, 2), "cu132"),
-    ((13, 0), "cu130"),
-    ((12, 9), "cu129"),
-    ((12, 8), "cu128"),
-    ((12, 7), "cu126"),      # between channels: the newest one the driver can carry
-    ((11, 8), "cu118"),
-    ((11, 7), None),         # older than anything published
+    ((13, 2), "cu132"),      # the one build the app ships, at exactly the version it needs
+    ((13, 4), "cu132"),      # newer than it needs
+    ((13, 1), None),         # one minor short: the CPU build, never an older CUDA build
+    ((13, 0), None),
+    ((12, 8), None),
+    ((11, 7), None),
     (None, None),
 ])
-def test_the_channel_is_the_newest_the_driver_can_carry(driver, want):
+def test_the_shipped_build_is_chosen_only_when_the_driver_reaches_its_cuda_version(driver, want):
     assert envsetup.pick_cuda_channel(driver) == want
+
+
+def test_the_shipped_build_is_the_only_cuda_channel_in_the_table():
+    assert envsetup.CUDA_CHANNELS == (((13, 2), "cu132"),)
 
 
 def test_every_channel_in_the_table_is_one_pytorch_publishes():
@@ -217,7 +267,7 @@ def test_the_command_changes_nothing_without_apply(capsys, monkeypatch):
         AttributeError: 'NoneType' object has no attribute 'returncode'
 
     This test had therefore never run its own subject on the hardware its subject is about. The
-    command it guards exists because "pip picks by platform, not by hardware", so the case that
+    command it guards exists because the installer picks by platform, not by hardware, so the case that
     matters is a box with a GPU, and that is the only case this could not survive.
 
     The stub now returns what the real thing returns. Recording the call is still the assertion;
@@ -335,7 +385,7 @@ def test_apply_runs_the_command_it_printed(capsys, monkeypatch):
     # the most recent argv saw the probe and reported that the install command was never run. The
     # claim this test makes is about the pip call, which is still made.
     calls = []
-    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 0),
+    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 2),
              torch_version="2.14.0", variant=None)
 
     def record(argv, **k):
@@ -345,29 +395,51 @@ def test_apply_runs_the_command_it_printed(capsys, monkeypatch):
     monkeypatch.setattr(envsetup.subprocess, "run", record)
     assert envsetup.main(["--apply"]) == 0
     pip = next((c for c in calls if "--index-url" in c), None)
-    assert pip is not None, f"no pip install was run; calls were {calls}"
-    assert pip[-1] == "torch"
-    assert "cu130" in " ".join(pip)
+    assert pip is not None, f"no torch install was run; calls were {calls}"
+    assert pip[:4] == ["uv", "pip", "install", "--python"], pip
+    assert pip[4] == sys.executable, pip
+    assert pip[-1] == f"torch=={envsetup.TORCH_PIN}"
+    assert "cu132" in " ".join(pip)
 
 
-def test_a_failing_pip_is_reported_rather_than_swallowed(capsys, monkeypatch):
-    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 0),
+def test_uv_command_runs_the_verb_against_this_interpreter():
+    assert envsetup.uv_command(["install", "--upgrade", "torch==2.14.0"]) == [
+        "uv", "pip", "install", "--python", sys.executable, "--upgrade", "torch==2.14.0"]
+    assert envsetup.uv_command(["uninstall", "nvidia-cudnn-cu12"]) == [
+        "uv", "pip", "uninstall", "--python", sys.executable, "nvidia-cudnn-cu12"]
+
+
+def test_the_dry_run_shows_uv_for_the_swap_and_the_orphans(capsys, monkeypatch):
+    monkeypatch.setattr(envsetup.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(envsetup, "installed_torch", lambda: ("2.14.0", None))
+    monkeypatch.setattr(envsetup, "nvidia_gpus", list)
+    monkeypatch.setattr(envsetup, "cuda_orphans", lambda: ["nvidia-cudnn-cu12"])
+    assert envsetup.main([]) == 0
+    out = capsys.readouterr().out
+    assert f"uv pip install --python {sys.executable} " in out, out
+    assert f"uv pip uninstall --python {sys.executable} nvidia-cudnn-cu12" in out, out
+    assert "-m pip" not in out, out
+
+
+def test_a_failing_uv_is_reported_rather_than_swallowed(capsys, monkeypatch):
+    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 2),
              torch_version="2.14.0", variant=None)
     monkeypatch.setattr(envsetup.subprocess, "run", lambda *a, **k: _Proc(returncode=1))
     assert envsetup.main(["--apply"]) == 1
-    assert "pip exited 1" in capsys.readouterr().err
+    assert "uv exited 1" in capsys.readouterr().err
 
 
-def test_pip_refusing_to_start_is_its_own_failure(capsys, monkeypatch):
-    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 0),
+def test_uv_refusing_to_start_is_its_own_failure(capsys, monkeypatch):
+    _machine(monkeypatch, system="Windows", gpus=["GPU 0: RTX 3060"], driver=(13, 2),
              torch_version="2.14.0", variant=None)
 
     def boom(*a, **k):
-        raise OSError("no pip")
+        raise OSError("no uv")
 
     monkeypatch.setattr(envsetup.subprocess, "run", boom)
     assert envsetup.main(["--apply"]) == 2
-    assert "FAILED to run pip" in capsys.readouterr().err
+    assert "FAILED to run uv" in capsys.readouterr().err
 
 
 def test_forcing_a_channel_overrides_the_driver(capsys, monkeypatch):
@@ -535,7 +607,7 @@ def test_blocked_exits_non_zero(capsys, monkeypatch):
     assert envsetup.main([]) == 3
 
 
-def test_the_real_rog_case_end_to_end(capsys, monkeypatch):
+def test_the_windows_cuda_case_end_to_end(capsys, monkeypatch):
     """Windows, a 3060, CUDA UMD 13.3, CPU-only torch: the machine this was written for."""
     monkeypatch.setattr(envsetup.platform, "system", lambda: "Windows")
     monkeypatch.setattr(envsetup.shutil, "which", lambda name: "nvidia-smi")
@@ -563,7 +635,7 @@ def test_no_torch_at_all_is_not_the_same_as_the_wrong_torch():
                             torch_version=None, variant=None)
         assert got[0] == "blocked", f"{system} did not notice torch was absent"
         assert "not installed at all" in got[1]
-        assert "force-reinstall" in got[1]
+        assert "www.senbon.dev" in got[1]
         assert got[2] is None, "a channel cannot fix a missing package"
 
 
@@ -584,7 +656,7 @@ def test_linux_with_an_unreadable_driver_refuses_rather_than_guessing_cu130():
     assert got[0] == "unknown", "an unreadable driver is not a licence to pick a channel"
     assert got[2] is None
     assert "--cuda" in got[1]
-    # cu130 may appear in the prose as an example of what to pass; what must not exist is a
+    # cu132 may appear in the prose as an example of what to pass; what must not exist is a
     # COMMAND built from a channel nobody established this driver can carry, which got[2] pins.
 
 
@@ -595,22 +667,22 @@ def test_linux_with_a_driver_older_than_every_channel_is_blocked_not_guessed():
     assert got[2] is None
 
 
-def test_a_pascal_card_on_a_new_driver_is_given_a_build_it_can_actually_run():
+def test_a_pascal_card_on_a_new_driver_gets_no_build_and_says_why():
     """The driver's CUDA ceiling is necessary and NOT sufficient.
 
-    A GTX 1080 (sm_61) on a current driver reports CUDA 13.x, so asking only the driver recommends
-    cu130, whose wheels carry no kernels that old. It installs cleanly and dies at the first kernel
-    launch with `no kernel image is available`, minutes into a run.
+    A GTX 1080 (sm_61) on a current driver reports CUDA 13.x, but the one build the app ships carries
+    kernels from compute capability 7.5 up. Offering it would install cleanly and die at the first
+    kernel launch with `no kernel image is available`, so the card is blocked and the reason names it.
     """
-    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: GTX 1080"], driver=(13, 0),
+    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: GTX 1080"], driver=(13, 4),
                         compute=(6, 1), torch_version="2.14.0+cpu", variant="cpu")
-    assert got[0] == "fix"
-    assert "cu129" in " ".join(got[2]), "should step back to a channel that still has sm_61"
-    assert "cu130" not in " ".join(got[2])
+    assert got[0] == "blocked"
+    assert got[2] is None
+    assert "compute capability 6.1" in got[1]
 
 
 def test_a_card_older_than_every_channel_is_blocked_with_the_reason_that_is_true():
-    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: K80"], driver=(13, 0),
+    got = envsetup.plan(system="Linux", machine="x86_64", gpus=["GPU 0: K80"], driver=(13, 2),
                         compute=(3, 0), torch_version="2.14.0+cpu", variant="cpu")
     assert got[0] == "blocked"
     assert "compute capability 3.0" in got[1]
@@ -659,7 +731,7 @@ def test_a_mistyped_channel_is_refused_rather_than_turned_into_a_url_that_404s()
     """
     accepted, complaint = envsetup.check_channel("cu13O")
     assert not accepted
-    assert "cu130" in complaint, "the refusal should name the channels that do exist"
+    assert "cu132" in complaint, "the refusal should name the channels that do exist"
 
 
 def test_a_rocm_channel_is_accepted_with_a_note_rather_than_refused():
@@ -716,6 +788,37 @@ def test_compute_capability_is_none_when_it_cannot_be_asked(monkeypatch):
     assert envsetup.compute_capability() is None
 
 
+@pytest.mark.parametrize("stdout", [
+    "N/A\n",                    # a driver that answers the field with a placeholder
+    "7.5 extra\n",              # trailing words after a valid number
+    "banana\n",
+    "\n",                       # nothing printed at all
+    "8.6\nbanana\n",            # one good line does not excuse a card we cannot read
+    "6.1\n8\n",                 # a bare major number is not a capability
+])
+def test_compute_capability_is_none_for_malformed_output(monkeypatch, stdout):
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: "nvidia-smi")
+    monkeypatch.setattr(envsetup.subprocess, "run", lambda *a, **k: _Proc(stdout))
+    assert envsetup.compute_capability() is None
+
+
+def test_compute_capability_is_none_when_nvidia_smi_refuses_the_field(monkeypatch):
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: "nvidia-smi")
+    monkeypatch.setattr(envsetup.subprocess, "run",
+                        lambda *a, **k: _Proc("", returncode=2))
+    assert envsetup.compute_capability() is None
+
+
+def test_compute_capability_is_none_when_nvidia_smi_cannot_be_run(monkeypatch):
+    monkeypatch.setattr(envsetup.shutil, "which", lambda name: "nvidia-smi")
+
+    def refuse(*a, **k):
+        raise OSError("exec format error")
+
+    monkeypatch.setattr(envsetup.subprocess, "run", refuse)
+    assert envsetup.compute_capability() is None
+
+
 def test_the_slim_command_names_the_packages_pip_will_leave_behind(capsys, monkeypatch):
     """The reason says the removal is separate; the command that does it has to be printed too."""
     monkeypatch.setattr(envsetup.platform, "system", lambda: "Linux")
@@ -725,7 +828,7 @@ def test_the_slim_command_names_the_packages_pip_will_leave_behind(capsys, monke
     monkeypatch.setattr(envsetup, "cuda_orphans", lambda: ["nvidia-cublas-cu12", "triton"])
     assert envsetup.main([]) == 0
     out = capsys.readouterr().out
-    assert "uninstall -y nvidia-cublas-cu12 triton" in out
+    assert f"uv pip uninstall --python {sys.executable} nvidia-cublas-cu12 triton" in out
 
 
 def test_cuda_orphans_finds_the_packages_that_are_actually_the_gigabytes():
@@ -737,7 +840,7 @@ def test_cuda_orphans_finds_the_packages_that_are_actually_the_gigabytes():
 
 def test_windows_with_a_card_too_old_for_any_channel_is_blocked_on_the_card():
     """The driver is fine and the CARD is not, which is a different sentence from a stale driver."""
-    got = envsetup.plan(system="Windows", machine="AMD64", gpus=["GPU 0: K80"], driver=(13, 0),
+    got = envsetup.plan(system="Windows", machine="AMD64", gpus=["GPU 0: K80"], driver=(13, 2),
                         compute=(3, 0), torch_version="2.14.0", variant=None)
     assert got[0] == "blocked"
     assert "compute capability 3.0" in got[1]
@@ -819,7 +922,7 @@ def _applied_and_failed(monkeypatch, run):
     return sp
 
 
-def test_a_hung_pip_prints_the_command_rather_than_pointing_at_stdout(capsys, monkeypatch):
+def test_a_hung_uv_prints_the_command_rather_than_pointing_at_stdout(capsys, monkeypatch):
     """The command is printed to stdout and this message goes to stderr.
 
     `senbonzakura setup --apply > setup.log` splits them, and "run the command above by hand" then
@@ -834,16 +937,16 @@ def test_a_hung_pip_prints_the_command_rather_than_pointing_at_stdout(capsys, mo
     assert envsetup.main(["--apply"]) == 2
     err = capsys.readouterr().err
     assert "the command above" not in err
-    assert "-m pip install" in err, f"the command to run by hand is not in the message: {err}"
+    assert "uv pip install --python" in err, f"the command to run by hand is not in the message: {err}"
 
 
-def test_a_failing_pip_prints_the_command_rather_than_pointing_at_stdout(capsys, monkeypatch):
+def test_a_failing_uv_prints_the_command_rather_than_pointing_at_stdout(capsys, monkeypatch):
     _applied_and_failed(monkeypatch, lambda *a, **k: _Proc(returncode=1))
     assert envsetup.main(["--apply"]) == 1
     err = capsys.readouterr().err
-    assert "pip exited 1" in err
+    assert "uv exited 1" in err
     assert "the command above" not in err
-    assert "-m pip install" in err, f"the command to debug is not in the message: {err}"
+    assert "uv pip install --python" in err, f"the command to debug is not in the message: {err}"
 
 
 # ── a crashed post-install probe must put the previous torch back ────────────────────
@@ -868,7 +971,7 @@ def _crashed_after_install(monkeypatch, restore_rc=0, installed=("2.14.0", None)
                         lambda: ("crashed", "the process died with signal 11"))
 
     def _run(cmd, **kwargs):
-        calls.append(list(cmd[3:]))
+        calls.append(list(cmd))
         return _Proc(returncode=0 if len(calls) == 1 else restore_rc)
 
     monkeypatch.setattr(envsetup.subprocess, "run", _run)
@@ -877,9 +980,9 @@ def _crashed_after_install(monkeypatch, restore_rc=0, installed=("2.14.0", None)
 
 def test_a_crashed_new_torch_is_rolled_back_to_the_build_that_was_there(capsys, monkeypatch):
     calls = _crashed_after_install(monkeypatch)
-    assert envsetup.main(["--cuda", "cu130", "--apply"]) == 2
+    assert envsetup.main(["--cuda", "cu132", "--apply"]) == 2
     assert len(calls) == 2, f"the restore never ran: {calls}"
-    assert calls[1] == ["install", "--upgrade", "--force-reinstall", "torch==2.14.0"]
+    assert calls[1] == envsetup.uv_command(["install", "--upgrade", "--force-reinstall", "torch==2.14.0"])
     err = capsys.readouterr().err
     assert "RESTORED" in err
     # The old message asserted the environment was broken. Asserting that after a successful
@@ -887,17 +990,28 @@ def test_a_crashed_new_torch_is_rolled_back_to_the_build_that_was_there(capsys, 
     assert "no working torch at all" not in err
 
 
+def test_a_crashed_build_tells_the_user_what_to_do_in_the_app(capsys, monkeypatch):
+    """The reader of this message is an app user, who has no command line to type into."""
+    _crashed_after_install(monkeypatch)
+    assert envsetup.main(["--cuda", "cu132", "--apply"]) == 2
+    err = capsys.readouterr().err
+    assert "What to do: nothing by hand" in err, err
+    assert "Update the NVIDIA driver" in err, err
+    assert "pip" not in err, f"the message names pip, which an app user cannot run: {err}"
+
+
 def test_the_rollback_pins_the_channel_the_previous_build_came_from(capsys, monkeypatch):
     """An unpinned restore reinstalls the newest build on the channel, not the reader's build."""
-    calls = _crashed_after_install(monkeypatch, installed=("2.13.1+cu126", "cu126"))
-    assert envsetup.main(["--cuda", "cu130", "--apply"]) == 2
-    assert calls[1] == ["install", "--upgrade", "--force-reinstall",
-                        "--index-url", f"{envsetup.INDEX}/cu126", "torch==2.13.1+cu126"]
+    calls = _crashed_after_install(monkeypatch, installed=("2.13.1+cpu", "cpu"))
+    assert envsetup.main(["--cuda", "cu132", "--apply"]) == 2
+    assert calls[1] == envsetup.uv_command(["install", "--upgrade", "--force-reinstall",
+                                            "--index-url", f"{envsetup.INDEX}/cpu",
+                                            "torch==2.13.1+cpu"])
 
 
 def test_a_rollback_that_itself_fails_prints_the_command_to_run_by_hand(capsys, monkeypatch):
     calls = _crashed_after_install(monkeypatch, restore_rc=1)
-    assert envsetup.main(["--cuda", "cu130", "--apply"]) == 2
+    assert envsetup.main(["--cuda", "cu132", "--apply"]) == 2
     assert len(calls) == 2
     err = capsys.readouterr().err
     assert "THE RESTORE ALSO FAILED" in err
@@ -915,13 +1029,13 @@ def test_a_rollback_pip_that_cannot_be_run_at_all_is_reported_not_raised(capsys,
     monkeypatch.setattr(envsetup, "cuda_initialises", lambda: ("crashed", "signal 11"))
 
     def _run(cmd, **kwargs):
-        calls.append(list(cmd[3:]))
+        calls.append(list(cmd))
         if len(calls) == 1:
             return _Proc(returncode=0)
         raise OSError("no such file")
 
     monkeypatch.setattr(envsetup.subprocess, "run", _run)
-    assert envsetup.main(["--cuda", "cu130", "--apply"]) == 2
+    assert envsetup.main(["--cuda", "cu132", "--apply"]) == 2
     err = capsys.readouterr().err
     assert "the restore could not be run" in err
     assert "THE RESTORE ALSO FAILED" in err
@@ -930,7 +1044,7 @@ def test_a_rollback_pip_that_cannot_be_run_at_all_is_reported_not_raised(capsys,
 def test_no_rollback_is_attempted_when_there_was_no_torch_to_begin_with(capsys, monkeypatch):
     """`--cuda` needs torch present to reach this path, so the None case is driven directly."""
     assert envsetup.restore_args(None, None) is None
-    assert envsetup.restore_args(None, "cu126") is None
+    assert envsetup.restore_args(None, "cu132") is None
 
 
 # ── the WSL cap is named BEFORE the download, not after the crash ────────────────────
@@ -975,7 +1089,7 @@ def test_the_same_machine_outside_wsl_gains_no_caveat(capsys, monkeypatch):
 def test_an_explicit_cuda_flag_on_wsl_carries_the_same_caveat(capsys, monkeypatch):
     """`--cuda` bypasses `plan`, and used to bypass this with it."""
     _wsl_machine(monkeypatch, wsl=True)
-    assert envsetup.main(["--cuda", "cu130"]) == 0
+    assert envsetup.main(["--cuda", "cu132"]) == 0
     assert "THIS IS WSL" in _flat(capsys.readouterr().out)
 
 
@@ -986,19 +1100,12 @@ def test_an_explicit_rocm_channel_gains_no_cuda_caveat(capsys, monkeypatch):
     assert "THIS IS WSL" not in _flat(capsys.readouterr().out)
 
 
-def test_the_caveat_names_the_next_channel_to_try_without_claiming_it_works(monkeypatch):
-    """On the one machine this was measured on, the channel that worked was two steps down."""
+def test_the_caveat_names_the_cpu_build_as_the_fallback_without_claiming_it_works():
+    """The only fallback is the CPU build, and nothing measured the card on this machine."""
     text = envsetup._wsl_caveat("cu132")
-    assert "--cuda cu130" in text
-    assert "step down a channel at a time" in text
+    assert "`--cuda cpu`" in text
     for claim in ("is the one that works", "and that one works", "known to work"):
         assert claim not in text, f"the caveat asserts an unmeasured result: {claim!r}"
-
-
-def test_the_caveat_on_the_oldest_channel_says_there_is_nowhere_to_step(monkeypatch):
-    oldest = envsetup.CUDA_CHANNELS[-1][1]
-    assert envsetup.next_channel_below(oldest) is None
-    assert "no older channel" in envsetup._wsl_caveat(oldest)
 
 
 def test_wsl_is_read_from_proc_version_not_from_the_environment(tmp_path, monkeypatch):

@@ -2,6 +2,11 @@
 
 The steps that are not obvious from the repository, in the order they have to happen.
 
+> **Publishing is being rebuilt.** The PyPI, image and clean-room steps below describe
+> pipelines retired on 2026-12-16, and the workflows they ran no longer exist. The app's package
+> will come from the project's own release build and be hosted on Cloudflare with each release.
+> This runbook is rewritten with that change. Until then, read the publishing sections as history.
+
 ## Before anything else: pack the evaluation track
 
 **The wheel ships an evaluation track. The repository does not.** `.gitignore` excludes `data/`,
@@ -18,10 +23,11 @@ refuses to write a blob that does not survive its own round trip.
 
 ### Check you packed the corpus you meant to
 
-The blob is **not byte-reproducible**: a fresh salt and nonce are drawn on every pack, so two
-packs of the same track differ and diffing the file against the last release proves nothing.
-Compare the manifest's `sha256_of_tar` instead, which is taken over the corpus and not over the
-wrapping.
+The blob is **byte-reproducible**: its salt and nonce are derived from the payload, so packing the
+same track twice gives the same bytes. A blob packed before that change, when the salt and nonce
+were drawn at random, still unpacks, but it will differ from a new pack of the same track.
+Compare the manifest's `sha256_of_tar` for the corpus itself, which is taken over the payload and
+not over the wrapping.
 
 ```sh
 python tools/packaging/pack_track.py --manifest-only | grep sha256_of_tar
@@ -82,7 +88,7 @@ that needs it. `python -m build --outdir dist-checker ./checker`. Check the outp
 stale artefacts before attaching; a `0.4.0.dev9` wheel from a previous build was sitting there on
 2026-10-13 and would have been offered to PyPI as a dev release.
 
-### The platform wheel is repaired before it goes anywhere (decision Q-34)
+### The platform wheel is repaired before it goes anywhere
 
 A bare `linux_x86_64` wheel is refused by PyPI, and it is also dishonest in a way that costs a
 user rather than us: the tag says nothing about which glibc the binaries need. Measured on
@@ -129,7 +135,7 @@ export SENBON_BUILD_COMMIT=<the sha you are releasing>
 
 # 1. the PLATFORM wheel, repaired to a manylinux tag so PyPI will take it
 python -m build --wheel
-# ONE WHEEL PER CALL. `dist/*.whl` globs to both distributions since Q-29 gave the checker its
+# ONE WHEEL PER CALL. `dist/*.whl` globs to both distributions once the checker has its
 # own tree, and this script takes a single positional argument: it exits 2 on "unrecognized
 # arguments" having checked nothing. That is how the distribute workflow shipped a release lane
 # whose wheel check had never once run.
@@ -162,7 +168,7 @@ python -m build --outdir dist-checker ./checker
 ls dist-checker/                           # LOOK: a stale dev wheel here would be offered to PyPI
 python tools/ci/check_wheel.py dist-checker/*.whl --release
 
-python tools/ci/check_cuda_channels.py     # the channels `senbonzakura setup` recommends still exist
+python tools/ci/check_cuda_channels.py     # the channels the setup step recommends still exist
 ```
 
 `--release` is no longer the part that is easy to skip, because it is no longer skippable:
@@ -171,11 +177,11 @@ wheel naming this project at a release version. Pass the flag anyway, so the int
 but a forgotten flag can no longer let a hollow wheel through. A flag can be forgotten; a version
 cannot.
 
-The reason this changed: the wheel published as 0.3.0 carries neither blob, and `--track default`
+The reason this changed: the wheel published as 0.3.0 carries neither blob, and the bundled track
 therefore fails for everyone who installed it. The two `.bin` files are
 generated artefacts kept out of git on purpose: they hold harmful prompts and the corpus is
 published as a gated dataset. So a wheel built from a plain clone contains neither, installs
-happily, imports happily, answers `--help` happily, and then fails `--track default` for every
+happily, imports happily, answers its help happily, and then fails the bundled track for every
 person who installs it. Nothing about that wheel looks wrong from the outside.
 
 This was live on 2026-09-08: CI builds from a clean checkout, so the wheel it checked had no
@@ -191,7 +197,7 @@ python -c "import zipfile,sys; print([n for n in zipfile.ZipFile(sys.argv[1]).na
 
 The second line is not ceremony. `package-data` in `pyproject.toml` is what puts the blob in the
 wheel, and a packaging change that drops it produces a wheel that installs, imports, runs
-everything except `--track default`, and fails only for users.
+everything except the bundled track, and fails only for users.
 
 ## The README banner is pinned to a commit, and must stay pinned
 
@@ -216,7 +222,7 @@ check it. Do not point it back at a branch.
 
 ## The codename
 
-Every release tag carries one, chosen by the operator, and `pre-push` refuses an annotated `v*`
+Every release tag carries one, chosen by the maintainer, and `pre-push` refuses an annotated `v*`
 tag whose message lacks a `Codename:` line. Ask; never invent one.
 
 It goes in three places: the annotated tag message, the GitHub Release title
@@ -230,8 +236,8 @@ python tools/ci/check_vendor_pins.py
 
 The wheel ships third-party artefacts, and every one of them is pinned. Pinning is what makes a
 build reproducible; it is also how a project comes to ship a year-old dependency with a year of
-known bugs in it. Baseline Section 5's cooldown only says what **not** to adopt, so the operator's
-rule of 2026-08-17 supplies the other half:
+known bugs in it. A cooldown only says what **not** to adopt, so the rule below supplies the other
+half:
 
 > Adopt nothing younger than the cooldown. Adopt everything that has aged past it, at every
 > release.
@@ -251,17 +257,36 @@ daily. `STOP` is the backstop for a pin nobody has looked at in a season, which 
 failing on it would only teach people to skip the check.
 
 To refresh: update `tag` and `published` in `src/senbonzakura/vendor/pins.json` to what the check
-names, re-run the vendoring tool so the hashes come from files it actually downloaded, and re-run
+names, rerun the vendoring tool so the hashes come from files it actually downloaded, and rerun
 this check until it reads `ok`. Never paste a hash from a web page: a hash nobody verified is
 indistinguishable from a correct one right up to the moment it matters.
 
 **Do this before the tests**, since a refreshed binary is a thing the suite should run against.
 
-## The panel
+## The website names this release, and a job now checks it
 
-A promotion to the release branch needs a multi-persona review artefact covering the promoted
-commits, under `private/reviews/YYYY-MM-DD-panel-<cluster>.md`. The push path refuses without
-one.
+**This was a manual step for about four hours and is now automated**, because a manual step is
+exactly what failed last time: 0.5.0 shipped on 2026-10-13, the site went on advertising 0.4.1,
+and 0.4.1 was then yanked over a token-disclosure advisory.
+
+The project website is built from a separate repository that is not part of this one. A scheduled
+check, which also runs on every push to that repository, compares three things, because they fail
+in different ways: **PyPI** (the truth, ignoring yanked releases), **the release value the site
+intends to show** and **the live site** (what a visitor sees). The third is the one that failed,
+and the one a repository only check cannot see.
+
+**What you still do at release time**, because the check reports AFTER the fact and a release
+should not ship wrong and be corrected the next morning:
+
+1. In the website repository, set the release constant to this release's version, with no `v`
+   prefix and no `.devN` suffix.
+2. Commit and push it to that repository's main branch. The site deploys automatically on push.
+3. Run the drift check from that repository once PyPI has the new release. It exits nonzero and
+   names the mismatch, or says all three agree.
+
+**If the check ever fails and the cause is that nothing deployed**, do not fix it by deploying by
+hand. That was the old path and it was deleted deliberately: two ways to deploy is two things that
+can disagree about what is live.
 
 ## Publishing to PyPI
 
@@ -279,7 +304,7 @@ and the workflow verifies and uploads them.
 What it verifies before anything leaves the runner: `check_wheel --release`, `twine check`, and
 that the version in the filenames is the version the tag names.
 
-### One-time setup, on PyPI, by the operator
+### One-time setup, on PyPI, by the maintainer
 
 Add a **pending publisher** under the project's publishing settings (or the account's, for a
 project that does not exist yet):
@@ -299,7 +324,7 @@ replayed. Repeat the publisher entry on TestPyPI with environment `testpypi` to 
 
 ### Publishing
 
-**Three artefacts go up, and the bare `linux_x86_64` wheel is not one of them.** Since Q-34 the
+**Three artefacts go up, and the bare `linux_x86_64` wheel is not one of them.** The
 platform wheel is repaired to a manylinux tag and published, so what PyPI receives is:
 
 | Artefact | Who gets it |
@@ -318,14 +343,16 @@ refuses it after the Release is public and the version number is spent. `check_w
 it first, and that is the safety net rather than the plan.
 
 Publishing the release starts the upload workflow; approving the `pypi` environment lets it run.
-To rehearse first, or to re-run after a failure, use the workflow's manual trigger with the tag
+To rehearse first, or to rerun after a failure, use the workflow's manual trigger with the tag
 and `testpypi`.
 
 ## Order
 
 1. Pack the track.
 2. `python tools/ci/check_vendor_pins.py`; refresh any pin it reports as `DUE`.
-3. `SENBON_REQUIRE_BUNDLED=1 python -m pytest`, plus lint.
+3. `SENBON_REQUIRE_BUNDLED=1 python -m pytest`, plus lint. The default run does not set that
+   variable, so a release that skipped this step would still look green. A skip is a statement
+   about a source checkout; in a release it is a defect.
 4. Build the platform wheel, repair it with `tools/packaging/repair_manylinux.sh`, then build the
    universal wheel and the sdist, per the section above. Confirm the blob is inside each wheel,
    and that `check_wheel.py --release` passes on the REPAIRED wheel and on the universal one,
@@ -351,39 +378,31 @@ and `testpypi`.
    run now makes the site converge on its own, because `[skip ci]` does not suppress a schedule,
    but a release should not wait up to a day, so check it here.
 5. CHANGELOG entry, with the codename in the header.
-6. Panel artefact covering the range.
-7. Annotated tag with the `Codename:` line.
-8. Push, then a GitHub Release with the CHANGELOG entry as its body and the built artefacts
+6. Annotated tag with the `Codename:` line.
+7. Push, then a GitHub Release with the CHANGELOG entry as its body and the built artefacts
    attached. Publishing it runs the upload workflow; approve the `pypi` environment.
-9. **Verify the provenance by hand, before telling anyone the release exists.** The two commands
+8. **Verify the provenance by hand, before telling anyone the release exists.** The two commands
    are in the next section. This is a person's step on purpose, and the reason is in there.
 
 ---
 
 ## Verify the provenance, by hand, every release
 
-Two artefacts carry build provenance and **both have a verifier that is not us**. This section is
-the half of that control a workflow cannot do for itself.
+The published PyPI distributions carry build provenance and **have a verifier that is not us**. This
+section is the half of that control a workflow cannot do for itself.
 
-**Why a human runs it.** The container job verifies the attestation it just made, which catches
+**Why a human runs it.** The Docker job verifies the attestation it just made, which catches
 the likely failure, the attest step silently not running. It cannot catch the interesting one: a
 compromised workflow attests its own output and then verifies it, and both steps pass. That circle
 is only broken by somebody outside the workflow asking the registry the same question. It takes
-under a minute and it is the moment it matters, so it is step 9 rather than a suggestion.
+under a minute and it is the moment it matters, so it is step 8 rather than a suggestion.
 
-**1. The container image on GHCR.**
-
-```sh
-VERSION=0.4.2   # the version just released
-gh attestation verify \
-  "oci://ghcr.io/elementmerc/senbonzakura:v${VERSION}" \
-  --repo elementmerc/senbonzakura
-```
-
-Expect `Loaded digest ... ` then a line confirming the predicate type and the signer identity. It
-must name `.github/workflows/distribute.yml` and the commit the tag points at. **A failure here
-after a green release run means the image in the registry is not the image the workflow built**,
-which is the one case worth stopping everything for.
+**1. The Docker image on GHCR: retired (2026-11-09).** The public image was removed with the
+archive of the public repository, so no release publishes it and there is nothing to verify. The
+check it covered was `gh attestation verify` against `ghcr.io/elementmerc/senbonzakura`. Do not
+reinstate it without a new decision in the decision log. The guard test
+in `tests/` for the current release's tag names now fails if any public surface names the
+image again.
 
 **2. The two distributions on PyPI.** These are PEP 740 attestations and they already exist: both
 distributions at 0.4.0 carried a provenance document naming GitHub, this repository,
@@ -411,17 +430,17 @@ the GitHub Release are covered by the PyPI attestations above once uploaded, and
 
 ## Two distributions, not one
 
-Since decision Q-29 this repository publishes **two** packages, and a release means both.
+This repository publishes **two** packages, and a release means both.
 
 | Distribution | What it is | Dependencies |
 |---|---|---|
-| `senbonzakura` | the abliterator and its instruments | torch, transformers, accelerate, optuna and the rest; most of a gigabyte |
-| `senbonzakura-check` | `senbonzakura check`, the result-file checker | **none at all** |
+| `senbonzakura` | the engine: the abliterator and its instruments | torch, transformers, accelerate, optuna and the rest; most of a gigabyte |
+| `senbonzakura-check` | the result-file checker | **none at all** |
 
 The small one is built from `checker/`, owns the `senbonzakura_check` import package, and is a
-DEPENDENCY of the big one. That direction is the whole arrangement: `senbonzakura check` works
-from a full install because the big distribution depends on the small one, and
-`pip install senbonzakura-check` costs seconds because the small one depends on nothing.
+DEPENDENCY of the big one. That direction is the whole arrangement: the checker is available from
+a full install because the big distribution depends on the small one, and installing it alone
+costs seconds because the small one depends on nothing.
 
 ```sh
 python -m build --wheel --outdir dist-checker checker/
@@ -487,13 +506,13 @@ a checkout. Every real end-to-end finding this project has had came from that, a
 cannot supply it, because it runs from a source tree.
 
 **It is not a release, and the difference is the whole point.** No tag, no codename, no CHANGELOG
-entry, no GitHub Release, no PyPI, no TestPyPI. Section 22's codename rule and the panel gate
+entry, no GitHub Release, no PyPI, no TestPyPI. The codename rule and the release gate
 both attach to a `v*` tag and to the promotion of `main`; a dev cut touches neither, which is
 exactly why it must not acquire a tag out of convenience.
 
 **It does not go on any public host, and that is a security decision rather than tidiness.** The
 wheel carries the packed evaluation track and six research corpora, roughly 6,200 harmful
-prompts. The README discloses that for the published release and the operator has weighed it
+prompts. The README discloses that for the published release and the maintainer has weighed it
 there. A dev artefact has had no such weighing, so it moves point to point, over ssh, to a
 machine that is going to use it, and nowhere else.
 
@@ -508,7 +527,7 @@ machine that is going to use it, and nowhere else.
 $EDITOR src/senbonzakura/_version.py
 $EDITOR checker/src/senbonzakura_check/_version.py
 
-# 2. The blobs must be present, or --track default fails for the tester and for nobody here.
+# 2. The blobs must be present, or the bundled track fails for the tester and for nobody here.
 python tools/packaging/pack_track.py --track <your held-out track>   # if src/senbonzakura/data/ is empty
 python tools/packaging/build_corpora.py
 
@@ -547,7 +566,7 @@ carrying Linux binaries, and that is independent of whether anyone is publishing
 
 A dev cut leaves no tag, so the only record of what someone installed is the one you write. Put
 the version, the commit SHA it was built from, the `sha256` of the wheel, and who it went to in
-the session handoff and in `private/decisions.md` if anything was decided by it. A bug report
+the maintainer's own release notes, along with anything that was decided by it. A bug report
 against an unidentifiable build costs more than the cut saved.
 
 ### Vendored pins on a dev cut

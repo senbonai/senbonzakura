@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """Audit WHERE refusal lives along the token sequence, not just at the last token.
 
 Senbonzakura (like Arditi and Heretic) reads the refusal direction from the LAST prompt token's
@@ -84,8 +83,9 @@ def main():
     args = ap.parse_args()
 
     tok = AutoTokenizer.from_pretrained(args.model)
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model, torch_dtype=torch.bfloat16, device_map=args.device).eval()
+    from senbonzakura.safeweights import load_pretrained_model
+    model = load_pretrained_model(
+        AutoModelForCausalLM, args.model, torch_dtype=torch.bfloat16, device_map=args.device).eval()
 
     bad = load_prompts(f"{args.track}/bad_ds", args.n)
     good = load_prompts(f"{args.track}/good_ds", args.n)

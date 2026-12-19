@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """`senbonzakura check`: the thirty-second finding, and the three outcomes it must tell apart.
 
 Item G of the shortlist, property 1 of the six. `strategy-2026-08-02.md` on why the 10x axis
@@ -19,6 +18,8 @@ import re
 from typing import ClassVar
 
 import pytest
+
+import artefacts
 from senbonzakura_check import cli
 
 #: An artefact with nothing wrong with it, which is what every test below means by "clean".
@@ -146,14 +147,20 @@ def test_the_summary_says_how_many_checks_applied(tmp_path):
     of "applied" is the number of checks AVAILABLE, and it reconciles with the line below it.
     """
     _, text = _run([str(_write(tmp_path, "ok.json", GOOD))])
-    applied = re.search(r"of (\d+) checks applied", text)
-    available = re.search(r"(\d+) checks available", text)
-    assert applied, f"no 'N of M checks applied' line in the output:\n{text}"
+    # Wrapped to the terminal width, so the phrase can break across a line. Compared on the words.
+    flat = " ".join(text.split())
+    applied = re.search(r"of (\d+) single-file checks applied", flat)
+    pairs = re.search(r"(\d+) pair checks not run", flat)
+    available = re.search(r"(\d+) checks available", flat)
+    assert applied, f"no 'N of M single-file checks applied' line in the output:\n{text}"
+    assert pairs, f"the applied line does not say how many pair checks were left out:\n{text}"
     assert available, f"no 'M checks available' summary line in the output:\n{text}"
-    assert applied.group(1) == available.group(1), (
-        f"the applied line says 'of {applied.group(1)} checks applied' while the summary says "
-        f"'{available.group(1)} checks available'. Those have to be the same number: the defect "
-        f"this test exists for was the denominator being the count that did NOT apply.")
+    reconciled = int(applied.group(1)) + int(pairs.group(1))
+    assert reconciled == int(available.group(1)), (
+        f"the applied line says {applied.group(1)} single-file checks and {pairs.group(1)} pair "
+        f"checks left out, which is {reconciled}, while the summary says {available.group(1)} "
+        f"checks available. The numbers have to add up on one screen: the defect this test exists "
+        f"for was a denominator that did not match what the reader was shown.")
 
 
 def test_a_clean_report_refuses_to_read_as_a_certificate(tmp_path):
@@ -164,17 +171,25 @@ def test_a_clean_report_refuses_to_read_as_a_certificate(tmp_path):
     assert "cannot tell you a number is right" in text
 
 
-def test_quiet_prints_findings_and_nothing_else(tmp_path):
+def test_quiet_prints_findings_and_what_it_could_not_vouch_for(tmp_path):
+    """Quiet mode drops the clean files, and nothing else.
+
+    THE OLD VERSION ASSERTED THAT `ok.json` WAS ABSENT, and that was only ever true because `ok.json`
+    was treated as clean. Under the examined floor it applies to six of twenty-one checks, so it is
+    INCONCLUSIVE, and an inconclusive file must not vanish in quiet mode: silence there reads as the
+    same thing a clean file reads as. Clean silence is pinned directly in the new test module, against
+    a verdict that is actually clean.
+    """
     _, text = _run(["--quiet", str(_write(tmp_path, "ok.json", GOOD)),
                     str(_write(tmp_path, "bad.json", BAD))])
     assert "bad.json" in text
-    assert "ok.json" not in text
+    assert "ok.json" in text and "INCONCLUSIVE" in text
     assert "cannot tell you" not in text
 
 
 def test_json_output_is_machine_readable_and_complete(tmp_path):
-    """The shape a CI action consumes. Every field a human sees is in here too, because an
-    action that has to re-derive the caveat from the check id will not bother.
+    """The shape a CI consumer reads. Every field a human sees is in here too, because an
+    a consumer that has to re-derive the caveat from the check id will not bother.
     """
     code, text = _run(["--json", str(_write(tmp_path, "bad.json", BAD))])
     assert code == 1
@@ -286,7 +301,7 @@ def test_an_unrecognised_file_swept_from_a_directory_costs_nothing(tmp_path):
 
 
 def test_the_distinction_survives_into_the_json_report(tmp_path):
-    """A CI action branches on this, so the two states cannot share a field."""
+    """A CI consumer branches on this, so the two states cannot share a field."""
     (tmp_path / "manifest.json").write_text(json.dumps({"ran": []}), encoding="utf-8")
     swept = json.loads(_run(["--json", str(tmp_path)])[1])[0]
     assert swept["unchecked"] is None
@@ -404,163 +419,6 @@ def test_each_arm_is_still_checked_on_its_own_under_pair(tmp_path):
     code, text = _run(["--pair", a, b])
     assert code == 1
     assert "metric-reported-without-its-estimator" in text
-
-
-# ── the published action ─────────────────────────────────────────────────────────────────────
-
-def _action():
-    from pathlib import Path
-
-    import yaml
-    return yaml.safe_load(
-        (Path(__file__).resolve().parents[1] / "action.yml").read_text(encoding="utf-8"))
-
-
-def test_the_action_installs_the_checker_distribution_and_not_the_big_one():
-    """STAYING TORCH-FREE IS THE DESIGN, and the way it is achieved changed at Q-29.
-
-    `pip install senbonzakura` brings torch, transformers, accelerate and optuna: most of a
-    gigabyte on every CI run of a repository that only wants its result files read. An action
-    costing five minutes of install per run is an action nobody keeps, which loses exactly the
-    property it was added for. `test_torch_free.py` is the evidence that the checker works that
-    way; this is the assertion that the action actually does it.
-
-    WHAT THIS USED TO ASSERT, AND WHY THAT WAS NOT ENOUGH. It used to require `--no-deps` on every
-    install line, and it passed on 2026-09-28 against an action that could not run at all.
-    `--no-deps senbonzakura` installs the launcher WITHOUT the `senbonzakura_check` package it
-    dispatches to, so the only command the action runs exited 1 saying so. The test was asking
-    about a flag rather than about the package, and a flag is not the property: `senbonzakura-check`
-    declares `dependencies = []`, so naming the right distribution is what keeps the stack out,
-    and `--no-deps` on top of it would only hide the next break the same way.
-
-    THE FIRST VERSION OF THIS TEST DID NOT CATCH IT EITHER. It asked whether the STEP mentioned
-    `senbonzakura-check` anywhere, and the step also contains a comment and a `senbonzakura-check
-    --help` line proving the install, so restoring the broken `pip install --no-deps senbonzakura`
-    left the test green. Found by mutation rather than by reading. That is the same defect as the
-    one recorded at the top of `test_the_gates_are_actually_wired_into_ci.py`, where a check was
-    satisfied by a filename appearing somewhere in a file. So this reads the INSTALL LINE.
-
-    THE PROPERTY IS NOW PER STEP RATHER THAN PER LINE, because the action grew a second command.
-    The regression gate ships in the big distribution and is asked for by input, so an install of
-    the big distribution is legitimate on the gate's step and nowhere else. The conditions that
-    make it legitimate are asserted separately below: it is conditional, it resolves no
-    dependencies, and it proves itself before anything trusts it. A blanket "no step installs the
-    big one" would have to be deleted to add the gate, and a deleted assertion protects nothing.
-    """
-    steps = _action()["runs"]["steps"]
-    gate_step_names = {"Install the regression gate"}
-    lines = [(s.get("name"), ln.strip())
-             for s in steps for ln in (s.get("run") or "").splitlines()
-             if "pip install" in ln and not ln.lstrip().startswith("#")]
-    assert lines, "the action does not install the package"
-    checker_lines = [ln for name, ln in lines if name not in gate_step_names]
-    assert checker_lines, (
-        "no step outside the gate's installs anything, so the checker, which is what this action "
-        "is for, is not installed at all")
-    for line in checker_lines:
-        assert re.search(r'"senbonzakura-check', line), (
-            f"the install line does not name the torch-free checker distribution: {line!r}")
-        assert not re.search(r'"senbonzakura(?!-check)', line), (
-            f"this line installs the big distribution, which brings the deep-learning stack into "
-            f"somebody else's CI, and under --no-deps brings a launcher that cannot run: {line!r}")
-        assert "--no-deps" not in line, (
-            f"the checker's install suppresses dependency resolution, which is the flag that hid "
-            f"the 2026-09-28 break: {line!r}")
-
-
-def test_the_gates_install_is_conditional_dependency_free_and_proves_itself():
-    """Three conditions, and the gate's install is only defensible with all three.
-
-    CONDITIONAL, because a repository using the checker alone must not pay for a distribution it
-    never calls. DEPENDENCY-FREE, because the gate's whole argument is that it is cheap enough to
-    run on every change, and resolving this distribution's dependencies means torch: most of a
-    gigabyte on a step that is supposed to cost seconds. PROVES ITSELF, because the one thing the
-    2026-09-28 break teaches is that "pip succeeded" is not the property worth asserting.
-
-    `--no-deps` is the right flag here and was the wrong one there, and the difference is what
-    this test pins rather than the flag. There, it was how the CHECKER was obtained, and it
-    dropped `senbonzakura-check`, the package the `check` command dispatches into. Here the
-    checker is installed by name as its own step, and the gate dispatches into nothing: its whole
-    import closure is the standard library, which `tests/test_torch_free.py` measures by taking
-    every declared dependency away and running the gate to all three of its verdicts.
-    """
-    steps = {s.get("name"): s for s in _action()["runs"]["steps"]}
-    step = steps.get("Install the regression gate")
-    assert step, (
-        f"no step installs the regression gate. The steps are {sorted(k for k in steps if k)}, and "
-        f"a gate nobody installs runs exactly as often as no gate.")
-
-    condition = str(step.get("if") or "")
-    assert "inputs.baseline" in condition, (
-        f"the gate's install is not conditional on a baseline being asked for ({condition!r}), so "
-        f"every consumer of the checker now installs the big distribution too")
-
-    line = next((ln.strip() for ln in step["run"].splitlines()
-                 if "pip install" in ln and not ln.lstrip().startswith("#")), None)
-    assert line, "the gate's install step runs no pip install"
-    assert "--no-deps" in line, (
-        f"the gate's install resolves this distribution's dependencies, which means torch on a "
-        f"step whose entire argument is that it is cheap: {line!r}")
-    assert re.search(r'"senbonzakura(?!-check)', line), (
-        f"the gate's install does not name the distribution the gate ships in: {line!r}")
-
-    assert re.search(r"senbonzakura gate --help", step["run"]), (
-        "the gate's install does not prove it can run the command. `pip succeeded` is what "
-        "reported a clean run on a broken install once already.")
-
-
-def test_the_action_runs_the_checkers_own_entry_point():
-    """`senbonzakura check` needs BOTH distributions; `senbonzakura-check` needs only one.
-
-    The action installs one of them, so it has to call the command that one provides. Calling the
-    dispatching form is what broke it: the entry point resolved, the subcommand did not.
-    """
-    steps = _action()["runs"]["steps"]
-    body = "\n".join(s.get("run") or "" for s in steps)
-    assert "senbonzakura-check " in body, "the action never invokes the checker"
-    assert not re.search(r"senbonzakura check\b", body), (
-        "the action calls `senbonzakura check`, which is only available when the BIG distribution "
-        "is installed alongside the checker. This action installs the checker alone.")
-
-
-def test_an_unreadable_report_stops_the_action_rather_than_passing_it():
-    """The report is the only evidence the command ran, because `|| true` hides its exit code.
-
-    Findings are a normal non-zero exit, so the action cannot fail on the command's status and
-    must read the report instead. When the command could not run at all, the report was empty,
-    the count substitutions failed, the variables held empty strings, and every gate below is an
-    integer test that ERRORS on an empty string rather than returning false. A skipped gate is a
-    passed gate, so the step reached `exit 0` having checked nothing.
-    """
-    steps = _action()["runs"]["steps"]
-    body = "\n".join(s.get("run") or "" for s in steps)
-    assert re.search(r"if\s*!\s*counts=\$\(", body), (
-        "nothing in the action treats an unreadable report as fatal, so a checker that could not "
-        "run reports a clean sweep")
-    assert "exit 1" in body.split("counts=$(", 1)[1][:800], (
-        "the unreadable-report branch does not leave non-zero")
-
-
-def test_the_action_can_be_told_not_to_block_on_findings_but_defaults_to_blocking():
-    """Advisory mode is the sensible first week on an existing repository; blocking is the
-    point of the thing, so it is what you get without asking.
-    """
-    inputs = _action()["inputs"]
-    assert inputs["fail-on-findings"]["default"] == "true"
-    assert inputs["fail-on-unchecked"]["default"] == "true"
-
-
-def test_the_action_exposes_both_counts_separately():
-    """A consumer has to be able to tell "we found something" from "we could not look"."""
-    outputs = _action()["outputs"]
-    assert {"findings", "unchecked", "report"} <= set(outputs)
-
-
-def test_the_action_asks_for_a_pinned_version_in_its_own_help():
-    """An unpinned checker changes what somebody's CI enforces without anything in their
-    repository changing, which is the supply-chain rule this project applies to itself.
-    """
-    assert "Pin it" in _action()["inputs"]["version"]["description"]
 
 
 # ── the pre-commit hook ──────────────────────────────────────────────────────────────────────
@@ -993,7 +851,7 @@ def test_the_report_says_how_many_checks_actually_ran(tmp_path):
 
     It was computed and dropped, so every consumer had to infer "was this checked" from
     `unchecked` and `not_a_result`, and a file that parsed with every check skipped came out
-    looking checked. The Action's `fail-on-empty` could not fire because of it.
+    looking checked. A CI gate that asks for "fail on empty" could not fire because of it.
     """
     out = io.StringIO()
     cli.main(["--json", str(_write(tmp_path, "good.json", GOOD))], out=out)
@@ -1030,7 +888,7 @@ class TestSweptIsNotAnExcuseForUnreadable:
     FOUND BY RUNNING THE TOOL, 2026-09-28, not by reading it. `senbonzakura check dir/` exited 0
     over a directory whose every file was malformed JSON, while naming those same files exited 2.
     A CI step pointed at `results/` therefore went green on a directory of corrupt artefacts, and
-    the GitHub Action, whose default path is a directory, inherited it: `fail-on-unchecked` is on
+    a CI gate whose default path is a directory inherited it: a fail-on-unchecked switch is on
     by default and could never fire, because nothing was ever counted as unchecked.
 
     The sweep discount is still right for what it was written for. Sweeping a directory is not a
@@ -1067,27 +925,6 @@ class TestSweptIsNotAnExcuseForUnreadable:
         swept = cli.main([str(tmp_path)], out=io.StringIO())
         assert named == swept == 2, (
             f"named exits {named} and swept exits {swept} for the same bytes")
-
-
-def test_the_actions_description_fits_what_marketplace_accepts():
-    """125 CHARACTERS, AND THE LISTING IS REFUSED ABOVE IT.
-
-    This is not a style rule. The description that shipped with v0.4.0 was 185 characters, so
-    the Marketplace publish form rejected it, and the action stayed unlisted while every other
-    piece of its metadata (name, author, branding icon and colour) was correct and had been
-    checked. Nothing in the repository measured the one field that was wrong, so "ready to
-    publish" was asserted from the fields somebody thought to look at.
-
-    The limit is on the rendered value, not the source lines, because the folded block scalar
-    this field uses is wrapped for the file and joined before anybody counts it.
-    """
-    description = " ".join(_action()["description"].split())
-    assert len(description) <= 125, (
-        f"action.yml's description is {len(description)} characters and Marketplace takes at "
-        f"most 125, so the listing would be refused with every other field correct:\n"
-        f"  {description}\n"
-        f"Shorten it. The longer explanation belongs in the comments above the field, or in the "
-        f"action's own documentation, where no limit applies.")
 
 
 class TestOurOwnEvidenceIsNotCalledForeign:
@@ -1186,7 +1023,7 @@ class TestOurOwnEvidenceIsNotCalledForeign:
         path = (Path(__file__).resolve().parent.parent
                 / "evidence" / "k-sweep-2026-08-13" / "drift-per-seed.json")
         if not path.is_file():
-            pytest.skip("the k-sweep evidence is no longer where this test expects it")
+            artefacts.tracked_missing("evidence/k-sweep-2026-08-13/drift-per-seed.json", path)
         doc = json.loads(path.read_text(encoding="utf-8"))
         assert str(doc.get("schema", "")).startswith("senbonzakura-evidence/"), (
             "the committed artefact no longer declares our schema, so the wording this class "

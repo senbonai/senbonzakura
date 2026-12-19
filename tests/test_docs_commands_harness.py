@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The harness that runs every documented command, checked without needing an install.
 
 WHY THIS EXISTS
@@ -67,25 +66,16 @@ def test_the_rules_do_not_skip_everything(harness, documented):
 
     The count is a floor rather than an exact figure, so adding a documented command that
     legitimately cannot run here does not fail this.
+
+    The floor was 8 while the public pages showed the command line. It was retired on 2026-12-17,
+    so the public pages now show two runnable commands and the floor is set to that. Nothing here
+    is removed: the rule still fails if a catch-all pattern swallows every documented command.
     """
     run = [cmd for _page, _line, cmd in documented if harness.classify(cmd)[0] == harness.RUN]
-    assert len(run) >= 8, (
+    assert len(run) >= 2, (
         f"only {len(run)} documented commands would actually be run. A rule that matches too "
         f"broadly turns this gate into a tick over nothing; check the table for a pattern that "
         f"swallowed its neighbours.\nCurrently runnable: {run}")
-
-
-def test_the_manual_page_is_run_rather_than_skipped(harness):
-    """`man senbonzakura` is the only check that the wheel's manual page exists and renders.
-
-    `man` reads and does not write, and `run_one` puts the install under test first on `PATH`,
-    which is where `man` builds its search path from, so it resolves to the page inside the
-    environment being checked rather than to anything on the runner.
-    """
-    disposition, reason = harness.classify("man senbonzakura")
-    assert disposition == harness.RUN, (
-        f"`man senbonzakura` is classified {disposition!r} ({reason!r}). It is a documented "
-        f"command, it works, and it is the only thing asserting the manual page ships.")
 
 
 @pytest.mark.parametrize("command", [

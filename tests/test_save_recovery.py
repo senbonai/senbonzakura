@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A completed search must survive a failing save.
 
 The save is the crash-prone step and it runs when the search, the bake and the post-bake
@@ -110,13 +109,29 @@ class _Recorder:
 
 
 def _abliterator(model, tok=None):
-    """A bare object carrying only what _save_weights touches."""
+    """A bare object carrying what _save_weights touches, with the family declared the way __init__ declares it."""
     obj = cli.Abliterator.__new__(cli.Abliterator)
     obj.model, obj.tok = model, tok or _Recorder()
+    obj._declare_family(obj.model)
     obj.dev = "cpu"
     obj.args = types.SimpleNamespace(out="/tmp/senbon-test-out")
     obj.log = lambda _m: None
     return obj
+
+
+def test_a_bare_double_declares_family_the_way_init_does():
+    obj = _abliterator(_Recorder())
+    assert obj.family is None
+    assert obj._config == {}
+
+
+def test_declare_family_reads_a_declared_family_from_the_model_config():
+    model = _Recorder()
+    model.config = types.SimpleNamespace(model_type="qwen3")
+    obj = cli.Abliterator.__new__(cli.Abliterator)
+    obj._declare_family(model)
+    assert obj.family is not None
+    assert obj.family.model_type == "qwen3"
 
 
 def test_first_attempt_uses_4gb_shards_and_returns():

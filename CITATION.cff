@@ -20,10 +20,10 @@ type: software
 authors:
   - family-names: Iwugo
     given-names: Daniel
-    email:
+    email: 121883945+elementmerc@users.noreply.github.com
 repository-code: "https://github.com/elementmerc/senbonzakura"
 url: "https://elementmerc.github.io/senbonzakura"
-license: AGPL-3.0-or-later
+license: PolyForm-Noncommercial-1.0.0
 keywords:
   - abliteration
   - refusal direction

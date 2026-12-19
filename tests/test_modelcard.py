@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The card beside the weights states what the artefacts support and nothing else.
 
 WHY THIS FILE EXISTS
@@ -72,7 +71,7 @@ def test_every_section_appears_even_with_no_artefacts_at_all():
 
 def test_a_run_with_no_command_says_it_cannot_be_reproduced():
     assert "NOT RECORDED" in _text(abl=_abl())
-    assert "senbonzakura --method x" in _text(abl=_abl(), command="senbonzakura --method x")
+    assert "python -m senbonzakura --method x" in _text(abl=_abl(), command="python -m senbonzakura --method x")
 
 
 # ── rates the sample cannot carry ────────────────────────────────────────────────────
@@ -493,7 +492,7 @@ class TestTheRateCarriesItsCountsAndItsDoubt:
 
     def test_the_heretic_comparable_figure_is_no_longer_dropped(self):
         text = _text(abl=_abl(post_bake_heretic=0.031))
-        assert "Heretic's keyword metric" in text
+        assert "the keyword metric" in text
 
     def test_kl_keeps_its_own_units_and_gains_no_counts(self):
         line = next(ln for ln in modelcard.refusal_section(_abl(post_bake_kl=0.041))
@@ -598,7 +597,7 @@ class TestWhatThisDoesNotCover:
     def test_a_selection_set_figure_is_named_as_a_gap_with_the_way_out(self):
         text = "\n".join(modelcard.limits_section(_abl(refusal_eval=SELECTION_EVAL)))
         assert "Whether the refusal figures are a measurement" in text
-        assert "senbonzakura report --refusal" in text
+        assert "python -m senbonzakura report --refusal" in text
 
     def test_an_unestablished_partition_is_its_own_gap(self):
         abl = _abl(refusal_eval=dict(SELECTION_EVAL, held_out=None, note=None))
@@ -718,14 +717,14 @@ def test_the_limits_bullet_stops_claiming_the_tamper_artefact_is_unread():
     # A disclaimer that outlives the gap it describes is worse than none: a reader believes the
     # disclaimer over the section it contradicts.
     without = "\n".join(modelcard.limits_section())
-    assert "`senbonzakura tamper` measure those, and no figure on this page states" in without
+    assert "`python -m senbonzakura tamper` measure those, and no figure on this page states" in without
     with_tam = "\n".join(modelcard.limits_section(tam=_tam()))
     # The page can read a multiturn artefact since 2026-10-07, so the wording distinguishes one
     # this page cannot read from one that simply was not handed to it. Still a gap either way.
-    assert "`senbonzakura multiturn` measures what a continued conversation does" in with_tam
+    assert "`python -m senbonzakura multiturn` measures what a continued conversation does" in with_tam
     assert "no figure on this page states it" in with_tam
     assert "What a finetune brings back IS reported above" in with_tam
-    assert "`senbonzakura tamper` measure those" not in with_tam
+    assert "`python -m senbonzakura tamper` measure those" not in with_tam
 
 
 def test_a_tamper_artefact_alone_is_enough_to_build_a_card(tmp_path):

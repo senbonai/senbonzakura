@@ -1,12 +1,11 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """One description of what a model is shaped like, for every architecture this tool meets.
 
 WHY THIS MODULE EXISTS, AND WHY IT IS BUILT THE WAY THE MEASUREMENTS SAY RATHER THAN THE WAY THE
 PLAN SAID. The 2026-10-08 plan proposed a map that answers "what are the blocks, what is in each
-one, where is the residual stream read". The structure probe in `private/research/probes/` was
+one, where is the residual stream read". The structure probe kept in the private tree was
 written first, on the operator's instruction, and reading twenty-one real checkpoints changed three
 things about what this module has to be. Each is recorded beside the code that honours it:
 
@@ -55,6 +54,7 @@ from __future__ import annotations
 
 import enum
 import itertools
+import re
 from dataclasses import dataclass, field
 
 from .writers import ATTN_BLOCKS, MIXER_BLOCKS, MLP_BLOCKS
@@ -128,6 +128,21 @@ PREDICTION_HEAD_OWN_STACK = "mtp"
 #: a consolidation would have been least likely to read.
 EXTRA_BLOCK_KEYS = ("num_nextn_predict_layers", "mtp_num_hidden_layers")
 
+#: The most blocks a config may declare. The deepest decoder this tool has met is well under a
+#: hundred blocks. A reader that draws three nodes per block needs 12,288 nodes at this bound, so every
+#: depth accepted here can still be drawn at block level by a reader with a node cap of 20,000. Without
+#: the bound a config declaring a billion layers makes the per-block lists in this module exhaust
+#: memory before any caller sees a count.
+MAX_DECLARED_BLOCKS = 4096
+
+
+def _too_deep(count, key):
+    """The plain reason a declared block count is refused, or None when it is within the bound."""
+    if count <= MAX_DECLARED_BLOCKS:
+        return None
+    return (f"{key} declares {count:,} blocks and this tool reads at most {MAX_DECLARED_BLOCKS:,}, "
+            f"which is far above any published decoder. No per-block list was built.")
+
 #: Where a multi-tower checkpoint keeps the decoder's own config. Gemma-4-31B carries `text_config`
 #: beside `vision_config` and `audio_config`; Qwen3.6-35B carries `text_config` beside
 #: `vision_config`. Reading `cfg["num_hidden_layers"]` on either returns nothing, which is not the
@@ -191,8 +206,35 @@ SHARED_EXPERT_WIDTH_KEYS = ("shared_expert_intermediate_size", "moe_shared_exper
 #: are dense); `mlp_only_layers` is a LIST of dense block indices (Qwen3-30B-A3B says `[]`, so
 #: every one of its 48 blocks is routed). On that pair an empty list and a count of zero happen to
 #: agree, which is exactly the coincidence that would let a polarity bug ship.
-DENSE_PREFIX_KEY = "num_dense_layers"
+#: Spellings of "the first N blocks are dense, the rest are mixture of experts". A tuple rather
+#: than one string because `first_k_dense_replace` is the spelling DeepSeek, GLM, Kimi, Bailing,
+#: Mistral and Command-R use, and with only `num_dense_layers` read, every feed-forward in those
+#: models came back unknown. That is not a harmless gap: a reader drew each one as "not
+#: measured", which reads as "we looked and could not tell" when in fact the config said so
+#: plainly under a name this tuple did not list.
+#:
+#: The two mean the same thing, which is why they belong in one tuple rather than in two branches.
+#: The vendored conversion code is the evidence: it maps `first_k_dense_replace` straight onto the
+#: leading-dense-block count for all six of those families.
+DENSE_PREFIX_KEYS = ("num_dense_layers", "first_k_dense_replace")
 DENSE_INDEX_KEY = "mlp_only_layers"
+
+#: GGUF metadata spellings, after the architecture prefix is stripped. A GGUF names its keys
+#: `<architecture>.<key>`, so `qwen3moe.expert_count` and `llama.block_count` are the same question
+#: asked of two families. Each entry maps a GGUF suffix to the config key it answers, so the rest of
+#: this module reads a GGUF exactly as it reads a config. Checked against Qwen3-30B-A3B-Instruct-2507:
+#: the GGUF metadata values equal the values in the safetensors config of the same model.
+GGUF_METADATA_SPELLINGS = {
+    "block_count": "num_hidden_layers",
+    "expert_count": "num_local_experts",
+    "expert_used_count": "num_experts_per_tok",
+    "expert_feed_forward_length": "moe_intermediate_size",
+    "embedding_length": "hidden_size",
+    "attention.head_count": "num_attention_heads",
+    "attention.head_count_kv": "num_key_value_heads",
+    "feed_forward_length": "intermediate_size",
+    "context_length": "max_position_embeddings",
+}
 
 #: Where the decoder stack hangs, as a dotted attribute path, MOST SPECIFIC FIRST AND BARE LAST.
 #:
@@ -209,7 +251,7 @@ DENSE_INDEX_KEY = "mlp_only_layers"
 #: Order alone is not enough, which is why `decoder_stack` also CHECKS what it found. plamo-2 is
 #: the proof: its decoder is `model.layers.layers`, so the path `model.layers` resolves to a
 #: wrapper module rather than to the stack, and a resolver that accepted the first non-None answer
-#: would hand back an object with no blocks in it. See `_is_stack` and the `expect` argument.
+#: would hand back an object with no blocks in it. See `is_stack` and the `expect` argument.
 #:
 #: Counts below are from the 356-record architecture corpus, over the 289 records whose
 #: architecture indicates a generative language model, with each record's decoder stack identified
@@ -468,6 +510,8 @@ class ModelMap:
     #: Where a multi-token prediction head sits, when tensor names were supplied. Unknown with a
     #: reason otherwise, because the config's count says whether one exists and never where.
     prediction_head: PredictionHead | None = None
+    #: Expert storage read from the tensor names and shapes. None when no tensor inventory was given.
+    observed_experts: ObservedExperts | None = None
     #: Why the residual stream's actual path is not in this record. Always populated.
     residual_path_why: str = ""
     #: How many blocks share one attention residual, where a config declares cross-layer sharing.
@@ -598,6 +642,10 @@ def block_count(cfg):
     if declared is None:
         mech = mechanisms(cfg)
         if mech.kinds.known:
+            too_deep = _too_deep(len(mech.kinds.value), mech.kinds.source)
+            if too_deep:
+                return BlockCount(declared=Resolved(why=too_deep), extra=extra_res,
+                                  total=Resolved(why=too_deep))
             return BlockCount(
                 declared=Resolved(why=f"no key of {list(LAYER_COUNT_KEYS)} is present in this "
                                       f"config, so it never states a stack depth"),
@@ -610,11 +658,15 @@ def block_count(cfg):
                f"decoder config.")
         return BlockCount(declared=Resolved(why=why), extra=extra_res, total=Resolved(why=why))
     declared = int(declared)
+    total = declared + int(extra or 0)
+    too_deep = _too_deep(total, key)
+    if too_deep:
+        return BlockCount(declared=Resolved(why=too_deep), extra=extra_res,
+                          total=Resolved(why=too_deep))
     return BlockCount(
         declared=Resolved(value=declared, source=key),
         extra=extra_res,
-        total=Resolved(value=declared + int(extra or 0),
-                       source=key if not extra else f"{key} + {extra_key}"))
+        total=Resolved(value=total, source=key if not extra else f"{key} + {extra_key}"))
 
 
 def attention_residual_group(cfg):
@@ -673,8 +725,11 @@ def mechanisms(cfg):
         if isinstance(nested, dict) and isinstance(nested.get(inner), list):
             # Same inversion as Bamba's, one level down and one-based. See the constant.
             marked, base, source = nested[inner], NESTED_INDEX_BASE, f"{outer}.{inner}"
-    depth, _ = _first(scope, LAYER_COUNT_KEYS)
+    depth, depth_key = _first(scope, LAYER_COUNT_KEYS)
     if isinstance(marked, list) and depth is not None:
+        too_deep = _too_deep(int(depth), depth_key)
+        if too_deep:
+            return Mechanisms(kinds=Resolved(source=source, why=too_deep))
         # THE INVERTED SPELLING. The key names the attention blocks and says nothing about the
         # rest, so taking the list at face value as "the block kinds" reports a 32-block Bamba as
         # a 3-block model. Every unmarked index is the family's other mechanism, and this module
@@ -707,6 +762,82 @@ def _mechanisms_from_strings(raw, key):
     return Mechanisms(kinds=Resolved(value=kinds, source=key), raw=raw, unmapped=tuple(unmapped))
 
 
+@dataclass(frozen=True)
+class ObservedExperts:
+    """Where a checkpoint's experts are stored, read from its tensor names and shapes.
+
+    `storage` is "per_expert" when each expert is its own tensor (the safetensors layout), "stacked"
+    when every expert of a block sits in one tensor (the GGUF layout), and None when no expert
+    tensor was seen. `count` is the number of experts in one block, taken from the names for
+    per-expert storage and from the leading shape axis for stacked storage. A stacked tensor whose
+    shape is not known gives no count, and the reason says so rather than reporting zero.
+    """
+
+    storage: str | None
+    count: int | None
+    why: str | None = None
+
+
+def observed_experts(tensor_shapes):
+    """Expert storage and count from `{name: shape-or-None}`, in torch axis order.
+
+    The per-expert form is recognised from `.experts.<n>.` in a name, and the count is one more
+    than the largest index seen in a single block. The stacked form is recognised from an
+    `_exps.weight` name, and its count is the leading axis of the shape. GGUF writes that shape
+    fastest-moving axis first, so the reader must have reversed it before calling this.
+    """
+    per_block = {}
+    stacked_counts = []
+    stacked_unknown = 0
+    for name, shape in tensor_shapes.items():
+        if ".experts." in name:
+            stem, rest = name.split(".experts.", 1)
+            index = rest.split(".", 1)[0]
+            if index.isdigit():
+                per_block.setdefault(stem, set()).add(int(index))
+        if name.endswith("_exps.weight"):
+            if shape:
+                stacked_counts.append(int(shape[0]))
+            else:
+                stacked_unknown += 1
+    if per_block and stacked_counts:
+        return ObservedExperts(storage=None, count=None, why=(
+            "this checkpoint names experts both one tensor each and stacked, which no single "
+            "layout describes, so neither count is reported"))
+    if per_block:
+        counts = {1 + max(indices) for indices in per_block.values()}
+        if len(counts) > 1:
+            return ObservedExperts(storage="per_expert", count=None, why=(
+                f"the blocks disagree on how many experts they hold: {sorted(counts)}"))
+        return ObservedExperts(storage="per_expert", count=counts.pop())
+    if stacked_counts:
+        if len(set(stacked_counts)) > 1:
+            return ObservedExperts(storage="stacked", count=None, why=(
+                f"the stacked expert tensors disagree on their leading axis: {sorted(set(stacked_counts))}"))
+        return ObservedExperts(storage="stacked", count=stacked_counts[0])
+    if stacked_unknown:
+        return ObservedExperts(storage="stacked", count=None, why=(
+            "the stacked expert tensors carry no shape in this inventory, so their count is unknown"))
+    return ObservedExperts(storage=None, count=None, why="no expert tensor is named in this checkpoint")
+
+
+def gguf_config(metadata):
+    """A config-shaped dict from GGUF metadata, spelled the way `GGUF_METADATA_SPELLINGS` says.
+
+    The architecture prefix is taken from `general.architecture` and stripped, so the same table
+    serves every GGUF family. Keys the table does not know are left out rather than guessed.
+    """
+    arch = metadata.get("general.architecture")
+    if not isinstance(arch, str):
+        return {}
+    cfg = {"model_type": arch}
+    for suffix, key in GGUF_METADATA_SPELLINGS.items():
+        value = metadata.get(f"{arch}.{suffix}")
+        if value is not None:
+            cfg[key] = value
+    return cfg
+
+
 def experts(cfg):
     """Routed and shared experts, with the key behind every number.
 
@@ -722,15 +853,21 @@ def experts(cfg):
     nulls = tuple(sorted(k for k in EXPERT_COUNT_KEYS
                          if isinstance(scope, dict) and k in scope and scope[k] is None))
 
-    prefix, _ = _first(scope, (DENSE_PREFIX_KEY,))
+    prefix, prefix_key = _first(scope, DENSE_PREFIX_KEYS)
     listed = scope.get(DENSE_INDEX_KEY) if isinstance(scope, dict) else None
-    if prefix is not None:
-        dense = Resolved(value=list(range(int(prefix))), source=DENSE_PREFIX_KEY)
+    too_deep = _too_deep(int(prefix), prefix_key) if prefix is not None else None
+    if too_deep:
+        dense = Resolved(why=too_deep)
+    elif prefix is not None:
+        # The key that was actually found, not the first of the tuple. Every field in this record
+        # carries the key it came from, and a reader checking a record against the config file has
+        # to find the same name in both.
+        dense = Resolved(value=list(range(int(prefix))), source=prefix_key)
     elif isinstance(listed, list):
         dense = Resolved(value=[int(i) for i in listed], source=DENSE_INDEX_KEY)
     else:
-        dense = Resolved(why=f"this config does not say which blocks are dense: neither "
-                             f"{DENSE_PREFIX_KEY} (a count of leading dense blocks) nor "
+        dense = Resolved(why=f"this config does not say which blocks are dense: none of "
+                             f"{list(DENSE_PREFIX_KEYS)} (a count of leading dense blocks) nor "
                              f"{DENSE_INDEX_KEY} (a list of dense block indices) is present")
 
     if count is None:
@@ -793,6 +930,97 @@ def heads(cfg):
 # ----------------------------------------------------------------------------------------------
 
 
+#: Path segments that name each mechanism. Whole segments only: a substring match on "gate" would
+#: call every dense gated MLP's `mlp.gate_proj` a router.
+ATTENTION_SEGMENTS = ("self_attn", "attn", "attention", "self_attention", "cross_attn")
+MLP_SEGMENTS = ("mlp", "ffn", "feed_forward", "block_sparse_moe", "moe", "feed_forward_w2")
+ROUTER_SEGMENTS = ("gate", "router", "router_gate", "gating")
+CONV_SEGMENTS = ("conv", "shortconv", "short_conv", "conv1d", "causal_conv1d")
+SSM_SEGMENTS = ("mamba", "ssm", "mixer")
+NORM_MARKERS = ("norm", "layernorm", "layer_norm", "ln_1", "ln_2", "ln_f", "ln_attn", "ln_mlp")
+
+#: A GGUF block's tensors, after the `blk.N.` prefix, mapped into the same role vocabulary the
+#: safetensors names resolve to. The stacked expert tensors are `expert_mlp` for the same reason
+#: the per-expert names are: both hold a block's experts, and only the storage differs.
+GGUF_BLOCK_ROLES = {
+    "attn_q.weight": "attention", "attn_k.weight": "attention",
+    "attn_v.weight": "attention", "attn_output.weight": "attention",
+    "attn_q_norm.weight": "attention_norm", "attn_k_norm.weight": "attention_norm",
+    "attn_norm.weight": "norm", "ffn_norm.weight": "norm",
+    "ffn_gate_inp.weight": "router",
+    "ffn_gate_exps.weight": "expert_mlp", "ffn_up_exps.weight": "expert_mlp",
+    "ffn_down_exps.weight": "expert_mlp",
+    "ffn_gate.weight": "mlp", "ffn_up.weight": "mlp", "ffn_down.weight": "mlp",
+    "ffn_gate_shexp.weight": "mlp", "ffn_up_shexp.weight": "mlp", "ffn_down_shexp.weight": "mlp",
+}
+
+_GGUF_BLOCK_NAME = re.compile(r"^blk\.\d+\.(.+)$")
+_SAFETENSORS_BLOCK_NAME = re.compile(r"(?:^|\.)(?:layers|h|blocks?)\.\d+\.(.+)$")
+
+
+def segments(path):
+    """A dotted module path split into whole segments, the only safe unit to match on."""
+    return path.split(".")
+
+
+def _is_norm(path):
+    """Whether a path names a normalisation tensor, by marker rather than by position."""
+    low = path.lower()
+    return any(marker in low for marker in NORM_MARKERS)
+
+
+def classify_block_path(path):
+    """The mechanism a tensor inside a block belongs to, from its path with the block removed.
+
+    Ordered first-match, and the order is the finding: `experts` must beat `mlp` because an expert
+    tensor's path contains both, and the router test must match `gate` as a whole segment, because
+    a routed block's router is `mlp.gate.weight` while a dense gated block's first projection is
+    `mlp.gate_proj.weight`. A substring match on "gate" reports a router in every dense Llama, and
+    that is the single easiest mistake to make here. Never returns a silent default: a name no rule
+    covers is "unclassified", which is a finding to look at.
+    """
+    parts = segments(path)
+    leaf = parts[-1]
+    body = parts[:-1] if leaf in ("weight", "bias", "scales", "blocks", "biases") else parts
+    if "experts" in parts:
+        return "expert_mlp"
+    if any(p in ROUTER_SEGMENTS for p in body) and any(p in MLP_SEGMENTS for p in body):
+        return "router"
+    if any(p in ROUTER_SEGMENTS and p != "gate" for p in body):
+        return "router"
+    if any(p in ATTENTION_SEGMENTS for p in parts):
+        return "attention_norm" if _is_norm(path) else "attention"
+    if any(p in CONV_SEGMENTS or p.startswith("conv") for p in body):
+        return "conv"
+    if any(p in SSM_SEGMENTS for p in body) or leaf in ("A_log", "D", "dt_bias"):
+        return "ssm"
+    if any(p in MLP_SEGMENTS for p in parts):
+        return "mlp"
+    if _is_norm(path):
+        return "norm"
+    return "unclassified"
+
+
+def collapse_expert_index(path):
+    """An expert tensor's path with its index replaced by `{e}`, so 128 experts read as one row."""
+    return re.sub(r"(?<=experts\.)\d+(?=\.|$)", "{e}", path)
+
+
+def tensor_role(name):
+    """The role of one tensor name, whichever layout it is stored in.
+
+    A block tensor resolves through `classify_block_path` (safetensors) or `GGUF_BLOCK_ROLES` (GGUF). A name
+    outside every block resolves to None, because it has no block role to report.
+    """
+    m = _GGUF_BLOCK_NAME.match(name)
+    if m:
+        return GGUF_BLOCK_ROLES.get(m.group(1), "unclassified")
+    m = _SAFETENSORS_BLOCK_NAME.search(name)
+    if m:
+        return classify_block_path(m.group(1))
+    return None
+
+
 def block_of(name, prefix):
     """The block index a tensor name belongs to, or None when it sits outside the stack.
 
@@ -819,7 +1047,7 @@ def _walk(obj, path):
     return obj
 
 
-def _is_stack(obj):
+def is_stack(obj):
     """Whether this object is a sequence of blocks rather than something merely in the way.
 
     A path can resolve to a module that is not the stack. plamo-2 puts its decoder at
@@ -838,6 +1066,10 @@ def _is_stack(obj):
     except TypeError:
         return False
     return True
+
+
+# The underscore name predates the public one; kept so existing callers keep working.
+_is_stack = is_stack
 
 
 def decoder_stack(model, *, paths=None, expect=None):
@@ -860,7 +1092,7 @@ def decoder_stack(model, *, paths=None, expect=None):
     first = None
     for path in tried:
         found = _walk(model, path)
-        if found is None or not _is_stack(found):
+        if found is None or not is_stack(found):
             continue
         if expect is None:
             return found, Resolved(value=path, source=path)
@@ -1299,7 +1531,7 @@ RESIDUAL_PATH_WHY = (
     "card.")
 
 
-def _config_dict(cfg):
+def config_dict(cfg):
     """A config object as a plain dict, however it chooses to expose itself.
 
     THREE SHAPES, AND ONLY THE FIRST IS THE LIBRARY'S OWN. A `transformers` config has `to_dict`.
@@ -1325,7 +1557,11 @@ def _config_dict(cfg):
     return {}
 
 
-def describe(model=None, config=None, *, count_mixers=True, tensor_names=None):
+# The underscore name predates the public one; kept so existing callers keep working.
+_config_dict = config_dict
+
+
+def describe(model=None, config=None, *, count_mixers=True, tensor_names=None, tensor_shapes=None):
     """One `ModelMap` from a config, a live model, or both.
 
     Giving both is the useful case and the reason `disagreements` exists: the config's claim and
@@ -1348,7 +1584,7 @@ def describe(model=None, config=None, *, count_mixers=True, tensor_names=None):
             "resolve to an empty config and then report every structural question as absent from "
             "it, naming keys the config may well carry.")
     if config is None:
-        config = _config_dict(getattr(model, "config", None))
+        config = config_dict(getattr(model, "config", None))
     if not isinstance(config, dict):
         # NOT COERCED TO EMPTY SILENTLY. A caller that passed something odd gets a record whose
         # config half is honestly unknown with a reason, via `decoder_scope`, rather than one that
@@ -1408,6 +1644,8 @@ def describe(model=None, config=None, *, count_mixers=True, tensor_names=None):
     # record built from a safetensors index alone can still answer the question. The first version
     # only used the module tree, which meant the index-only case, the one a probe actually has,
     # silently reported "no stack prefix was given".
+    if tensor_shapes is not None and tensor_names is None:
+        tensor_names = list(tensor_shapes)
     names_prefix = stack_path.value if stack_path.known else None
     if names_prefix is None and tensor_names:
         names_prefix, _ = stack_prefix_from_names(tensor_names)
@@ -1444,6 +1682,8 @@ def describe(model=None, config=None, *, count_mixers=True, tensor_names=None):
         final_norm_name=norm_name,
         module_kinds=module_kinds,
         prediction_head=head,
+        observed_experts=(observed_experts(tensor_shapes)
+                          if tensor_shapes is not None else None),
         residual_path_why=RESIDUAL_PATH_WHY,
         attention_residual_group=attention_residual_group(config),
         disagreements=tuple(disagreements))

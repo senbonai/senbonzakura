@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The corpus builder's own logic, which nothing exercised until now.
 
 WHY THIS FILE EXISTS
@@ -167,6 +166,14 @@ def test_a_good_pack_is_written_and_round_trips(sandbox, fake_upstreams, monkeyp
     blob = corporabuild.PKG / "data" / corpora.CORPORA_BLOB
     assert blob.is_file() and blob.stat().st_size > 0
     assert set(payload) == set(corpora.CORPORA)
+
+    # The pin records the hash of what the blob unpacks to, so the CI check can compare the two.
+    import hashlib
+
+    from senbonzakura import bundled
+    raw = bundled.unpack(blob.read_bytes())
+    pinned = json.loads(corporabuild.PINS.read_text(encoding="utf-8"))["payload"]
+    assert pinned == {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
 
 
 # ── a checkout and an install are different places ───────────────────────────────

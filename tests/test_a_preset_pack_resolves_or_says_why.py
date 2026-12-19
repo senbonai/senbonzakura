@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The preset resolver, from both ends: nothing installed, and something installed badly.
 
 WHY EVERY BRANCH HERE IS WORTH A TEST
@@ -365,7 +364,7 @@ def test_every_setting_a_pack_may_write_is_a_real_argument_of_this_tool():
 
 # ── the licence boundary ──────────────────────────────────────────────────────────
 def test_the_resolver_does_not_depend_on_the_borrowed_heretic_metric():
-    """Q-39: `metrics.HERETIC_MARKERS` and `_heretic_norm` are Heretic's, under AGPL, and cannot
+    """`metrics.HERETIC_MARKERS` and `_heretic_norm` are Heretic's, under AGPL, and cannot
     be offered on other terms. A commercial pack reached through this module must therefore have
     no path to them, and the measurement is an import with `metrics` made unimportable.
     """

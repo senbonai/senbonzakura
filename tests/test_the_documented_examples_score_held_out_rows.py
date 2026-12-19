@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """No documented example may score rows the edit was fitted on or the search selected from.
 
 FOUND BY A JOURNEY PERSONA, 2026-10-11, AND IT WAS THE THIRD TIME THIS EXAMPLE WAS WRONG.

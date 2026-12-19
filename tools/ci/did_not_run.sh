@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King
 #
 # Report that a check DID NOT RUN, and decide from one flag whether that is yellow or red.
 #
@@ -19,7 +18,7 @@
 # It stops being the right trade the day something other than a person reads the conclusion. A
 # required status check on a branch reads green as "this was verified", and a network blip would
 # then let a merge through on a check that verified nothing. That day is a settings change on the
-# operator's GitHub account, not a change in this tree, so Q-71 put the switch here and left it
+# operator's GitHub account, not a change in this tree, so the switch went here and left it
 # off: one flag, flipped once, at the moment branch protection lands.
 #
 # USAGE

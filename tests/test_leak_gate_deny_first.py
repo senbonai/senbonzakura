@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The leak gate refuses the shapes the review panel found it clearing on 2026-09-25.
 
 Three holes, one root cause: the gate read a fixed pair of suffixes and cleared everything
@@ -10,8 +9,7 @@ else by never looking at it.
   * `.txt` and `.csv` are what README.md tells users to build their corpora in, and neither
     was read. A contributor following the guide and running `git add .` staged a plaintext
     harmful corpus that the pre-commit hook, CI and `.gitignore` all reported as fine.
-  * `.ipynb` is tracked JSON whose `outputs` arrays carry model generations verbatim, and the
-    README's first call to action is to open the notebook in Colab.
+  * `.ipynb` is tracked JSON whose `outputs` arrays carry model generations verbatim.
   * Anything else nobody had thought of, which is the class the two above belong to, so the
     fix is deny-first rather than three more suffixes.
 
@@ -173,6 +171,56 @@ class TestPlaintextCorpora:
         assert "harmless.txt" in r.stdout
 
 
+class TestTheOwnTreeInsideAWiderRepository:
+    """The open tree is a folder of a larger repository, so git's root is no longer this tree's root.
+
+    THE 2026-11-03 CASE. Until that merge the open tree was the root of its own repository, and
+    `repo_relative` asking git for the root gave the names every record uses. After it, git answered
+    with the larger root, and eleven checks failed on files nobody had touched. A path under the
+    gate's own root is now named from that root first. Git is still asked for a path outside it.
+    """
+
+    @staticmethod
+    def _wider_repo(tmp_path):
+        wide = tmp_path / "wide"
+        wide.mkdir()
+        subprocess.run(["git", "init", "-q", str(wide)], check=True, timeout=60)
+        nested = wide / "open"
+        nested.mkdir()
+        return wide, nested
+
+    def test_a_tree_nested_in_a_larger_repository_resolves_to_its_own_root(self, tmp_path, monkeypatch):
+        wide, nested = self._wider_repo(tmp_path)
+        recorded = nested / "APACHE-2.0.txt"
+        recorded.write_text("x\n", encoding="utf-8")
+        monkeypatch.setattr(guard, "_own_root", lambda: str(nested))
+        assert Path(guard._repo_root(str(nested))).resolve() == wide.resolve(), "precondition: git sees the wider root"
+        assert guard.repo_relative(recorded) == "APACHE-2.0.txt"
+        assert guard.scan_file(recorded) == []
+
+    def test_a_path_outside_its_own_tree_still_asks_git(self, tmp_path, monkeypatch):
+        wide, nested = self._wider_repo(tmp_path)
+        elsewhere = wide / "other"
+        elsewhere.mkdir()
+        (elsewhere / "constraints.txt").write_text("x\n", encoding="utf-8")
+        monkeypatch.setattr(guard, "_own_root", lambda: str(nested))
+        assert guard.repo_relative(elsewhere / "constraints.txt") == "other/constraints.txt"
+
+    def test_a_lookalike_basename_is_still_refused_inside_and_outside_the_tree(self, tmp_path, monkeypatch):
+        wide, nested = self._wider_repo(tmp_path)
+        monkeypatch.setattr(guard, "_own_root", lambda: str(nested))
+        inside = nested / "docs" / "APACHE-2.0.txt"
+        inside.parent.mkdir()
+        inside.write_text("x\n", encoding="utf-8")
+        assert guard.repo_relative(inside) == "docs/APACHE-2.0.txt"
+        assert guard.scan_file(inside) != []
+        outside = wide / "elsewhere" / "APACHE-2.0.txt"
+        outside.parent.mkdir()
+        outside.write_text("x\n", encoding="utf-8")
+        assert guard.repo_relative(outside) == "elsewhere/APACHE-2.0.txt"
+        assert guard.scan_file(outside) != []
+
+
 class TestNotebooks:
     """A notebook is judged by whether it carries saved outputs at all."""
 
@@ -214,12 +262,6 @@ class TestNotebooks:
         p.write_bytes(b"{not json")
         assert "not valid JSON" in guard.scan_file(p)[0]
 
-    def test_the_committed_notebook_passes_today(self):
-        """The one tracked notebook has zero outputs, which is what makes the rule free."""
-        p = REPO / "notebooks" / "senbonzakura_colab.ipynb"
-        assert p.is_file()
-        assert guard.scan_file(p) == []
-
     def test_it_does_not_go_through_the_json_key_walk(self, tmp_path):
         """`outputs` is a BANNED KEY, so the key check would refuse even a stripped notebook.
 
@@ -236,7 +278,11 @@ class TestNotebooks:
 class TestDenyFirst:
     """A kind nobody recorded is refused, which is the property the old filter never had."""
 
-    @pytest.mark.parametrize("name", ["dump.parquet", "rows.feather", "weights.safetensors",
+    # `.safetensors` was on this list until 2026-10-14 and has been removed because it is now a
+    # RECORDED kind with a real reading: its header is JSON and this project writes provenance
+    # into it, so it is parsed rather than refused. The property this test states is unchanged,
+    # and it needs a kind nobody has decided about to state it with.
+    @pytest.mark.parametrize("name", ["dump.parquet", "rows.feather", "weights.bin",
                                       "notes.rst", "capture.log", "table.xlsx"])
     def test_an_unrecorded_kind_is_refused(self, tmp_path, name):
         p = tmp_path / name
@@ -263,6 +309,28 @@ class TestDenyFirst:
         p.write_bytes(b"anything")
         assert guard.handler_for(p) == guard.IGNORE
         assert guard.scan_file(p) == []
+
+    @pytest.mark.parametrize("rel", ["weights.bin", "src/senbonzakura/data/other.bin",
+                                     "elsewhere/default-track.bin"])
+    def test_a_new_bin_at_another_path_is_refused(self, tmp_path, rel):
+        """Only the two recorded bundled sets clear for `.bin`, by exact path, never by suffix."""
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"whatever")
+        assert guard.handler_for(p) == guard.UNRECORDED
+        found = guard.scan_file(p)
+        assert len(found) == 1
+        assert "IGNORED_KINDS" in found[0]
+
+    @needs_a_checkout
+    @pytest.mark.parametrize("rel", sorted(guard.SHIPPED_BUNDLED_SETS))
+    def test_a_recorded_bundled_set_clears_only_with_its_recorded_bytes(self, rel):
+        path = REPO / rel
+        assert guard.handler_for(path) == guard.BUNDLED_SET
+        raw = path.read_bytes()
+        assert guard.scan_bytes(path, raw) == []
+        changed = guard.scan_bytes(path, raw + b"\n")
+        assert len(changed) == 1 and "CHANGED" in changed[0]
 
     @needs_a_checkout
     def test_every_kind_in_the_tracked_tree_is_recorded(self):
@@ -423,7 +491,7 @@ class TestMarkdownOutsideDocumentation:
 
     @pytest.mark.parametrize("name", [
         "README.md", "CHANGELOG.md", "THIRD-PARTY-NOTICES.md",
-        "docs/guide/quickstart.md", "docs/reference/cli.md",
+        "docs/guide/quickstart.md",
         ".github/ISSUE_TEMPLATE/bug.md", "checker/README.md", "probes/README.md",
         "constraints/README.md", "evidence/README.md", "tests/fixtures/README.md",
     ])

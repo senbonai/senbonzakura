@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The startup banner: five designs, rotated, and the rules that keep them harmless.
 
 Three rules govern every banner here, and each exists because breaking it would cost
@@ -134,7 +133,7 @@ def _senkaimon(version):
 # ── v0.5's five, chosen by the operator on 2026-10-08 ────────────────────────────────
 #
 # The right-hand text column of each is aligned by MEASUREMENT rather than by eye, in
-# `private/plans/render-v05-candidates.py`, which has the segment widths to hand. Four of the
+# the candidate renders in the private tree, which have the segment widths to hand. Four of the
 # first drafts had a column that stepped by a space or two, which is invisible while writing it
 # and obvious on a terminal, and a fifth lost its alignment on the way into this file by being
 # hand-copied. There is no automated check: see the note in `tests/test_banner.py` for why the
@@ -208,7 +207,7 @@ def _hollow(version):
 
 
 def _plain(version):
-    """One line, pure ASCII, no art. Draft design 39, picked under Q-110.
+    """One line, pure ASCII, no art. Picked from the draft designs.
 
     THE ONLY DESIGN THAT RENDERS WITH NO UNICODE FONT, which the picking notes require and which
     none of the other ten satisfies: every one of them is box drawing, half blocks or CJK. On a
@@ -242,7 +241,7 @@ DESIGNS = {
     "kuchiki": (_kuchiki, "0.5"),
     "kurohitsugi": (_kurohitsugi, "0.5"),
     "hollow": (_hollow, "0.5"),
-    # Q-110: the ASCII-only one, because none of the other ten renders without a
+    # The ASCII-only one, because none of the other ten renders without a
     # Unicode font and the picking notes require one that does.
     "plain": (_plain, "0.5"),
 }
@@ -259,19 +258,29 @@ def display_width(text):
     return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in text)
 
 
-def _plain(line):
+def _uncoloured(line):
+    """One rendered line's text, with the roles dropped.
+
+    Named `_uncoloured` rather than `_plain` because `_plain` is already a DESIGN builder
+    forty lines up, and this definition used to shadow it. The dict happened to be built
+    before the rebinding, so `DESIGNS["plain"][0]` held the builder while the module global
+    held this helper, and the ASCII design worked only because of the order the two
+    definitions appear in. Moving either one would have made `render("plain", ...)` call
+    this with a version string.
+    """
     return "".join(text for _, text in line)
 
 
 def width(name, version="0.0.0"):
     """The widest rendered line of a design, in terminal columns, uncoloured."""
     builder = DESIGNS[name][0]
-    return max((display_width(_plain(line).rstrip()) for line in builder(version)), default=0)
+    return max((display_width(_uncoloured(line).rstrip()) for line in builder(version)),
+               default=0)
 
 
 def _paint(line, colour):
     if not colour:
-        return _plain(line).rstrip()
+        return _uncoloured(line).rstrip()
     out = []
     for role, text in line:
         out.append(f"\x1b[38;5;{PALETTE[role]}m{text}\x1b[0m")

@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The shared model loader's diagnostics reach the reader on every command that calls it.
 
 FOUND BY RUNNING THE README'S FIRST MEASUREMENT COMMAND, 2026-10-11.
@@ -34,7 +33,7 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "senbonzakura"
 #: Named rather than discovered, so a NEW command that forgets the argument fails the count check
 #: below instead of quietly joining a list built from the code it is meant to be checking.
 CALLERS = (
-    "capability.py", "cli.py", "coherence.py", "drift.py", "jailbreak.py", "leak.py",
+    "attribution_hf.py", "capability.py", "cli.py", "coherence.py", "drift.py", "jailbreak.py", "leak.py",
     "margin.py", "multiturn.py", "score.py", "streamextract.py", "tamper.py",
 )
 
@@ -80,11 +79,11 @@ def test_the_loader_says_what_it_is_about_to_load():
     `_log` rather than `print`: a bare `print` here would reach a caller that deliberately wants
     the loader quiet, and `stream-extract` is one.
     """
-    text = (SRC / "cli.py").read_text(encoding="utf-8")
+    text = (SRC / "modelload.py").read_text(encoding="utf-8")
     assert '_log(f"  loading {model_id} on {device}"' in text, (
         "the loader no longer announces the load, so a slow fetch is a silent wait again")
     announce = text.index('_log(f"  loading {model_id} on {device}"')
-    weights = text.index("AutoModelForCausalLM.from_pretrained(model_id, **kw)")
+    weights = text.index("safeweights.load_pretrained_model(AutoModelForCausalLM, source, **attempt)")
     assert announce < weights, (
         "the announcement is after the load it announces, which is the one place it cannot help")
 

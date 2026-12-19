@@ -1,12 +1,11 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The history secret scan blocks, and the proof is the script running on a planted finding.
 
 WHY THIS IS NOT A GREP
 
-Q-75 flipped `.github/workflows/supply-chain.yml`'s `secrets` job from reporting to blocking, and
+A change flipped `.github/workflows/supply-chain.yml`'s `secrets` job from reporting to blocking, and
 the whole change is one `exit 1` inside a `case` branch. A test that searched the file for the
 string `exit 1` would pass on a file where that line sat in the wrong branch, or after an `echo`
 that had already swallowed the status, and this repository has met both shapes: a non-zero status
@@ -40,6 +39,8 @@ import sys
 
 import pytest
 
+import artefacts
+
 yaml = pytest.importorskip("yaml", reason="PyYAML is needed to read the workflow as data")
 
 # SKIPPED ON WINDOWS: the scan it drives is a shell step in a Linux-only job, and proving it
@@ -61,7 +62,7 @@ TIMEOUT_S = 60
 @pytest.fixture(scope="module")
 def workflow():
     if not WORKFLOW.is_file():
-        pytest.skip("no .github/workflows/supply-chain.yml in this checkout")
+        artefacts.tracked_missing(".github/workflows/supply-chain.yml", WORKFLOW)
     doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     assert isinstance(doc, dict), type(doc)
     return doc

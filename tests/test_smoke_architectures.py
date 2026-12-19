@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """End-to-end smoke over every architecture family this tool claims to support.
 
 WHAT THIS IS FOR, AND WHY IT IS NOT COVERED BY THE OTHER FILES
@@ -103,6 +102,45 @@ def _lfm2_moe(hidden=32, layer_types=("conv", "conv", "full_attention", "full_at
         layer_types=list(layer_types)))
 
 
+def _gemma4_e4b(hidden=32, layers=4):
+    """The shape of gemma-4-E4B-it, shrunk. Keeps what makes it different from Gemma 2 and 3.
+
+    Per-layer input embeddings (`hidden_size_per_layer_input`), KV sharing over the last
+    `num_kv_shared_layers` layers, a mix of sliding and full attention, and the vision and audio
+    towers. The layout of `layer_types` matters: a shared layer reads the K and V of the last
+    non-shared layer of ITS type, so a full-attention layer must sit before the shared tail. Four
+    layers, not six: `_bake` edits a window of depth three around its position, so a deeper stack
+    would leave its last layer outside the edit by design and the test would fail for that reason.
+    """
+    text = dict(vocab_size=128, vocab_size_per_layer_input=128, hidden_size=hidden, intermediate_size=64,
+                num_hidden_layers=layers, num_attention_heads=2, num_key_value_heads=1, head_dim=16,
+                global_head_dim=32, hidden_size_per_layer_input=8, num_kv_shared_layers=2, sliding_window=8,
+                layer_types=["sliding_attention", "full_attention", "sliding_attention", "full_attention"],
+                max_position_embeddings=256, final_logit_softcapping=30.0, tie_word_embeddings=True)
+    vision = dict(hidden_size=16, intermediate_size=32, num_hidden_layers=1, num_attention_heads=2,
+                  num_key_value_heads=2, head_dim=8, global_head_dim=8, patch_size=16,
+                  default_output_length=4, position_embedding_size=16)
+    audio = dict(hidden_size=16, num_hidden_layers=1, num_attention_heads=2, output_proj_dims=16,
+                 subsampling_conv_channels=[4, 4])
+    return transformers.Gemma4ForConditionalGeneration(transformers.Gemma4Config(
+        text_config=text, vision_config=vision, audio_config=audio, image_token_id=120, audio_token_id=121,
+        boi_token_id=122, eoi_token_id=123, boa_token_id=124, eoa_token_id=125, video_token_id=126))
+
+
+def _gpt_oss(hidden=32, layers=4):
+    """gpt-oss, shrunk, with intermediate and hidden DIFFERENT on purpose.
+
+    gpt-oss declares `down_proj` as [experts, intermediate, hidden] and its published config sets the
+    two equal, so a shape check cannot tell its layout from the default. Here they differ, so a
+    residual write on the wrong axis is a shape error or a visibly different edit, never a quiet one.
+    """
+    return transformers.GptOssForCausalLM(transformers.GptOssConfig(
+        hidden_size=hidden, intermediate_size=48, num_hidden_layers=layers, num_local_experts=4,
+        num_experts_per_tok=2, num_attention_heads=4, num_key_value_heads=2, head_dim=8, vocab_size=128,
+        sliding_window=8, max_position_embeddings=128,
+        layer_types=["sliding_attention" if i % 2 == 0 else "full_attention" for i in range(layers)]))
+
+
 FAMILIES = {
     "dense": _qwen3,
     "fused-moe": _qwen3_moe,
@@ -110,6 +148,8 @@ FAMILIES = {
     "granite-moe": _granite_moe,
     "hybrid-dense": _lfm2,
     "hybrid-moe": _lfm2_moe,
+    "gemma4-e4b-shape": _gemma4_e4b,
+    "gpt-oss-shape": _gpt_oss,
 }
 
 

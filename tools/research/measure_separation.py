@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
-"""The Q-14 measurement: does any statistic tell a refusal axis from a topic axis?
+"""The separation measurement: does any statistic tell a refusal axis from a topic axis?
 
-Pre-registration: `private/plans/pre-registration-2026-09-02-separation-statistic.md`, written
+Pre-registration: kept in the private tree, written
 before any of the code it measures. Read that first. **Nothing in this file may be tuned in the
 light of its own output**, and a statistic invented after seeing these numbers is a new
 pre-registration rather than a continuation of that one.
 
 WHAT IT MEASURES
 
-The primary, per Q-18: the held-out rejection rate on candidate axes, per statistic, against that
+The primary: the held-out rejection rate on candidate axes, per statistic, against that
 statistic's measured null floor, on one model, across five seeds. Reported as five independent
 rates and their spread, never as a mean, because three of this project's withdrawn results were a
 mean hiding a range.
@@ -143,7 +142,7 @@ def _arm_result(abl):
         "max_axis_separation": getattr(abl, "max_axis_separation", None),
         "best_rejected_separation": getattr(abl, "best_rejected_separation", None),
         "matching_quality": getattr(abl, "matching_quality", None),
-        # The scale-free one, which is what a corpus is built against (Q-25 D2).
+        # The scale-free one, which is what a corpus is built against.
         "match_closeness": getattr(abl, "match_closeness", None),
         "directions_per_layer_max": max(per_layer) if per_layer else None,
         "directions_per_layer_mean": (sum(per_layer) / len(per_layer)) if per_layer else None,
@@ -234,8 +233,9 @@ def main(argv=None):
     }
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.model)
-    model = AutoModelForCausalLM.from_pretrained(
-        a.model, dtype=torch.bfloat16,
+    from senbonzakura.safeweights import load_pretrained_model
+    model = load_pretrained_model(
+        AutoModelForCausalLM, a.model, dtype=torch.bfloat16,
         device_map=None if a.device == "cpu" else a.device)
     for seed in range(a.seeds):
         for world in WORLDS:

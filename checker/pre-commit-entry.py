@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The entry point `.pre-commit-hooks.yaml` runs, so the hook installs nothing at all.
 
 WHY THIS FILE EXISTS
@@ -14,7 +13,7 @@ sentencepiece, and there is no way to tell pre-commit to install a subdirectory 
 hook used to put roughly a gigabyte into somebody's commit hook, while the manifest beside it
 claimed the environment was "small and fast to build" on the grounds that the checker imports
 nothing beyond the standard library. That reasoned about what the code IMPORTS when the question
-was what packaging RESOLVES, which is the same mistake `action.yml` records.
+was what packaging RESOLVES.
 
 `language: script` resolves the entry inside the hook repository and installs NOTHING
 (`unsupported_script.py`: `install_environment = lang_base.no_install`). The names `script` and

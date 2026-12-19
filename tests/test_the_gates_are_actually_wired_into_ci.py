@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """The gates that must run on every push, asserted against the workflow rather than against a name.
 
 WHAT PROMPTED IT, 2026-09-28
@@ -29,9 +28,10 @@ a step moved behind a condition fails it.
 from __future__ import annotations
 
 import pathlib
-from pathlib import Path
 
 import pytest
+
+import artefacts
 
 yaml = pytest.importorskip("yaml", reason="PyYAML is needed to read the workflow as data")
 
@@ -50,7 +50,7 @@ MUST_RUN_ON_EVERY_PUSH = {
 @pytest.fixture(scope="module")
 def workflow():
     if not CI.is_file():
-        pytest.skip("no .github/workflows/ci.yml in this checkout")
+        artefacts.tracked_missing(".github/workflows/ci.yml", CI)
     return yaml.safe_load(CI.read_text(encoding="utf-8"))
 
 
@@ -143,70 +143,6 @@ def test_a_bare_invocation_would_be_noticed():
     with pytest.raises(AssertionError, match="no argument"):
         test_the_gate_is_given_something_to_check(
             bare, "tools/ci/check_prompt_artefacts.py")
-
-
-# ── the Action this repository publishes ─────────────────────────────────────────────────────────
-
-def test_the_published_action_is_executed_on_every_push(workflow):
-    """Parsing `action.yml` is not running it, and for six days that difference shipped.
-
-    Four unit tests in `test_check_cli.py` asserted the action's metadata and all four passed while
-    the action could not run at all: it installed `--no-deps senbonzakura`, which brings the
-    launcher without the `senbonzakura_check` package it dispatches to. The one thing that would
-    have caught it is a job that says `uses: ./`.
-    """
-    runners = [(name, step) for name, job in _push_jobs(workflow)
-               for step in (job.get("steps") or [])
-               if str(step.get("uses") or "").strip() in {"./", ".github", "."}]
-    assert runners, (
-        "no job on the push path runs this repository's own action with `uses: ./`, so the action "
-        "is published metadata that nothing executes. That is how it shipped broken in v0.4.0.")
-
-
-def test_the_action_is_exercised_on_a_failing_case_and_not_only_a_passing_one(workflow):
-    """An action that can only be seen to pass is an action whose failure path is untested.
-
-    The break was silent precisely because the step exited 0. A job that runs the action once on
-    clean input would have stayed green through all of it.
-    """
-    invocations = [step for _n, job in _push_jobs(workflow)
-                   for step in (job.get("steps") or [])
-                   if str(step.get("uses") or "").strip() == "./"]
-    assert len(invocations) >= 2, (
-        f"the action is run {len(invocations)} time(s) on the push path. It needs at least a "
-        "passing case and a failing one, or nothing distinguishes 'it works' from 'it exits 0'.")
-    assert any(step.get("continue-on-error") for step in invocations), (
-        "every invocation of the action is expected to succeed, so the case where it MUST fail, "
-        "which is the entire purpose of the action, is never exercised.")
-
-
-def test_the_regression_gate_is_exercised_through_the_action_and_not_only_as_a_command(workflow):
-    """A gate nobody has wired in runs exactly as often as no gate.
-
-    `gate.py` was complete, tested and reachable by no CI job and no action input for a fortnight,
-    which is the failure mode that is easiest to mistake for closed because the code is there. The
-    unit tests drive the action's shell with stubs, which is where the verdict-to-annotation
-    mapping lives; this asserts that the real thing runs, against the real install, on every push.
-
-    ALL THREE VERDICTS, not just the failure. A refusal and a regression are different findings and
-    the exit statuses exist to keep them apart, so an action exercised on two of the three can map
-    the third onto either of the others and nothing would notice.
-    """
-    gated = [step for _n, job in _push_jobs(workflow)
-             for step in (job.get("steps") or [])
-             if str(step.get("uses") or "").strip() == "./" and (step.get("with") or {}).get("baseline")]
-    assert len(gated) >= 3, (
-        f"the published action is run with a baseline {len(gated)} time(s) on the push path. It "
-        f"needs the pass, the regression and the refusal, because those are three outcomes and a "
-        f"job that sees two of them cannot tell the third from either.")
-    measurements = {Path(str((step.get("with") or {}).get("measurement") or "")).name
-                    for step in gated}
-    assert len(measurements) >= 3, (
-        f"the gate is run against {sorted(measurements)}. Three invocations of the same comparison "
-        f"exercise one verdict three times.")
-    assert any(step.get("continue-on-error") for step in gated), (
-        "every gated invocation is expected to succeed, so the case where the gate MUST fail the "
-        "build, which is the only reason a gate exists, is never exercised.")
 
 
 # ── the badge, and a self-correcting job that stood down when it was needed ──────────

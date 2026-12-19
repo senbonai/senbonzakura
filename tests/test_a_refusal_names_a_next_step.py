@@ -1,7 +1,6 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Daniel Iwugo
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-# Comment: Christ is King  # noqa: ERA001
 """A refusal that names no next step leaves the reader exactly where they were.
 
 WHAT PROMPTED IT, 2026-09-27
@@ -65,7 +64,7 @@ class TestGateSaysHowToGetABaseline:
                          "--current", str(tmp_path / "b.json")], log=said.append)
         text = " ".join(" ".join(said).split())
         assert code == gate.REFUSED
-        assert "senbonzakura baseline" in text, (
+        assert "python -m senbonzakura baseline" in text, (
             f"the refusal does not name the command that produces the file it wants: {text}")
         assert "is not there" in text
         # AND THE EXPLANATION, not only the command. A mutation pass removed the sentence saying a
@@ -96,7 +95,7 @@ class TestGateSaysHowToGetABaseline:
         assert code == gate.REFUSED
         assert "declares schema None" not in text, f"the version sentence is back: {text}"
         assert "no `schema` field" in text
-        assert "senbonzakura baseline" in text, "no next step is named"
+        assert "python -m senbonzakura baseline" in text, "no next step is named"
 
     def test_a_genuinely_older_schema_is_still_a_version_problem(self, tmp_path):
         """The new branch must not swallow the case the old sentence was right about."""
@@ -115,7 +114,7 @@ class TestTrackAnswersLikeReportDoes:
         with pytest.raises(SystemExit) as e:
             track.main([])
         said = str(e.value)
-        assert "senbonzakura track --harmful" in said, (
+        assert "python -m senbonzakura track --harmful" in said, (
             f"no runnable command is shown, which is what `report` gives: {said}")
         assert "one prompt per line" in said, "nothing says what the two files contain"
 
@@ -162,7 +161,7 @@ class TestCompletionSaysItIsOneInstallAway:
         assert e.value.code == 2
         assert "unrecognized" not in said, (
             f"the flag still reads as nonexistent rather than uninstalled: {said}")
-        assert "senbonzakura[completion]" in said, "the install command is not named"
+        assert "www.senbon.dev" in said, "the way to get the completion is not named"
 
     def test_it_is_still_offered_in_the_full_help_so_the_flag_is_discoverable(self, monkeypatch):
         """`--help-all`, not `--help`: the short help is a curated handful and always has been.
@@ -172,7 +171,7 @@ class TestCompletionSaysItIsOneInstallAway:
         """
         built = self._parser_without_shtab(monkeypatch, full=True)
         assert "--print-completion" in built.format_help()
-        assert "senbonzakura[completion]" in built.format_help()
+        assert "www.senbon.dev" in built.format_help()
 
     def test_the_audit_does_not_count_it_as_a_dead_flag(self):
         """It is handled at parse time, so nothing reads the dest, which is the audit's own signal.
