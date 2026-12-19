@@ -1283,7 +1283,7 @@ mod tests {
         victim.kill().expect("the victim is killed");
         victim.wait().expect("the victim is reaped");
         scopes::sweep_orphans();
-        let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
+        let survivors = wait_for_no_survivors(&token, TEARDOWN_BOUND);
         let described: Vec<String> = survivors
             .iter()
             .map(|pid| {
@@ -2057,9 +2057,11 @@ mod tests {
         assert!(stat.is_some(), "the launch's scope has a cpu.stat file the watchdog can read");
     }
 
-    /// How long a supervised kill may take to reach every process of the tree before the test calls it
-    /// a survivor. Set from the measured worst case on atlas, with margin.
-    const SUPERVISOR_KILL_BOUND: Duration = Duration::from_secs(5);
+    /// How long the tree may take to be gone after a kill before a test calls it a survivor. The ROG
+    /// measured 1 ms in 40 of 40 runs (sweep, supervised kill and drop), where the first poll after the
+    /// kill already found no process. The bound is 5 s, over a thousand times that figure, so it only
+    /// matters on a machine far more loaded than the measurement.
+    const TEARDOWN_BOUND: Duration = Duration::from_secs(5);
 
     /// A token no other test or process shares, so the processes it finds are this test's.
     fn unique_token(prefix: &str) -> String {
@@ -2103,7 +2105,7 @@ mod tests {
         let token = unique_token("sbz-drop");
         let child = spawn_busy_tree(&model, &scratch, &token);
         drop(child);
-        let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
+        let survivors = wait_for_no_survivors(&token, TEARDOWN_BOUND);
         for pid in &survivors {
             let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
@@ -2119,7 +2121,7 @@ mod tests {
         let token = unique_token("sbz-kill");
         let child = spawn_busy_tree(&model, &scratch, &token);
         child.kill().expect("the kill is sent");
-        let survivors = wait_for_no_survivors(&token, SUPERVISOR_KILL_BOUND);
+        let survivors = wait_for_no_survivors(&token, TEARDOWN_BOUND);
         for pid in &survivors {
             let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
         }
