@@ -32,14 +32,13 @@ git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
 pip install ./checker
 pip install .
-python -m senbonzakura setup
 ```
 
 `pip install .` on its own would look for `senbonzakura-check` on the package index instead of in this clone, which is why the checker goes first. The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details, and [CONTRIBUTING.md](CONTRIBUTING.md) has the developer setup.
 
 ## Try it
 
-Run it as a module: `python -m senbonzakura --help` lists the commands.
+Once it is installed, the engine runs as a Python module from the clone.
 
 On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length-only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](https://elementmerc.github.io/senbonzakura/guide/compass) explains the result.
 
