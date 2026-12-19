@@ -222,7 +222,7 @@ RUN senbonzakura doctor 2>&1 | tee /tmp/doctor.txt; \
 # loosened count. It is packed from a HELD-OUT track the operator keeps off this repository
 # (RELEASING.md, "Before anything else: pack the evaluation track"), so no CI job can build one
 # and a build that demanded it would fail every push forever. Its absence means `--track default`
-# does not work in an image built this way, which is a real limitation of the dev lane rather
+# does not work in an image built this way, which is a real limitation of the image rather
 # than a check to switch off; it is recorded in DEFERRED.md as an open question.
 # A DELIBERATELY CODE-ONLY BUILD IS A REAL THING AND IS NOT A RELEASE.
 #

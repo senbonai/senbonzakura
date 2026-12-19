@@ -13,19 +13,14 @@
 #
 # THE TWO LANES, AND WHY PYPI IS NOT IN THE FAST ONE
 #
-#   push to dev          container :dev, and a rolling pre-release carrying the wheels
-#   tag vX.Y.Zrc1        the same, plus PyPI as a pre-release (pip install --pre)
+#   tag vX.Y.Zrc1        container :rc, and a pre-release carrying the wheels
+#                        plus PyPI as a pre-release (pip install --pre)
 #   tag vX.Y.Z on main   PyPI proper, container :latest, a real release
 #
 # The fast lane deliberately stops short of PyPI. A version on PyPI can never be reused and never
 # really be withdrawn, so publishing one per commit would burn the version space permanently and
 # fill the index with builds nobody asked for. A container tag is mutable and a GitHub pre-release
 # is deletable, so the fast lane uses the channels where being wrong is recoverable.
-#
-# WHAT STILL NEEDS A HUMAN, ONCE
-#
-#   The Action's Marketplace listing is a tick-box on the first release that carries `action.yml`.
-#   After that every release updates it automatically.
 #
 # WHAT IS NOT HERE AND WHY
 #
@@ -35,8 +30,9 @@
 name: distribute
 
 on:
+  # No push trigger for dev: pushes there publish nothing, because the docs point users at a
+  # source install.
   push:
-    branches: [dev]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -72,7 +68,11 @@ jobs:
           elif [[ "$ref" == refs/tags/v* ]]; then
             echo "channel=stable" >> "$GITHUB_OUTPUT"
           else
-            echo "channel=dev" >> "$GITHUB_OUTPUT"
+            # A branch publishes nothing, including a manual dispatch from dev. Said in the run log
+            # and the job summary, because a run where every job is skipped reads like a fault.
+            echo "channel=none" >> "$GITHUB_OUTPUT"
+            echo "::notice::${ref} is not a release tag, so distribute publishes nothing from it. Push a v* tag to publish."
+            echo "Distribute ran from \`${ref}\` and published nothing. Only a \`v*\` tag publishes." >> "$GITHUB_STEP_SUMMARY"
           fi
           version=$(python -c "import re,pathlib;\
             print(re.search(r'__version__ = \"([^\"]+)\"', \
@@ -83,6 +83,7 @@ jobs:
   container:
     name: container to ghcr
     needs: lane
+    if: needs.lane.outputs.channel != 'none'
     runs-on: ubuntu-latest
     # Scoped to this job alone, which is why the workflow-level block stays read-only.
     # `attestations: write` and `id-token: write` are what the build-provenance step needs: the
@@ -105,15 +106,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: tags
-        # `:dev` is mutable on purpose and `:vX.Y.Z` never moves. Somebody pinning a version gets
-        # the bytes they pinned; somebody following the edge gets the edge.
+        # `:vX.Y.Z` never moves. Somebody pinning a version gets the bytes they pinned; `:latest`
+        # and `:rc` follow their lane. There is no `:dev` tag: a branch publishes no container.
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           case "${{ needs.lane.outputs.channel }}" in
             stable)     tags="$image:latest,$image:v${{ needs.lane.outputs.version }}" ;;
             prerelease) tags="$image:rc,$image:v${{ needs.lane.outputs.version }}" ;;
-            *)          tags="$image:dev" ;;
+            *)          echo "::error::no container tag for channel '${{ needs.lane.outputs.channel }}'"; exit 1 ;;
           esac
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
@@ -344,7 +345,9 @@ jobs:
   wheels:
     name: wheels for the fast lane
     needs: lane
-    if: needs.lane.outputs.channel != 'stable'
+    # Only a release candidate tag reaches this job. A branch or a stable tag never does, so no
+    # rolling pre-release is ever published from dev.
+    if: needs.lane.outputs.channel == 'prerelease'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -511,12 +514,12 @@ jobs:
           gh release create "$tag" dist/* \
             --prerelease \
             --title "Rolling development build" \
-            --notes "Built from ${GITHUB_SHA}. This is not a release: it is whatever \`dev\` was
-          at the time, it has not been through the release review, and it will be replaced without
-          warning. Use it to try something today. Do not build anything on it.
+            --notes "Built from ${GITHUB_SHA} for a release candidate tag. This is not a release: it
+          has not been through the release review, and it will be replaced without warning. Do not
+          build anything on it.
 
           Install: \`pip install <the wheel below>\`
-          Container: \`docker run --rm ghcr.io/${GITHUB_REPOSITORY,,}:dev doctor\`"
+          Container: \`docker run --rm ghcr.io/${GITHUB_REPOSITORY,,}:rc doctor\`"
 
   packaging-manifests:
     name: refresh the brew formula and scoop manifest

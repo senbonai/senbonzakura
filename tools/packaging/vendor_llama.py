@@ -311,8 +311,8 @@ def extract(archive, out_dir, *, log=print):
     # IT USED TO WARN AND CARRY ON, and that failed open on every clean build. `vendor/bin/` and
     # `vendor/src/` are both ignored, so a fresh checkout has neither; binaries were vendored
     # BEFORE the source tree, which is the only step that fetches the notice; so the warning
-    # branch was the branch that always ran, and the container published to ghcr on every push to
-    # `dev` shipped the object code with no notice beside it. The comment here claimed a
+    # branch was the branch that always ran, and every container published to ghcr shipped the
+    # object code with no notice beside it. The comment here claimed a
     # re-vendor could not drop it and THIRD-PARTY-NOTICES.md said so publicly, and both were
     # false. Found by the review panel, 2026-09-25.
     #
