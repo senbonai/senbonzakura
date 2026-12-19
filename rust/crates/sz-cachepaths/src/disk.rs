@@ -54,7 +54,7 @@ impl Disk for OsDisk {
     }
 
     fn read_link(&self, path: &str) -> io::Result<String> {
-        text(fs::read_link(path)?)
+        text(fs::read_link(path)?).map(readlink_text)
     }
 
     fn canonicalize(&self, path: &str) -> io::Result<String> {
@@ -94,6 +94,25 @@ fn strip_verbatim(resolved: &str) -> String {
     } else {
         resolved.to_string()
     }
+}
+
+/// The runtime's `os.readlink` returns an absolute drive target in verbatim form (`\\?\C:\...`), and the
+/// standard library returns it without the prefix. The link rule compares the verbatim form, so the prefix
+/// is put back for a drive target. A relative target is returned as it was written.
+#[cfg(windows)]
+fn readlink_text(target: String) -> String {
+    let bytes = target.as_bytes();
+    let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    if drive {
+        format!(r"\\?\{target}")
+    } else {
+        target
+    }
+}
+
+#[cfg(not(windows))]
+fn readlink_text(target: String) -> String {
+    target
 }
 
 #[cfg(not(windows))]

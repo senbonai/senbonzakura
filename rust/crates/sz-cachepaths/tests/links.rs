@@ -87,9 +87,7 @@ fn s(path: &Path) -> String {
 }
 
 fn real(path: &Path) -> String {
-    fs::canonicalize(path)
-        .map(|p| p.to_string_lossy().into_owned())
-        .expect("canonical")
+    OsDisk.canonicalize(&s(path)).expect("canonical")
 }
 
 /// A real Hugging Face cache: a snapshot whose files are links into blobs. `shared` puts the bytes in
