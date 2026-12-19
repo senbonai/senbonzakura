@@ -26,7 +26,6 @@ for name in ["abs_link.bin", "rel_link.bin", "dangling_abs.bin", "dangling_rel.b
     show("readlink", lambda: os.readlink(path))
     show("realpath", lambda: os.path.realpath(path))
     show("lstat attrs", lambda: hex(os.lstat(path).st_file_attributes))
-    show("isjunction", lambda: os.path.isjunction(path))
     target = os.readlink(path) if os.path.islink(path) else None
     if target is not None:
         joined = os.path.join(os.path.dirname(path), target)
