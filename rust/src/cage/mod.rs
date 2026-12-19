@@ -23,6 +23,7 @@
 //! logs and never shown. The test `refusal_sentences_carry_no_mechanism_words` keeps it that way.
 
 pub mod argv;
+pub mod egress;
 pub mod ipc;
 pub mod json;
 pub mod limits;
