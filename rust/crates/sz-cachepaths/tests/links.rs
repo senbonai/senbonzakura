@@ -545,10 +545,15 @@ fn a_windows_shortcut_or_junction_is_refused_on_the_windows_rules() {
         &s(&folder),
         true,
     ));
-    assert!(
-        text.contains("is a shortcut or junction, which this doesn't follow, so it wasn't read"),
-        "{text}"
-    );
+    // On Windows the answer is the "outside" sentence, not the junction one: the link's target is read in
+    // verbatim form, which fails the inside check before the shortcut check is reached. The Windows golden
+    // records the same answer from the Python module, so the port keeps it.
+    let expected = if cfg!(windows) {
+        "is a link to somewhere outside the model's folder, so it wasn't read"
+    } else {
+        "is a shortcut or junction, which this doesn't follow, so it wasn't read"
+    };
+    assert!(text.contains(expected), "{text}");
     let resolved =
         resolve_within_on(&OsDisk, &s(&folder.join("real.bin")), &s(&folder), true).expect("plain");
     assert_eq!(resolved, real(&folder.join("real.bin")));
