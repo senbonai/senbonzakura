@@ -1,0 +1,14 @@
+[package]
+name = "sz-cachepaths"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Daniel Iwugo <info@senbon.dev>"]
+description = "The one link rule for model folders: which symlinks a reader may follow, and where they may lead."
+publish = false
+
+# No dependencies. The rule is built from std alone (fs, path, io), so there is nothing to pin, audit or
+# keep in step with the other crates. A link check that pulled in a crate would be one more thing between
+# a model folder and the disk.
+[dependencies]
