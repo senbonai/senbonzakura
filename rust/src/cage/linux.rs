@@ -19,7 +19,7 @@
 //! WHAT IS NOT CLAIMED HERE. A kernel bug reachable through an allowed call is not stopped by this
 //! wall. The GPU is proven only on WSL2 (`gpu_isolation_for`); elsewhere the model runs on the processor.
 
-use std::ffi::c_int;
+use std::ffi::{c_int, c_ulong};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -59,7 +59,13 @@ extern "C" {
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
     fn dup2(old: c_int, new: c_int) -> c_int;
     fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    fn prctl(option: c_int, ...) -> c_int;
 }
+
+/// `PR_SET_PDEATHSIG` from `<sys/prctl.h>`: the signal the kernel sends when the parent thread exits.
+const PR_SET_PDEATHSIG: c_int = 1;
+/// `SIGKILL` from `<signal.h>`, as the argument `PR_SET_PDEATHSIG` takes.
+const SIGKILL_NUMBER: c_ulong = 9;
 
 /// The Linux launcher. Stateless: each call looks up bubblewrap and probes the kernel afresh, so a
 /// change on the machine between two launches is seen by the second one.
@@ -149,9 +155,9 @@ impl Backend for LinuxBubblewrap {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let filter_fd = filter.as_raw_fd();
-        // SAFETY: the hook runs in the forked child before exec. It calls only dup2 and fcntl, which
-        // are async-signal-safe, and it captures a copy of a plain integer, so it allocates nothing and
-        // touches no lock inherited from the parent.
+        // SAFETY: the hook runs in the forked child before exec. It calls only dup2, fcntl and prctl,
+        // which are async-signal-safe, and it captures a copy of a plain integer, so it allocates nothing
+        // and touches no lock inherited from the parent.
         unsafe {
             command.pre_exec(move || prepare_child(filter_fd));
         }
@@ -507,6 +513,11 @@ fn seccomp_pipe() -> Result<OwnedFd, CageRefusal> {
 /// Runs in the forked child, before exec. Moves the filter to descriptor 3. The resource limits are not set
 /// here: they are scope properties (`limits::scoped_argv_with_limits`), so they never reach the wrapper.
 fn prepare_child(filter_fd: RawFd) -> io::Result<()> {
+    // SAFETY: prctl with PR_SET_PDEATHSIG and a signal number takes no pointers. The wrapper is killed
+    // when the launcher dies, so the wrapper cannot keep the scope, and the walled tree inside it, alive.
+    if unsafe { prctl(PR_SET_PDEATHSIG, SIGKILL_NUMBER) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
     if filter_fd == SECCOMP_FD {
         // SAFETY: fcntl with F_SETFD and a plain flag word touches only this descriptor's flags.
         if unsafe { fcntl(filter_fd, F_SETFD, 0 as c_int) } == -1 {
