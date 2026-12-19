@@ -420,9 +420,8 @@ mod tests {
 
     #[test]
     fn a_body_exactly_at_the_byte_cap_is_read_not_refused_for_size() {
-        let mut body = b"{\"pad\":\"".to_vec();
-        body.resize(FRAME_MAX_BYTES - 2, b'a');
-        body.extend_from_slice(b"\"}");
+        let mut body = b"{\"a\":1}".to_vec();
+        body.resize(FRAME_MAX_BYTES, b' ');
         assert_eq!(body.len(), FRAME_MAX_BYTES);
         assert!(decode_frame(&body).is_ok());
     }
@@ -499,7 +498,8 @@ mod tests {
     #[test]
     fn unknown_escapes_and_short_or_non_hex_unicode_escapes_are_refused() {
         assert!(refusal(r#"{"a":"\x41"}"#).contains("unknown escape"));
-        assert!(refusal(r#"{"a":"\u12"}"#).contains("cut short"));
+        assert!(refusal(r#"{"a":"\u12"}"#).contains("not hex"));
+        assert!(refusal(r#"{"a":"\u1"#).contains("cut short"));
         assert!(refusal(r#"{"a":"\u12zz"}"#).contains("not hex"));
         assert!(refusal(r#"{"a":"\"#).contains("ends in the middle of an escape"));
     }
@@ -508,7 +508,8 @@ mod tests {
     fn a_lone_surrogate_escape_is_refused_because_text_cannot_hold_it() {
         assert!(refusal(r#"{"a":"\ud800"}"#).contains("lone high surrogate"));
         assert!(refusal(r#"{"a":"\udc00"}"#).contains("lone low surrogate"));
-        assert!(refusal(r#"{"a":"\ud800A"}"#).contains("not followed by a low one"));
+        assert!(refusal(r#"{"a":"\ud800A"}"#).contains("lone high surrogate"));
+        assert!(refusal(r#"{"a":"\ud800\u0041"}"#).contains("not followed by a low one"));
         assert!(refusal(r#"{"a":"\ud800x"}"#).contains("lone high surrogate"));
     }
 
