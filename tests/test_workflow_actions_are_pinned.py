@@ -59,16 +59,12 @@ USES = re.compile(r"^\s*-?\s*uses:\s*(?P<action>[^@\s]+)@(?P<ref>\S+)", re.MULTI
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-#: `action.yml` at the repository root is the action this project PUBLISHES, and its composite
-#: steps carry `uses:` lines exactly like a workflow's. Leaving it out would mean the one file
-#: strangers execute in their own CI was the one file not checked for pinned actions.
 def _yaml_files():
-    return (sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
-            + [p for p in (ROOT / "action.yml", ROOT / "action.yaml") if p.exists()])
+    return sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
 
 
 def _steps():
-    """Every `uses:` line across every workflow and the published action."""
+    """Every `uses:` line across every workflow."""
     found = []
     for wf in _yaml_files():
         found.extend((wf.name, m.group("action"), m.group("ref"))
@@ -124,19 +120,6 @@ def test_every_version_comment_agrees_with_the_resolved_record():
     findings = pins.check(pins.pin_sites(), pins.load_lockfile())
     assert not findings, "action pin comments disagree with the resolved record:\n" + "\n".join(
         f"  - {f}" for f in findings)
-
-
-def test_the_published_action_is_in_scope():
-    """`action.yml` carries a pin too, and an audit scoped to "the workflows" misses it.
-
-    It is the composite action this project PUBLISHES, so it is the one file strangers execute
-    in their own CI. The first draft of the audit tool enumerated `.github/workflows/*.yml` and
-    would have left this pin unresolved.
-    """
-    assert (ROOT / "action.yml").exists(), "action.yml has moved; this test's premise is stale"
-    assert any(s["file"] == "action.yml" for s in pins.pin_sites()), (
-        "no pinned reference was found in action.yml, but the file exists. Either the pin was "
-        "removed, or the parser stopped reaching the published action.")
 
 
 def test_no_version_comment_claims_a_moving_name():

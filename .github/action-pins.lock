@@ -117,7 +117,6 @@
       "tag": "v7.0.0",
       "committed": "2026-07-20T03:02:03Z",
       "files": [
-        "action.yml",
         "ci.yml",
         "distribute.yml",
         "publish.yml",
