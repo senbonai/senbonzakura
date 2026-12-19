@@ -27,7 +27,54 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use std::os::raw::{c_int, c_long};
 
-use super::{REASON_SCRATCH_FULL, REASON_SCRATCH_UNREADABLE, REASON_TIME_LIMIT};
+use super::{
+    REASON_CPU_UNREADABLE, REASON_SCRATCH_FULL, REASON_SCRATCH_UNREADABLE, REASON_TIME_LIMIT,
+};
+
+/// How often the watchdog reads the child's processor time from its scope. Short, because a time limit
+/// is judged from the last reading: a reading that lags the kill by a whole scratch tick would
+/// under-count the time the child really used.
+pub const CPU_SAMPLE_TICK: Duration = Duration::from_millis(50);
+
+/// The processor time the kernel reports for a scope, from the `usage_usec` line of its `cpu.stat` file.
+/// None when that line is missing or not a number, so a changed format is never read as zero.
+pub fn parse_usage_usec(text: &str) -> Option<Duration> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("usage_usec "))
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(Duration::from_micros)
+}
+
+/// Reads the processor time of a scope from its `cpu.stat` file.
+pub fn read_usage(path: &Path) -> io::Result<Duration> {
+    let text = fs::read_to_string(path)?;
+    parse_usage_usec(&text).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} has no usage_usec line", path.display()),
+        )
+    })
+}
+
+/// Whether the child ended the way a processor-time limit ends a child: killed by the hard limit's
+/// SIGKILL or the warning's SIGXCPU, or the exit codes bubblewrap relays for those (137 and 152).
+#[cfg(unix)]
+fn killed_like_a_limit(status: &ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    const SIGKILL_NUMBER: c_int = 9;
+    const SIGXCPU_NUMBER: c_int = 24;
+    if status.success() {
+        return false;
+    }
+    status.signal() == Some(SIGKILL_NUMBER)
+        || status.signal() == Some(SIGXCPU_NUMBER)
+        || matches!(status.code(), Some(137) | Some(152))
+}
+
+#[cfg(not(unix))]
+fn killed_like_a_limit(_status: &ExitStatus) -> bool {
+    false
+}
 
 /// How far short of the limit the measured processor time may fall and still count as having reached it.
 /// The kernel delivers the warning once the soft limit is reached, and the reported time is stepped, so
@@ -153,6 +200,86 @@ mod cpu_exit_tests {
             Duration::ZERO,
             LIMIT
         ));
+    }
+
+    #[test]
+    fn the_usage_line_of_a_cpu_stat_file_is_read_in_microseconds() {
+        assert_eq!(
+            parse_usage_usec("usage_usec 1500000\nuser_usec 1\n"),
+            Some(Duration::from_millis(1500))
+        );
+        assert_eq!(parse_usage_usec("user_usec 1\n"), None);
+        assert_eq!(parse_usage_usec("usage_usec lots\n"), None);
+    }
+
+    #[test]
+    fn a_missing_cpu_stat_file_is_an_error_not_a_zero() {
+        assert!(read_usage(Path::new("/nonexistent-cage-cpu-stat/cpu.stat")).is_err());
+    }
+
+    #[test]
+    fn a_limit_kill_is_recognised_by_signal_or_relayed_exit_code() {
+        assert!(killed_like_a_limit(&ExitStatus::from_raw(9)));
+        assert!(killed_like_a_limit(&ExitStatus::from_raw(24)));
+        assert!(killed_like_a_limit(&ExitStatus::from_raw(137 << 8)));
+        assert!(killed_like_a_limit(&ExitStatus::from_raw(152 << 8)));
+        assert!(!killed_like_a_limit(&ExitStatus::from_raw(0)));
+        assert!(!killed_like_a_limit(&ExitStatus::from_raw(1 << 8)));
+    }
+
+    #[test]
+    fn a_limit_kill_with_no_processor_time_reading_is_stopped_without_a_time_limit_claim() {
+        let child = std::process::Command::new("/bin/sh")
+            .args(["-c", "kill -9 $$"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the shell starts");
+        let dir = Folder::new("unmeasured");
+        let supervised = Supervised::start(
+            child,
+            Duration::from_secs(30),
+            Duration::from_secs(1),
+            None,
+            ScratchWatch {
+                dir: dir.0.clone(),
+                cap_bytes: 1 << 20,
+            },
+        )
+        .expect("the watchdog starts");
+        let status = supervised.wait().expect("the child is waited for");
+        assert!(!status.success());
+        let cause = supervised
+            .stop_cause()
+            .expect("an unmeasured limit kill has a stop reason");
+        assert_eq!(cause.reason, REASON_CPU_UNREADABLE);
+        assert_ne!(cause.reason, REASON_TIME_LIMIT);
+    }
+
+    #[test]
+    fn a_clean_exit_with_no_processor_time_reading_has_no_stop_reason() {
+        let child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the shell starts");
+        let dir = Folder::new("clean");
+        let supervised = Supervised::start(
+            child,
+            Duration::from_secs(30),
+            Duration::from_secs(1),
+            None,
+            ScratchWatch {
+                dir: dir.0.clone(),
+                cap_bytes: 1 << 20,
+            },
+        )
+        .expect("the watchdog starts");
+        assert!(supervised.wait().expect("waited").success());
+        assert!(supervised.stop_cause().is_none());
     }
 
     #[test]
@@ -305,6 +432,8 @@ pub struct Supervised {
     child: Arc<Mutex<Child>>,
     exit: Arc<Mutex<Option<Reaped>>>,
     cpu_limit: Duration,
+    cpu_stat: Option<PathBuf>,
+    cpu_sample: Arc<Mutex<Option<Duration>>>,
     timed_out: Arc<AtomicBool>,
     kill_error: Arc<Mutex<Option<String>>>,
     stderr: Arc<Mutex<StderrTail>>,
@@ -316,6 +445,8 @@ pub struct Supervised {
 struct Watch {
     child: Arc<Mutex<Child>>,
     exit: Arc<Mutex<Option<Reaped>>>,
+    cpu_stat: Option<PathBuf>,
+    cpu_sample: Arc<Mutex<Option<Duration>>>,
     timed_out: Arc<AtomicBool>,
     kill_error: Arc<Mutex<Option<String>>>,
     stop: Arc<Mutex<Option<StopCause>>>,
@@ -324,8 +455,10 @@ struct Watch {
 impl Supervised {
     /// Takes ownership of a started child and arms the wall deadline and the scratch check. `cpu_limit`
     /// is the processor time the child was given (its soft limit), used to tell a time limit death from
-    /// any other. The child's stdin and stdout must already be taken by the caller; its stderr is drained
-    /// here into a bounded tail.
+    /// any other. `cpu_stat` is the scope's processor-time file, or None when the scope could not be
+    /// found; without it no processor time is measured, and an end is never called a time limit. The
+    /// child's stdin and stdout must already be taken by the caller; its stderr is drained here into a
+    /// bounded tail.
     ///
     /// When a helper thread cannot start, the child is killed before the error is returned, because
     /// a child without a deadline must not be left running.
@@ -333,6 +466,7 @@ impl Supervised {
         mut child: Child,
         wall: Duration,
         cpu_limit: Duration,
+        cpu_stat: Option<PathBuf>,
         scratch: ScratchWatch,
     ) -> io::Result<Supervised> {
         let pid = child.id();
@@ -343,6 +477,7 @@ impl Supervised {
         let kill_error = Arc::new(Mutex::new(None));
         let stderr = Arc::new(Mutex::new(StderrTail::default()));
         let stop = Arc::new(Mutex::new(None));
+        let cpu_sample = Arc::new(Mutex::new(None));
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
         if let Some(pipe) = stderr_pipe {
@@ -358,6 +493,8 @@ impl Supervised {
             let watch = Watch {
                 child: Arc::clone(&child),
                 exit: Arc::clone(&exit),
+                cpu_stat: cpu_stat.clone(),
+                cpu_sample: Arc::clone(&cpu_sample),
                 timed_out: Arc::clone(&timed_out),
                 kill_error: Arc::clone(&kill_error),
                 stop: Arc::clone(&stop),
@@ -374,6 +511,8 @@ impl Supervised {
             child,
             exit,
             cpu_limit,
+            cpu_stat,
+            cpu_sample,
             timed_out,
             kill_error,
             stderr,
@@ -417,10 +556,46 @@ impl Supervised {
         Ok(reaped)
     }
 
-    /// Records the processor time limit as the stop reason when the child ended by it. A stop the
-    /// watchdog made first, or a wall deadline kill, keeps its own reason.
+    /// The processor time the child used, from the scope's own accounting. The file is read once more
+    /// here, while the scope may still exist, and the watchdog's last reading is the fallback. The
+    /// rusage figure can only raise the total, and it is used only when the scope gave a reading. None
+    /// when there is no reading at all, so the caller says so rather than guessing.
+    fn measured_cpu(&self, reaped: &Reaped) -> Option<Duration> {
+        let final_read = self
+            .cpu_stat
+            .as_deref()
+            .and_then(|path| read_usage(path).ok());
+        let last_sample = *lock(&self.cpu_sample);
+        final_read
+            .into_iter()
+            .chain(last_sample)
+            .max()
+            .map(|scope| scope.max(reaped.cpu))
+    }
+
+    /// Records why the child ended when the watchdog did not stop it: a processor-time limit when the
+    /// measured time reached the limit, or a plain statement that the stop could not be measured. A stop
+    /// the watchdog made first, or a wall deadline kill, keeps its own reason.
     fn note_exit(&self, reaped: &Reaped) {
-        if self.timed_out() || !ended_at_time_limit(&reaped.status, reaped.cpu, self.cpu_limit) {
+        if self.timed_out() {
+            return;
+        }
+        let Some(cpu) = self.measured_cpu(reaped) else {
+            if killed_like_a_limit(&reaped.status) {
+                set_once(
+                    &self.stop,
+                    StopCause {
+                        reason: REASON_CPU_UNREADABLE,
+                        detail: format!(
+                            "the child ended with {}, and its processor time could not be read, so the stop is not counted as a time limit",
+                            reaped.status
+                        ),
+                    },
+                );
+            }
+            return;
+        };
+        if !ended_at_time_limit(&reaped.status, cpu, self.cpu_limit) {
             return;
         }
         set_once(
@@ -430,7 +605,7 @@ impl Supervised {
                 detail: format!(
                     "the child ended with {}, after {:.2} seconds of processor time at or past its {} second limit",
                     reaped.status,
-                    reaped.cpu.as_secs_f64(),
+                    cpu.as_secs_f64(),
                     self.cpu_limit.as_secs()
                 ),
             },
@@ -460,9 +635,10 @@ impl Supervised {
 /// The watchdog loop. Returns once the child is stopped or the handle is released.
 fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &ScratchWatch) {
     let started = Instant::now();
+    let mut last_scratch_check = started;
     loop {
         let remaining = wall.saturating_sub(started.elapsed());
-        match stop_rx.recv_timeout(remaining.min(SCRATCH_TICK)) {
+        match stop_rx.recv_timeout(remaining.min(CPU_SAMPLE_TICK)) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
                 if let Err(err) = kill_if_running(&watch.child, &watch.exit) {
                     record(
@@ -473,6 +649,13 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
                 return;
             }
             Err(RecvTimeoutError::Timeout) => {
+                // A read fails once the scope has ended, which is normal near the end. The end is then
+                // judged from the last reading that worked, or reported as unmeasured if none did.
+                if let Some(path) = &watch.cpu_stat {
+                    if let Ok(used) = read_usage(path) {
+                        *lock(&watch.cpu_sample) = Some(used);
+                    }
+                }
                 if started.elapsed() >= wall {
                     match kill_if_running(&watch.child, &watch.exit) {
                         Ok(true) => watch.timed_out.store(true, Ordering::SeqCst),
@@ -484,6 +667,10 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
                     }
                     return;
                 }
+                if last_scratch_check.elapsed() < SCRATCH_TICK {
+                    continue;
+                }
+                last_scratch_check = Instant::now();
                 if let Some(cause) = scratch_cause(scratch) {
                     set_once(&watch.stop, cause);
                     if let Err(err) = kill_if_running(&watch.child, &watch.exit) {
