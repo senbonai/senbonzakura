@@ -43,6 +43,7 @@ pub const MODEL_DIR: &str = "/model";
 pub const SCRATCH_DIR: &str = "/scratch";
 /// The home folder inside the wall, and the working directory the child starts in. It is the scratch
 /// folder, not a tmpfs, so anything the model writes there is counted against the scratch cap.
+/// Home, temporary and cache paths live in scratch so the scratch cap measures them.
 pub const HOME_DIR: &str = SCRATCH_DIR;
 
 /// Where a coverage build's profile folder appears inside the wall. It is outside the scratch folder on
