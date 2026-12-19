@@ -1026,6 +1026,7 @@ mod tests {
     #[test]
     fn a_thread_that_cannot_start_stops_the_child_and_keeps_the_cause() {
         use std::os::unix::process::{CommandExt, ExitStatusExt};
+        use std::process::Command;
         let child = Command::new("sleep")
             .arg("60")
             .process_group(0)
