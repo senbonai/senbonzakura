@@ -11,12 +11,12 @@
 Measure, uncensor and audit.
 
 > **This repository is archived.** Development has stopped and nothing here will change again. The code, the
-> method and the published numbers stay readable, and every release on PyPI stays installable. Senbonzakura carries on
+> method and the published numbers stay readable, and every tagged release stays in the repository. Senbonzakura carries on
 > at [www.senbon.dev](https://www.senbon.dev).
 
 <p>
   <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elementmerc/senbonzakura/ci.yml?branch=main&amp;logo=githubactions&amp;logoColor=white&amp;label=CI&amp;labelColor=24292f" alt="CI on the released branch" /></a>
-  <a href="https://pypi.org/project/senbonzakura/"><img src="https://img.shields.io/badge/python-3.10%20to%203.14-3776AB?logo=python&amp;logoColor=white&amp;labelColor=24292f" alt="Python 3.10 to 3.14" /></a>
+  <a href="https://github.com/elementmerc/senbonzakura"><img src="https://img.shields.io/badge/python-3.10%20to%203.14-3776AB?logo=python&amp;logoColor=white&amp;labelColor=24292f" alt="Python 3.10 to 3.14" /></a>
   <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-4C566A?labelColor=24292f" alt="Platform: Linux, macOS and Windows" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-AGPL--3.0--or--later-A42E2B?logo=gnu&amp;logoColor=white&amp;labelColor=24292f" alt="Licence: AGPL-3.0-or-later" /></a>
   <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-9935-0A9EDC?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="9935 tests" /></a>
@@ -210,7 +210,7 @@ past it without guessing. From a clone, `examples/toy-track/` still works and is
 `compass-toy.json` you get `compass-toy.margins.jsonl`, the per-prompt rows the AUC was computed
 from, and twelve of those rows are the harmful prompts themselves, unwrapped, in whatever directory
 you ran the command in. They are there so the number can be checked rather than believed, which is
-the whole argument of this project, and they are the same prompts the wheel deliberately keeps
+the whole argument of this project, and they are the same prompts the track deliberately keeps
 obfuscated. **Do not `git add` that file.** Add `--no-margins` to the command above if you would
 rather not have it at all.
 
@@ -338,7 +338,7 @@ Note on licences, and there are three separate ones in play:
   this in 2026-09 and found it stated nowhere but the licence file itself, which is the wrong place
   for the one licence fact a commercial reader most needs.
 - **The bundled evaluation track** under `senbonzakura/data/` is a separate work aggregated into
-  the same wheel, and it is **CC BY-NC 4.0: non-commercial**. The package metadata carries one
+  the same package, and it is **CC BY-NC 4.0: non-commercial**. The package metadata carries one
   licence expression and that expression describes the code, so if you are using this
   commercially, supply your own corpus with `--track` rather than using `--track default`. Full
   attribution is in `THIRD-PARTY-NOTICES.md`, which is installed beside the package.

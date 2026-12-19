@@ -62,7 +62,7 @@ corpus was built to expose. **When the two numbers are far apart, that gap is th
 --benign-set xstest-safe
 ```
 
-All of them ship inside the wheel, so none of this needs a network. A name rather than a path
+All of them ship inside the package once the track is built, so none of this needs a network. A name rather than a path
 because the bundled table records what each corpus **is**: XSTest's safe half used as an attack set
 reports near-total success on a model that refused nothing it should have, and nothing further down
 the pipeline can see that. The command refuses it.
