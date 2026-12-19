@@ -24,7 +24,9 @@ create_exception!(
 /// names the check and never unwinds into the interpreter.
 fn guarded<T>(what: &str, check: impl FnOnce() -> T) -> PyResult<T> {
     catch_unwind(AssertUnwindSafe(check)).map_err(|_| {
-        PyValueError::new_err(format!("the link check {what} could not finish, so nothing was read"))
+        PyValueError::new_err(format!(
+            "the link check {what} could not finish, so nothing was read"
+        ))
     })
 }
 

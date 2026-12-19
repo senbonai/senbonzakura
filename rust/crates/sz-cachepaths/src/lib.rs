@@ -47,8 +47,10 @@ const WINDOWS: bool = cfg!(windows);
 
 const OUTSIDE: &str = "is a link to somewhere outside the model's folder, so it wasn't read.";
 const JUNCTION: &str = "is a shortcut or junction, which this doesn't follow, so it wasn't read.";
-const NOT_LISTED: &str = "is a link to a shared file that this model's own record doesn't list, so it wasn't read.";
-const NO_RECORD: &str = "is a link to a shared file whose record could not be read, so it wasn't read.";
+const NOT_LISTED: &str =
+    "is a link to a shared file that this model's own record doesn't list, so it wasn't read.";
+const NO_RECORD: &str =
+    "is a link to a shared file whose record could not be read, so it wasn't read.";
 const LOOP: &str = "links back to itself, so it wasn't read.";
 const TOO_LONG: &str = "is linked through too many other files to follow, so it wasn't read.";
 const UNCHECKED: &str = "could not be checked, so it wasn't read.";
@@ -152,7 +154,9 @@ fn model_folder_on(folder: &str) -> String {
     if basename(folder, WINDOWS).starts_with("models--") {
         return folder.to_string();
     }
-    if basename(parent, WINDOWS) == "snapshots" && basename(dirname(parent, WINDOWS), WINDOWS).starts_with("models--") {
+    if basename(parent, WINDOWS) == "snapshots"
+        && basename(dirname(parent, WINDOWS), WINDOWS).starts_with("models--")
+    {
         return dirname(parent, WINDOWS).to_string();
     }
     folder.to_string()
@@ -181,7 +185,13 @@ fn inside(real: &str, root: &str) -> bool {
     real.starts_with(&prefix)
 }
 
-fn walk<D: Disk>(disk: &D, path: &str, root: &str, shortcuts_refused: bool, name: &str) -> Walk<String> {
+fn walk<D: Disk>(
+    disk: &D,
+    path: &str,
+    root: &str,
+    shortcuts_refused: bool,
+    name: &str,
+) -> Walk<String> {
     let model = model_folder_on(root);
     let model_real = real_path(disk, &model, WINDOWS)?;
     let shared = shared_blobs(disk, &model);
@@ -239,11 +249,15 @@ struct Hop<'a> {
 
 impl Hop<'_> {
     fn check<D: Disk>(&self, disk: &D, current: &str) -> Walk<()> {
-        if self.shortcuts_refused && (disk.is_symlink(current) || disk.has_reparse_attribute(current)?) {
+        if self.shortcuts_refused
+            && (disk.is_symlink(current) || disk.has_reparse_attribute(current)?)
+        {
             return Err(refusal(self.name, JUNCTION));
         }
         let real = real_path(disk, current, WINDOWS)?;
-        if inside(&real, self.model_real) || self.shared_real.is_some_and(|shared| inside(&real, shared)) {
+        if inside(&real, self.model_real)
+            || self.shared_real.is_some_and(|shared| inside(&real, shared))
+        {
             return Ok(());
         }
         Err(refusal(self.name, OUTSIDE))
@@ -253,11 +267,21 @@ impl Hop<'_> {
 /// A shared blob is followed only when its record names this model's own blob entry by name. The record
 /// is written beside the blob by the hub, not by the model, so a folder cannot name a blob into another
 /// model's record by editing its own links. It must list `<model folder>/blobs/<entry>`.
-fn check_record<D: Disk>(disk: &D, real: &str, name: &str, model: &str, entry: Option<&str>) -> Walk<()> {
+fn check_record<D: Disk>(
+    disk: &D,
+    real: &str,
+    name: &str,
+    model: &str,
+    entry: Option<&str>,
+) -> Walk<()> {
     let Some(entry) = entry else {
         return Err(refusal(name, NOT_LISTED));
     };
-    let wanted = format!("{}/blobs/{}", basename(model, WINDOWS), basename(entry, WINDOWS));
+    let wanted = format!(
+        "{}/blobs/{}",
+        basename(model, WINDOWS),
+        basename(entry, WINDOWS)
+    );
     let record = format!("{real}.refs");
     let data = match disk.read_capped(&record, MAX_RECORD_BYTES) {
         Ok(data) => data,
@@ -269,7 +293,10 @@ fn check_record<D: Disk>(disk: &D, real: &str, name: &str, model: &str, entry: O
     let Ok(text) = std::str::from_utf8(&data) else {
         return Err(refusal(name, NO_RECORD));
     };
-    if splitlines(text).into_iter().any(|line| strip(line) == wanted) {
+    if splitlines(text)
+        .into_iter()
+        .any(|line| strip(line) == wanted)
+    {
         Ok(())
     } else {
         Err(refusal(name, NOT_LISTED))
