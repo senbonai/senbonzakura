@@ -12,8 +12,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::linux::cgroup_v2_path;
-
 /// The fixed start of every scope name this cage makes. Only scopes with this prefix are ever swept.
 pub const UNIT_PREFIX: &str = "sbz-cage-";
 const SCOPE_SUFFIX: &str = ".scope";
@@ -87,28 +85,22 @@ pub fn launcher_is_alive(launcher: Launcher) -> bool {
     )
 }
 
-/// The folder of the user's systemd scopes, derived from this process's own cgroup path. The
-/// user's manager keeps the scopes this cage starts under its `app.slice`. None when the path has
-/// no `user-<uid>.slice` segment or climbs out of its folder.
-pub fn user_scope_folder(own_cgroup: &str, uid: u32) -> Option<PathBuf> {
-    let path = cgroup_v2_path(own_cgroup)?;
-    let slice = format!("user-{uid}.slice");
-    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let at = segments.iter().position(|segment| *segment == slice)?;
-    let mut folder = PathBuf::from(CGROUP_ROOT);
-    for segment in &segments[..=at] {
-        folder.push(segment);
-    }
-    folder.push(format!("user@{uid}.service"));
-    folder.push("app.slice");
-    Some(folder)
+/// The folder systemd keeps a user's `systemd-run --user` scopes in. It is fixed by the user's
+/// manager, not by where the launcher itself sits: a launcher started from a service or a bare
+/// shell is not inside the user's slice, and its scopes still are.
+pub fn user_scope_folder(uid: u32) -> PathBuf {
+    PathBuf::from(CGROUP_ROOT)
+        .join("user.slice")
+        .join(format!("user-{uid}.slice"))
+        .join(format!("user@{uid}.service"))
+        .join("app.slice")
 }
 
-/// The user's scope folder for this process, read from `/proc`.
+/// The user's scope folder for this process, or None when the user's manager has no such folder.
 pub fn scope_folder_here() -> io::Result<Option<PathBuf>> {
-    let own = fs::read_to_string("/proc/self/cgroup")?;
     let uid = fs::metadata("/proc/self")?.uid();
-    Ok(user_scope_folder(&own, uid))
+    let folder = user_scope_folder(uid);
+    Ok(folder.is_dir().then_some(folder))
 }
 
 /// The folder a launch's scope will appear in, or None when it cannot be found. None is logged, and
@@ -294,23 +286,15 @@ mod tests {
 
     #[test]
     fn the_scope_folder_is_the_users_app_slice_under_the_users_manager() {
-        let own = "0::/user.slice/user-1000.slice/session-3.scope\n";
         assert_eq!(
-            user_scope_folder(own, 1000),
-            Some(PathBuf::from(
-                "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice"
-            ))
+            user_scope_folder(1000),
+            PathBuf::from("/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice")
         );
     }
 
     #[test]
-    fn a_process_outside_a_user_slice_or_of_another_user_has_no_scope_folder() {
-        assert_eq!(user_scope_folder("0::/system.slice/x.service\n", 1000), None);
-        assert_eq!(
-            user_scope_folder("0::/user.slice/user-1000.slice/session-3.scope\n", 1001),
-            None
-        );
-        assert_eq!(user_scope_folder("0::/user.slice/../x\n", 1000), None);
+    fn the_scope_folder_depends_on_the_user_not_the_launcher() {
+        assert_ne!(user_scope_folder(1000), user_scope_folder(1001));
     }
 
     #[test]
