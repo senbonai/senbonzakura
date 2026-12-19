@@ -32,7 +32,7 @@ Install the checker first, from the same clone, because the uncensoring tool dep
 
 **What follows builds a track you pass by name, and does NOT restore `--track default`.** That
 one needs the packed blob, which is written by `tools/packaging/pack_track.py`, and `tools/`
-ships in no wheel, so it is reachable from a clone and not from a `pip install git+...`. Use
+is not part of the installed package, so it is reachable from a clone and not from a `pip install git+...`. Use
 `--track track` with what you build here; that is the working arrangement, not a consolation
 prize. This box said "build them" without saying which of the two you get, which sent a reader
 who followed it exactly back to the failure it was written to prevent.
@@ -91,7 +91,7 @@ Then go and make a cup of tea.
 ::: tip The bundled track is about 6,200 harmful prompts in your site-packages
 Worth knowing before you put this on a shared machine.
 [The install page](/guide/install#what-comes-in-the-box-including-the-part-people-don-t-expect)
-says what is in it and how to build a wheel without it.
+says what is in it and how to build the track without it.
 :::
 
 Everything is still a flag when you want it:

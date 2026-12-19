@@ -143,7 +143,7 @@ one licence fact a commercial reader most needs.
 
 ### The bundled evaluation track: CC BY-NC 4.0, non-commercial
 
-The prompt sets under `senbonzakura/data/` are a separate work aggregated into the same wheel, and
+The prompt sets under `senbonzakura/data/` are a separate work aggregated into the same package, and
 they are non-commercial. The package metadata carries one licence expression and that expression
 describes the code.
 

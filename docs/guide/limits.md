@@ -106,7 +106,7 @@ Until 2026-08-06 the head-to-head existed only as our private runner configurati
 meant a table on this site could not be re-derived by anyone who didn't have this machine.
 That's a claim, not a measurement.
 
-It's now `senbonzakura head-to-head`, it ships inside the wheel, and it has its own tests. See
+It's now `senbonzakura head-to-head`, it ships inside the package, and it has its own tests. See
 [Benchmarking against another tool](/guide/benchmark).
 
 **The head-to-head against Heretic is published, and it has been re-run since.** It first ran on
@@ -180,7 +180,7 @@ and it printed `15 checks, 4 pass, 3 advisory, 8 failed`, exiting with status 2.
 The eight failures are the parts that are built at release time rather than stored in git: the
 vendored `converter`, the bundled evaluation track, and the six bundled prompt corpora. The three
 advisories are the missing CUDA device, the unmeasured pinned memory, and the absent
-`llama-quantize` binary. A released wheel or the container image carries the built parts, so an
+`llama-quantize` binary. A release build or the container image carries the built parts. A clone install does not, so an
 installed release should not show these failures.
 
 The gap is that `doctor` cannot yet tell "not built yet" from "broken". Until it can, a
