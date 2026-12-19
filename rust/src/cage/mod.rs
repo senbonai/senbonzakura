@@ -285,6 +285,10 @@ pub struct CageSpec {
     /// Folders the child may import from. Each is bound read only at the same path and named in
     /// PYTHONPATH. Checked against the disk and made canonical at launch (`pythonpath::resolve`).
     pub pythonpath: Vec<PathBuf>,
+    /// A host folder, outside the scratch and model folders, that a coverage build binds read and write
+    /// into the wall so the child's profile data has somewhere to land. A release build ignores it: the
+    /// bind and the variable that names the file exist only under `cfg(coverage)`.
+    pub profile_dir: Option<PathBuf>,
 }
 
 impl CageSpec {
@@ -309,6 +313,7 @@ impl CageSpec {
             entry,
             mounts: Vec::new(),
             pythonpath: Vec::new(),
+            profile_dir: None,
         }
     }
 
@@ -375,6 +380,17 @@ impl CageSpec {
         }
         if self.base_bytes == 0 {
             return Err("base_bytes must be at least 1".into());
+        }
+        if let Some(profile) = &self.profile_dir {
+            check_path(profile, "profile folder")?;
+            let nested =
+                |a: &std::path::Path, b: &std::path::Path| a.starts_with(b) || b.starts_with(a);
+            if nested(profile, &self.scratch_dir) || nested(profile, &self.model_dir) {
+                return Err(format!(
+                    "the profile folder {:?} overlaps the scratch or model folder",
+                    profile.to_string_lossy()
+                ));
+            }
         }
         pythonpath::check_entries(&self.pythonpath)
     }
@@ -630,6 +646,7 @@ impl CageChild {
 }
 
 #[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
     use std::cell::Cell;
@@ -1017,6 +1034,26 @@ mod tests {
             .expect("must refuse");
         assert_eq!(refusal.reason, REASON_SPEC_INVALID);
         assert!(refusal.detail.contains("entry"));
+    }
+
+    #[test]
+    fn the_profile_folder_must_be_clean_and_apart_from_scratch_and_model() {
+        let mut s = spec();
+        s.profile_dir = Some(Path::new(HOST_ROOT).join("results").join("run"));
+        assert!(s.validate().is_ok());
+        for bad in [
+            PathBuf::from("relative/profile"),
+            Path::new(HOST_ROOT).join("../etc"),
+            s.scratch_dir.join("profile"),
+            s.scratch_dir.clone(),
+            s.model_dir.join("profile"),
+            s.model_dir.clone(),
+            PathBuf::from(HOST_ROOT),
+        ] {
+            let mut t = s.clone();
+            t.profile_dir = Some(bad.clone());
+            assert!(t.validate().is_err(), "{bad:?} must be refused");
+        }
     }
 
     #[test]
