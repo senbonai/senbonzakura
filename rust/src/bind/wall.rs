@@ -50,16 +50,17 @@ fn is_allowed_gpu_node(node: &str) -> bool {
             .any(|prefix| node.starts_with(prefix))
 }
 
-/// Runs one operation behind `catch_unwind`, so a bug in a parser becomes a `ValueError` and
-/// never unwinds into the interpreter.
-fn guarded(what: &str, operation: impl FnOnce() -> Result<String, String>) -> PyResult<String> {
+/// Runs one operation behind `catch_unwind`, so a bug in a parser becomes a plain refusal and never
+/// unwinds into the interpreter. Kept free of Python types so the refusal can be tested without one.
+fn guarded_text(what: &str, operation: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
     match catch_unwind(AssertUnwindSafe(operation)) {
-        Ok(Ok(text)) => Ok(text),
-        Ok(Err(reason)) => Err(PyValueError::new_err(reason)),
-        Err(_) => Err(PyValueError::new_err(format!(
-            "the wall could not finish {what}, so it is refused"
-        ))),
+        Ok(outcome) => outcome,
+        Err(_) => Err(format!("the wall could not finish {what}, so it is refused")),
     }
+}
+
+fn guarded(what: &str, operation: impl FnOnce() -> Result<String, String>) -> PyResult<String> {
+    guarded_text(what, operation).map_err(PyValueError::new_err)
 }
 
 /// The bubblewrap argument list for `spec` (JSON text), as a JSON array of strings.
@@ -166,7 +167,7 @@ mod tests {
 
     #[test]
     fn a_panic_inside_an_operation_is_a_value_error_not_an_unwind() {
-        let err = guarded("the test", || panic!("boom")).expect_err("a panic is refused");
-        assert!(err.to_string().contains("could not finish the test"));
+        let err = guarded_text("the test", || panic!("boom")).expect_err("a panic is refused");
+        assert!(err.contains("could not finish the test"), "{err}");
     }
 }
