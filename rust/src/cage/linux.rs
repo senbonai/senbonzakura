@@ -1051,6 +1051,107 @@ mod tests {
         }
     }
 
+    /// Processes whose command line carries `token`, read from `/proc`. The token is an extra
+    /// argument on the child's command, so it appears in the launcher's line and the child's.
+    fn processes_with_token(token: &str) -> Vec<u32> {
+        let mut found = Vec::new();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return found;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(cmdline) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&cmdline);
+            if text.contains(token) {
+                found.push(pid);
+            }
+        }
+        found
+    }
+
+    /// Polls until `token` has no live process, or gives up after `bound`. Returns the survivors.
+    fn wait_for_no_survivors(token: &str, bound: Duration) -> Vec<u32> {
+        let deadline = std::time::Instant::now() + bound;
+        loop {
+            let survivors = processes_with_token(token);
+            if survivors.is_empty() || std::time::Instant::now() >= deadline {
+                return survivors;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The victim side of the kill test: it starts a busy child under the wall and then waits, so the
+    /// test can kill this process while the child runs. The wait is bounded, so a victim whose killer
+    /// never comes still ends.
+    fn run_kill_victim(token: &str) {
+        let model = TempTree::new("model-victim");
+        let scratch = TempTree::new("scratch-victim");
+        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nwhile :; do :; done\n").expect("write");
+        let mut spec = small_spec(
+            &model.0,
+            &scratch.0,
+            vec!["/bin/bash".into(), "/model/probe.sh".into(), token.into()],
+        );
+        spec.mounts = system_mounts();
+        let _child = crate::cage::spawn_with(&LinuxBubblewrap, &spec, limits::free_ram_bytes)
+            .expect("the wall starts the victim's child");
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// Killing the launcher must take the whole walled tree with it. The victim is this test binary
+    /// run again with a token in its environment; the test SIGKILLs it while the busy child runs,
+    /// then asserts no process with the token survives a bounded wait. The victim never runs the
+    /// watchdog's kill, because a SIGKILL skips every destructor, so only the kernel can end the child.
+    #[test]
+    fn integration_killing_the_launcher_takes_the_child_tree_down() {
+        if let Some(token) = std::env::var_os("SBZ_CAGE_VICTIM_TOKEN") {
+            run_kill_victim(&token.to_string_lossy());
+            return;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let token = format!("sbz-victim-{}-{nanos}", std::process::id());
+        let full = module_path!();
+        let name = full.split_once("::").map_or(full, |(_, rest)| rest);
+        let exe = std::env::current_exe().expect("the test binary path is known");
+        let mut victim = std::process::Command::new(exe)
+            .args(["--exact", &format!("{name}::integration_killing_the_launcher_takes_the_child_tree_down"), "--nocapture"])
+            .env("SBZ_CAGE_VICTIM_TOKEN", &token)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the victim starts");
+        let appeared = std::time::Instant::now() + Duration::from_secs(60);
+        while processes_with_token(&token).is_empty() {
+            assert!(
+                std::time::Instant::now() < appeared,
+                "the busy child never started, so the test cannot say anything"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        victim.kill().expect("the victim is killed");
+        victim.wait().expect("the victim is reaped");
+        let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
+        for pid in &survivors {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status();
+        }
+        assert!(
+            survivors.is_empty(),
+            "processes outlived the killed launcher, pids {survivors:?}, carrying the token {token}"
+        );
+    }
+
     #[test]
     fn integration_a_cpu_burn_past_its_time_limit_is_reported_as_a_time_limit() {
         let model = TempTree::new("model-cpu");
