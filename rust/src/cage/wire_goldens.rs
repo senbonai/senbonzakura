@@ -94,7 +94,10 @@ fn every_divergence_is_a_row_that_python_accepts() {
             .into_iter()
             .find(|row| row.name == name)
             .unwrap_or_else(|| panic!("the divergence {name} has no golden row"));
-        assert_eq!(row.verdict, "ok", "{name} is listed as a divergence but Python refuses it");
+        assert_eq!(
+            row.verdict, "ok",
+            "{name} is listed as a divergence but Python refuses it"
+        );
     }
 }
 
@@ -104,7 +107,8 @@ fn both_kinds_have_accepted_and_refused_rows() {
     for kind in ["decode", "egress"] {
         for verdict in ["ok", "refused"] {
             assert!(
-                all.iter().any(|row| row.kind == kind && row.verdict == verdict),
+                all.iter()
+                    .any(|row| row.kind == kind && row.verdict == verdict),
                 "no {kind} row has the verdict {verdict}"
             );
         }

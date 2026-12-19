@@ -267,7 +267,8 @@ impl Scanner<'_> {
             return self.fail("a lone low surrogate escape, which cannot be held as text");
         }
         if !(0xD800..=0xDBFF).contains(&first) {
-            return char::from_u32(first).ok_or_else(|| "an invalid escape in a string".to_string());
+            return char::from_u32(first)
+                .ok_or_else(|| "an invalid escape in a string".to_string());
         }
         if self.bytes().get(self.pos..self.pos + 2) != Some(&b"\\u"[..]) {
             return self.fail("a lone high surrogate escape, which cannot be held as text");
@@ -345,7 +346,10 @@ impl Scanner<'_> {
                 // Past the cap only distinct names count, as they do in the Python dict. The set is built once
                 // and then grown one name at a time, so a body of repeated names cannot make this quadratic.
                 let names = distinct.get_or_insert_with(|| {
-                    fields.iter().map(|(seen, _)| seen.clone()).collect::<HashSet<String>>()
+                    fields
+                        .iter()
+                        .map(|(seen, _)| seen.clone())
+                        .collect::<HashSet<String>>()
                 });
                 names.insert(name.clone());
                 if names.len() > MAX_LIST_ITEMS {
@@ -409,13 +413,19 @@ mod tests {
     fn a_body_that_is_not_utf8_is_refused_with_the_byte() {
         let body = [b'{', b'"', 0xff, b'"', b':', b'1', b'}'];
         let reason = decode_frame(&body).err().unwrap_or_default();
-        assert!(reason.contains("not readable UTF-8 (at byte 2)"), "{reason}");
+        assert!(
+            reason.contains("not readable UTF-8 (at byte 2)"),
+            "{reason}"
+        );
     }
 
     #[test]
     fn a_body_over_the_byte_cap_is_refused_before_it_is_read() {
         let body = vec![b' '; FRAME_MAX_BYTES + 1];
-        assert!(decode_frame(&body).err().unwrap_or_default().contains("byte cap"));
+        assert!(decode_frame(&body)
+            .err()
+            .unwrap_or_default()
+            .contains("byte cap"));
     }
 
     #[test]
@@ -442,11 +452,7 @@ mod tests {
 
     #[test]
     fn non_finite_constants_are_refused_by_name() {
-        for body in [
-            r#"{"a":NaN}"#,
-            r#"{"a":Infinity}"#,
-            r#"{"a":-Infinity}"#,
-        ] {
+        for body in [r#"{"a":NaN}"#, r#"{"a":Infinity}"#, r#"{"a":-Infinity}"#] {
             assert!(!accepts(body), "{body} was accepted");
         }
         assert!(refusal(r#"{"a":NaN}"#).contains("not finite"));
@@ -561,7 +567,8 @@ mod tests {
 
     #[test]
     fn nesting_at_the_depth_cap_is_read_and_one_level_more_is_refused() {
-        let nest = |levels: usize| format!("{{\"a\":{}0{}}}", "[".repeat(levels), "]".repeat(levels));
+        let nest =
+            |levels: usize| format!("{{\"a\":{}0{}}}", "[".repeat(levels), "]".repeat(levels));
         // The root object is depth 0, so a scalar inside 63 arrays sits at depth 64, the last allowed level.
         assert!(accepts(&nest(63)));
         assert!(refusal(&nest(64)).contains("nests deeper than 64"));
@@ -585,7 +592,10 @@ mod tests {
     fn an_object_counts_distinct_names_so_repeats_do_not_count_twice() {
         let repeated = format!(
             "{{{}}}",
-            (0..=MAX_LIST_ITEMS).map(|_| "\"k\":0").collect::<Vec<_>>().join(",")
+            (0..=MAX_LIST_ITEMS)
+                .map(|_| "\"k\":0")
+                .collect::<Vec<_>>()
+                .join(",")
         );
         assert!(accepts(&repeated));
         let distinct = format!(
