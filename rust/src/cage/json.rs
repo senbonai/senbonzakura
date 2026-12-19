@@ -316,8 +316,11 @@ pub fn spec_from_json(text: &str) -> Result<CageSpec, String> {
         Some(Value::Str(s)) if s == "cpu" => Device::Cpu,
         Some(_) => return Err("the device must be \"gpu\" or \"cpu\"".into()),
     };
-    spec.cpu_seconds = optional_u64(&map, "cpu_seconds")?.unwrap_or(spec.cpu_seconds);
     spec.wall_seconds = optional_u64(&map, "wall_seconds")?.unwrap_or(spec.wall_seconds);
+    spec.cpu_seconds = match optional_u64(&map, "cpu_seconds")? {
+        Some(cpu) => cpu,
+        None => super::cpu_backstop_for_wall(spec.wall_seconds),
+    };
     spec.nproc = optional_u64(&map, "nproc")?.unwrap_or(spec.nproc);
     spec.scratch_cap_bytes =
         optional_u64(&map, "scratch_cap_bytes")?.unwrap_or(spec.scratch_cap_bytes);

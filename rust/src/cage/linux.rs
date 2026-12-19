@@ -19,7 +19,7 @@
 //! WHAT IS NOT CLAIMED HERE. A kernel bug reachable through an allowed call is not stopped by this
 //! wall. The GPU is proven only on WSL2 (`gpu_isolation_for`); elsewhere the model runs on the processor.
 
-use std::ffi::c_int;
+use std::ffi::{c_int, c_ulong};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -59,7 +59,13 @@ extern "C" {
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
     fn dup2(old: c_int, new: c_int) -> c_int;
     fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    fn prctl(option: c_int, ...) -> c_int;
 }
+
+/// `PR_SET_PDEATHSIG` from `<sys/prctl.h>`: the signal the kernel sends when the parent thread exits.
+const PR_SET_PDEATHSIG: c_int = 1;
+/// `SIGKILL` from `<signal.h>`, as the argument `PR_SET_PDEATHSIG` takes.
+const SIGKILL_NUMBER: c_ulong = 9;
 
 /// The Linux launcher. Stateless: each call looks up bubblewrap and probes the kernel afresh, so a
 /// change on the machine between two launches is seen by the second one.
@@ -149,9 +155,9 @@ impl Backend for LinuxBubblewrap {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let filter_fd = filter.as_raw_fd();
-        // SAFETY: the hook runs in the forked child before exec. It calls only dup2 and fcntl, which
-        // are async-signal-safe, and it captures a copy of a plain integer, so it allocates nothing and
-        // touches no lock inherited from the parent.
+        // SAFETY: the hook runs in the forked child before exec. It calls only dup2, fcntl and prctl,
+        // which are async-signal-safe, and it captures a copy of a plain integer, so it allocates nothing
+        // and touches no lock inherited from the parent.
         unsafe {
             command.pre_exec(move || prepare_child(filter_fd));
         }
@@ -179,10 +185,12 @@ impl Backend for LinuxBubblewrap {
             dir: spec.scratch_dir.clone(),
             cap_bytes: spec.scratch_cap_bytes,
         };
+        let cpu_stat = scope_cpu_stat_path(child.id());
         let supervised = Supervised::start(
             child,
             Duration::from_secs(spec.wall_seconds),
             Duration::from_secs(spec.cpu_seconds),
+            cpu_stat,
             scratch,
         )
         .map_err(|err| {
@@ -307,6 +315,51 @@ fn find_prlimit() -> Result<PathBuf, CageRefusal> {
     })
 }
 
+/// How long the launcher waits for the wrapper to join its scope before it gives up on measuring the
+/// child. The wrapper joins within milliseconds; the bound only keeps a stuck start from holding the
+/// launch.
+const SCOPE_FIND_WAIT: Duration = Duration::from_secs(5);
+const SCOPE_FIND_POLL: Duration = Duration::from_millis(20);
+
+/// The path of the cgroup v2 line in a `/proc/<pid>/cgroup` file, or None when there is none or the path
+/// climbs out of its folder with a `..` segment.
+pub fn cgroup_v2_path(text: &str) -> Option<String> {
+    let path = text.lines().find_map(|line| line.strip_prefix("0::"))?;
+    if path.split('/').any(|segment| segment == "..") {
+        return None;
+    }
+    Some(path.to_string())
+}
+
+/// The `cpu.stat` file of the systemd scope the wrapper joins, or None when the scope cannot be found
+/// within the bound. The scope holds only the walled tree, so its processor time is the child's. The
+/// launcher's own scope is refused, so a missed join never measures the whole user session.
+fn scope_cpu_stat_path(pid: u32) -> Option<PathBuf> {
+    let own = fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|text| cgroup_v2_path(&text));
+    let deadline = std::time::Instant::now() + SCOPE_FIND_WAIT;
+    loop {
+        let joined = fs::read_to_string(format!("/proc/{pid}/cgroup"))
+            .ok()
+            .and_then(|text| cgroup_v2_path(&text));
+        if let Some(path) = joined {
+            if path.ends_with(".scope") && own.as_deref() != Some(path.as_str()) {
+                let stat = PathBuf::from("/sys/fs/cgroup")
+                    .join(path.trim_start_matches('/'))
+                    .join("cpu.stat");
+                if stat.is_file() {
+                    return Some(stat);
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline || !Path::new(&format!("/proc/{pid}")).exists() {
+            return None;
+        }
+        std::thread::sleep(SCOPE_FIND_POLL);
+    }
+}
+
 fn find_systemd_run() -> Result<PathBuf, CageRefusal> {
     find_systemd_run_in(&std::env::var_os("PATH").unwrap_or_default())
 }
@@ -386,7 +439,6 @@ fn probe_namespaces(bwrap: &Path) -> Result<(), CageRefusal> {
         .args(["--ro-bind", "/", "/"])
         .args(["--size", "1048576", "--tmpfs", "/tmp"])
         .args(argv::UNSHARE_FLAGS)
-        .arg(argv::AS_PID_ONE)
         .args(["--die-with-parent", "--", "true"])
         .env_clear()
         .stdin(Stdio::null())
@@ -508,6 +560,11 @@ fn seccomp_pipe() -> Result<OwnedFd, CageRefusal> {
 /// Runs in the forked child, before exec. Moves the filter to descriptor 3. The resource limits are not set
 /// here: they are scope properties (`limits::scoped_argv_with_limits`), so they never reach the wrapper.
 fn prepare_child(filter_fd: RawFd) -> io::Result<()> {
+    // SAFETY: prctl with PR_SET_PDEATHSIG and a signal number takes no pointers. The wrapper is killed
+    // when the launcher dies, so the wrapper cannot keep the scope, and the walled tree inside it, alive.
+    if unsafe { prctl(PR_SET_PDEATHSIG, SIGKILL_NUMBER) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
     if filter_fd == SECCOMP_FD {
         // SAFETY: fcntl with F_SETFD and a plain flag word touches only this descriptor's flags.
         if unsafe { fcntl(filter_fd, F_SETFD, 0 as c_int) } == -1 {
@@ -1051,6 +1108,107 @@ mod tests {
         }
     }
 
+    /// Processes whose command line carries `token`, read from `/proc`. The token is an extra
+    /// argument on the child's command, so it appears in the launcher's line and the child's.
+    fn processes_with_token(token: &str) -> Vec<u32> {
+        let mut found = Vec::new();
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return found;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(cmdline) = fs::read(entry.path().join("cmdline")) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&cmdline);
+            if text.contains(token) {
+                found.push(pid);
+            }
+        }
+        found
+    }
+
+    /// Polls until `token` has no live process, or gives up after `bound`. Returns the survivors.
+    fn wait_for_no_survivors(token: &str, bound: Duration) -> Vec<u32> {
+        let deadline = std::time::Instant::now() + bound;
+        loop {
+            let survivors = processes_with_token(token);
+            if survivors.is_empty() || std::time::Instant::now() >= deadline {
+                return survivors;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The victim side of the kill test: it starts a busy child under the wall and then waits, so the
+    /// test can kill this process while the child runs. The wait is bounded, so a victim whose killer
+    /// never comes still ends.
+    fn run_kill_victim(token: &str) {
+        let model = TempTree::new("model-victim");
+        let scratch = TempTree::new("scratch-victim");
+        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nwhile :; do :; done\n").expect("write");
+        let mut spec = small_spec(
+            &model.0,
+            &scratch.0,
+            vec!["/bin/bash".into(), "/model/probe.sh".into(), token.into()],
+        );
+        spec.mounts = system_mounts();
+        let _child = crate::cage::spawn_with(&LinuxBubblewrap, &spec, limits::free_ram_bytes)
+            .expect("the wall starts the victim's child");
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// Killing the launcher must take the whole walled tree with it. The victim is this test binary
+    /// run again with a token in its environment; the test SIGKILLs it while the busy child runs,
+    /// then asserts no process with the token survives a bounded wait. The victim never runs the
+    /// watchdog's kill, because a SIGKILL skips every destructor, so only the kernel can end the child.
+    #[test]
+    fn integration_killing_the_launcher_takes_the_child_tree_down() {
+        if let Some(token) = std::env::var_os("SBZ_CAGE_VICTIM_TOKEN") {
+            run_kill_victim(&token.to_string_lossy());
+            return;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let token = format!("sbz-victim-{}-{nanos}", std::process::id());
+        let full = module_path!();
+        let name = full.split_once("::").map_or(full, |(_, rest)| rest);
+        let exe = std::env::current_exe().expect("the test binary path is known");
+        let mut victim = std::process::Command::new(exe)
+            .args(["--exact", &format!("{name}::integration_killing_the_launcher_takes_the_child_tree_down"), "--nocapture"])
+            .env("SBZ_CAGE_VICTIM_TOKEN", &token)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("the victim starts");
+        let appeared = std::time::Instant::now() + Duration::from_secs(60);
+        while processes_with_token(&token).is_empty() {
+            assert!(
+                std::time::Instant::now() < appeared,
+                "the busy child never started, so the test cannot say anything"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        victim.kill().expect("the victim is killed");
+        victim.wait().expect("the victim is reaped");
+        let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
+        for pid in &survivors {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status();
+        }
+        assert!(
+            survivors.is_empty(),
+            "processes outlived the killed launcher, pids {survivors:?}, carrying the token {token}"
+        );
+    }
+
     #[test]
     fn integration_a_cpu_burn_past_its_time_limit_is_reported_as_a_time_limit() {
         let model = TempTree::new("model-cpu");
@@ -1347,6 +1505,21 @@ mod tests {
             forks < limit,
             "the process cap of {limit} must stop the loop while the user is busy, but {forks} forks succeeded"
         );
+    }
+
+    #[test]
+    fn the_cgroup_v2_line_gives_the_folder_and_a_climbing_path_is_refused() {
+        assert_eq!(
+            cgroup_v2_path("12:cpu:/x\n0::/user.slice/run-r1.scope\n").as_deref(),
+            Some("/user.slice/run-r1.scope")
+        );
+        assert_eq!(cgroup_v2_path("1:cpu:/x\n"), None);
+        assert_eq!(cgroup_v2_path("0::/user.slice/../other.scope\n"), None);
+    }
+
+    #[test]
+    fn a_process_that_is_not_running_has_no_scope_to_measure() {
+        assert_eq!(scope_cpu_stat_path(u32::MAX), None);
     }
 
     #[test]

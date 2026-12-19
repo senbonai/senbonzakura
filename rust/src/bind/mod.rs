@@ -9,6 +9,7 @@
 
 pub mod cachepaths;
 pub mod scan;
+pub mod wall;
 
 use pyo3::prelude::*;
 
