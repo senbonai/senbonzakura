@@ -33,13 +33,17 @@ use std::collections::HashSet;
 use std::fmt;
 
 use disk::{real_path, Disk, OsDisk};
-use pystr::{basename, dirname, join, sep, strip, splitlines};
+use pystr::{basename, dirname, join, sep, splitlines, strip};
 
 /// The most links one chain may pass before it is refused. A real cache is two hops (snapshot to model
 /// blob to shared blob).
 pub const MAX_LINKS: usize = 8;
 /// A record names a model's blobs, one short line each. Anything larger is refused unread past this size.
 pub const MAX_RECORD_BYTES: usize = 4096;
+
+/// The path flavour of the build: separators and drive letters follow the platform, as `os.path` does.
+/// A parameter of this module changes only the shortcut and junction rule, never the path flavour.
+const WINDOWS: bool = cfg!(windows);
 
 const OUTSIDE: &str = "is a link to somewhere outside the model's folder, so it wasn't read.";
 const JUNCTION: &str = "is a shortcut or junction, which this doesn't follow, so it wasn't read.";
@@ -91,7 +95,7 @@ type Walk<T> = Result<T, Failure>;
 /// The model's own folder for a snapshot or model path (`models--org--name`), or `folder` itself for
 /// anything else.
 pub fn model_folder(folder: &str) -> String {
-    model_folder_on(folder, cfg!(windows))
+    model_folder_on(folder)
 }
 
 /// The verified real path of `path`, if every link on the way stays inside the model or its shared blobs.
@@ -108,12 +112,18 @@ pub fn is_within(path: &str, root: &str) -> bool {
     resolve_within(path, root).is_ok()
 }
 
-/// `resolve_within` with the disk and the platform chosen by the caller. `windows` selects the Windows
-/// rules (separators, and a shortcut or junction is refused) so the Windows branch can be driven on any
-/// machine. The public functions pass the disk and the platform of the build.
-pub fn resolve_within_on<D: Disk>(disk: &D, path: &str, root: &str, windows: bool) -> Result<String, LinkRefused> {
-    let name = display_name(path, windows);
-    match walk(disk, path, root, windows, &name) {
+/// `resolve_within` with the disk chosen by the caller. `shortcuts_refused` turns on the Windows rule
+/// that a shortcut or junction is refused rather than followed, so that branch can be driven on any
+/// machine. The path text is always read with the rules of the build, so a link's target on Linux is
+/// still read with `/` separators whatever this flag says.
+pub fn resolve_within_on<D: Disk>(
+    disk: &D,
+    path: &str,
+    root: &str,
+    shortcuts_refused: bool,
+) -> Result<String, LinkRefused> {
+    let name = display_name(path);
+    match walk(disk, path, root, shortcuts_refused, &name) {
         Ok(real) => Ok(real),
         Err(Failure::Refused(refused)) => Err(refused),
         Err(Failure::Disk) => Err(refuse(&name, UNCHECKED)),
@@ -128,8 +138,8 @@ fn refusal(name: &str, text: &str) -> Failure {
     Failure::Refused(refuse(name, text))
 }
 
-fn display_name(path: &str, windows: bool) -> String {
-    let base = basename(path, windows);
+fn display_name(path: &str) -> String {
+    let base = basename(path, WINDOWS);
     if base.is_empty() {
         path.to_string()
     } else {
@@ -137,23 +147,23 @@ fn display_name(path: &str, windows: bool) -> String {
     }
 }
 
-fn model_folder_on(folder: &str, windows: bool) -> String {
-    let parent = dirname(folder, windows);
-    if basename(folder, windows).starts_with("models--") {
+fn model_folder_on(folder: &str) -> String {
+    let parent = dirname(folder, WINDOWS);
+    if basename(folder, WINDOWS).starts_with("models--") {
         return folder.to_string();
     }
-    if basename(parent, windows) == "snapshots" && basename(dirname(parent, windows), windows).starts_with("models--") {
-        return dirname(parent, windows).to_string();
+    if basename(parent, WINDOWS) == "snapshots" && basename(dirname(parent, WINDOWS), WINDOWS).starts_with("models--") {
+        return dirname(parent, WINDOWS).to_string();
     }
     folder.to_string()
 }
 
 /// The hub's shared blob folder when this model sits in a hub that keeps one, else None.
-fn shared_blobs<D: Disk>(disk: &D, model: &str, windows: bool) -> Option<String> {
-    if !basename(model, windows).starts_with("models--") {
+fn shared_blobs<D: Disk>(disk: &D, model: &str) -> Option<String> {
+    if !basename(model, WINDOWS).starts_with("models--") {
         return None;
     }
-    let blobs = join(dirname(model, windows), "blobs", windows);
+    let blobs = join(dirname(model, WINDOWS), "blobs", WINDOWS);
     if disk.is_dir(&blobs) {
         Some(blobs)
     } else {
@@ -161,25 +171,31 @@ fn shared_blobs<D: Disk>(disk: &D, model: &str, windows: bool) -> Option<String>
     }
 }
 
-/// True when `real` is `root` or sits under it. The separator is the platform's, as in the Python rule.
-fn inside(real: &str, root: &str, windows: bool) -> bool {
+/// True when `real` is `root` or sits under it, with the separator of the build.
+fn inside(real: &str, root: &str) -> bool {
     if real == root {
         return true;
     }
-    let sep = sep(windows);
-    let prefix = format!("{}{sep}", root.trim_end_matches(sep));
+    let separator = sep(WINDOWS);
+    let prefix = format!("{}{separator}", root.trim_end_matches(separator));
     real.starts_with(&prefix)
 }
 
-fn walk<D: Disk>(disk: &D, path: &str, root: &str, windows: bool, name: &str) -> Walk<String> {
-    let model = model_folder_on(root, windows);
-    let model_real = real_path(disk, &model, windows)?;
-    let shared = shared_blobs(disk, &model, windows);
+fn walk<D: Disk>(disk: &D, path: &str, root: &str, shortcuts_refused: bool, name: &str) -> Walk<String> {
+    let model = model_folder_on(root);
+    let model_real = real_path(disk, &model, WINDOWS)?;
+    let shared = shared_blobs(disk, &model);
     let shared_real = match &shared {
-        Some(blobs) => Some(real_path(disk, blobs, windows)?),
+        Some(blobs) => Some(real_path(disk, blobs, WINDOWS)?),
         None => None,
     };
-    let own_blobs = real_path(disk, &join(&model, "blobs", windows), windows)?;
+    let own_blobs = real_path(disk, &join(&model, "blobs", WINDOWS), WINDOWS)?;
+    let hop_rules = Hop {
+        model_real: &model_real,
+        shared_real: shared_real.as_deref(),
+        shortcuts_refused,
+        name,
+    };
 
     let mut current = path.to_string();
     let mut seen: HashSet<String> = HashSet::new();
@@ -194,58 +210,54 @@ fn walk<D: Disk>(disk: &D, path: &str, root: &str, windows: bool, name: &str) ->
             return Err(refusal(name, LOOP));
         }
         seen.insert(current.clone());
-        if entry.is_none() && real_path(disk, dirname(&current, windows), windows)? == own_blobs {
+        if entry.is_none() && real_path(disk, dirname(&current, WINDOWS), WINDOWS)? == own_blobs {
             entry = Some(current.clone());
         }
         let target = disk.read_link(&current)?;
-        current = join(dirname(&current, windows), &target, windows);
-        check_hop(disk, &current, name, &model_real, shared_real.as_deref(), windows)?;
+        current = join(dirname(&current, WINDOWS), &target, WINDOWS);
+        hop_rules.check(disk, &current)?;
     }
     if !settled {
         return Err(refusal(name, TOO_LONG));
     }
 
-    check_hop(disk, path, name, &model_real, shared_real.as_deref(), windows)?;
-    let real = real_path(disk, path, windows)?;
-    if !inside(&real, &model_real, windows) {
-        check_record(disk, &real, name, &model, entry.as_deref(), windows)?;
+    hop_rules.check(disk, path)?;
+    let real = real_path(disk, path, WINDOWS)?;
+    if !inside(&real, &model_real) {
+        check_record(disk, &real, name, &model, entry.as_deref())?;
     }
     Ok(real)
 }
 
-fn check_hop<D: Disk>(
-    disk: &D,
-    current: &str,
-    name: &str,
-    model_real: &str,
-    shared_real: Option<&str>,
-    windows: bool,
-) -> Walk<()> {
-    if windows && (disk.is_symlink(current) || disk.has_reparse_attribute(current)?) {
-        return Err(refusal(name, JUNCTION));
+/// The rules one hop is judged by, gathered once per walk.
+struct Hop<'a> {
+    model_real: &'a str,
+    shared_real: Option<&'a str>,
+    shortcuts_refused: bool,
+    name: &'a str,
+}
+
+impl Hop<'_> {
+    fn check<D: Disk>(&self, disk: &D, current: &str) -> Walk<()> {
+        if self.shortcuts_refused && (disk.is_symlink(current) || disk.has_reparse_attribute(current)?) {
+            return Err(refusal(self.name, JUNCTION));
+        }
+        let real = real_path(disk, current, WINDOWS)?;
+        if inside(&real, self.model_real) || self.shared_real.is_some_and(|shared| inside(&real, shared)) {
+            return Ok(());
+        }
+        Err(refusal(self.name, OUTSIDE))
     }
-    let real = real_path(disk, current, windows)?;
-    if inside(&real, model_real, windows) || shared_real.is_some_and(|shared| inside(&real, shared, windows)) {
-        return Ok(());
-    }
-    Err(refusal(name, OUTSIDE))
 }
 
 /// A shared blob is followed only when its record names this model's own blob entry by name. The record
 /// is written beside the blob by the hub, not by the model, so a folder cannot name a blob into another
 /// model's record by editing its own links. It must list `<model folder>/blobs/<entry>`.
-fn check_record<D: Disk>(
-    disk: &D,
-    real: &str,
-    name: &str,
-    model: &str,
-    entry: Option<&str>,
-    windows: bool,
-) -> Walk<()> {
+fn check_record<D: Disk>(disk: &D, real: &str, name: &str, model: &str, entry: Option<&str>) -> Walk<()> {
     let Some(entry) = entry else {
         return Err(refusal(name, NOT_LISTED));
     };
-    let wanted = format!("{}/blobs/{}", basename(model, windows), basename(entry, windows));
+    let wanted = format!("{}/blobs/{}", basename(model, WINDOWS), basename(entry, WINDOWS));
     let record = format!("{real}.refs");
     let data = match disk.read_capped(&record, MAX_RECORD_BYTES) {
         Ok(data) => data,

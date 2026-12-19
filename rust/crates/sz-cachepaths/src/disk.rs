@@ -10,7 +10,7 @@
 
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub trait Disk {
     /// True when `path` is a symbolic link. A path that cannot be inspected is not a link, which is
