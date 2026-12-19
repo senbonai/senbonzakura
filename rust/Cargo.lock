@@ -211,6 +211,7 @@ name = "senbonzakura-native"
 version = "0.5.0"
 dependencies = [
  "pyo3",
+ "sz-cachepaths",
  "sz-scan",
 ]
 
@@ -241,6 +242,10 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "sz-cachepaths"
+version = "0.1.0"
 
 [[package]]
 name = "sz-scan"
