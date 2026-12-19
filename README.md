@@ -83,6 +83,8 @@ pip install .
 senbonzakura setup
 ```
 
+For pip users, install the checker first, as the code above does: `pip install .` on its own resolves `senbonzakura-check` from the package index rather than from this clone.
+
 That brings torch, transformers, accelerate and optuna with it: **70 packages, 5.9 GB**, fifteen
 of them CUDA wheels.
 
