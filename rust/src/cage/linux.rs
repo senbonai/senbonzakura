@@ -1274,11 +1274,6 @@ mod tests {
         let killed_at = std::time::Instant::now();
         let survivors = wait_for_no_survivors(&token, Duration::from_secs(15));
         eprintln!("TEARDOWN_MS {}", killed_at.elapsed().as_millis());
-        for pid in &survivors {
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .status();
-        }
         let described: Vec<String> = survivors
             .iter()
             .map(|pid| {
@@ -1299,6 +1294,11 @@ mod tests {
                 )
             })
             .collect();
+        for pid in &survivors {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status();
+        }
         assert!(
             survivors.is_empty(),
             "processes outlived the killed launcher, carrying the token {token}: {described:?}"
