@@ -157,10 +157,22 @@ pub fn plan_tasks(
         )),
     })
 }
-/// CPU seconds the child may use before the kernel stops it.
-pub const DEFAULT_CPU_SECONDS: u64 = 24 * 60 * 60;
 /// Wall-clock seconds the parent allows before it kills the child.
 pub const DEFAULT_WALL_SECONDS: u64 = 30 * 60;
+/// Seconds added to the processor-time backstop beyond the wall deadline, so a child that stops on time
+/// is not cut off by the backstop first.
+pub const CPU_BACKSTOP_MARGIN_SECONDS: u64 = 60;
+
+/// The processor-time limit the kernel enforces on the child when the caller names none. It is the
+/// wall deadline scaled by the host's cores, plus a margin. The kernel counts processor time across all
+/// of a process's threads, so a spinning child can use up to one core for each wall second. Scaling by
+/// the cores is what keeps a multi-threaded model that runs its full wall time from being cut off.
+pub fn cpu_backstop_for_wall(wall_seconds: u64) -> u64 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    wall_seconds
+        .saturating_mul(cores)
+        .saturating_add(CPU_BACKSTOP_MARGIN_SECONDS)
+}
 /// The longest wall-clock allowance a caller may ask for.
 pub const MAX_WALL_SECONDS: u64 = 24 * 60 * 60;
 /// The most the child may write to its scratch folder, in bytes. Enforced per file by the kernel
@@ -303,7 +315,7 @@ impl CageSpec {
             model_dir: model_dir.into(),
             scratch_dir: scratch_dir.into(),
             device: Device::default(),
-            cpu_seconds: DEFAULT_CPU_SECONDS,
+            cpu_seconds: cpu_backstop_for_wall(DEFAULT_WALL_SECONDS),
             memory_bytes: None,
             base_bytes: CHILD_BASE_BYTES,
             wall_seconds: DEFAULT_WALL_SECONDS,
@@ -651,6 +663,21 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use std::path::Path;
+
+    #[test]
+    fn the_default_processor_backstop_follows_the_wall_and_is_not_a_day() {
+        let spec = CageSpec::new("/m", "/s", vec!["/bin/true".into()]);
+        assert_eq!(spec.wall_seconds, DEFAULT_WALL_SECONDS);
+        assert_eq!(spec.cpu_seconds, cpu_backstop_for_wall(DEFAULT_WALL_SECONDS));
+        assert!(spec.cpu_seconds >= DEFAULT_WALL_SECONDS + CPU_BACKSTOP_MARGIN_SECONDS);
+    }
+
+    #[test]
+    fn the_backstop_scales_by_cores_and_adds_the_margin() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+        assert_eq!(cpu_backstop_for_wall(100), 100 * cores + CPU_BACKSTOP_MARGIN_SECONDS);
+        assert_eq!(cpu_backstop_for_wall(u64::MAX), u64::MAX);
+    }
 
     /// A backend that reports its wall as missing and counts every attempt to launch.
     struct Unavailable {
