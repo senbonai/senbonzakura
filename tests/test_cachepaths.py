@@ -17,12 +17,14 @@ longer runs: an unreadable link (`os.readlink`), the Windows shortcut rule (`_IS
 reparse-point checks (`_is_windows_link`). Their cases are in `rust/crates/sz-cachepaths/tests/links.rs`: the
 unreadable link and the unreadable reparse attribute through a disk that fails one call, and the shortcut rule
 through its flag. A real junction is not built by any test yet. `test_cachepaths_parity.py` pins the answer for every
-case on Linux and on Windows.
+case on Linux and on Windows. The tests that expect a followed link are skipped on Windows, where the rule refuses
+every link.
 """
 
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 
@@ -30,6 +32,12 @@ from senbonzakura import cachepaths
 from senbonzakura.cachepaths import LinkRefusedError
 
 SENTINEL = b"OUTSIDE-SENTINEL-BYTES"
+#: These tests expect a followed link. On Windows the rule refuses every link (the Windows answers are
+#: pinned by test_cachepaths_parity.py), so a followed-link test does not describe that platform.
+_LINKS_FOLLOWED = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="on Windows the link rule refuses every link, so this followed-link case does not apply there",
+)
 MECHANISM_WORDS = (
     "sandbox",
     "cage",
@@ -100,6 +108,7 @@ def recorded_opens(monkeypatch):
     return opened
 
 
+@_LINKS_FOLLOWED
 def test_hf_cache_symlinks_inside_root_are_accepted(tmp_path):
     for shared, tagged in ((False, False), (True, False), (True, True)):
         case = tmp_path / f"case-{shared}-{tagged}"
@@ -113,6 +122,7 @@ def test_hf_cache_symlinks_inside_root_are_accepted(tmp_path):
             assert handle.read() == b"weights"
 
 
+@_LINKS_FOLLOWED
 def test_a_shared_blob_is_followed_when_its_record_has_windows_line_endings_and_other_models(tmp_path):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     (hub / "blobs" / "ab" / "wtsha.refs").write_bytes(
@@ -163,6 +173,7 @@ def test_link_to_another_models_blob_is_refused(tmp_path, recorded_opens):
     assert not any(p.endswith("othersha") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_a_shared_blob_another_model_owns_is_refused_and_never_opened(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     store = hub / "blobs" / "ab"
@@ -178,6 +189,7 @@ def test_a_shared_blob_another_model_owns_is_refused_and_never_opened(tmp_path, 
     assert not any(p.endswith("othersha") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_a_record_naming_this_model_under_another_entry_name_is_refused(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     (hub / "blobs" / "ab" / "wtsha.refs").write_text("models--org--name/blobs/some-other-entry\n")
@@ -186,6 +198,7 @@ def test_a_record_naming_this_model_under_another_entry_name_is_refused(tmp_path
         cachepaths.resolve_within(str(snapshot / "model.safetensors"), root)
 
 
+@_LINKS_FOLLOWED
 def test_a_shared_blob_without_a_record_is_refused_in_plain_words(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path, shared=True, record=False)
     root = cachepaths.model_folder(str(snapshot))
@@ -194,6 +207,7 @@ def test_a_shared_blob_without_a_record_is_refused_in_plain_words(tmp_path, reco
     assert not any(p.endswith("wtsha") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_an_unreadable_oversized_or_non_text_record_is_refused(tmp_path):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     record = hub / "blobs" / "ab" / "wtsha.refs"
@@ -215,6 +229,7 @@ def test_an_unreadable_oversized_or_non_text_record_is_refused(tmp_path):
         cachepaths.resolve_within(link, root)
 
 
+@_LINKS_FOLLOWED
 def test_a_record_exactly_at_the_size_limit_is_read(tmp_path):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     line = "models--org--name/blobs/wtsha\n"
@@ -223,6 +238,7 @@ def test_a_record_exactly_at_the_size_limit_is_read(tmp_path):
     assert cachepaths.resolve_within(str(snapshot / "model.safetensors"), cachepaths.model_folder(str(snapshot)))
 
 
+@_LINKS_FOLLOWED
 def test_a_snapshot_link_straight_into_the_shared_store_is_refused(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     os.remove(snapshot / "model.safetensors")
@@ -233,6 +249,7 @@ def test_a_snapshot_link_straight_into_the_shared_store_is_refused(tmp_path, rec
     assert not any(p.endswith("wtsha") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_a_link_into_the_hub_outside_its_blob_store_is_refused(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     elsewhere = hub / "other"
@@ -257,6 +274,7 @@ def test_a_folder_that_is_not_a_model_gets_no_shared_store(tmp_path, recorded_op
     assert not any(p.endswith("wtsha") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_symlink_loop_and_long_chain_are_refused(tmp_path, recorded_opens):
     # The chain test builds MAX_LINKS + 1 real links, so a bound that is far too large would otherwise build
     # millions of them before failing. The policy bound is 8; anything over 16 is a broken bound, refused here.
@@ -299,6 +317,7 @@ def test_regular_folder_still_works_exactly_as_before(tmp_path):
         assert handle.read() == b"weights"
 
 
+@_LINKS_FOLLOWED
 def test_a_link_swapped_between_the_check_and_the_open_is_refused(tmp_path, recorded_opens):
     hub, snapshot = _hf_layout(tmp_path)
     outside = tmp_path / "outside.bin"
@@ -315,6 +334,7 @@ def test_a_link_swapped_between_the_check_and_the_open_is_refused(tmp_path, reco
     assert not any(p.endswith("outside.bin") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_a_file_swapped_for_another_inside_the_root_is_refused(tmp_path):
     hub, snapshot = _hf_layout(tmp_path)
     other = hub / "models--org--name" / "blobs" / "other"
@@ -330,6 +350,7 @@ def test_a_file_swapped_for_another_inside_the_root_is_refused(tmp_path):
         cachepaths.open_within(str(link), root, _between_check_and_open=swap_inside)
 
 
+@_LINKS_FOLLOWED
 def test_a_dangling_link_and_a_missing_file_fail_in_plain_words(tmp_path):
     folder = tmp_path / "model"
     folder.mkdir()
@@ -352,6 +373,7 @@ def test_a_directory_link_in_the_middle_of_a_path_is_refused(tmp_path, recorded_
     assert not any(p.endswith("w.bin") for p in recorded_opens)
 
 
+@_LINKS_FOLLOWED
 def test_a_file_that_cannot_be_checked_after_the_open_is_refused(tmp_path, monkeypatch):
     hub, snapshot = _hf_layout(tmp_path)
     root = cachepaths.model_folder(str(snapshot))
@@ -364,6 +386,7 @@ def test_a_file_that_cannot_be_checked_after_the_open_is_refused(tmp_path, monke
         cachepaths.open_within(str(snapshot / "model.safetensors"), root)
 
 
+@_LINKS_FOLLOWED
 def test_is_within_answers_yes_for_inside_and_no_for_an_escape(tmp_path):
     hub, snapshot = _hf_layout(tmp_path)
     root = cachepaths.model_folder(str(snapshot))
