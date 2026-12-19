@@ -47,7 +47,7 @@ license = "AGPL-3.0-or-later"
 # that this distribution carries no third-party code, which is the true thing, rather than
 # reproducing a statement of modification describing files it does not ship.
 license-files = ["LICENSE", "NOTICE"]
-authors = [{ name = "Daniel Iwugo", email = "" }]
+authors = [{ name = "Daniel Iwugo", email = "info@senbon.dev" }]
 keywords = ["evaluation", "llm", "benchmark", "reproducibility", "linter"]
 
 # INTENTIONALLY EMPTY. Adding anything here is a decision, not a convenience, and it costs the

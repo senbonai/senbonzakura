@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 #: licence, and its commits carry no authorship a contributor could later object to.
 MACHINE_AUTHORS = frozenset({
     "41898282+github-actions[bot]@users.noreply.github.com",
-    "",
+    "121883945+elementmerc@users.noreply.github.com",
 })
 
 EMAIL = re.compile(r"<([^<>@\s]+@[^<>@\s]+)>")

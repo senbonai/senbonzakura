@@ -4,7 +4,7 @@ version = "0.5.0"
 edition = "2021"
 rust-version = "1.74"
 license = "AGPL-3.0-or-later"
-authors = ["Daniel Iwugo"]
+authors = ["Daniel Iwugo <info@senbon.dev>"]
 description = "The compiled half of senbonzakura: parsers over hostile input, and the hot walks."
 publish = false
 

@@ -56,7 +56,7 @@ is a mistake this project has already made and published.
 
 ## Reporting a security issue
 
-Do not open a public issue. Email, and see
+Do not open a public issue. Email info@senbon.dev, and see
 [SECURITY.md](SECURITY.md) for what to include and what to expect.
 
 ## Reporting a wrong number

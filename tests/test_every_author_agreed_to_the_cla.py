@@ -177,7 +177,7 @@ def test_the_real_contributors_file_records_the_maintainer():
     # Guards the clobber directly: a templated CONTRIBUTORS.md would make the gate above fail
     # loudly, and this says what the file is supposed to contain so the reason is obvious.
     agreed = cla.agreed_emails((ROOT / "CONTRIBUTORS.md").read_text(encoding="utf-8"))
-    assert "" in agreed
+    assert "info@senbon.dev" in agreed
     assert len(agreed) >= 1
 
 
