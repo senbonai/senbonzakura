@@ -985,6 +985,62 @@ mod tests {
     }
 
     #[test]
+    fn a_cpu_stat_file_with_no_usage_line_is_an_error_naming_the_file() {
+        let dir = Folder::new("usage");
+        let stat = dir.0.join("cpu.stat");
+        fs::write(&stat, "user_usec 5\nsystem_usec 7\n").expect("the test file is written");
+        let err = read_usage(&stat).expect_err("a file with no usage line is refused");
+        assert!(
+            err.to_string().contains("has no usage_usec line"),
+            "{err}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_whose_entries_cannot_be_stat_ed_is_unreadable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Folder::new("stat");
+        let inner = dir.0.join("locked");
+        fs::create_dir(&inner).expect("the folder is made");
+        fs::write(inner.join("weights"), b"x").expect("the test file is written");
+        // Readable but not searchable: the names list, and no entry can be looked up.
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o400)).expect("the mode is set");
+        let result = check_scratch_bounded(&dir.0, 100, 10, 4);
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).expect("the mode is restored");
+        assert!(
+            matches!(result, ScratchCheck::Unreadable(_)),
+            "an entry that cannot be looked up must be unreadable, not within"
+        );
+    }
+
+    #[test]
+    fn the_first_recorded_failure_is_the_one_kept() {
+        let slot = Mutex::new(None);
+        record(&slot, "first".into());
+        record(&slot, "second".into());
+        assert_eq!(lock(&slot).clone(), Some("first".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_thread_that_cannot_start_stops_the_child_and_keeps_the_cause() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        let child = Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .expect("sleep starts");
+        let child = Mutex::new(child);
+        let exit = Mutex::new(None);
+        let err = stop_after_failed_start(&child, &exit, io::Error::other("no thread for the reader"));
+        assert_eq!(err.to_string(), "no thread for the reader");
+        // SIGKILL cannot be ignored, so this blocking wait returns at once; try_wait could race it.
+        let status = lock(&child).wait().expect("the child is reaped");
+        assert_eq!(status.signal(), Some(9), "the child was killed, not left running");
+    }
+
+    #[test]
     fn folders_past_the_depth_bound_are_unreadable() {
         let dir = Folder::new("depth");
         fs::create_dir_all(dir.0.join("one").join("two")).expect("nested folders");
