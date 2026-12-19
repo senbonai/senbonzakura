@@ -346,7 +346,7 @@ jobs:
     name: wheels for the fast lane
     needs: lane
     # Only a release candidate tag reaches this job. A branch or a stable tag never does, so no
-    # rolling pre-release is ever published from dev.
+    # pre-release is ever published from a branch.
     if: needs.lane.outputs.channel == 'prerelease'
     runs-on: ubuntu-latest
     permissions:
@@ -358,13 +358,13 @@ jobs:
           python-version: "3.12"
 
       - name: A rolling build may not wear a release version
-        # THE HAZARD, and it is not the wheel check being fussy. This lane publishes a PUBLIC rolling
-        # pre-release that anybody can install, and it deliberately ships without the packed
-        # evaluation track, because that track is cut from a held-out corpus kept off the build
-        # machines and no CI job can make one. That was a fair trade while `dev` declared
-        # `0.4.0.dev9`: a pre-release is allowed to be thin and the release notes say so.
+        # THE HAZARD, and it is not the wheel check being fussy. This lane publishes a PUBLIC pre-release for
+        # each release candidate tag, and anybody can install it. It deliberately ships without the
+        # packed evaluation track, because that track is cut from a held-out corpus kept off the
+        # build machines and no CI job can make one. That is a fair trade while the tree declares a
+        # `.dev` version: a pre-release is allowed to be thin and the release notes say so.
         #
-        # It stops being a fair trade the moment `dev` declares `0.4.0`. The rolling wheel's metadata
+        # It stops being a fair trade the moment the tree declares `0.4.0`. The candidate wheel's metadata
         # would then read `senbonzakura 0.4.0`, identical to the real release heading for PyPI, while
         # `--track default` fails for everyone who installed it. That is the 0.3.0 defect with a
         # version number that hides it, and a user comparing two wheels both called 0.4.0 has nothing
@@ -372,12 +372,12 @@ jobs:
         # "a flag can be forgotten, a version cannot" hardening doing precisely its job.
         #
         # So the lane stands down between the version bump and the tag, loudly. Suppressing the
-        # artefact is the cheap and correct half; giving the rolling build a local version of its own
+        # artefact is the cheap and correct half; giving the candidate build a local version of its own
         # (`0.4.0+rolling.<sha>`, which can never be mistaken for the release) is the better one, and
         # it is recorded in DEFERRED.md rather than improvised here.
         #
         # SO IT WEARS A VERSION OF ITS OWN, as of 2026-09-28. Standing the lane down was the cheap
-        # and correct half, and it left a public pre-release titled "Rolling development build"
+        # and correct half, and it left a public pre-release
         # serving two-day-old wheels with nothing on the page saying why. A PEP 440 local segment
         # fixes the actual problem: `0.4.0+rolling.<sha>` cannot be mistaken for `0.4.0` by a
         # reader or by pip, it records which commit it came from in the version itself, and
@@ -490,7 +490,7 @@ jobs:
           # THE CORPORA ONLY, and `default-track.bin` deliberately is not here. The bundled
           # evaluation track is packed from a HELD-OUT track the operator keeps off this machine
           # and out of this repository (RELEASING.md, "Before anything else"), so no CI job can
-          # build one and asserting it here would fail every push forever. What a CI-built
+          # build one and asserting it here would fail every run forever. What a CI-built
           # artefact can and cannot do is a live question, recorded in DEFERRED.md.
           for want in senbonzakura/data/corpora.bin; do
             grep -qxF "$want" names.txt || {
@@ -504,16 +504,16 @@ jobs:
         if: steps.version.outputs.rolling == 'yes'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # One rolling tag rather than a release per commit. `dev` moves; anybody who wants a fixed
-        # artefact takes a real release. Deleting and recreating is deliberate: a release whose
+        # One rolling tag rather than a release per candidate build. The tag moves with each
+        # candidate; anybody who wants a fixed artefact takes a real release. Deleting and recreating is deliberate: a release whose
         # assets are stale is worse than no release, because the version string still looks right.
         run: |
           set -euo pipefail
-          tag="rolling-dev"
+          tag="rolling-rc"
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$tag" dist/* \
             --prerelease \
-            --title "Rolling development build" \
+            --title "Release candidate build" \
             --notes "Built from ${GITHUB_SHA} for a release candidate tag. This is not a release: it
           has not been through the release review, and it will be replaced without warning. Do not
           build anything on it.
