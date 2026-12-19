@@ -709,7 +709,9 @@ fn on_windows_a_link_target_keeps_the_verbatim_prefix() {
     fs::create_dir_all(&folder).expect("folder");
     fs::write(folder.join("real.bin"), b"x").expect("real");
     link_file(&folder.join("real.bin"), &folder.join("link.bin"));
-    let target = OsDisk.read_link(&s(&folder.join("link.bin"))).expect("link");
+    let target = OsDisk
+        .read_link(&s(&folder.join("link.bin")))
+        .expect("link");
     assert!(target.starts_with(r"\\?\"), "{target}");
 }
 
