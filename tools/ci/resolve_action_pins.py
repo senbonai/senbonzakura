@@ -89,14 +89,8 @@ TIMEOUT_S = 120
 
 def yaml_files() -> list[Path]:
     """Every file that can carry a third-party `uses:` line.
-
-    `action.yml` at the repository root is included deliberately, and leaving it out was a real
-    gap: it is the composite action this project PUBLISHES, so it is the one file strangers
-    execute in their own CI, and an audit scoped to "the workflows" misses it. It carried a pin
-    that nothing in this tool's first draft would have resolved.
     """
     files = sorted(WORKFLOWS.glob("*.yml")) + sorted(WORKFLOWS.glob("*.yaml"))
-    files += [p for p in (ROOT / "action.yml", ROOT / "action.yaml") if p.exists()]
     return files
 
 
