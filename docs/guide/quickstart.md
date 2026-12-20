@@ -15,12 +15,11 @@ You need a GPU with 6 GB or more, and Python 3.11 or newer. No card? Jump to
 
 ## Install
 
-Build it from a clone of the repository. Install the checker first, because the engine depends on `senbonzakura-check` by name:
+Build it from a clone of the repository:
 
 ```sh
 git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install ./checker
 pip install .
 ```
 

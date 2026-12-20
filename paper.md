@@ -47,9 +47,9 @@ so the corpus splits into fitting, selection, and unseen rows. Two numbers are c
 made the same way, so each figure records its metric, estimator, units, input, precision and code
 version. Figures here have been withdrawn for each fault, after they had travelled.
 
-A companion package, `senbonzakura-check`, reads those records back and checks them, and reads
-other harnesses' result files [@gao2024; @inspect2024] too, so it can be pointed at somebody
-else's numbers without PyTorch.
+A checker inside the package, `senbonzakura.checker`, reads those records back and checks them,
+and reads other harnesses' result files [@gao2024; @inspect2024] too, so it can be pointed at
+somebody else's numbers without PyTorch.
 
 The ceiling belongs here rather than in the documentation. **No standing measurement exists above
 3B parameters**, and the instruments weaken as the model shrinks: Qwen3-1.7B's compass scores

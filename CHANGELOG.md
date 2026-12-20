@@ -10,7 +10,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Removed
 
-- The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works. Run the checker from the pre-commit hook or from `senbonzakura-check` in your own workflow instead.
+- The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
+- The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
 - The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, from [www.senbon.dev](https://www.senbon.dev).
 
 ### Budget

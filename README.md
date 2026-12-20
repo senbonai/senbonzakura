@@ -22,16 +22,15 @@ Senbonzakura is the open research tool behind the Senbonzakura app. This reposit
 
 ## Install
 
-Build it from a clone of this repository. The checker installs first, because the tool depends on it by name:
+Build it from a clone of this repository:
 
 ```sh
 git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install ./checker
 pip install .
 ```
 
-`pip install .` on its own would look for `senbonzakura-check` on the package index instead of in this clone, which is why the checker goes first. The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details, and [CONTRIBUTING.md](CONTRIBUTING.md) has the developer setup.
+The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details, and [CONTRIBUTING.md](CONTRIBUTING.md) has the developer setup.
 
 ## Try it
 

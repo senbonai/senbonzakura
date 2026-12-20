@@ -1,15 +1,14 @@
 # Install
 
-Build the engine from a clone of the repository. The checker installs first, because the engine depends on `senbonzakura-check` by name:
+Build the engine from a clone of the repository:
 
 ```sh
 git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install ./checker
 pip install .
 ```
 
-The checker is torch-free and installs in seconds. If all you want is to check somebody else's result file, `pip install ./checker` from the clone is the whole install. Their dependencies, such as torch, still come from the package index.
+The engine's dependencies, such as torch, still come from the package index.
 
 **The track is not in the clone.** A source checkout carries no packed evaluation track, so `--track default` needs it built first with `tools/packaging/pack_track.py`. The track holds roughly 6,200 harmful prompts on your disk.
 
