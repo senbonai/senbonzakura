@@ -37,8 +37,15 @@ import math
 from dataclasses import asdict, dataclass
 
 from . import blockmap as BM
-from .attribution_status import (  # noqa: F401  (re-exported: the names this module has always carried)
-    ABSENT, DIFFUSE, DIRECTION_INERT, LOCALISED, READOUT_INVALID, REDUNDANT, UNRESOLVED)
+from .attribution_status import (
+    ABSENT,
+    DIFFUSE,
+    DIRECTION_INERT,
+    LOCALISED,
+    READOUT_INVALID,
+    REDUNDANT,
+    UNRESOLVED,
+)
 from .attribution_status import ALL as STATUSES
 
 INSTRUMENT = "block-attribution"

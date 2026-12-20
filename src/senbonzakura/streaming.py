@@ -38,7 +38,6 @@ extract the direction in the first place. That needs a forward pass and therefor
 is the open half of the v0.5 spike. This module is the bake half, which needs neither a GPU nor a
 model, and is the part that can be tested on any machine.
 """
-from ._prog import PROG
 import collections
 import hashlib
 import itertools
@@ -51,6 +50,7 @@ import sys
 import warnings
 
 from . import modelmap, writers
+from ._prog import PROG
 
 #: safetensors pads its header to this boundary. Writing a header that is not padded produces a
 #: file every reader still accepts, which is worse than one they reject: it diverges quietly.

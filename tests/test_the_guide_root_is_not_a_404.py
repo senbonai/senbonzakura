@@ -15,9 +15,8 @@ page full of dead links would be worse than the 404 it replaced.
 import re
 from pathlib import Path
 
-import pytest
-
 import artefacts
+import pytest
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 INDEX = DOCS / "guide" / "index.md"

@@ -59,7 +59,6 @@ say what is wrong with it.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import re
 import sys
@@ -67,6 +66,7 @@ import textwrap
 from pathlib import Path
 
 from . import argresolve
+from ._prog import PROG
 
 #: The fenced block the machine reads. One per file: two would mean two documents disagreeing
 #: about what was promised, which is the ambiguity this whole format exists to remove.

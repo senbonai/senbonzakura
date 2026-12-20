@@ -260,7 +260,8 @@ def test_a_pod_exemption_is_still_needed_and_still_predates_the_kernel_default()
         assert (CLOSED / relative).is_file(), f"{relative} is exempt but no longer exists"
         found = declarations_in(CLOSED / relative, (CLOSED / relative).read_text(encoding="utf-8"))
         assert found == [f"=={version}"], f"{relative} no longer pins exactly {version}: {found}"
-        assert _release_tuple_of(version) < (5, 25), f"{version} is at or past the kernel default, so it cannot be exempt"
+        assert _release_tuple_of(version) < (5, 25), (
+            f"{version} is at or past the kernel default, so it cannot be exempt")
 
 
 def _release_tuple_of(version: str) -> tuple[int, ...]:

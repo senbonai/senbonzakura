@@ -47,7 +47,6 @@ WHAT IT GUARANTEES
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import hashlib
 import json
 import math
@@ -60,6 +59,7 @@ from pathlib import Path
 import torch
 
 from . import streaming
+from ._prog import PROG
 from .crashsafe import free_bytes_for
 
 #: The FP4 (E2M1) values a 4-bit code stands for, in code order. Copied from transformers'

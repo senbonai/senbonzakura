@@ -62,7 +62,6 @@ deep-learning stack to print a list of plugin names.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import shutil
 import string
@@ -70,6 +69,8 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ._prog import PROG
 
 #: Bumped when a plugin written against the old version would break. A new OPTIONAL field does not
 #: bump it; a renamed field, a removed one, or a changed meaning does. Spelled the same way as

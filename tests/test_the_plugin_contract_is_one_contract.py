@@ -22,9 +22,8 @@ import pathlib
 import sys
 import textwrap
 
-import pytest
-
 import artefacts
+import pytest
 
 from senbonzakura import plugins
 

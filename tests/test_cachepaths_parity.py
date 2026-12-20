@@ -121,7 +121,8 @@ def _cases(base: Path) -> dict[str, tuple[str, str]]:
     _link("../../blobs/othersha", snap / "model.safetensors")
     add("shared_other_owner", snap / "model.safetensors", snap)
 
-    hub, model, snap = _hf(base / "record_other_entry", shared=True, record="models--org--name/blobs/some-other-entry\n")
+    hub, model, snap = _hf(base / "record_other_entry", shared=True,
+                           record="models--org--name/blobs/some-other-entry\n")
     add("record_other_entry", snap / "model.safetensors", snap)
 
     hub, model, snap = _hf(base / "shared_no_record", shared=True, record=None)

@@ -131,7 +131,7 @@ def _authors(root):
             # PERF203 is accepted here with a reason: the per-entry guard is the point. One
             # unreadable directory out of 611,156 must cost that entry and not the walk, and
             # hoisting the try outside the loop would trade a resumable run for a lost one.
-            except OSError:  # noqa: PERF203
+            except OSError:
                 continue
 
 

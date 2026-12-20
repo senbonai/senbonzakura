@@ -32,11 +32,11 @@ names which.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import sys
 
 from . import resources
+from ._prog import PROG
 
 POLICY_RECLAIM = "free plus reclaimable"
 POLICY_RAW = "raw free"

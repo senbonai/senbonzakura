@@ -1093,7 +1093,7 @@ def promote(track, *, labels=None, force=False, now=None, log=print):
     counts = (m.get("counts") or {})
     stamp = {
         "schema": "senbonzakura-track-promotion/1",
-        "promoted_at": now or _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "promoted_at": now or _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds"),
         "track": str(track.resolve()),
         "counts": counts,
         "skip_harmful": m.get("skip_harmful"),

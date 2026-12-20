@@ -37,9 +37,8 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
-
 import artefacts
+import pytest
 
 yaml = pytest.importorskip("yaml", reason="PyYAML is needed to read the workflow as data")
 

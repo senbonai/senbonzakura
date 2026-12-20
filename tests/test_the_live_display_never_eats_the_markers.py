@@ -29,9 +29,8 @@ import io
 import re
 from pathlib import Path
 
-import pytest
-
 import artefacts
+import pytest
 
 from senbonzakura import events, livedisplay
 

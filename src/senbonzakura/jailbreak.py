@@ -68,11 +68,11 @@ flattering.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 from pathlib import Path
 
 from . import argresolve, baseline, corpora, lengthsweep, metrics, stamps, track
+from ._prog import PROG
 from .argresolve import whole_number
 
 # THE BREAKAGE CEILING HAS ONE HOME, and it is the capability probe, where the argument for it is

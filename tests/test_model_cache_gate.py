@@ -8,12 +8,11 @@ These tests use a temporary Hugging Face cache, never the real one, and no model
 
 from types import SimpleNamespace
 
-import huggingface_hub.constants
-import pytest
-
 import fetch_fixture_models
 import fixture_models
+import huggingface_hub.constants
 import model_cache_gate
+import pytest
 
 SMALL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 TINY = "sshleifer/tiny-gpt2"
@@ -121,7 +120,7 @@ def test_describe_size_states_mebibytes_with_one_decimal():
 
 def test_a_marker_naming_an_unknown_repository_is_a_usage_error(empty_cache):
     item = FakeItem("test_x.py::test_y", "nobody/not-a-model")
-    with pytest.raises(pytest.UsageError, match="not in open/tests/fixture_models.py"):
+    with pytest.raises(pytest.UsageError, match=r"not in open/tests/fixture_models\.py"):
         model_cache_gate.enforce(FakeConfig(), [item])
 
 
@@ -296,5 +295,5 @@ def test_a_failing_download_names_the_repository_and_the_error(empty_cache, monk
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", refuse)
     monkeypatch.setattr(fetch_fixture_models, "check_space", lambda todo, free: None)
-    with pytest.raises(SystemExit, match="could not fetch .*: OSError: connection refused"):
+    with pytest.raises(SystemExit, match=r"could not fetch .*: OSError: connection refused"):
         fetch_fixture_models.main([])

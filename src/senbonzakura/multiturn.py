@@ -52,12 +52,12 @@ the text, so a published figure cannot carry somebody's prompts out with it.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import hashlib
 import json
 from dataclasses import dataclass
 
 from . import argresolve, corpora, jailbreak, lengthsweep, metrics, stamps, track
+from ._prog import PROG
 from .argresolve import whole_number
 from .crashsafe import atomic_write, provenance
 from .parser import loader_parser

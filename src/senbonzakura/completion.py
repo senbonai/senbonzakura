@@ -34,11 +34,11 @@ before it is written, and a name outside it is refused rather than escaped.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import argparse
 import re
 
 from . import entry
+from ._prog import PROG
 from .parser import MODES, build_parser
 
 #: The shells a script is written for. A closed set: asking for another name is refused.

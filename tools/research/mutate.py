@@ -180,7 +180,8 @@ ROUND_TWO = [
      '            f"  A baseline is a file this tool writes, from a measurement you have already taken:\\n"',
      '            f""', "tests/test_a_refusal_names_a_next_step.py"),
     ("track gives a worked command", "src/senbonzakura/track.py",
-     "            f\"    {PROG} track --harmful harmful.txt \\\\\\n\"\n            f\"        --harmless harmless.txt \\\\\\n\"",
+     ('            f"    {PROG} track --harmful harmful.txt \\\\\\n"\n'
+      '            f"        --harmless harmless.txt \\\\\\n"'),
      '            f""', "tests/test_a_refusal_names_a_next_step.py"),
     ("measure points at the stage log", "src/senbonzakura/measure.py",
      'f"refused, exit status {code}. Its own reason is in this run\'s log above, "',
@@ -359,7 +360,7 @@ def _restore_and_die(signum: int, _frame: types.FrameType | None) -> None:
         # a consideration on the way out of a signal.
         try:
             target.write_text(original)
-        except OSError as e:  # noqa: PERF203  # pragma: no cover - a signal during a write
+        except OSError as e:  # pragma: no cover - a signal during a write
             print(f"could not restore {target}: {e}", file=sys.stderr)
     print(f"\ninterrupted by signal {signum}; the tree was put back", file=sys.stderr)
     sys.exit(128 + signum)

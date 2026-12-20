@@ -30,9 +30,11 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
 
 from .crashsafe import atomic_write
 
@@ -162,7 +164,7 @@ class BlockMap:
                                 f"{self.doc['n_blocks']} blocks measured")
         if len(exceeds_null) != self.doc["n_blocks"]:
             raise BlockMapError(f"arm {arm!r} has {len(exceeds_null)} verdicts for {self.doc['n_blocks']} blocks")
-        for block, verdict in zip(record["fine"], exceeds_null):
+        for block, verdict in zip(record["fine"], exceeds_null, strict=True):
             block["exceeds_null"] = bool(verdict)
         record["fine_complete"] = True
         self._save()
@@ -180,7 +182,8 @@ class BlockMap:
 
     def skip_arm(self, arm: str, reason: str) -> None:
         """Close an arm whose fine pass did not run (its readout could not be used), with the reason, so the map can
-        still finish. A skipped arm contributes no fine shares and is never drawn as measured."""
+        still finish. A skipped arm contributes no fine shares and is never drawn as measured.
+        """
         record = _arm(self.doc, arm)
         record["fine"] = []
         record["fine_complete"] = True

@@ -20,9 +20,8 @@ must not turn real-model proofs into a green run that proved nothing.
 
 from __future__ import annotations
 
-import pytest
-
 import fixture_models
+import pytest
 
 MARKER = "needs_model_cache"
 OPT_OUT = "--allow-missing-model-cache"
@@ -89,13 +88,13 @@ def _skip_reason(gone: list[fixture_models.Fixture]) -> str:
 
 def _failure_text(absent: list[fixture_models.Fixture]) -> str:
     lines = [
-        f"{len(absent)} model or dataset(s) this test needs are not in the local Hugging Face cache "
-        f"({fixture_models.cache_root()}):",
+        (f"{len(absent)} model or dataset(s) this test needs are not in the local Hugging Face cache "
+         f"({fixture_models.cache_root()}):"),
     ]
-    for fixture in absent:
-        lines.append(
-            f"  - {fixture.repo} ({fixture.kind}, about {fixture_models.describe_size(fixture.size_bytes)}), "
-            f"expected at {fixture_models.pinned_snapshot(fixture)}")
+    lines.extend(
+        f"  - {fixture.repo} ({fixture.kind}, about {fixture_models.describe_size(fixture.size_bytes)}), "
+        f"expected at {fixture_models.pinned_snapshot(fixture)}"
+        for fixture in absent)
     lines += [
         "",
         f"Fetch them all once with: {FETCH_COMMAND}",

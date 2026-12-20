@@ -41,7 +41,6 @@ recognised model cache. The guard is a refusal rather than a copy, because a war
 would be read after the fact.
 """
 
-from ._prog import PROG
 import hashlib
 import json
 import os
@@ -50,6 +49,7 @@ import shutil
 import time
 
 from . import resources, streaming
+from ._prog import PROG
 
 #: Where the resumable progress lives, inside the output directory so it travels with the work.
 PROGRESS_NAME = "senbonzakura-streambake-progress.json"

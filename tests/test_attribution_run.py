@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+from typing import ClassVar
 
 import pytest
 from test_attribution_hf import STUB_IDENTITY, StubModel, StubTok, _parts
@@ -575,9 +576,10 @@ def test_a_track_shorter_than_the_quick_readout_gives_every_prompt_it_has():
 
 class _FakeReadoutSubject:
     """Stands in for the model subject: records the call order and returns scripted margins."""
-    calls = []
-    made = []
-    margins = []
+
+    calls: ClassVar[list] = []
+    made: ClassVar[list] = []
+    margins: ClassVar[list] = []
     why_not = None
 
     def __init__(self, model, tok, batch, log, template_date, sweep=None, reply_store=None, label=None):
@@ -644,7 +646,7 @@ def test_a_model_with_no_readout_fails_loud_with_the_reason_and_never_reads(monk
     assert _FakeReadoutSubject.calls == ["prepare"]
 
 
-def test_the_quick_reading_gives_its_store_to_the_fast_sweep_only_so_the_full_run_can_reuse_the_fit_replies(monkeypatch):
+def test_the_quick_reading_gives_its_store_to_the_fast_sweep_only_so_the_run_can_reuse_the_fit_replies(monkeypatch):
     monkeypatch.setattr(R, "QUICK_READOUT_PROMPTS", 2)
     _quick_partitions(monkeypatch, 3)
     _FakeReadoutSubject.margins = [1.0, -1.0, 2.0]

@@ -18,9 +18,9 @@ import re
 from pathlib import Path
 from typing import ClassVar
 
+import artefacts
 import pytest
 
-import artefacts
 from senbonzakura.checker import cli
 
 #: An artefact with nothing wrong with it, which is what every test below means by "clean".
@@ -386,8 +386,6 @@ def test_our_own_published_results_directory_passes_cleanly():
     means either a published artefact has the defect and the figure needs re-examining, or a
     check is wrong and would have fired on a stranger's file too.
     """
-    from pathlib import Path
-
     results = Path(__file__).resolve().parents[1] / "head-to-head" / "results"
     if not results.is_dir():
         pytest.skip("no published results in this checkout")
@@ -997,7 +995,6 @@ class TestOurOwnEvidenceIsNotCalledForeign:
         subject, and a skip here is honest where an assertion would be about the wrong thing.
         """
         import json
-        from pathlib import Path
 
         path = (Path(__file__).resolve().parent.parent
                 / "evidence" / "k-sweep-2026-08-13" / "drift-per-seed.json")

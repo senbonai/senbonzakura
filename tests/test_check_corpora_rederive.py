@@ -18,9 +18,9 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import artefacts
 import pytest
 
-import artefacts
 from senbonzakura import bundled, corpora, corporabuild
 
 _CHECK = Path(__file__).resolve().parents[1] / "tools" / "ci" / "check_corpora_rederive.py"

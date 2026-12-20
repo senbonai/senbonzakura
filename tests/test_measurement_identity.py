@@ -194,7 +194,7 @@ def test_importing_measurement_does_not_import_torch():
 
     code = ("import sys; import senbonzakura.checker.measurement; "
             "sys.exit(1 if 'torch' in sys.modules else 0)")
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
     assert done.returncode == 0, f"measurement pulled in torch: {done.stderr}"
 
 

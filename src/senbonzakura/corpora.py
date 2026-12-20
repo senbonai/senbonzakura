@@ -33,7 +33,6 @@ would produce a refusal rate that means nothing at all.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import csv
 import io
 import json
@@ -41,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import say
+from ._prog import PROG
 
 
 @dataclass(frozen=True)

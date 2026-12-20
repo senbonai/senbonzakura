@@ -36,7 +36,6 @@ users have to run was the one command their install did not contain.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import hashlib
 import json
 import shutil
@@ -45,6 +44,7 @@ import sys
 from pathlib import Path
 
 from . import argresolve, bundled, corpora, say
+from ._prog import PROG
 
 #: The installed package's own directory. Everything written below lands inside it, which is where
 #: the loader reads from, so this works the same from a checkout and from an install.

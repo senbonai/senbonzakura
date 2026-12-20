@@ -26,11 +26,12 @@ defect `entry.py` exists to prevent. The standard library is the whole budget.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import argparse
 import math
 import os
 import sys
+
+from ._prog import PROG
 
 #: The flags where a negative value would genuinely slice a sequence from its end, which is the
 #: hazard this validator was written for: `score --skip -5` scored the LAST five prompts and

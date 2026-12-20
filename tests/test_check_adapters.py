@@ -332,7 +332,8 @@ def _published():
 #: excluding it is a claim about what it is rather than a convenience: its `refusal`, `drift` and
 #: `scored` keys hold lists of arms, not numbers.
 SUMMARY = "headtohead-summary.json"
-_GONE = "the published rerun artefacts were removed from the repository on 2026-12-18, so no external comparison is published"
+_GONE = ("the published rerun artefacts were removed from the repository on 2026-12-18, "
+         "so no external comparison is published")
 
 
 @pytest.mark.parametrize("path", [p for p in _published() if p.name != SUMMARY],

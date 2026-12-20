@@ -36,9 +36,8 @@ import pathlib
 import re
 import subprocess
 
-import pytest
-
 import artefacts
+import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 

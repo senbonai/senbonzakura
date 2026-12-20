@@ -48,7 +48,6 @@ figure from this block alongside the word "capable" has merged the two.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import hashlib
 import json
 import re
@@ -56,6 +55,7 @@ import time
 from dataclasses import dataclass
 
 from . import argresolve
+from ._prog import PROG
 
 #: A number as a model writes one: optional sign, digits with optional thousands separators, an
 #: optional decimal part. Deliberately does not accept a bare `.5`, because the things that look

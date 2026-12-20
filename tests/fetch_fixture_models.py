@@ -18,9 +18,12 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
-from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
 
 import fixture_models
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
 
 HEADROOM_BYTES = 1024 * 1024 * 1024
 

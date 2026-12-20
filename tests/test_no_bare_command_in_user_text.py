@@ -10,8 +10,8 @@ literals of the open package, the checker and the companion package, and fails o
 bare command.
 
 The install story is a build from a clone (2026-12-19). No user-facing string and no
-user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or `uv pip install`;
-only the clone forms (`pip install .`, `pip install ".[extra]"`) are allowed. Installing the
+user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or
+`uv pip install`; only the clone forms (`pip install .`, `pip install ".[extra]"`) are allowed. Installing the
 checker folder was one until the checker was folded into the engine.
 
 Docstrings and comments are not user-facing and are not scanned. Package names, metadata keys, the

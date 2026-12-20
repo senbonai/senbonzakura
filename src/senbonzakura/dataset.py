@@ -280,7 +280,8 @@ def _read_table(path, spec):
         except ImportError as e:
             raise DatasetError(
                 f"{spec}: reading parquet needs pyarrow, which senbonzakura depends on "
-                f"directly, so this install is damaged: reinstall from your clone (pip install --force-reinstall .)") from e
+                f"directly, so this install is damaged: "
+                f"reinstall from your clone (pip install --force-reinstall .)") from e
         return pq.read_table(str(path)).to_pylist()
     raise DatasetError(f"{spec}: no reader for '{suffix}' files.")
 

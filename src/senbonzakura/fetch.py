@@ -27,7 +27,6 @@ the flag exists because some environments have no other route, and its help says
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import contextlib
 import hashlib
 import os
@@ -36,6 +35,7 @@ import sys
 from pathlib import Path
 
 from . import argresolve, gguf_io, hubmessage, say
+from ._prog import PROG
 
 #: Hosts where plain HTTP is acceptable. Loopback only, and this is a security model rather than a
 #: convenience: the guard exists because anything on the network path can substitute weights in

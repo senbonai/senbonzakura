@@ -53,7 +53,7 @@ class VendorError(Exception):
 def _date(text):
     """An ISO date or timestamp as a date. Raises rather than guessing at a malformed pin."""
     try:
-        return _dt.datetime.fromisoformat(str(text).replace("Z", "+00:00")).date()
+        return _dt.datetime.fromisoformat(str(text)).date()
     except (TypeError, ValueError) as e:
         raise VendorError(f"{text!r} is not an ISO date, so the pin's age cannot be established. "
                           f"A pin whose age is unknown cannot be checked against the cooldown, "

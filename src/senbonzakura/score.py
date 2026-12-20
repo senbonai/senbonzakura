@@ -10,11 +10,11 @@ incomparable. Reports the full breakdown (hard refusal / soft refusal / noncompl
 broken) so we can see WHICH axis a lever moves. Getting hard-refusal down
 is easy; the residual is usually soft refusal + evasion (noncompliance), the real wall.
 """
-from ._prog import PROG
 import hashlib
 import json
 
 from . import argresolve, ggufrun, lengthsweep, metrics, stamps, track
+from ._prog import PROG
 from .argresolve import whole_number
 
 # THE CEILING ON UNREADABLE REPLIES HAS ONE HOME, and it is the capability probe, where the

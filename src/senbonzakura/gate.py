@@ -26,7 +26,6 @@ Two and one are distinct on purpose. A refusal is not a regression: nothing has 
 the model, and a build that treats "I could not compare these" as "this got worse" teaches its
 reader to ignore the difference.
 """
-from ._prog import PROG
 import datetime
 import hashlib
 import json
@@ -34,6 +33,7 @@ import sys
 from pathlib import Path
 
 from . import argresolve, baseline
+from ._prog import PROG
 from .crashsafe import atomic_write
 
 #: Exit statuses, named so the tests and the docs cannot drift from the code.
@@ -88,7 +88,7 @@ def build_parser():
 
 def _now():
     """One timestamp per run, captured once and reused, per baseline section 2.1."""
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _write_history(directory, *, recorded, current, status, headline, detail, at, log):

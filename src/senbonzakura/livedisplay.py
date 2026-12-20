@@ -139,7 +139,8 @@ def _duration(seconds):
 #: rather than the bindings `pyproject.toml` declares, so naming what the code imports would send
 #: somebody to the wrong package. A declared dependency can still be missing, on an environment
 #: where the wheel never landed, so this sentence is reachable on a normal install.
-NO_TELEMETRY = "temp and power need nvidia-ml-py, which did not import: install from your clone (pip install --force-reinstall .)"
+NO_TELEMETRY = ("temp and power need nvidia-ml-py, which did not import: "
+                "install from your clone (pip install --force-reinstall .)")
 
 
 def card_telemetry(device):

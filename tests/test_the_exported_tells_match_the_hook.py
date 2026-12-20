@@ -21,9 +21,8 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
-
 import artefacts
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # The pre-commit hook is on the closed side, not in this tree.
