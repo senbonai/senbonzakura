@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests.tracked import tracked_files
+
 REPO = Path(__file__).resolve().parent.parent
 
 OLD = "AGPL-3.0-or-later"
@@ -23,8 +25,8 @@ OLD_LINE = re.compile(r"^(#|//) SPDX-License-Identifier: " + re.escape(OLD) + r"
 
 
 def _sources():
-    for path in sorted(REPO.rglob("*")):
-        if path.is_file() and not path.is_symlink() and not (SKIP_DIRS & set(path.relative_to(REPO).parts)):
+    for path in tracked_files(REPO):
+        if not (SKIP_DIRS & set(path.relative_to(REPO).parts)):
             yield path
 
 

@@ -234,7 +234,8 @@ def test_an_estimator_left_blank_is_reported_as_blank_not_as_named():
 
 
 def _written_by_hand():
-    return sorted(PREREG_DIR.glob("pre-registration-*.md"))
+    # `rglob`, because the plans repository files them under `plans/records/`, not at the top.
+    return sorted(PREREG_DIR.rglob("pre-registration-*.md"))
 
 
 def test_there_are_pre_registrations_to_check():
