@@ -30,7 +30,7 @@ def _accepted():
     return cfg["tool"]["senbonzakura"]["security"]["accepted_advisories"]
 
 
-# Every file that pins a version the advisory gate audits. The floors job pins accelerate at 0.32.0
+# Every file that pins a version the advisory gate audits. The floors job pins accelerate at 1.1.0
 # and the other jobs at 1.14.0, so one file is not the whole picture.
 PIN_FILES = ("constraints.txt", "constraints/ci.txt", "constraints/floors.txt", "requirements.lock")
 

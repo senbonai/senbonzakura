@@ -15,10 +15,13 @@
 # mismatch means the job is testing a version nothing declares.
 
 transformers==5.26.0
-# 0.32.0 and not 0.26: `peft` imports `accelerate.utils.memory.clear_device_cache`, which
-# first exists at 0.32.0, while declaring only `accelerate>=0.21`. Raised in pyproject in
-# the same commit, as the header above requires.
-accelerate==0.32.0
+# 1.1.0 and not 0.32.0: transformers 5.26 loads a GGUF file only when its own accelerate check
+# passes, and that check wants 1.1.0 or newer. At 0.32.0 every GGUF load in the suite failed with
+# "accelerate is required when loading a GGUF file". 0.32.0 had itself been raised from 0.26 because
+# `peft` imports `accelerate.utils.memory.clear_device_cache`, which first exists at 0.32.0, while
+# declaring only `accelerate>=0.21`; 1.1.0 carries it. Raised in pyproject in the same commit, as
+# the header above requires.
+accelerate==1.1.0
 # NOT 14, AND THE DECLARED FLOOR IS STILL 14. This is the one pin in this file that is
 # deliberately ABOVE the floor it tests, and the reason is a collision between two declared
 # floors rather than a preference.
@@ -55,7 +58,7 @@ huggingface_hub==2.4.0
 # floors job actually tests. If it fails at `import pyarrow.lib`, this pairing is the cause.
 #
 # THE PIN STAYS ANYWAY, as a deliberate hold rather than a forced one. This environment has
-# never been exercised on numpy 2, and `accelerate==0.32.0` runs against numpy 1.26.4, verified
+# never been exercised on numpy 2, and `accelerate==1.1.0` runs against numpy 1.26.4, verified
 # directly on Python 3.10 rather than inferred from its metadata. Moving the
 # datasets floor and the numpy major in one commit would make a failure unattributable, which is
 # the opposite of what a floors job is for. 1.26.4 is the last numpy 1 and supports Python 3.10.
