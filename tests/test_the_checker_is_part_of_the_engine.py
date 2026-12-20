@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The checker is part of the engine, and the boundary it kept as a distribution still holds.
+"""The checker is part of the engine, and nothing of the distribution it was is left half there.
 
 WHAT CHANGED
 
@@ -13,40 +13,21 @@ the pin between the two distributions, two version files kept in step, two disjo
 packages and a licence copy each. Those described a distribution that no longer exists, so they
 are replaced by what is true now and must stay true.
 
-THE FAILURE THIS FILE STILL EXISTS TO PREVENT
+THE BOUNDARY THAT WENT WITH IT
 
-Nothing goes wrong on any developer machine when somebody adds `from senbonzakura import
-something` to a module under `senbonzakura/checker/`. The suite passes, the command works, and the
-torch free property of `check` is silently gone until somebody runs it on a machine without the
-stack. That is the same shape as every defect this project has had to withdraw a number over:
-correct looking, and only wrong somewhere nobody was looking. Sitting inside the engine's package
-makes it easier to do, because every sibling module is one absolute import away.
+This file also walked the checker's imports, and refused anything from the rest of the engine or
+the deep-learning stack, so `check` could run without torch. That mattered while the checker
+installed on its own. It no longer does, so nobody meets it without the engine's stack, and it
+reads its flags through the engine's strict parser like every other command.
 """
-import ast
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from tomlread import tomllib
 
-#: Imports the checker and prints every `senbonzakura*` module that ended up in `sys.modules`.
-#: A separate constant so the string is not implicitly concatenated inside an argument list,
-#: where a missing comma silently becomes a different command.
-PROBE = (
-    "from senbonzakura import checker as c; "
-    "assert c.load_checks(); "
-    "print(sorted(m for m in __import__('sys').modules if m.startswith('senbonzakura')))"
-)
-
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "senbonzakura"
 CHECKER = PACKAGE / "checker"
-OWN = "senbonzakura.checker"
-#: The one engine module the checker may import. It imports nothing itself, so it cannot carry
-#: anything heavy in with it, and it is what lets the checker report the engine's version rather
-#: than a copy that has to be kept in step.
-VERSION_MODULE = "senbonzakura._version"
 
 
 @pytest.fixture(scope="module")
@@ -88,80 +69,6 @@ def test_the_checker_lives_inside_the_engine():
     big = Path(senbonzakura.__file__).resolve().parent
     small = Path(checker.__file__).resolve().parent
     assert small.parent == big, f"the checker is at {small}, not inside the engine at {big}"
-
-
-# ── the direction of the imports, which is invisible and therefore gated ─────────────────────
-
-def _imports_of(pkg):
-    """Every import under `pkg` as `(file, line, absolute module name)`, with `pkg` read as the
-    checker's own folder.
-
-    A relative import is resolved against the file's place in the checker rather than skipped,
-    because skipping it would let `from ... import cli` through: one level up from an adapter is
-    still the checker, and one more is the rest of the engine.
-    """
-    out = []
-    for py in sorted(pkg.rglob("*.py")):
-        here = [*OWN.split("."), *py.relative_to(pkg).parent.parts]
-        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                out += [(py, node.lineno, a.name) for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                base = here[:len(here) - node.level + 1] if node.level else []
-                out.append((py, node.lineno, ".".join([*base, *filter(None, [node.module])])))
-    return out
-
-
-def test_nothing_in_the_checker_imports_the_abliterator():
-    """THE ONE RULE THE CHECKER'S TORCH FREE PROPERTY DEPENDS ON, and it fails silently if left to
-    discipline. An import of the rest of the engine works perfectly in this repository, where the
-    whole stack is installed, and breaks only for somebody running `check` without it.
-    """
-    offenders = [f"{p.relative_to(ROOT)}:{line} imports {name}"
-                 for p, line, name in _imports_of(CHECKER)
-                 if (name == "senbonzakura" or name.startswith("senbonzakura."))
-                 and name != OWN and not name.startswith(OWN + ".") and name != VERSION_MODULE]
-    assert not offenders, (
-        "the checker imports the rest of the engine, which puts torch back into the one command "
-        "that reads result files without it:\n  " + "\n  ".join(offenders))
-
-
-def test_the_walk_resolves_an_upward_relative_import(tmp_path):
-    """The walker is tested before its silence is trusted, on the spellings it has to resolve."""
-    (tmp_path / "m.py").write_text("from .. import cli\nfrom . import registry\n", encoding="utf-8")
-    (tmp_path / "adapters").mkdir()
-    (tmp_path / "adapters" / "a.py").write_text(
-        "from .. import cardread\nfrom ...metrics import wilson_interval\n", encoding="utf-8")
-    assert sorted(name for _p, _l, name in _imports_of(tmp_path)) == sorted([
-        "senbonzakura", OWN, OWN, "senbonzakura.metrics"])
-
-
-def test_nothing_in_the_checker_imports_anything_heavy():
-    """The stdlib-only claim, at the import graph. The runtime version of this claim is in
-    `test_torch_free.py`, which runs the command with the stack made unimportable.
-    """
-    heavy = {"torch", "transformers", "accelerate", "optuna", "datasets",
-             "bitsandbytes", "sentencepiece", "gguf", "numpy", "pyarrow", "pandas", "scipy"}
-    offenders = [f"{p.relative_to(ROOT)}:{line} imports {name}"
-                 for p, line, name in _imports_of(CHECKER)
-                 if name.split(".")[0] in heavy]
-    assert not offenders, "\n  ".join(["the checker reaches the deep-learning stack:", *offenders])
-
-
-def test_the_checker_imports_cleanly_in_a_subprocess_of_its_own():
-    """Imported on its own rather than after the test suite has already pulled the world in.
-
-    In-process assertions about an import graph are read off the source; this actually does the
-    import with nothing else arranged, which is the closest the suite gets to a fresh install.
-    The engine's package and its version module are the only engine modules allowed to load.
-    """
-    got = subprocess.run(
-        [sys.executable, "-c", PROBE],
-        capture_output=True, text=True, check=False, timeout=120)
-    assert got.returncode == 0, got.stderr
-    loaded = [m for m in ast.literal_eval(got.stdout.strip())
-              if m not in ("senbonzakura", VERSION_MODULE) and m != OWN and not m.startswith(OWN + ".")]
-    assert not loaded, f"importing the checker dragged in the rest of the engine: {loaded}"
 
 
 # ── one version, read rather than copied ─────────────────────────────────────────────────────
@@ -219,28 +126,6 @@ def test_the_checker_ships_a_notice_saying_it_carries_no_third_party_code():
     assert "THIRD-PARTY CODE IN THIS SUBPACKAGE: NONE." in text
     assert "heretic" in text.lower(), "it has to name what it is disclaiming"
     assert "THIRD-PARTY-NOTICES.md" in text, "it has to point at the notices that do apply"
-
-
-def test_the_notice_stays_true_because_nothing_third_party_can_arrive_quietly():
-    """The NOTICE is a claim about what the checker imports, so it is only as good as what enforces
-    that. This names the two tests that do, so deleting either one takes this with it.
-    """
-    import tests.test_the_checker_is_part_of_the_engine as self_mod
-
-    for guard in ("test_nothing_in_the_checker_imports_the_abliterator",
-                  "test_nothing_in_the_checker_imports_anything_heavy"):
-        assert hasattr(self_mod, guard), (
-            f"{guard} is what keeps the checker's NOTICE honest; if it has been renamed or removed, "
-            f"re-point this test at whatever replaced it rather than deleting the link")
-
-
-def test_the_checker_says_what_it_costs():
-    """The checker's README was its package page and said it pulls nothing. It was folded into the
-    subpackage's docstring, which is where a reader of the source meets it.
-    """
-    from senbonzakura import checker
-
-    assert "no torch" in checker.__doc__.lower()
 
 
 # ── the expression has to cover what the artefact carries ─────────────────────────────────────────

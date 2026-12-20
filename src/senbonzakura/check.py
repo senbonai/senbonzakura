@@ -10,11 +10,6 @@ package of its own, so `senbonzakura check` needed somewhere in this package to 
 this is it. The checker has since been folded into this package as `senbonzakura.checker`, and
 the shim stays because it is the module the `check` subcommand is delegated to.
 
-The direction still matters: the rest of the engine imports the checker, never the other way
-round. Nothing under `senbonzakura.checker` may import the rest of `senbonzakura`, its version
-module aside, and a test walks its import graph to keep that true, because an upward import would
-silently put torch back into the one command that reads result files without it.
-
 `python -m senbonzakura check` and `python -m senbonzakura.check` both reach the same code. There
 is no separate checker command any more.
 """

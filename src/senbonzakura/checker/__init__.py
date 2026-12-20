@@ -11,16 +11,15 @@ the strategy notes, Part 5; the short version is that the failure modes are
 documented one at a time across a dozen issue trackers and assembled nowhere, so nobody has to
 be convinced the problem is real.
 
-TWO HARD CONSTRAINTS, both of which shape every file in here.
-
-**It must import with no torch, no CUDA, no model and no corpus.** Reading a config and a result
-file needs none of them: it reads JSON and does arithmetic. Nothing under `senbonzakura/checker/`
-may import from the rest of the engine, the engine's version module aside. That boundary fails
-quietly and only on somebody else's machine, so it is gated by a test rather than left as a
-convention.
+ONE HARD CONSTRAINT, which shapes every file in here.
 
 **It never writes to the artefacts it reads.** It is pointed at other people's evidence and the
 one unforgivable behaviour is modifying it.
+
+It used to carry a second one: import with no torch, and nothing from the rest of the engine. That
+mattered while it installed on its own in seconds. It no longer installs on its own, so nobody
+meets it without the engine's stack, and it reads its flags the engine's way like every other
+command.
 
 WHAT IT READS
 
@@ -50,8 +49,8 @@ WHERE IT HAS BEEN
 The checker shipped as a second distribution, `senbonzakura-check`, so that it could be installed
 in seconds on any machine. The open core is now for reading and learning from rather than for
 installing and running, so it was folded back into the engine, and the README that was its
-package page is this docstring. It is still laid out as a unit: it depends on nothing above it,
-and its data lives beside it rather than in the parent package's `data/`.
+package page is this docstring. Its data still lives beside it rather than in the parent
+package's `data/`.
 """
 from .adapters import UnknownArtefactError, detect, normalise
 from .registry import (

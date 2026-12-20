@@ -98,9 +98,8 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "setup": ("envsetup", "main"),
     "imatrix": ("imatrix", "main"),
     "fetch": ("fetch", "main"),
-    # THE ONE COMMAND THAT NEEDS NOTHING. It reads result files and does arithmetic: no torch,
-    # no model, no corpus, no network. That is the whole point of it (roadmap, property 3), and
-    # `tests/test_check_registry.py` walks its import graph to keep it true.
+    # It reads result files and does arithmetic: no model, no corpus, no network. It used to be
+    # held to needing no torch as well, while it installed on its own; it no longer does.
     "check": ("check", "main"),
     # THE SECOND COMMAND THAT NEEDS NOTHING, and for the same reason as `check`. A gate whose
     # whole value is that it runs on every change has to be affordable on whatever a CI runner

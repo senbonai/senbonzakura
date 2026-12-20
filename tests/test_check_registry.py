@@ -639,39 +639,6 @@ def test_the_check_files_are_declared_as_package_data():
         "checks and would report every artefact clean")
 
 
-def test_the_check_subpackage_imports_nothing_heavy():
-    """The torch-free boundary, asserted at the import graph rather than at install time.
-
-    the planning notes call a torch-free checker the largest single adoption lever this project has,
-    and the checker ships as its own distribution. Nothing under `check/` may reach the
-    deep-learning stack, and the failure mode is silent: importing something convenient from the
-    abliterator side breaks nothing on any developer machine and only shows up for a user.
-
-    This is the cheap half. The expensive half, resolving the checker's dependencies in a clean
-    environment and asserting torch is absent, belongs with the second distribution when it
-    exists.
-    """
-    import ast
-    from pathlib import Path
-
-    heavy = {"torch", "transformers", "accelerate", "optuna", "datasets",
-             "bitsandbytes", "sentencepiece", "gguf", "numpy", "pyarrow"}
-    pkg = Path(registry.__file__).resolve().parent
-    offenders = []
-    for py in sorted(pkg.rglob("*.py")):
-        tree = ast.parse(py.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [a.name.split(".")[0] for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [(node.module or "").split(".")[0]]
-            else:
-                continue
-            offenders += [f"{py.name}:{node.lineno} imports {n}" for n in names if n in heavy]
-    assert not offenders, (
-        "the checker must import with no deep-learning stack at all:\n  " + "\n  ".join(offenders))
-
-
 # ── dogfooding: the checker, pointed at this project's own published evidence ────────────────
 
 def _published_arms():

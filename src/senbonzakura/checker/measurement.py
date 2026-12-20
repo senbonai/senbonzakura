@@ -28,11 +28,10 @@ So the vocabulary is declared once, here, and a metric cannot be emitted under a
 does not know, with an estimator that name does not accept. That is deliberately strict: the
 failure this prevents is a number acquiring a plausible label rather than a true one.
 
-TORCH-FREE ON PURPOSE
+IT IMPORTS NOTHING
 
-This module imports nothing. The writers that use it are heavy; the checker that reads its output
-is not, and the checker ships as its own distribution. A shared vocabulary that
-only one side can import is not shared.
+The writers that use it are heavy, and the checker reads their output. It was kept import free
+while the checker shipped as its own distribution, so both sides could share it.
 """
 from __future__ import annotations
 
@@ -68,13 +67,10 @@ def _m(name, measures, units, estimators, higher_is_better=False):
 #: The separation statistics the abliterator can actually compute, one entry per member of
 #: `senbonzakura.separation.STATISTICS`.
 #:
-#: WHY THIS IS A COPY AND NOT AN IMPORT, which is the decision worth recording. One source of
-#: truth is the right instinct and the import that would give it cannot exist: this distribution
-#: declares `dependencies = []`, does not depend on `senbonzakura`, and `test_check_registry.py`
-#: walks the import graph and refuses anything from that side. The dependency runs the other way,
-#: small to large. `separation.py` itself is torch-free at runtime (its `torch` import is under
-#: `TYPE_CHECKING`), so torch is not what forbids the import; the package boundary is, and it is
-#: the stronger reason because it holds whether or not a future edit adds a tensor call.
+#: WHY THIS IS A COPY AND NOT AN IMPORT. It was written while the checker was its own
+#: distribution with `dependencies = []`, which could not import `senbonzakura`. That boundary went
+#: when the checker was folded in, so the import is possible now; replacing the copy is a separate
+#: change.
 #:
 #: So the single source of truth is enforced rather than expressed: `test_measurement_identity.py`
 #: fails if this dict's keys and `separation.STATISTICS`'s keys ever disagree, in the one place

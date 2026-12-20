@@ -211,9 +211,9 @@ def test_drifts_instrument_sentence_comes_from_the_registry():
 def test_the_declared_separation_estimators_are_the_ones_that_exist():
     """THE ONE PLACE BOTH SIDES ARE IMPORTABLE, which is why this guard lives here.
 
-    `measurement.py` ships inside `senbonzakura.checker`, which runs without torch and is forbidden
-    from importing the rest of `senbonzakura`, so it cannot read `separation.STATISTICS` and has to
-    carry its own copy of the names. A copy with nothing watching it is the failure
+    `measurement.py` was written when `senbonzakura.checker` could not import the rest of
+    `senbonzakura`, so it carries its own copy of the names rather than reading
+    `separation.STATISTICS`. A copy with nothing watching it is the failure
     this project had on 2026-09-07, when the guard and the editor kept separate architecture
     name lists and drifted apart unnoticed.
 

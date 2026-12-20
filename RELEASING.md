@@ -417,17 +417,17 @@ the GitHub Release are covered by the PyPI attestations above once uploaded, and
 ## One distribution, since the checker was folded in
 
 Until the checker was folded in, this repository published two packages: `senbonzakura` and
-`senbonzakura-check`, the torch free result file checker, which `senbonzakura` depended on by name. The checker is now the
+`senbonzakura-check`, the result file checker that installed without torch, which `senbonzakura` depended on by name. The checker is now the
 `senbonzakura.checker` subpackage, so a release is one distribution again.
 
-Two things that the split used to enforce still hold, and both are gated rather than remembered:
+One thing the split used to enforce still holds, and it is gated rather than remembered:
 
-- Nothing under `senbonzakura/checker/` imports the rest of the engine, the engine's version module
-  aside. `tests/test_checker_import_closure.py` and `tests/test_the_checker_is_part_of_the_engine.py`
-  walk its import graph, and `tests/test_torch_free.py` runs `check` with the deep-learning stack
-  made unimportable.
 - The checks are data the checker reads at runtime, so `checker/checks/*.json` is package data of
   `senbonzakura`. A wheel without them loads zero checks and reports every artefact clean.
+
+The other, that the checker imports nothing from the rest of the engine so it runs without torch,
+was dropped: it mattered only while the checker installed on its own, and the checker now reads
+its flags through the engine's strict parser like every other command.
 
 `senbonzakura-check` stays on PyPI at the versions already published. Its trusted publisher there
 is no longer used by anything in this repository.
