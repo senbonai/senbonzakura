@@ -167,7 +167,7 @@ def test_every_declaration_of_transformers_admits_exactly_the_approved_release()
     for path, name in _declaration_files():
         text = path.read_text(encoding="utf-8")
         found = declarations_in(path, text)
-        relative = str(name)
+        relative = name.as_posix()
         if found:
             checked[relative] = found
         bad = [spec for spec in found if _is_wrong_release(spec) and not _is_exempt(relative, spec)]
