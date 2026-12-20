@@ -236,17 +236,16 @@ def _group_two_pages():
     READ OUT OF THE DOCUMENT RATHER THAN LISTED HERE, because a hardcoded list is a second
     source of truth about which pages carry an unpublished number, and the two would drift the
     first time a third page joined the group. The parse is deliberately narrow: group 2 is one
-    numbered item, and the pages in it are the `docs/guide/*.md` paths and guide URLs it names.
+    numbered item, and the pages in it are the `docs/guide/*.md` paths it names, in backticks or as link targets.
     """
     text = REPRODUCING.read_text(encoding="utf-8")
     start = text.index("2. **It traces to a run whose logs are not committed.**")
     end = text.index("3. **Neither.**", start)
     item = text[start:end]
     pages = {ROOT / m for m in re.findall(r"`(docs/guide/[\w.-]+\.md)`", item)}
-    # The second page is linked as a published URL rather than as a path, because that is the
-    # link a reader follows. Mapped back to the file that builds it.
-    for slug in re.findall(r"senbonzakura/guide/([\w-]+)\)", item):
-        pages.add(ROOT / "docs" / "guide" / f"{slug}.md")
+    # A page can also be named as a Markdown link to its file, which is how the document points at
+    # the second page now that the guide is read in the repository rather than on a published site.
+    pages |= {ROOT / m for m in re.findall(r"\]\((docs/guide/[\w.-]+\.md)\)", item)}
     return sorted(pages)
 
 
