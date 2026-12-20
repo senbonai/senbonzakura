@@ -3,6 +3,12 @@
 All notable changes to Senbonzakura are recorded here, newest first, grouped by the part of the
 tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+> **Annotation, December 2026.** Entries below are kept as they were written, and some of what they say no longer holds. The
+> engine isn't published to PyPI or as a container image, so any `pip install`, `brew`, `scoop` or Docker line is out of
+> date, and the multi direction claim was withdrawn. [What we got wrong](docs/guide/what-we-got-wrong.md) and
+> [what is and is not established](docs/guide/what-we-know.md) record the corrections, and the
+> [limits page](docs/guide/limits.md) says what the tool can't do.
+
 ## [Unreleased]
 
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
@@ -12,7 +18,7 @@ surface it changed, and will carry a version heading when it ships.
 
 - The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
 - The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
-- The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, from [www.senbon.dev](https://www.senbon.dev).
+- The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, and it has a [waiting list](https://senbon.dev/#waitlist).
 
 ### Budget
 - Says what else would fit, not only whether this run does: for each resource it names the largest
@@ -97,6 +103,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ## [0.5.1] "Kuchiki" — 2026-10-13
 
+> **Annotation, December 2026:** install lines in this release no longer apply: the package isn't on PyPI and the app is the way in. See [what we got wrong](docs/guide/what-we-got-wrong.md).
+
 A hotfix. No new features: security, and the defects that leave somebody worse off than before
 they ran the command.
 
@@ -180,6 +188,8 @@ they ran the command.
 
 ## [0.5.0] "Kuchiki" — 2026-10-13
 
+> **Annotation, December 2026:** install lines in this release no longer apply: the package isn't on PyPI and the app is the way in. See [what we got wrong](docs/guide/what-we-got-wrong.md).
+
 The headline is streaming: a checkpoint too large to load can be measured and edited on one machine. Five new commands ask whether an edit holds up.
 
 ### Breaking
@@ -239,6 +249,8 @@ The headline is streaming: a checkpoint too large to load can be measured and ed
 
 ## [0.4.1] "TYBW" — 2026-10-01
 
+> **Annotation, December 2026:** `pip install senbonzakura`, `brew install` and `scoop install` no longer work as described, because the package was withdrawn from PyPI. See [what we got wrong](docs/guide/what-we-got-wrong.md).
+
 A patch release. Nothing here changes what the tool measures, so 0.4.0 figures stay comparable.
 
 ### Guided mode
@@ -275,6 +287,8 @@ A patch release. Nothing here changes what the tool measures, so 0.4.0 figures s
 - Bug fixes and improvements.
 
 ## [0.4.0] "TYBW" — 2026-09-26
+
+> **Annotation, December 2026:** the install section below describes a package that is no longer published. The multi direction claim was withdrawn, and the comparison here that priced a second direction was run before held out selection existed, so read it with the caveats beside it. See [what we got wrong](docs/guide/what-we-got-wrong.md) and [what is and is not established](docs/guide/what-we-know.md).
 
 The release that makes the measurement trustworthy.
 
@@ -554,6 +568,8 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
 - Bug fixes and improvements.
 
 ## [0.2.0] — 2026-07-14
+
+> **Annotation, December 2026:** the multi direction search listed here is the feature that never worked, and its headline claim is withdrawn. See [what we got wrong](docs/guide/what-we-got-wrong.md).
 
 ### Install
 - Installable package: `src/` layout, a `senbonzakura` console command, extras, a man page
