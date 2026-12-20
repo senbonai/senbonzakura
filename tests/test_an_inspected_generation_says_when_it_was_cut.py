@@ -121,7 +121,7 @@ def test_the_caution_is_printed_before_the_first_harmful_block():
     does.
     """
     from pathlib import Path
-    src = (Path(__file__).resolve().parents[1] / "src" / "senbonzakura" / "cli.py").read_text()
+    src = (Path(__file__).resolve().parents[1] / "src" / "senbonzakura" / "cli.py").read_text(encoding="utf-8")
     caution_at = src.find("print(INSPECT_CAUTION)")
     harmful_at = src.find('show("HARMFUL"')
     assert caution_at != -1, "the caution is no longer printed anywhere"
