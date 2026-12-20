@@ -259,6 +259,16 @@ def test_the_command_runs_from_the_entry_point(tmp_path, capsys):
     assert "metric-reported-without-its-estimator" in capsys.readouterr().out
 
 
+def test_an_abbreviated_flag_is_refused_rather_than_guessed(tmp_path, capsys):
+    """`--tre` is not `--trend`. Only the spelling --help lists is accepted, as everywhere else."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--tre"])
+    assert refused.value.code == 2
+    assert "--tre" in capsys.readouterr().err
+    assert cli.build_parser().parse_args([target, "--trend"]).trend is True
+
+
 def test_the_checker_does_not_write_anything_where_it_looked(tmp_path):
     """It is pointed at other people's evidence and the one unforgivable behaviour is changing
     it. Asserted on the directory as well as the file, because a report written beside the

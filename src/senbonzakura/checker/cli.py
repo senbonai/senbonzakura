@@ -128,7 +128,11 @@ def whole_number(what, *, minimum=0):
 
 
 def build_parser():
+    # ABBREVIATION OFF, the rule every other parser in the engine keeps. Outside the package the
+    # checker was never swept for it, so `--tre` meant `--trend` here and a later `--trace` would
+    # have changed that with nothing said. What argparse accepts is now exactly what --help lists.
     ap = argparse.ArgumentParser(
+        allow_abbrev=False,
         prog=_invoked_as(),
         description="Read an evaluation result file and report how the number could be wrong.")
     # A BUILD THAT CANNOT SAY WHICH BUILD IT IS CANNOT GATE ANYTHING.
