@@ -1,7 +1,6 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Daniel Iwugo <ops@themalwarefiles.com>
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 // Author:  Daniel Iwugo
-// Comment: Christ is King
 
 //! The bump stage. Each due candidate that is not reserved moves its lock to the newest release that
 //! has cleared the cooldown, and the lock must then build on every lane. A candidate that fails a

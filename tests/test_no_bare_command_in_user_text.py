@@ -25,8 +25,13 @@ from pathlib import Path
 import pytest
 
 from senbonzakura.entry import DELEGATED
+from tests.submodule_walk import submodule_roots, walk_files
 
 REPO = Path(__file__).resolve().parent.parent
+#: In the super repository the closed repository is a submodule inside this folder, so every walk
+#: below leaves the folders `.gitmodules` declares alone. A guard for the open engine must not judge
+#: closed files. The workbench scan below is a different layout (beside `open/`) and stays.
+SUBMODULES = submodule_roots(REPO)
 #: A companion package sits beside `open/` in the private repository, and it is the package the app
 #: runs. It is absent from a standalone checkout of `open/`, which is why the scan checks for it.
 WORKBENCH = REPO.parent / "workbench" / "src" / "senbonzakura_workbench"
@@ -121,7 +126,7 @@ def _user_strings(path):
 
 def _scanned_files():
     for root in SCAN_ROOTS:
-        yield from sorted(root.rglob("*.py"))
+        yield from walk_files(root, SUBMODULES, "*.py")
 
 
 def _label(path):
@@ -133,8 +138,8 @@ def _label(path):
 
 
 def _doc_files():
-    for path in sorted(REPO.rglob("*")):
-        if not path.is_file() or path.suffix not in DOC_SUFFIXES:
+    for path in walk_files(REPO, SUBMODULES):
+        if path.suffix not in DOC_SUFFIXES:
             continue
         relative = path.relative_to(REPO)
         if any(part in DOC_SKIP_DIRS or part.startswith(".") for part in relative.parts):
@@ -173,7 +178,7 @@ def test_the_scan_reaches_the_documentation():
     docs = {str(p) for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
     # The checker's README was on this list until it was folded into the checker's docstring.
-    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md"):
+    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/the-core.md"):
         assert required in docs, f"the walk did not reach {required}"
 
 
@@ -343,9 +348,7 @@ PIP_RUN_QUOTED = {
 
 def _pip_run_counts():
     counts = {}
-    for path in sorted(REPO.rglob("*")):
-        if not path.is_file():
-            continue
+    for path in walk_files(REPO, SUBMODULES):
         relative = path.relative_to(REPO)
         if any(part in DOC_SKIP_DIRS or (part.startswith(".") and part != ".github")
                for part in relative.parts):

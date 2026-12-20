@@ -6,11 +6,10 @@ Thanks for looking. This is a small project with one maintainer, so the process 
 
 Open an issue first if the change is more than a small fix. It saves you building something that does not fit. It is also the quickest way to find out whether the thing you want already exists under another name.
 
-## Running from a clone
+## Developer setup
 
-You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the `open/` folder of that clone run:
+This is for people working on the code. The software people use is the Senbonzakura app, from www.senbon.dev; this repository is its open core, published to read and learn from. You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the `open/` folder of that clone run:
 
-<!-- documented-first-run: install -->
 ```sh
 uv sync --locked --extra cpu --extra dev
 uv run python -m pytest
@@ -61,7 +60,7 @@ A wrong number is the most valuable issue you can file. Published numbers have b
 
 ## Asking for support
 
-Questions about how to use the tool, or what a number means, go to [Discussions](https://github.com/elementmerc/senbonzakura/discussions). Issues are for defects. [`SUPPORT.md`](SUPPORT.md) has the detail.
+Questions about the method, or what a number means, go to [Discussions](https://github.com/elementmerc/senbonzakura/discussions). Issues are for defects. [`SUPPORT.md`](SUPPORT.md) has the detail.
 
 ## Reporting a security issue
 
