@@ -4,6 +4,7 @@
 """A model load that stalls has to say which sub-step it is stuck in."""
 from __future__ import annotations
 
+import sys
 import threading
 
 import pytest
@@ -125,8 +126,14 @@ def test_no_card_is_said_as_such(fast, monkeypatch):
     assert "cuda allocated no card" in sink.snapshot()[0]
 
 
-def test_the_real_readings_work_on_this_machine():
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="the resident reading is the kernel's /proc/self/statm, which only Linux has; "
+                           "elsewhere the heartbeat says the reading is unavailable, and a test above covers that line")
+def test_the_real_resident_reading_works_on_this_machine():
     assert modelload._resident_bytes() > 0
+
+
+def test_the_real_cuda_reading_works_on_this_machine():
     assert modelload._cuda_allocated_bytes() is None or modelload._cuda_allocated_bytes() >= 0
 
 
