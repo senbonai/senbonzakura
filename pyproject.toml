@@ -171,14 +171,17 @@ dependencies = [
   # is the second layer: an install cannot land on a release nobody has measured. Moving it is a
   # decision and a rebaseline of every published figure, never a routine version bump.
   "transformers>=5.26.0,<5.27",
-  # 0.32 is the first release carrying `accelerate.utils.memory.clear_device_cache`, which
-  # `peft` imports from the submodule directly. peft declares only `accelerate>=0.21`, so
-  # nothing in the metadata forces it and the floors job paired peft 0.20.0 with accelerate
-  # 0.26, where every `tamper` test died at that import. Raised here rather than in the
-  # `finetune` extra on purpose: floors.txt pins one accelerate for a job that installs
-  # `[dev]`, so a base floor of 0.26 would be a number nothing installs. Verified by running
-  # the tamper suite at 0.32.0, not by reading the changelog.
-  "accelerate>=0.32",
+  # 1.1.0 is the first release the approved transformers accepts as accelerate. transformers 5.26
+  # reads a GGUF file only when `is_accelerate_available()` says yes, and that check wants 1.1.0 or
+  # newer, so below it the load fails with "accelerate is required when loading a GGUF file" even
+  # though accelerate is installed. The floors job found it at 0.32.0 on 2026-12-20, when every
+  # GGUF load in the suite errored. The floor was 0.32 before, which is the first release carrying
+  # `accelerate.utils.memory.clear_device_cache`, which `peft` imports from the submodule directly
+  # (peft declares only `accelerate>=0.21`, and with accelerate 0.26 every `tamper` test died at
+  # that import). Raised here rather than in the `finetune` extra on purpose: floors.txt pins one
+  # accelerate for a job that installs `[dev]`, so a floor only the extra named would be a number
+  # nothing installs.
+  "accelerate>=1.1.0",
   # 3.0 predates SQLAlchemy 2.0 and its RDBStorage trips an internal assertion against
   # it ("assert version is not None"), which took out 17 tests in the floors job.
   # 3.1 is the first release that works with SQLAlchemy 2.x, verified directly.
@@ -774,7 +777,7 @@ test = false
 # entries are joined to the checkpoint directory without validation, so a crafted index can name
 # a parent path or an absolute one. OSV lists every accelerate version up to and including 1.14.0 as
 # affected, and upstream fixed it in PRs #4070 and #4138. OSV places 1.15.0 outside the affected range
-# (queried 2026-12-17). The 0.32.0 floor is still inside it, so the carve-out stays for that pin.
+# (queried 2026-12-17). The 1.1.0 floor is still inside it, so the carve-out stays for that pin.
 #
 # WHAT WE DID INSTEAD, and it is mitigation rather than silence. `senbonzakura.checkpoint`
 # refuses an index that names anything outside the checkpoint, and it runs on both paths into
@@ -795,7 +798,7 @@ audit_ignore = ["PYSEC-2026-3804"]
 # The machine-readable half of the note above, so the test can hold it to what it claims.
 accepted_advisories = [
   { id = "PYSEC-2026-3804", package = "accelerate", assessed_version = "1.15.0", reason = "CVE-2026-69112 (also GHSA-4j2p-28q2-5m79, published 2026-08-10): a path traversal and denial of service through weight_map entries in sharded checkpoint indexes, in load_checkpoint_in_model and load_checkpoint_and_dispatch. OSV lists every version up to and including 1.14.0 as affected, so 1.15.0 is outside the affected range. The pin moved from 1.14.0, which is affected, and this entry replaces the 1.14.0 entry. Upstream fix PRs are #4070 and #4138. Looked up by the coordinator session on 2026-12-17 at https://osv.dev/vulnerability/GHSA-4j2p-28q2-5m79 and https://osv.dev/list?q=accelerate&ecosystem=PyPI, which list this as the only accelerate advisory.", mitigation = "senbonzakura.checkpoint refuses an escaping index on both the local and the Hub path. It stays in force for the 0.32.0 floor, which the advisory affects", revisit = "when the accelerate pin moves, or when the OSV record for GHSA-4j2p-28q2-5m79 changes; re-run the OSV lookup first, because a new pin has its own advisories" },
-  { id = "PYSEC-2026-3804", package = "accelerate", assessed_version = "0.32.0", reason = "CVE-2026-69112 (also GHSA-4j2p-28q2-5m79), the same advisory against the declared floor in constraints/floors.txt. The advisory record on PyPI lists no fixed version for it.", mitigation = "senbonzakura.checkpoint refuses an escaping index on both the local and the Hub path", revisit = "when PyPI lists a fixed version for PYSEC-2026-3804, or when the floor in constraints/floors.txt moves off 0.32.0" },
+  { id = "PYSEC-2026-3804", package = "accelerate", assessed_version = "1.1.0", reason = "CVE-2026-69112 (also GHSA-4j2p-28q2-5m79), the same advisory against the declared floor in constraints/floors.txt. The advisory record on PyPI lists no fixed version for it.", mitigation = "senbonzakura.checkpoint refuses an escaping index on both the local and the Hub path", revisit = "when PyPI lists a fixed version for PYSEC-2026-3804, or when the floor in constraints/floors.txt moves off 1.1.0" },
 ]
 
 # PACKAGES THE ADVISORY SERVICE CANNOT MATCH, each named with why.

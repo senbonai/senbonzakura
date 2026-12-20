@@ -2769,7 +2769,7 @@ quant = [
 
 [package.metadata]
 requires-dist = [
-    { name = "accelerate", specifier = ">=0.32" },
+    { name = "accelerate", specifier = ">=1.1.0" },
     { name = "bitsandbytes", marker = "extra == 'quant'", specifier = ">=0.43" },
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.0" },
     { name = "datasets", marker = "extra == 'hub'", specifier = ">=5.1.0" },
