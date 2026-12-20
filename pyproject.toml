@@ -247,38 +247,6 @@ dependencies = [
   # run end to end without it and does not need it. Upstream's constraint is also `<5.0.0` while
   # PyPI is at 7.x, so adopting it would have meant carrying a pin nobody had shown was necessary.
   "sentencepiece>=0.2.1,<0.3.0",
-  # THE CHECKER, AS ITS OWN DISTRIBUTION. It has no dependencies of its own, so
-  # this adds a few kilobytes and nothing transitive, and it is what makes `senbonzakura check`
-  # work from a full install as well as from `pip install senbonzakura-check`.
-  #
-  # The dependency runs big-to-small and only that way. `senbonzakura_check` may never import
-  # `senbonzakura`: an upward import would put torch back into the torch-free distribution and
-  # would only show up on somebody else's machine. `tests/test_second_distribution.py` walks the
-  # import graph on every commit.
-  #
-  # THE PRE-RELEASE HALF WAS TEMPORARY AND IT IS NOW GONE, which is the whole point of having
-  # written down that it was temporary.
-  #
-  # Bare, this line pointed at a name that 404s on PyPI, so a plain `pip install` of the wheel
-  # failed outright on any machine that did not already have both wheels side by side. That is
-  # every machine except ours, and it is how the defect survived: we only ever installed them
-  # together.
-  #
-  # From 2026-09-17 to the 0.4.0 tag it read `>=0.4.0.dev0,<0.5`, because pip excludes
-  # pre-releases unless the requirement asks for one, so a dev checker on the index would not
-  # satisfy a bare specifier and the install would keep failing for a second reason that reads
-  # exactly like the first. Admitting the pre-release is what made a dev cut installable by a
-  # stranger, and it is wrong for a release: a stable wheel whose checker specifier admits
-  # pre-releases resolves to whatever is newest for ever after, which is how a pinned-looking
-  # build changes underneath a rented card.
-  #
-  # `<0.6` because a floor alone would let a future major checker satisfy a 0.5 wheel, and the
-  # two distributions share a version line on purpose.
-  #
-  # `tools/ci/check_wheel.py` refuses a stable wheel carrying the loosened form, and it asks the
-  # wheel's own version rather than trusting anyone to remember. The floor must therefore rise
-  # with each release line; it is not a constant anyone may leave behind.
-  "senbonzakura-check>=0.5.1,<0.6",
 ]
 
 [project.optional-dependencies]
@@ -448,7 +416,13 @@ where = ["src"]
 # and generated precisely because they hold harmful prompts, and this is 256 MIT-licensed
 # arithmetic questions that are committed so a clone install can still run the capability gate
 # that is now on by default. A wheel without it installs, imports, and fails on the first bake.
+# `checker/checks/*.json` is the checker's registry. The checks are data the checker READS AT
+# RUNTIME, not examples beside it: a wheel without them installs a checker that loads zero checks
+# and reports every artefact clean. They were package data of the `senbonzakura-check`
+# distribution until the checker was folded into this package. `checker/NOTICE` says the
+# subpackage carries no third-party code, and travels with it.
 senbonzakura = ["data/*.bin", "data/*.jsonl", "data/templates/*.jinja",
+                "checker/checks/*.json", "checker/NOTICE",
                 "vendor/*.json", "vendor/bin/*/*",
                 "vendor/src/**/*.py", "vendor/src/**/LICENSE", "vendor/src/**/py.typed",
                 # MIT asks for the notice in "all copies or substantial portions". The
@@ -489,7 +463,6 @@ url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
 [tool.uv.sources]
-senbonzakura-check = { path = "checker", editable = true }
 # The PyTorch indexes do not carry the newer macOS arm64 wheels, so macOS takes torch from PyPI
 # through a platform marker: on that platform neither entry applies and uv falls back to PyPI. The
 # desktop ships a macOS build (desktop/tools/build_installer_manifest.py), so this is not optional.
@@ -856,5 +829,4 @@ accepted_advisories = [
 unauditable_packages = [
   { package = "torch", reason = "installed from download.pytorch.org/whl/cpu, and a local version such as 2.13.0+cpu has no PyPI release for the advisory service to match", revisit = "if the CPU build is ever published to PyPI, or if the jobs stop installing from the PyTorch index" },
   { package = "senbonzakura", reason = "installed from this checkout, so the version asked about exists only here and the advisory service has no release to match; a match before 0.5.0 was the working tree happening to share a number with a published release", revisit = "if an advisory is ever filed against this package, which has to be watched for by hand because this entry is what stops the gate saying it" },
-  { package = "senbonzakura-check", reason = "installed from ./checker in every job, for the same reason as the package above; it resolved from PyPI only while the main package's pin excluded the in-tree version, which was the defect fixed in 0.5.0", revisit = "if an advisory is ever filed against this package, or if a job stops installing it from the checkout" },
 ]

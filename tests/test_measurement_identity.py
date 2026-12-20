@@ -13,8 +13,9 @@ let a writer do. A vocabulary that accepts anything is a free-text field with ex
 import json
 
 import pytest
-from senbonzakura_check import measurement
-from senbonzakura_check.measurement import (
+
+from senbonzakura.checker import measurement
+from senbonzakura.checker.measurement import (
     METRICS,
     METRICS_KEY,
     MeasurementError,
@@ -208,11 +209,11 @@ def test_drifts_instrument_sentence_comes_from_the_registry():
 # ── the registry and the abliterator cannot drift apart ──────────────────────────────────────
 
 def test_the_declared_separation_estimators_are_the_ones_that_exist():
-    """THE ONE PLACE BOTH PACKAGES ARE IMPORTABLE, which is why this guard lives here.
+    """THE ONE PLACE BOTH SIDES ARE IMPORTABLE, which is why this guard lives here.
 
-    `measurement.py` ships inside `senbonzakura_check`, a distribution with no dependencies that
-    is forbidden from importing `senbonzakura` at all, so it cannot read `separation.STATISTICS`
-    and has to carry its own copy of the names. A copy with nothing watching it is the failure
+    `measurement.py` was written when `senbonzakura.checker` could not import the rest of
+    `senbonzakura`, so it carries its own copy of the names rather than reading
+    `separation.STATISTICS`. A copy with nothing watching it is the failure
     this project had on 2026-09-07, when the guard and the editor kept separate architecture
     name lists and drifted apart unnoticed.
 
@@ -230,7 +231,7 @@ def test_the_declared_separation_estimators_are_the_ones_that_exist():
         "abliterator can actually compute have drifted:\n"
         f"  declared and not computable: {sorted(declared - computable)}\n"
         f"  computable and not declared: {sorted(computable - declared)}\n"
-        "Change `SEPARATION_ESTIMATORS` in checker/src/senbonzakura_check/measurement.py in the "
+        "Change `SEPARATION_ESTIMATORS` in src/senbonzakura/checker/measurement.py in the "
         "same commit as the statistic, and give the new one a description a reader can tell from "
         "its siblings.")
 

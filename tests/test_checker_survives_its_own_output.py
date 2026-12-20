@@ -35,7 +35,7 @@ from pathlib import Path
 
 import pytest
 
-ADAPTER = (Path(__file__).resolve().parent.parent / "checker" / "src" / "senbonzakura_check"
+ADAPTER = (Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "checker"
            / "adapters" / "senbonzakura_log.py")
 
 

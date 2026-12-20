@@ -35,8 +35,9 @@ import json
 from pathlib import Path
 
 import pytest
-from senbonzakura_check import UnknownArtefactError, check_document
-from senbonzakura_check.registry import load_checks
+
+from senbonzakura.checker import UnknownArtefactError, check_document
+from senbonzakura.checker.registry import load_checks
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 CHECKS = load_checks()

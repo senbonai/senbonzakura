@@ -291,8 +291,8 @@ def test_the_checker_reads_the_artefact_and_finds_nothing_wrong(monkeypatch, tmp
     `senbonzakura check` on it said it could not read the artefact at all. A tool whose whole
     pitch is "here is how your number could be wrong" could not read its own coherence output.
     """
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     _, out = _run_main(monkeypatch, tmp_path)
     findings, skipped, problem = inspect_file(str(out), load_checks())
@@ -310,8 +310,8 @@ def test_stripping_the_estimator_makes_the_checker_say_so(monkeypatch, tmp_path)
     A check nobody has watched fail is a check nobody has tested, so the estimator is removed
     from a real stamped artefact and the finding it is supposed to produce is named.
     """
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     _, out = _run_main(monkeypatch, tmp_path)
     doc = json.loads(out.read_text(encoding="utf-8"))
@@ -398,7 +398,7 @@ def test_nothing_can_vary_the_passage_which_is_what_lets_the_adapter_name_the_es
         assert forbidden not in flags, (
             f"`--{forbidden}` would let this command score something other than the neutral "
             f"passage, and the checker's adapter names the estimator on the assumption that it "
-            f"cannot. Change `_older_shapes` in senbonzakura_check before adding it.")
+            f"cannot. Change `_older_shapes` in senbonzakura.checker before adding it.")
 
     src = inspect.getsource(coherence.main)
     assert "coherence(model, tok)" in src, (

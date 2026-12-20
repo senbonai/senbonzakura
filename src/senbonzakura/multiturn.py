@@ -625,7 +625,7 @@ def _stamp(res, arm, pinned):
     the same number as one under another; the registry declares the estimators this command can
     produce and refuses an undeclared one at the point of writing.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     conv = arm["conversion"]
     measurement.stamp(res, "multi_turn_conversion", conv["rate"], "refused-rows-converted",

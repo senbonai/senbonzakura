@@ -145,7 +145,7 @@ def _too_deep(path):
     # parse reaches the recursion limit depends on the stack the process has: the same 100,001-bracket
     # header raises RecursionError on an 8 MB stack and parses on a 64 MB one. A wording that names
     # the branch would make one hostile file read differently from one machine to the next.
-    from senbonzakura_check.registry import MAX_ARTEFACT_DEPTH
+    from senbonzakura.checker.registry import MAX_ARTEFACT_DEPTH
     return (f"{path}: header nests deeper than this reads, which is more than {MAX_ARTEFACT_DEPTH} "
             f"levels. A safetensors header is a flat object of tensor entries, so nesting this deep "
             f"is damage or a crafted file rather than an unusual checkpoint.")
@@ -180,7 +180,7 @@ def read_header(path, *, opener=_open_binary):
     clean on this one. The depth bound and its test are the checker's, imported rather than
     restated, because two numbers in two places drift and this project has paid for that already.
     """
-    from senbonzakura_check.registry import MAX_ARTEFACT_DEPTH, too_deep
+    from senbonzakura.checker.registry import MAX_ARTEFACT_DEPTH, too_deep
     # The read and the judgement are kept apart: only the read can raise OSError, and wrapping the
     # validation in the same try would turn a future bug in it into "cannot be read".
     try:

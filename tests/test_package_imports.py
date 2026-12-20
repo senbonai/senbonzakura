@@ -271,14 +271,15 @@ def test_a_command_that_returns_a_failure_code_exits_with_it():
 
 
 def test_there_is_no_console_script_to_type():
-    """The command line is not a public surface, so neither distribution declares
-    a console script. The one route in is `python -m`, which every other test in this file uses.
+    """The command line is not a public surface, so the distribution declares no console script.
+    The one route in is `python -m`, which every other test in this file uses.
 
     This used to assert that `python -m senbonzakura` and the `senbonzakura` console script agreed
     on failure. The script is removed, so the assertion now is its absence. The check reads the
-    two pyproject files the wheels are built from, so it does not depend on what is installed here.
+    pyproject file the wheel is built from, so it does not depend on what is installed here. It
+    read the checker's too while the checker was a separate distribution.
     """
-    for pyproject in (ROOT / "pyproject.toml", ROOT / "checker" / "pyproject.toml"):
+    for pyproject in (ROOT / "pyproject.toml",):
         project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
         assert "scripts" not in project and "gui-scripts" not in project, (
             f"{pyproject.relative_to(ROOT)} declares a console script again. The command line is "

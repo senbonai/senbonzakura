@@ -1027,7 +1027,7 @@ def _stamp_compass(res, pinned=None):
     A reader who gets the headline AUC without it has half the measurement, and that pairing is
     exactly what the senbonzakura adapter already reconstructs from older artefacts.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
     if not isinstance(res.get("auc"), (int, float)):
         return
     n = None

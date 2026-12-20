@@ -12,13 +12,11 @@
 #     uv pip install --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cpu
 #
 # The torch pin carries `+cpu`, which only the PyTorch index hosts, so the index is named on the
-# command line. constraints/ci.txt is arranged the same way. The local `senbonzakura-check` package
-# is not in this file because a path cannot carry a hash; install it from the checkout afterwards
-# with `uv pip install --no-deps ./checker`.
+# command line. constraints/ci.txt is arranged the same way.
 #
 # HOW IT WAS PRODUCED, so it can be produced again
 #
-#     uv export --frozen --extra cpu --no-emit-project --no-emit-package senbonzakura-check --no-header --no-annotate
+#     uv export --frozen --extra cpu --no-emit-project --no-header --no-annotate
 #
 # This reads uv.lock, so the file cannot disagree with the lock. It does not resolve anything, which
 # matters: a fresh resolution would pin whatever is current today and call the result by this file's

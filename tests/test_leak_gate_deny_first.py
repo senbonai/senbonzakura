@@ -492,7 +492,7 @@ class TestMarkdownOutsideDocumentation:
     @pytest.mark.parametrize("name", [
         "README.md", "CHANGELOG.md", "THIRD-PARTY-NOTICES.md",
         "docs/guide/quickstart.md",
-        ".github/ISSUE_TEMPLATE/bug.md", "checker/README.md", "probes/README.md",
+        ".github/ISSUE_TEMPLATE/bug.md", "unshipped/README.md", "probes/README.md",
         "constraints/README.md", "evidence/README.md", "tests/fixtures/README.md",
     ])
     def test_documentation_is_still_cleared_without_being_read(self, tmp_path, name):

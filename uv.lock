@@ -2711,7 +2711,6 @@ dependencies = [
     { name = "optuna" },
     { name = "pyarrow" },
     { name = "rich" },
-    { name = "senbonzakura-check" },
     { name = "sentencepiece" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
@@ -2792,7 +2791,6 @@ requires-dist = [
     { name = "senbonzakura", marker = "extra == 'abliterate'" },
     { name = "senbonzakura", extras = ["abliterate", "completion", "finetune", "hub"], marker = "extra == 'dev'" },
     { name = "senbonzakura", extras = ["abliterate", "completion", "finetune", "hub", "quant"], marker = "extra == 'all'" },
-    { name = "senbonzakura-check", editable = "checker" },
     { name = "sentencepiece", specifier = ">=0.2.1,<0.3.0" },
     { name = "setuptools-rust", marker = "extra == 'dev'", specifier = "==1.14.0" },
     { name = "shtab", marker = "extra == 'completion'", specifier = ">=1.6" },
@@ -2808,10 +2806,6 @@ requires-dist = [
     { name = "transformers", specifier = ">=5.26.0,<5.27" },
 ]
 provides-extras = ["abliterate", "quant", "gptq", "awq", "completion", "hub", "finetune", "dev", "all", "cpu", "cuda"]
-
-[[package]]
-name = "senbonzakura-check"
-source = { editable = "checker" }
 
 [[package]]
 name = "sentencepiece"

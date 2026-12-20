@@ -576,3 +576,38 @@ def test_only_the_completion_writer_is_exempt_from_the_drop_check():
     Pinning the set here means a second module cannot join it without this test changing too.
     """
     assert frozenset({"completion.py"}) == audit_flags.NAMES_EVERY_FLAG
+
+
+def test_a_shim_that_forwards_the_namespace_is_not_blamed_but_a_re_export_is(tmp_path):
+    """The shape `check.py` takes, held by the general rule rather than by a named exception.
+
+    A module that imports a parser and only re-exports it reads none of its flags, so it is blamed
+    for all of them. Parsing and handing the whole namespace on discharges them, the way `entry.py`
+    does, and the module that reads the flags stays answerable for one nothing reads.
+    """
+    parser = """
+        def build_parser():
+            ap = make()
+            ap.add_argument("--kept", default="")
+            ap.add_argument("--gone", default="")
+            return ap
+
+        def run_parsed(args):
+            return args.kept
+    """
+    _dead, _inspected, unkept = analyse_source(
+        tmp_path / "reexport", cli=parser, check="""
+            from .cli import build_parser, run_parsed
+        """)
+    assert [(d, m) for d, m, *_rest in unkept] == [("kept", "check.py")]
+
+    dead, _inspected, unkept = analyse_source(
+        tmp_path / "forward", cli=parser, check="""
+            from .cli import build_parser, run_parsed
+
+            def main(argv=None):
+                args = build_parser().parse_args(argv)
+                return run_parsed(args)
+        """)
+    assert not unkept, unkept
+    assert [d for d, _ in dead] == ["gone"]

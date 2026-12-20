@@ -25,8 +25,8 @@ than silently compared against one whose partition is known.
 
 import hashlib
 
-from senbonzakura_check import measurement
-from senbonzakura_check.measurement import normalise_seeds
+from senbonzakura.checker import measurement
+from senbonzakura.checker.measurement import normalise_seeds
 
 #: The writer-facing name for "this method draws no samples", so a caller reads `stamps.NO_SEED`
 #: beside `stamps.pinned` rather than reaching into the checker package.

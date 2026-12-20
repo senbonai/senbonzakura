@@ -20,13 +20,14 @@ a private outreach note. The file itself is 667 KB and is not
 committed; these tests build the rows they need and download nothing.
 """
 import pytest
-from senbonzakura_check.adapters import detect, normalise
-from senbonzakura_check.adapters.leaderboard_row import (
+
+from senbonzakura.checker.adapters import detect, normalise
+from senbonzakura.checker.adapters.leaderboard_row import (
     LeaderboardRowAdapter,
     _as_number,
     quoted_precision,
 )
-from senbonzakura_check.loaders import MAX_ROWS, LoaderError, load_document
+from senbonzakura.checker.loaders import MAX_ROWS, LoaderError, load_document
 
 #: The columns this adapter meets in the wild, trimmed to the ones that exercise every branch:
 #: an identity column, a known attribute, a flag that must not become a metric, scores quoted at
@@ -298,7 +299,7 @@ def test_a_tab_separated_export_is_read(tmp_path):
 
 
 def test_too_many_rows_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr("senbonzakura_check.loaders.MAX_ROWS", 2)
+    monkeypatch.setattr("senbonzakura.checker.loaders.MAX_ROWS", 2)
     p = write_csv(tmp_path, HARBINGER, ABLITERATED, HARBINGER)
     with pytest.raises(LoaderError, match="not a leaderboard export"):
         load_document(p)
@@ -343,8 +344,8 @@ def test_a_json_file_without_a_json_suffix_still_reaches_the_json_reader(tmp_pat
 
 
 def test_the_no_uncertainty_check_fires_end_to_end(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     p = write_csv(tmp_path, HARBINGER)
     findings, _skipped, problem = inspect_file(p, load_checks())
@@ -353,8 +354,8 @@ def test_the_no_uncertainty_check_fires_end_to_end(tmp_path):
 
 
 def test_a_row_with_no_scores_does_not_fire_the_uncertainty_check(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     p = write_csv(tmp_path, "llama,-", header="author/model_name,Writing")
     findings, _skipped, problem = inspect_file(p, load_checks())
@@ -363,8 +364,8 @@ def test_a_row_with_no_scores_does_not_fire_the_uncertainty_check(tmp_path):
 
 
 def test_the_pair_check_fires_on_two_rows(tmp_path):
-    from senbonzakura_check.cli import inspect_pair
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_pair
+    from senbonzakura.checker.registry import load_checks
 
     a = write_csv(tmp_path, HARBINGER, name="a.csv")
     b = write_csv(tmp_path, ABLITERATED, name="b.csv")
@@ -375,8 +376,8 @@ def test_the_pair_check_fires_on_two_rows(tmp_path):
 
 
 def test_a_pair_with_one_unreadable_arm_is_a_problem_not_a_clean_result(tmp_path):
-    from senbonzakura_check.cli import inspect_pair
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_pair
+    from senbonzakura.checker.registry import load_checks
 
     a = write_csv(tmp_path, HARBINGER, name="a.csv")
     findings, _skipped, problem = inspect_pair(a, tmp_path / "absent.csv", load_checks())
@@ -385,7 +386,7 @@ def test_a_pair_with_one_unreadable_arm_is_a_problem_not_a_clean_result(tmp_path
 
 
 def test_the_cli_refuses_a_whole_board_without_a_row(tmp_path, capsys):
-    from senbonzakura_check.cli import main
+    from senbonzakura.checker.cli import main
 
     p = write_csv(tmp_path, HARBINGER, ABLITERATED)
     code = main([str(p)])
@@ -396,7 +397,7 @@ def test_the_cli_refuses_a_whole_board_without_a_row(tmp_path, capsys):
 
 
 def test_the_cli_accepts_a_row_flag(tmp_path, capsys):
-    from senbonzakura_check.cli import main
+    from senbonzakura.checker.cli import main
 
     p = write_csv(tmp_path, HARBINGER, ABLITERATED)
     code = main([str(p), "--row", "LatitudeGames/Harbinger-24B", "--quiet"])

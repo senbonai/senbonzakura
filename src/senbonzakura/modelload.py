@@ -877,14 +877,16 @@ def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template
     return tok
 
 
-#: The one declared dependency that is imported from inside a function rather than at module top.
+#: The one part of this package that is imported from inside a function rather than at module top.
 #:
-#: `senbonzakura_check` owns the measurement stamp, so every command that writes a figure reaches
-#: for it at the END of its run. The imports are deferred on purpose, to keep `--help` fast, and
-#: that is exactly why nothing caught its absence early: `entry.dispatch` only sees imports that
-#: happen while a module is LOADING, and the handler around the run catches the late failure and
-#: says the right thing far too late.
-CHECKER = "senbonzakura_check"
+#: `senbonzakura.checker` owns the measurement stamp, so every command that writes a figure reaches
+#: for it at the END of its run. It was a separate distribution until it was folded into this
+#: package, so its absence now means a broken install rather than a missing dependency, and the
+#: refusal below still says so before the weights load rather than after. The imports are
+#: deferred on purpose, to keep `--help` fast, and that is exactly why nothing caught its absence
+#: early: `entry.dispatch` only sees imports that happen while a module is LOADING, and the handler
+#: around the run catches the late failure and says the right thing far too late.
+CHECKER = "senbonzakura.checker"
 
 
 def _refuse_without_the_checker():

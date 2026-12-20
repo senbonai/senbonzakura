@@ -20,6 +20,11 @@ who copies the usage line and finds no such command. One of them did copy it.
 
 Neither is a wrong number. Both are the tool being unable to answer a question about itself, in a
 tool whose whole argument is that claims should be checkable.
+
+SINCE THE CHECKER WAS FOLDED INTO THE ENGINE there is one distribution, so `--version` names the
+engine and its one version. The checker's own route, `python -m senbonzakura_check`, went with its
+distribution; the usage line names `python -m senbonzakura check` when reached through the engine's
+command line and `python -m senbonzakura.check` when the module is run directly.
 """
 import importlib.machinery
 import subprocess
@@ -27,10 +32,11 @@ import sys
 from pathlib import Path
 
 import pytest
-from senbonzakura_check._version import __version__
-from senbonzakura_check.cli import _invoked_as, build_parser
 
-CHECKER_SRC = Path(__file__).resolve().parent.parent / "checker" / "src"
+from senbonzakura._version import __version__
+from senbonzakura.checker.cli import _invoked_as, build_parser
+
+ENGINE_SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def test_the_parser_offers_a_version_flag():
@@ -38,10 +44,10 @@ def test_the_parser_offers_a_version_flag():
     flags = {opt for action in build_parser()._actions for opt in action.option_strings}
     assert "--version" in flags, (
         "`--version` is gone. A build that cannot say which build it is cannot gate anything, and "
-        "this distribution is documented for exactly that job.")
+        "the checker is documented for exactly that job.")
 
 
-def test_the_version_is_the_checkers_own_name_and_number(capsys):
+def test_the_version_is_the_engines_name_and_number(capsys):
     """`action="version"` exits 0 through SystemExit; anything else is the old exit-2 failure."""
     with pytest.raises(SystemExit) as exit_info:
         build_parser().parse_args(["--version"])
@@ -49,19 +55,19 @@ def test_the_version_is_the_checkers_own_name_and_number(capsys):
         f"`--version` exited {exit_info.value.code}. It used to exit 2 with a usage block, which is "
         f"what a pipeline recording its gate received.")
     printed = capsys.readouterr().out.strip()
-    assert printed == f"senbonzakura-check {__version__}", (
-        f"`--version` printed {printed!r}. It names this distribution rather than the abliterator, "
-        f"because the two ship separately and a bug report has to be traceable to one of them.")
+    assert printed == f"senbonzakura {__version__}", (
+        f"`--version` printed {printed!r}. It names the one distribution the checker ships in, so a "
+        f"bug report is traceable to a build.")
 
 
 @pytest.mark.parametrize(("running_as", "expected"), [
     pytest.param("senbonzakura.__main__", "python -m senbonzakura check", id="via-the-abliterator"),
-    pytest.param("senbonzakura_check.__main__", "python -m senbonzakura_check", id="via-the-checker"),
-    pytest.param(None, "python -m senbonzakura_check", id="not-run-as-a-module"),
+    pytest.param("senbonzakura.check", "python -m senbonzakura.check", id="via-the-checker"),
+    pytest.param(None, "python -m senbonzakura.check", id="not-run-as-a-module"),
 ])
 def test_the_usage_line_names_the_route_it_was_reached_by(monkeypatch, running_as, expected):
-    """The `senbonzakura-check` console script was removed, so the usage line names the module
-    route that exists. The abliterator reaches this parser through its own module and says so.
+    """There is no console script, so the usage line names the module route that exists. The
+    engine's command line reaches this parser through its own module and says so.
     """
     spec = None if running_as is None else importlib.machinery.ModuleSpec(running_as, None)
     monkeypatch.setattr(sys.modules["__main__"], "__spec__", spec)
@@ -74,11 +80,11 @@ def test_it_really_names_itself_when_run_as_a_module():
     Worth the subprocess: `prog` is computed at parser-build time from the running module, and a
     refactor that cached the parser or moved the call earlier would pass every test above and still
     print the wrong route to a real user. The command must also exit 0, which is the only thing a
-    `python -m senbonzakura_check --help` step in CI.
+    `python -m senbonzakura.check --help` step needs.
     """
     done = subprocess.run(
-        [sys.executable, "-m", "senbonzakura_check", "--help"],
+        [sys.executable, "-m", "senbonzakura.check", "--help"],
         capture_output=True, text=True, timeout=60, check=False,
-        env={"PYTHONPATH": str(CHECKER_SRC), "PATH": "/usr/bin:/bin"})
+        env={"PYTHONPATH": str(ENGINE_SRC), "PATH": "/usr/bin:/bin"})
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("usage: python -m senbonzakura_check"), done.stdout
+    assert done.stdout.startswith("usage: python -m senbonzakura.check"), done.stdout

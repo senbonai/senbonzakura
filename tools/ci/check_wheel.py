@@ -119,12 +119,11 @@ def problems(info):
 #: and nothing checked it, so the same finding could escape the same way again. MIT's "all copies
 #: or substantial portions" is the same shape for the vendored corpora notices.
 #:
-#: KEYED BY DISTRIBUTION SINCE THE CHECKER SPLIT, because this repository now builds two and they owe
-#: different things. What a distribution owes follows from what it SHIPS, and the checker ships
-#: no corpora, no evaluation track and no third-party code: it names Heretic's keyword metric in
-#: a vocabulary, which is a reference and not a copy. Applying the abliterator's table to it
-#: produced six PROBLEMs for files it must never carry, measured 2026-09-12. That is a check
-#: being confidently wrong, which is how a gate gets switched off.
+#: KEYED BY DISTRIBUTION, because what a distribution owes follows from what it SHIPS. The table
+#: held a second, narrower entry for `senbonzakura-check` while the checker shipped as its own
+#: distribution; applying this one to it produced six PROBLEMs for files it never carried. The
+#: checker is now part of `senbonzakura` and ships inside its wheel, so one entry remains, and a
+#: wheel under any other name is held to it, which is the strict default `_requirements` gives.
 RELEASE_LICENCES = {
     "senbonzakura": {
         "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
@@ -138,13 +137,6 @@ RELEASE_LICENCES = {
                               "only from 2026-09-22: the table listed four of the five, so the "
                               "one guard that reads the built artefact could not have noticed "
                               "setuptools dropping it"),
-    },
-    # The licence text itself and nothing else. Whether section 5(a) also reaches a distribution
-    # that carries none of the derived code is a LICENCE READING and nobody has made it; it is
-    # as an open item for the licence review at the 0.4.0 gate rather than being settled
-    # here by whoever was editing a build script.
-    "senbonzakura-check": {
-        "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
     },
 }
 
@@ -160,9 +152,12 @@ RELEASE_DATA = {
         # `data/*.bin`, which does not match a `.jsonl`.
         "senbonzakura/data/capability-gsm8k.jsonl":
             "it is committed; check the ignore rules and the package-data globs",
+        # The checker's registry, folded in with the checker. A wheel without it installs a
+        # checker that loads zero checks and reports every artefact clean. One file stands for the
+        # glob: if any of them is missing, the glob has stopped matching.
+        "senbonzakura/checker/checks/null-reported-as-zero.json":
+            "it is committed; check the `checker/checks/*.json` package-data glob",
     },
-    # Deliberately empty, and the emptiness is the property the distribution exists to hold.
-    "senbonzakura-check": {},
 }
 
 
@@ -170,7 +165,8 @@ def distribution_of(wheel: Path) -> str:
     """The distribution a wheel belongs to, normalised the way PyPI normalises a name.
 
     A wheel filename is `name-version-...`, and the name half spells underscores where the
-    distribution spells hyphens, so `senbonzakura_check-0.4.0...` is `senbonzakura-check`.
+    distribution spells hyphens, so `senbonzakura_check-0.4.0...` is `senbonzakura-check`, the
+    checker's old distribution, which this tool no longer counts as one of ours.
     """
     return wheel.name.partition("-")[0].replace("_", "-").lower()
 
@@ -218,10 +214,9 @@ def missing_build_provenance(wheel: Path) -> list[str]:
     the order they did things in, and was recovered only by finding a one-line change inside the
     sdist that existed in exactly one commit. That worked, and it is not a process.
 
-    ONLY THE ABLITERATOR IS ASKED. `senbonzakura-check` builds from `checker/` with no `setup.py`
-    of its own, so it has nowhere to write a stamp, and asking it for one would fail every release
-    honestly. A wheel with no top-level `senbonzakura/` package is not this distribution and is
-    left alone.
+    ONLY THE ABLITERATOR IS ASKED. A wheel with no top-level `senbonzakura/` package is not this
+    distribution and is left alone; the checker's old wheel, built with no `setup.py` of its own,
+    had nowhere to write a stamp, and asking it for one failed every release honestly.
     """
     with zipfile.ZipFile(wheel) as z:
         names = z.namelist()
@@ -303,8 +298,8 @@ def leaks_a_build_path(wheel: Path) -> list[str]:
 #: This project's distribution names, normalised. The auto-detection below is deliberately
 #: narrow: it fires on OUR release artefacts and on nothing else, because the tool is also
 #: pointed at synthetic wheels that are supposed to carry no corpora and no licences.
-#: Both are listed since the checker split; each is then checked against its OWN table above, so the checker
-#: is held to what it ships rather than to what the abliterator ships.
+#: One since the checker was folded into `senbonzakura`; it was two while the checker shipped as its
+#: own distribution.
 PROJECT = "senbonzakura"
 PROJECTS = frozenset(RELEASE_LICENCES)
 

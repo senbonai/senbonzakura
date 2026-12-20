@@ -11,24 +11,46 @@ the strategy notes, Part 5; the short version is that the failure modes are
 documented one at a time across a dozen issue trackers and assembled nowhere, so nobody has to
 be convinced the problem is real.
 
-TWO HARD CONSTRAINTS, both of which shape every file in here.
-
-**It must import with no torch, no CUDA, no model and no corpus.** Reading a config and a result
-file needs none of them, and the planning notes call this the largest single adoption lever this
-project has. Nothing under `senbonzakura/check/` may import from a module that pulls the
-deep-learning stack. That boundary fails quietly and only on somebody else's machine, so it is
-gated by a test rather than left as a convention.
+ONE HARD CONSTRAINT, which shapes every file in here.
 
 **It never writes to the artefacts it reads.** It is pointed at other people's evidence and the
 one unforgivable behaviour is modifying it.
 
-WHERE THIS IS GOING
+It used to carry a second one: import with no torch, and nothing from the rest of the engine. That
+mattered while it installed on its own in seconds. It no longer installs on its own, so nobody
+meets it without the engine's stack, and it reads its flags the engine's way like every other
+command.
 
-The checker ships as a SECOND DISTRIBUTION rather than
-as an extra on this one, so that `pip install .` keeps meaning "I want to abliterate
-a model" while the checker installs in seconds on any machine. This subpackage is laid
-out to be lifted out whole when that happens: it depends on nothing above it, and its data lives
-beside it rather than in the parent package's `data/`.
+WHAT IT READS
+
+Result files from lm-evaluation-harness, Inspect and Senbonzakura itself, model cards, GGUF
+headers and leaderboard rows, at the ARTEFACT level: it never imports those tools, so their
+release schedule is not its breakage.
+
+Every finding names four things, because a finding that says only what fired sends the reader to
+the source: what it detects; the incident that motivated it, because a finding with no citation
+is an opinion; how to fix it; and what would make the check wrong, so it can be judged without
+reading the code.
+
+A file it cannot parse is reported UNCHECKED, never clean, and the report says how many checks
+did not apply to each file: "nothing found" across checks that could not run is a different
+statement from "nothing found". A clean report is not a certificate either. It looks for known
+failure modes, it cannot say a number is right, and it says so in its own output.
+
+ADDING A CHECK
+
+A check is a JSON file in `checks/`, and the engine never hardcodes one. It carries an id, what
+it detects, the incident behind it, the remedy, a confidence, what would make it wrong, and two
+controls: a document that makes it fire and one that does not. A check that cannot demonstrate
+firing is not merged, because a check nobody has watched fail is a check nobody has tested.
+
+WHERE IT HAS BEEN
+
+The checker shipped as a second distribution, `senbonzakura-check`, so that it could be installed
+in seconds on any machine. The open core is now for reading and learning from rather than for
+installing and running, so it was folded back into the engine, and the README that was its
+package page is this docstring. Its data still lives beside it rather than in the parent
+package's `data/`.
 """
 from .adapters import UnknownArtefactError, detect, normalise
 from .registry import (

@@ -444,7 +444,7 @@ def _stamp_arms(res, attack, benign, *, attack_pinned, benign_pinned):
     Every estimator of a metric goes in with `by_estimator=True` or none of them do, which
     `measurement.stamp` enforces, so the loop keeps the two sides of that rule together.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     # THE IDENTITY GOES INTO A LOCAL AND IS UNPACKED FROM IT, which is the shape the suite's scan
     # over `measurement.stamp` call sites recognises for a writer that stamps more than once. A

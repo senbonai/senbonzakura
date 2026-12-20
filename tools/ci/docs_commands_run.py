@@ -62,7 +62,7 @@ RULES: list[tuple[str, str, str]] = [
     (r"^\$ ?$", SKIP, "a bare prompt"),
 
     # ── look at this, which is an instruction to a reader rather than a step ─────────
-    # `ls dist-checker/` in the release runbook tells whoever is cutting a release to check the
+    # `ls dist-checker/` in the release runbook told whoever was cutting a release to check the
     # directory for stale artefacts before attaching them, after a build that produced it. The
     # harness has no such directory and running it would fail for a reason that says nothing about
     # the documentation being right. Added 2026-10-13, when exactly that line turned the suite red.
@@ -74,7 +74,7 @@ RULES: list[tuple[str, str, str]] = [
      ("the harness installs the checkout under test itself; re-running the sync from a page "
       "would measure uv rather than this project")),
 
-    (r"^pip install (\./checker|\.)( |$)|^(python -m )?pip install --force-reinstall \.$", SKIP,
+    (r"^pip install \.( |$)|^(python -m )?pip install --force-reinstall \.$", SKIP,
      ("the install from a clone, which the fresh-install job runs on three platforms; the harness "
       "installs the checkout under test itself")),
 
@@ -290,7 +290,7 @@ def pages() -> list[pathlib.Path]:
 #: file makes explicitly rather than by accident, and the deny-first property is unaffected: an
 #: unrecognised line that does start with one of these still fails.
 _EXECUTABLES = {
-    "senbonzakura", "senbonzakura-check", "pip", "pip3", "python", "python3", "docker", "npm",
+    "senbonzakura", "pip", "pip3", "python", "python3", "docker", "npm",
     "npx", "yarn", "pnpm", "git", "curl", "wget", "bash", "sh", "make", "cargo", "apt-get",
     "sudo", "cd", "export", "source", "mv", "cp", "rm", "mkdir", "ls", "cat", "tee", "man",
 }
@@ -357,19 +357,20 @@ def classify(line: str):
 
 #: The commands the documentation shows, mapped to the module each one runs. There is no console
 #: script, so the install under test is reached through its own interpreter.
-_MODULE_ROUTES = {"senbonzakura": "senbonzakura", "senbonzakura-check": "senbonzakura_check"}
+#: The checker's own `senbonzakura-check` went with its separate distribution; it is reached as
+#: `senbonzakura check` now.
+_MODULE_ROUTES = {"senbonzakura": "senbonzakura"}
 
 #: A page may write the module form, `python -m senbonzakura check`, which is what the app's
 #: users are told to use. It is read as the command it stands for, so the rules below apply to it.
-_MODULE_FORM = re.compile(r"^python3? -m (senbonzakura_check|senbonzakura)(?=\s|$)")
+_MODULE_FORM = re.compile(r"^python3? -m (senbonzakura)(?=\s|$)")
 
 
 def _canonical(line: str) -> str:
     m = _MODULE_FORM.match(line)
     if m is None:
         return line
-    name = "senbonzakura-check" if m.group(1) == "senbonzakura_check" else "senbonzakura"
-    return name + line[m.end():]
+    return m.group(1) + line[m.end():]
 
 
 def run_one(line: str, binary_dir: pathlib.Path, timeout: int, cwd: pathlib.Path):

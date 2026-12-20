@@ -11,7 +11,8 @@ bare command.
 
 The install story is a build from a clone (2026-12-19). No user-facing string and no
 user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or `uv pip install`;
-only the clone forms (`pip install .`, `pip install ./checker`, `pip install ".[extra]"`) are allowed.
+only the clone forms (`pip install .`, `pip install ".[extra]"`) are allowed. Installing the
+checker folder was one until the checker was folded into the engine.
 
 Docstrings and comments are not user-facing and are not scanned. Package names, metadata keys, the
 product name in the banner and the version line are not commands, so they do not match.
@@ -35,8 +36,8 @@ SUBMODULES = submodule_roots(REPO)
 #: A companion package sits beside `open/` in the private repository, and it is the package the app
 #: runs. It is absent from a standalone checkout of `open/`, which is why the scan checks for it.
 WORKBENCH = REPO.parent / "workbench" / "src" / "senbonzakura_workbench"
-SCAN_ROOTS = (REPO / "src" / "senbonzakura", REPO / "checker" / "src" / "senbonzakura_check",
-              *((WORKBENCH,) if WORKBENCH.is_dir() else ()))
+#: The checker is `src/senbonzakura/checker/`, so the walk of the package reaches it.
+SCAN_ROOTS = (REPO / "src" / "senbonzakura", *((WORKBENCH,) if WORKBENCH.is_dir() else ()))
 
 #: Every word that is a command, alias or retired name. The first test below fails if a new
 #: command is added to DELEGATED without being listed here, so the guard cannot fall behind.
@@ -59,8 +60,9 @@ INSTALL_CONTEXT = re.compile(r"pip install\s+\S*$")
 DYNAMIC_NAMES = frozenset({"name", "word", "command", "cmd", "sub", "given", "RETIRED[word]"})
 
 #: What a pip install may point at without being a package index install: this clone (`.`, with or
-#: without extras) or its checker folder, after at most `--force-reinstall` and `--no-deps`.
-CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\./checker|\.)"
+#: without extras), after at most `--force-reinstall` and `--no-deps`. The checker folder was the
+#: other target until the checker was folded into the engine.
+CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\.)"
                 r"(?:\[[\w,]+\])?['\"]?(?![\w/.-])")
 
 #: Any of the three ways to tell somebody to install a Python package with pip, other than from
@@ -156,7 +158,7 @@ def test_the_command_word_list_covers_every_delegated_command():
 def test_the_scan_reaches_every_package():
     files = list(_scanned_files())
     assert any(p.name == "parser.py" for p in files), "the walk did not reach the package"
-    assert any(p.name == "cli.py" and "senbonzakura_check" in str(p) for p in files), (
+    assert any(p.name == "cli.py" and p.parent.name == "checker" for p in files), (
         "the walk did not reach the checker")
     scanned = sum(1 for path in files for _ in _user_strings(path))
     assert scanned > 500, f"only {scanned} strings were scanned; the walk is not finding them"
@@ -176,7 +178,8 @@ def test_the_scan_reaches_the_workbench():
 def test_the_scan_reaches_the_documentation():
     docs = {str(p) for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
-    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/the-core.md", "checker/README.md"):
+    # The checker's README was on this list until it was folded into the checker's docstring.
+    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/the-core.md"):
         assert required in docs, f"the walk did not reach {required}"
 
 
@@ -263,7 +266,9 @@ def test_the_guard_flags_the_bare_form_and_passes_the_rest(text, flagged):
     ("%pip install --quiet senbonzakura", True),
     ("!pip install senbonzakura", True),
     ("pip install --force-reinstall .", False),
-    ("pip install ./checker", False),
+    # The checker folder went when the checker was folded into the engine, so installing it is
+    # no longer a clone install.
+    ("pip install ./checker", True),
     ("pip install '.[hub]'", False),
     ("pip install .", False),
     ("pip install ..\\evil", True),
@@ -301,13 +306,12 @@ PIP_RUN_QUOTED = {
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
     ".github/workflows/supply-chain.yml": 1,
     "CHANGELOG.md": 4,
-    "RELEASING.md": 6,
-    "checker/pyproject.toml": 1,
+    "RELEASING.md": 2,
     "constraints/README.md": 2,
     "constraints/floors.txt": 1,
     "constraints/loaders.lock": 1,
     "constraints.txt": 1,
-    "pyproject.toml": 7,
+    "pyproject.toml": 5,
     "setup.py": 2,
     "src/senbonzakura/cli.py": 1,
     "src/senbonzakura/doctor.py": 1,
@@ -324,11 +328,10 @@ PIP_RUN_QUOTED = {
     "tests/test_envsetup.py": 1,
     "tests/test_model_formats_real.py": 1,
     "tests/test_modelload.py": 6,
-    "tests/test_no_bare_command_in_user_text.py": 17,
+    "tests/test_no_bare_command_in_user_text.py": 18,
     "tests/test_package_imports.py": 1,
     "tests/test_platform_wheel.py": 2,
     "tests/test_say_wraps_prose_and_nothing_else.py": 1,
-    "tests/test_second_distribution.py": 2,
     "tests/test_startup_cost.py": 2,
     "tests/test_the_bundled_prompt_count_is_derivable.py": 1,
     "tests/test_the_consequence_comes_before_the_instruction.py": 2,

@@ -44,10 +44,8 @@ import math
 import os
 import shutil
 
-# THE METRIC VOCABULARY LIVES IN THE TORCH-FREE DISTRIBUTION, because both sides
-# need it and only one of them has torch. The dependency runs big-to-small, which is the only
-# direction allowed: `senbonzakura_check` may never import `senbonzakura`.
-from senbonzakura_check import measurement
+# THE METRIC VOCABULARY LIVES IN THE CHECKER, because both the writers and the reader need it.
+from senbonzakura.checker import measurement
 
 from . import argresolve, stamps
 from .crashsafe import atomic_write, provenance

@@ -63,13 +63,9 @@ SPDX = "# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0"
 COPYRIGHT = "# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>"
 
 #: Ours to licence. Everything under `vendor/` is somebody else's and is deliberately absent.
-#: `checker/src` joined this on 2026-09-28 and its absence was a real gap rather than an oversight
-#: of scope. `senbonzakura-check` is a second distribution on PyPI whose pitch is 44 KB with no
-#: dependencies, so being lifted wholesale into somebody else's tree is the likely outcome rather
-#: than a hypothetical, and a file with no header is a file whose licence that reader has to guess.
-#: It was outside this tool AND outside the lint paths, so nothing enforced its headers at all. They
-#: were all present when this was added; that was luck, and now it is checked.
-ROOTS = ("src/senbonzakura", "tools", "tests", "head-to-head", "checker/src")
+#: `checker/src` joined this on 2026-09-28, when the checker was a separate distribution outside
+#: both this tool and the lint paths. It is `src/senbonzakura/checker/` now, under the first root.
+ROOTS = ("src/senbonzakura", "tools", "tests", "head-to-head")
 SKIP = ("/vendor/", "egg-info", "__pycache__", "/node_modules/")
 
 
