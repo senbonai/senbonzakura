@@ -274,16 +274,7 @@ jobs:
       - name: Install the package and its dev extra
         # From the published extras rather than a bespoke list, so a broken
         # dependency declaration fails here instead of failing a user.
-        # THE CHECKER FIRST, AND IT HAS TO BE. `senbonzakura` depends on `senbonzakura-check`
-        # by name, and that name is not on PyPI yet, so a plain install cannot
-        # resolve: "Could not find a version that satisfies the requirement senbonzakura-check".
-        # Installing the local one first satisfies it from this tree.
-        #
-        # This is the interim state RELEASING.md's ordering note is about, met from the inside:
-        # the small distribution is published FIRST at release time for exactly this reason, and
-        # until it is published every install path needs the local copy.
         run: |
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu,dev]"
 
       # THE THIRD RESOLVED ENVIRONMENT: the free resolve, which floats every version to whatever
@@ -317,7 +308,7 @@ jobs:
           python tools/ci/audit_env.py --label "free resolve (no constraints, python 3.12)" --min-packages 40 --required "$AUDIT_REQUIRED"
 
       - name: Lint
-        run: ruff check src/ tests/ tools/ checker/src/
+        run: ruff check src/ tests/ tools/
 
       - name: Every shipped source file carries its licence header
         # WIRED 2026-09-28, having been written months earlier and run by nothing. pyproject.toml
@@ -688,7 +679,6 @@ jobs:
       - name: Install the pinned environment
         run: |
           uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu,dev]" -c constraints/ci.txt
 
       # ONE OF THE THREE RESOLVED ENVIRONMENTS THIS PROJECT SHIPS AGAINST, audited here rather
@@ -704,7 +694,7 @@ jobs:
           uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "pinned (constraints/ci.txt, python 3.14)" --min-packages 60 --required "$AUDIT_REQUIRED"
       - name: Lint
-        run: ruff check src/ tests/ tools/ checker/src/
+        run: ruff check src/ tests/ tools/
       - name: Every shipped source file carries its licence header
         run: python tools/packaging/add_license_headers.py --check
       - name: Test, with the coverage gate
@@ -773,7 +763,6 @@ jobs:
         # and then uses a dtype PyTorch added in 2.7.0.
         run: |
           uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[dev]" -c constraints/floors.txt
 
       # THIS IS THE AUDIT THAT JUSTIFIES AUDITING IN CI AT ALL, and the finding it produced on
@@ -885,90 +874,12 @@ jobs:
       - name: Install from the archive
         working-directory: /tmp/archive
         run: |
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu,dev]"
       - name: Run the suite there
         working-directory: /tmp/archive
         # No coverage gate: this job is about WHERE the tree is, and the gate is measured by the
         # matrix rows that run in a checkout.
         run: python -m pytest -q -n 4 --no-cov
-
-  checker:
-    # THE TORCH-FREE DISTRIBUTION, RESOLVED FOR REAL.
-    #
-    # The suite asserts the property two ways already: a test walks `senbonzakura_check`'s import
-    # graph and fails on anything heavy, and `test_torch_free.py` runs the command with the stack
-    # made unimportable. Neither of those is an INSTALL. A dependency can be declared in
-    # `checker/pyproject.toml` and reach a user without any import in our tree changing, and that
-    # user is the one person who never appears in the rest of this file: somebody who installed
-    # the checker and nothing else.
-    #
-    # So this job builds the wheel, installs it into an environment with nothing in it, and reads
-    # back what the installer actually resolved. It is the only check here that would catch a dependency
-    # arriving through packaging rather than through code.
-    name: the checker installs with nothing
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
-        with:
-          python-version: "3.11"          # the declared floor, not a convenient version
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          version: "0.11.28"
-
-      - name: Build the checker wheel
-        run: |
-          uv pip install --system --quiet build
-          python -m build --wheel --outdir dist-checker checker/
-      - name: Install it, and nothing else
-        # Deliberately NOT --no-deps. The point is to let pip resolve whatever the metadata asks
-        # for, so a dependency that crept into `checker/pyproject.toml` actually arrives here.
-        run: uv pip install --system --quiet dist-checker/*.whl
-      - name: Nothing heavy came with it
-        run: |
-          set -euo pipefail
-          python - <<'PYCHECK'
-          import importlib.metadata as md
-          heavy = {"torch", "transformers", "accelerate", "optuna", "datasets",
-                   "bitsandbytes", "sentencepiece", "gguf", "numpy", "pyarrow",
-                   "senbonzakura"}
-          installed = {d.metadata["Name"].lower().replace("_", "-")
-                       for d in md.distributions() if d.metadata["Name"]}
-          found = sorted(h for h in heavy if h in installed)
-          assert not found, f"the torch-free distribution pulled in: {found}"
-          print(f"resolved to {len(installed)} distribution(s), none of them heavy")
-          PYCHECK
-      - name: And it works
-        # An install that resolves to nothing and then cannot run is not the property wanted.
-        # The exit code is 1 on purpose: a metric with no estimator is a finding, so a 0 here
-        # would mean the checks did not load, which is the failure a wheel without its data has.
-        run: |
-          # `set +e` EXPLICITLY, and this is the second time the same mistake cost a red run.
-          #
-          # GitHub invokes `shell: bash` as `bash --noprofile --norc -eo pipefail {0}`, so `-e` is
-          # ALREADY ON before the first line of this script. Writing `set -uo pipefail` here does
-          # not turn it off: it sets `-u` and `-o pipefail` and leaves `-e` exactly where it was.
-          # The expected exit code is 1, so the step died on the outcome being asserted, printing
-          # nothing at all in fifty milliseconds.
-          set +e
-          set -uo pipefail
-          cat > /tmp/arm.json <<'JSON'
-          {"version": 2, "status": "success", "eval": {"task": "t", "model": "m"},
-           "results": {"total_samples": 4, "completed_samples": 4,
-                       "scores": [{"name": "s", "scorer": null, "scored_samples": 4,
-                                   "metrics": {"accuracy": {"name": "accuracy", "value": 0.5}}}]}}
-          JSON
-          # `set -e` is DELIBERATELY NOT ON HERE. The expected exit code is 1, so `set -e` would
-          # kill the script on the very outcome being asserted; the first version of this step
-          # did exactly that and failed while the checker was behaving correctly.
-          out="$(python -m senbonzakura_check /tmp/arm.json)"
-          code=$?
-          echo "$out"
-          test "$code" -eq 1 || { echo "expected exit 1 (a finding), got $code"; exit 1; }
-          echo "$out" | grep -q "metric-reported-without-its-estimator" \
-            || { echo "the finding did not name its check; are the checks in the wheel?"; exit 1; }
 
   journeys:
     # THE JOURNEY RATCHET, which is the cheap half and runs everywhere.
@@ -1194,7 +1105,6 @@ jobs:
         # dependencies this is what a user gets, and the smoke should exercise that
         # rather than a developer environment.
         run: |
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu]"
 
       - name: Abliterate a model, measure it, and drive the guided mode
@@ -1255,7 +1165,6 @@ jobs:
 
       - name: Install the package and its dev extra
         run: |
-          uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu,dev]"
 
       - name: Run the slow proofs

@@ -60,7 +60,7 @@ import json
 import re
 from pathlib import Path
 
-from senbonzakura_check.measurement import METRICS_KEY
+from senbonzakura.checker.measurement import METRICS_KEY
 
 from .crashsafe import atomic_write
 

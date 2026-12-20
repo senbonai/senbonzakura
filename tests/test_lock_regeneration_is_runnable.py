@@ -152,3 +152,29 @@ def test_the_lockfile_documents_an_install_command_that_actually_works():
             f"the header documents `{line.strip().lstrip('# ')}`, which cannot find the +cpu torch "
             f"pin, because that wheel is only on the PyTorch index."
         )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the script is bash; Windows runs it through no shell here")
+def test_the_script_finds_the_repository_root_from_where_it_lives(tmp_path):
+    """The script moved to `tools/packaging/` and kept a root of one level up, which is `tools/`.
+
+    Run from there it refused with "uv.lock is missing" on every machine, because the lock is at the
+    repository root. Found on 2026-12-20, the first time it was run after the move. A `uv` that only
+    fails is put first on PATH, so getting as far as calling it proves the script found uv.lock and
+    constraints.txt at the real root, and the refusal shows the lockfile was left alone.
+    """
+    import os
+
+    fake = tmp_path / "uv"
+    fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    fake.chmod(0o755)
+    before = LOCK.read_bytes()
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+           "TMPDIR": str(tmp_path)}
+    proc = subprocess.run([str(SCRIPT)], capture_output=True, text=True, env=env, cwd=str(tmp_path),
+                          timeout=60, check=False)
+    assert proc.returncode == 1, proc.stderr
+    assert "uv.lock is missing" not in proc.stderr, (
+        f"{SCRIPT.name} looked for uv.lock somewhere other than the repository root: {proc.stderr}")
+    assert "uv export failed. requirements.lock is unchanged." in proc.stderr, proc.stderr
+    assert LOCK.read_bytes() == before, "a failed export changed requirements.lock"

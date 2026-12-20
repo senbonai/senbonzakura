@@ -467,7 +467,7 @@ def _stamp_refusal(res, pinned=None):
     from another tool's scorer; it was removed from this package on 2026-10-18 and is still read
     where a committed artefact has it.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
     n = res.get("n")
     # THE FIVE PINNED FIELDS, absent here until 2026-09-25. `baseline.PINNED` requires them and
     # `comparability` reports an absent one as a mismatch, so every refusal figure this command

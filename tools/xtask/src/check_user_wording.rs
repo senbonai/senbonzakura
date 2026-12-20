@@ -28,7 +28,7 @@
 //!   tell from its name alone, and over-reading is the safe error.
 //! - Installer strings (the installer script): the quoted strings of the NSIS script. Its `;`
 //!   comments are not read, and a backslash does not escape a quote, as NSIS does not.
-//! - Public pages: `open/*.md`, `open/docs/**` (`.md`, `.html`, `.txt`), `open/evidence/**`, `open/checker/README.md`,
+//! - Public pages: `open/*.md`, `open/docs/**` (`.md`, `.html`, `.txt`), `open/evidence/**`,
 //!   `open/.github/ISSUE_TEMPLATE/*.md` and the release notes folder. The whole text is read. The
 //!   two pages in `PERMITTED_PAGES` are not read at all, because they may use the word there.
 //! - Data a person reads (the issue template forms, the checker's check catalogue, and the examples): the
@@ -90,8 +90,8 @@ const DOCS_PAGE_EXTS: &[(&str, Kind)] = &[
 ];
 const NSIS_EXTS: &[(&str, Kind)] = &[("nsh", Kind::Nsis)];
 const VITEPRESS_EXTS: &[(&str, Kind)] = &[("mjs", Kind::Js), ("js", Kind::Js)];
-const CHECKER_ROOT_EXTS: &[(&str, Kind)] = &[("md", Kind::Text), ("py", Kind::Python)];
-const CHECKER_SRC_EXTS: &[(&str, Kind)] = &[("py", Kind::Python), ("json", Kind::Data)];
+// The checker's Python is read under `src`; its check catalogue is data a person reads.
+const CHECKER_CHECKS_EXTS: &[(&str, Kind)] = &[("json", Kind::Data)];
 const ISSUE_TEMPLATE_EXTS: &[(&str, Kind)] = &[
     ("md", Kind::Text),
     ("yml", Kind::Data),
@@ -945,17 +945,13 @@ fn roots(root: &Path) -> Vec<Root> {
         root_at("examples", root.join("examples"), DATA_EXTS, true, false),
         root_at("recipes", root.join("recipes"), PYTHON_EXTS, false, false),
         root_at(
-            "checker",
-            root.join("checker"),
-            CHECKER_ROOT_EXTS,
+            "src/senbonzakura/checker/checks",
+            root.join("src")
+                .join("senbonzakura")
+                .join("checker")
+                .join("checks"),
+            CHECKER_CHECKS_EXTS,
             false,
-            false,
-        ),
-        root_at(
-            "checker/src",
-            root.join("checker").join("src"),
-            CHECKER_SRC_EXTS,
-            true,
             false,
         ),
         root_at(
@@ -1498,8 +1494,8 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let report = scan(&root).expect("the check runs over the repository");
         for name in [
-            "checker/README.md",
-            "checker/src/senbonzakura_check/measurement.py",
+            "src/senbonzakura/checker/checks/null-reported-as-zero.json",
+            "src/senbonzakura/checker/measurement.py",
             ".github/ISSUE_TEMPLATE/config.yml",
             "evidence/README.md",
             "examples/probes/arithmetic-demo/probe.toml",

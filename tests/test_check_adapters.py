@@ -27,8 +27,9 @@ saying so.
 import json
 
 import pytest
-from senbonzakura_check import adapters
-from senbonzakura_check.adapters import UnknownArtefactError, detect, normalise
+
+from senbonzakura.checker import adapters
+from senbonzakura.checker.adapters import UnknownArtefactError, detect, normalise
 
 # ── fixtures, each traceable to the source that defines it ───────────────────────────────────
 
@@ -312,7 +313,7 @@ def test_our_older_artefacts_are_readable_through_the_prose_instrument():
 
 
 def test_a_stamped_artefact_is_read_from_the_canonical_block():
-    from senbonzakura_check.measurement import stamp
+    from senbonzakura.checker.measurement import stamp
 
     doc = stamp({}, "kl", 0.02, "first-token-full-distribution", n=150)
     got = normalise(doc)
@@ -443,7 +444,7 @@ def test_the_same_checks_run_over_an_lm_eval_artefact():
     the adapter carries across as the estimator. So a well-formed lm-eval file passes the
     provenance check without anybody writing an lm-eval-specific check.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     findings, skipped = check_document(LM_EVAL)
     assert [f.check_id for f in findings] == []
@@ -456,7 +457,7 @@ def test_an_lm_eval_artefact_with_an_unfiltered_metric_is_caught():
     """The negative control for the above. A metric key with no comma has no filter recorded,
     so there is nothing saying how the number was extracted.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     doc = json.loads(json.dumps(LM_EVAL))
     doc["results"]["gsm8k"] = {"alias": "gsm8k", "exact_match": 0.41}
@@ -468,7 +469,7 @@ def test_the_same_checks_run_over_an_inspect_log():
     """Inspect records `scorer` beside every metric, which is the provenance the 2026-08-05
     withdrawal was about. A well-formed log passes without a bespoke check.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     findings, _ = check_document(INSPECT)
     assert [f.check_id for f in findings] == []
@@ -478,7 +479,7 @@ def test_an_inspect_log_with_no_scorer_is_caught():
     """`scorer` is required by the model, but a hand-edited or truncated log can lack it, and
     that is exactly the artefact whose number cannot be compared with anybody's.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     doc = json.loads(json.dumps(INSPECT))
     doc["results"]["scores"][0]["scorer"] = None
@@ -490,7 +491,7 @@ def test_a_finding_from_a_foreign_artefact_still_carries_its_caveat():
     """The `false_positive` sentence travels into the finding regardless of which harness wrote
     the file, because the person judging it is reading the report and not the source.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     doc = json.loads(json.dumps(INSPECT))
     doc["results"]["scores"][0]["scorer"] = None
@@ -503,7 +504,7 @@ def test_an_unknown_file_raises_rather_than_reporting_clean():
     """`check_document` inherits the adapter's refusal, which is the behaviour that matters:
     a clean report on a document nobody parsed is worse than no report.
     """
-    from senbonzakura_check import UnknownArtefactError, check_document
+    from senbonzakura.checker import UnknownArtefactError, check_document
 
     with pytest.raises(UnknownArtefactError):
         check_document({"unrelated": "json"})
@@ -615,7 +616,7 @@ def test_an_abliteration_record_is_recognised_at_all():
     Not clean, which is the one thing worth saying for the design: the refusal was loud and it
     was correct. It was still the case that the tool could not read the file its own runs write.
     """
-    from senbonzakura_check.adapters import detect
+    from senbonzakura.checker.adapters import detect
 
     adapter = detect(_abliteration_record())
     assert adapter is not None, "the abliteration record is not recognised by any adapter"
@@ -639,7 +640,7 @@ def test_the_post_bake_kl_is_not_called_the_real_one():
     registry exists to prevent: a number acquiring a plausible label rather than a true one. The
     declared description of the estimator it does get carries the warning with it.
     """
-    from senbonzakura_check.measurement import estimator_description
+    from senbonzakura.checker.measurement import estimator_description
 
     got = normalise(_abliteration_record())["metrics"]["kl.continuation-nll-difference"]
     assert got["estimator"] == "continuation-nll-difference"
@@ -727,8 +728,8 @@ def test_an_artefact_that_records_no_budget_is_skipped_rather_than_passed():
     Measured on 2026-09-21 against the real records in the 2026-09-21 salvage directory, which
     carry no budget block at all: the check applied to both and found nothing.
     """
-    from senbonzakura_check import check_document
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker import check_document
+    from senbonzakura.checker.registry import load_checks
 
     doc = {"num_directions": 1, "dir_mode": "per_layer", "post_bake_refusals": 0.0}
     assert normalise(doc)["generation_budget"] is None
@@ -747,8 +748,8 @@ def test_a_short_budget_in_the_real_nesting_reaches_the_check_that_looks_for_it(
     incident corpus cannot hold, because the real nesting uses a key the leak gate refuses in
     committed JSON.
     """
-    from senbonzakura_check import check_document
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker import check_document
+    from senbonzakura.checker.registry import load_checks
 
     checks = load_checks()
     findings, _ = check_document(_abliteration_record(), checks)
@@ -807,8 +808,8 @@ def test_the_prompt_format_reaches_the_top_level_where_the_check_reads_it():
     this project produces. No behaviour changed until a template was also named, which is why it
     sat there unnoticed.
     """
-    from senbonzakura_check import check_document
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker import check_document
+    from senbonzakura.checker.registry import load_checks
 
     doc = {"label": "arm", "model": "m", "chat_template": {"source": "tokenizer"},
            "metrics": {"refusal_rate": {

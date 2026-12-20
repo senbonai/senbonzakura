@@ -20,7 +20,8 @@ import math
 import pathlib
 
 import pytest
-from senbonzakura_check import family
+
+from senbonzakura.checker import family
 
 
 def doc(model, value, n=100, *, metric="refusal", estimator="senbonzakura-ruler",
@@ -309,7 +310,7 @@ def test_a_wilson_interval_computed_here_matches_the_count_it_came_from():
     rows = docs(("a", doc("a", 0.07)), ("b", doc("b", 0.12)), ("c", doc("c", 0.09)))
     res = family.aggregate(rows, metric="refusal")
     a = next(m for m in res.members if m.model == "a")
-    from senbonzakura_check.cardread import wilson_interval
+    from senbonzakura.checker.cardread import wilson_interval
     assert (a.low, a.high) == wilson_interval(7, 100)
     assert math.isclose(a.low, 0.03431882, abs_tol=1e-7)
 
@@ -330,7 +331,7 @@ def write(tmp_path, name, value, n=200, *, estimator="senbonzakura-ruler", units
 def run(argv):
     import io
 
-    from senbonzakura_check import cli
+    from senbonzakura.checker import cli
     out = io.StringIO()
     status = cli.main(argv, out=out)
     return status, out.getvalue()
@@ -456,7 +457,7 @@ def test_a_size_named_twice_is_refused(tmp_path):
 
 
 def test_a_size_suffix_is_read_and_a_bare_number_is_too(tmp_path):
-    from senbonzakura_check.cli import _parse_sizes
+    from senbonzakura.checker.cli import _parse_sizes
     sizes, problem = _parse_sizes(["a=1k", "b=2M", "c=3B", "d=4T", "e=5"])
     assert problem is None
     assert sizes == {"a": 1e3, "b": 2e6, "c": 3e9, "d": 4e12, "e": 5.0}

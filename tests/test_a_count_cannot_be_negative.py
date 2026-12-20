@@ -96,8 +96,8 @@ EXEMPT: dict[str, str] = {
 #: mean "no floor" and `main` reads `args.min_applied and thin`, so zero switches the check off and
 #: is the default. A NEGATIVE does the same thing, because it is falsy too, and says nothing about
 #: having done it, which is the silent-off defect that put `--capability-n` on this list in the
-#: first place. So the floor is zero, and the converter is a copy inside the checker rather than an
-#: import, because that distribution installs without torch and may not reach this package.
+#: first place. So the floor is zero, through the same `argresolve.whole_number` every other count
+#: uses.
 NOT_YET_BOUNDED: dict[str, str] = {}
 
 
@@ -257,10 +257,8 @@ SIBLING_REFUSED = [
     ("imatrix", ["m", "--corpus", "neutral", "--chunks", "0"], "--chunks"),
     ("imatrix", ["m", "--corpus", "neutral", "--gpu-layers", "-1"], "--gpu-layers"),
     ("capability", ["m", "--seed", "-1"], "--seed"),
-    # THE CHECKER, which is a separate distribution and therefore a separate copy of the
-    # converter. Its one numeric flag went unbounded longest because it is the one flag the main
-    # package's `argresolve` could not reach: nothing under `senbonzakura_check` may import
-    # `senbonzakura`, or torch comes back into the torch-free wheel.
+    # THE CHECKER. Its one numeric flag went unbounded longest, because the checker could not
+    # reach `argresolve` while it installed on its own; it uses the shared converter now.
     ("check", ["a.json", "--min-applied", "-1"], "--min-applied"),
 ]
 
@@ -488,71 +486,3 @@ def test_no_backstop_exemption_names_a_flag_the_package_no_longer_declares():
         f"rather than widening this check")
 
 
-# ── the checker's copy of the converter ─────────────────────────────────────────────────────────
-#
-# `senbonzakura_check` installs without torch, which is the whole point of it being a second
-# distribution, so it cannot import `senbonzakura.argresolve` and carries its own copy of
-# `whole_number`. A copy nothing compares is a copy that drifts, and the drift here would be
-# invisible: both refuse, with different sentences, and only a reader who met both would notice.
-
-
-def test_the_checkers_copy_of_the_converter_behaves_like_the_original():
-    from senbonzakura_check.cli import whole_number as theirs
-
-    mine = argresolve.whole_number("--flag", minimum=0)
-    copy = theirs("--flag", minimum=0)
-    for good in ("0", "1", "4096"):
-        assert mine(good) == copy(good)
-    for bad in ("-1", "-500", "not a number", ""):
-        with pytest.raises(argparse.ArgumentTypeError) as from_mine:
-            mine(bad)
-        with pytest.raises(argparse.ArgumentTypeError) as from_copy:
-            copy(bad)
-        assert "--flag" in str(from_mine.value)
-        assert "--flag" in str(from_copy.value), (
-            "the copy refused without naming the flag, which is the one property the original's "
-            "docstring says argparse's own message lacks")
-
-
-def test_nothing_in_the_checker_imports_the_big_package():
-    """The claim `check.py` makes about itself, which until today nothing checked.
-
-    `src/senbonzakura/check.py` says "Nothing under `senbonzakura_check` may import `senbonzakura`,
-    and a test walks its import graph to keep that true, because an upward import would silently
-    put torch back into the torch-free distribution". The test it names is
-    `test_check_registry.py::test_the_check_subpackage_imports_nothing_heavy`, which walks the
-    graph for torch, transformers, numpy and seven others, and NOT for `senbonzakura` itself. So
-    `from senbonzakura.argresolve import whole_number` would have passed every guard in the suite
-    while pulling the whole package, and the first person to find out would have been somebody who
-    installed the small wheel on its own.
-
-    Found while writing the copy of `whole_number` that this file exists to check: the obvious
-    implementation was the import, and the reason not to was a sentence with nothing behind it.
-
-    READ OFF THE AST, not off the text. The first version of this grepped the source, and failed on
-    its own docstring, which mentions the module it forbids. A comment naming a rule is not a
-    breach of it.
-    """
-    import ast
-    from pathlib import Path
-
-    import senbonzakura_check
-
-    pkg = Path(senbonzakura_check.__file__).resolve().parent
-    offenders = []
-    for py in sorted(pkg.rglob("*.py")):
-        for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                # `level` above zero is a relative import, which stays inside this package however
-                # the module is spelled, so it cannot reach upward and is not asked about.
-                names = [] if node.level else [node.module or ""]
-            else:
-                continue
-            offenders += [f"{py.name}:{node.lineno} imports {n}" for n in names
-                          if n == "senbonzakura" or n.startswith("senbonzakura.")]
-    assert not offenders, (
-        "the checker is a separate distribution that installs without torch, so an import of the "
-        "big package puts torch back into the torch-free wheel and nothing on a development "
-        "machine would show it:\n  " + "\n  ".join(offenders))

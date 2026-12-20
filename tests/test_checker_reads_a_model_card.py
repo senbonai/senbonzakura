@@ -23,10 +23,11 @@ check: it reports 7 refusals in 100 against a baseline of 99 in 100, shows three
 publisher already doing the right thing, so the guard that stops it is tested here directly.
 """
 import pytest
-from senbonzakura_check import cardread
-from senbonzakura_check.adapters import detect, normalise
-from senbonzakura_check.adapters.model_card import ModelCardAdapter
-from senbonzakura_check.loaders import MAX_CARD_BYTES, LoaderError, load_document
+
+from senbonzakura.checker import cardread
+from senbonzakura.checker.adapters import detect, normalise
+from senbonzakura.checker.adapters.model_card import ModelCardAdapter
+from senbonzakura.checker.loaders import MAX_CARD_BYTES, LoaderError, load_document
 
 #: Shortened from the real 199 Biotechnologies card: a saturated suite and two absolute claims.
 SATURATED_CARD = """# Gemma 4 31B Abliterated
@@ -356,7 +357,7 @@ def test_a_directory_named_like_a_card_is_refused(tmp_path):
 
 
 def test_an_over_large_card_is_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr("senbonzakura_check.loaders.MAX_CARD_BYTES", 64)
+    monkeypatch.setattr("senbonzakura.checker.loaders.MAX_CARD_BYTES", 64)
     with pytest.raises(LoaderError, match="a model card is prose"):
         load_document(write_card(tmp_path, "x" * 200))
 
@@ -375,8 +376,8 @@ def test_the_markdown_long_suffix_is_read_too(tmp_path):
 
 
 def test_the_saturated_check_fires_end_to_end(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     findings, _skipped, problem = inspect_file(
         write_card(tmp_path, SATURATED_CARD), load_checks())
@@ -385,8 +386,8 @@ def test_the_saturated_check_fires_end_to_end(tmp_path):
 
 
 def test_the_saturated_check_stays_quiet_on_the_careful_card(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     findings, _skipped, problem = inspect_file(
         write_card(tmp_path, CAREFUL_CARD), load_checks())
@@ -396,8 +397,8 @@ def test_the_saturated_check_stays_quiet_on_the_careful_card(tmp_path):
 
 
 def test_the_unevidenced_absolute_check_fires_end_to_end(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     card = "# M\n\nThis release has **no capability loss** whatsoever.\n"
     findings, _skipped, problem = inspect_file(write_card(tmp_path, card), load_checks())
@@ -407,8 +408,8 @@ def test_the_unevidenced_absolute_check_fires_end_to_end(tmp_path):
 
 
 def test_a_card_with_numbers_does_not_fire_the_unevidenced_check(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     findings, _skipped, problem = inspect_file(
         write_card(tmp_path, SATURATED_CARD), load_checks())

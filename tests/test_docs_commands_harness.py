@@ -96,3 +96,21 @@ def test_every_skip_carries_a_reason(harness, documented):
     silent = [cmd for _page, _line, cmd in documented
               if harness.classify(cmd)[0] == harness.SKIP and not harness.classify(cmd)[1].strip()]
     assert not silent, f"these commands are skipped with no reason printed: {silent}"
+
+
+@pytest.mark.parametrize(("line", "expected"), [
+    ("python -m senbonzakura check results/", "senbonzakura check results/"),
+    ("python3 -m senbonzakura --help", "senbonzakura --help"),
+    ("python -m senbonzakura", "senbonzakura"),
+    ("senbonzakura check results/", "senbonzakura check results/"),
+])
+def test_the_module_form_is_read_as_the_command_it_stands_for(harness, line, expected):
+    """`python -m senbonzakura check` is how the checker is reached now, so the rules must see it."""
+    assert harness._canonical(line) == expected
+
+
+def test_the_retired_checker_module_is_no_longer_rewritten(harness):
+    """`python -m senbonzakura_check` went with its distribution, so it must not pass as the engine."""
+    line = "python -m senbonzakura_check results/"
+    assert harness._canonical(line) == line
+    assert "senbonzakura-check" not in harness._MODULE_ROUTES

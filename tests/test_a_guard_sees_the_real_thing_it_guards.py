@@ -41,7 +41,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES = (ROOT / "src" / "senbonzakura", ROOT / "checker" / "src" / "senbonzakura_check")
+#: The checker is `src/senbonzakura/checker/`, so the walk of the package reaches it.
+PACKAGES = (ROOT / "src" / "senbonzakura",)
 TESTS = ROOT / "tests"
 
 #: Every factory that can hand back a do-nothing stand-in, and the tests that drive the REAL one.

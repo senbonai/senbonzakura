@@ -21,7 +21,7 @@ from typing import ClassVar
 import pytest
 
 import artefacts
-from senbonzakura_check import cli
+from senbonzakura.checker import cli
 
 #: An artefact with nothing wrong with it, which is what every test below means by "clean".
 #:
@@ -247,7 +247,20 @@ def test_check_is_a_delegated_command():
     from senbonzakura import entry
 
     assert entry.DELEGATED["check"] == ("check", "main")
-    assert entry.dispatch("check") is cli.main
+    from senbonzakura import check
+
+    assert entry.dispatch("check") is check.main
+
+
+def test_the_delegated_command_parses_and_forwards_to_the_checker(tmp_path):
+    """`check.main` parses and hands the namespace on, so it answers exactly as the checker does."""
+    from senbonzakura import check
+
+    target = str(_write(tmp_path, "bad.json", BAD))
+    mine, theirs = io.StringIO(), io.StringIO()
+    assert check.main([target], out=mine) == cli.main([target], out=theirs) == 1
+    assert "metric-reported-without-its-estimator" in mine.getvalue()
+    assert check.build_parser is cli.build_parser
 
 
 def test_the_command_runs_from_the_entry_point(tmp_path, capsys):
@@ -257,6 +270,59 @@ def test_the_command_runs_from_the_entry_point(tmp_path, capsys):
     code = entry.main(["check", str(_write(tmp_path, "bad.json", BAD))])
     assert code == 1
     assert "metric-reported-without-its-estimator" in capsys.readouterr().out
+
+
+def test_an_abbreviated_flag_is_refused_rather_than_guessed(tmp_path, capsys):
+    """`--tre` is not `--trend`. Only the spelling --help lists is accepted, as everywhere else."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--tre"])
+    assert refused.value.code == 2
+    assert "--tre" in capsys.readouterr().err
+    assert cli.build_parser().parse_args([target, "--trend"]).trend is True
+
+
+def test_the_checker_reads_its_flags_through_the_engines_parser():
+    """The same class every other command builds, so every rule the engine keeps reaches it."""
+    from senbonzakura import argresolve
+
+    assert isinstance(cli.build_parser(), argresolve.ParserThatNamesUnknownFlags)
+
+
+def test_a_typo_is_named_when_the_paths_are_missing_too(capsys):
+    """`check --jsno` with no paths used to say only that paths were required, hiding the typo."""
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args(["--jsno"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "required: paths" in said
+    assert "--jsno is not a flag" in said, said
+    assert "The shortest command line this accepts:" in said
+
+
+def test_an_unknown_flag_is_refused_in_plain_words_with_the_nearest_one(tmp_path, capsys):
+    """A plain reason, the nearest real flag, and where to look, rather than a usage block."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--trnd"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "unrecognised arguments: --trnd" in said
+    assert "unrecognized" not in said
+    assert "Did you mean --trend?" in said
+    assert f"`{cli._invoked_as()} --help` lists what this command takes." in said
+    assert "usage:" not in said
+
+
+def test_a_negative_floor_is_refused_with_a_plain_reason(tmp_path, capsys):
+    """`--min-applied` goes through the engine's shared converter, so its refusal reads the same."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--min-applied", "-1"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "--min-applied is -1, and it cannot be below 0." in said
+    assert "Pass 0 or more." in said
 
 
 def test_the_checker_does_not_write_anything_where_it_looked(tmp_path):
@@ -723,7 +789,7 @@ class TestTheEmptyFooterNamesWhatItWouldHaveAccepted:
         return capsys.readouterr().out
 
     def test_an_empty_sweep_names_the_kinds_it_recognises(self, tmp_path, capsys):
-        from senbonzakura_check import adapters
+        from senbonzakura.checker import adapters
 
         said = self._footer(tmp_path, capsys)
         assert "Recognised kinds" in said, said
@@ -945,5 +1011,3 @@ class TestOurOwnEvidenceIsNotCalledForeign:
                        for k, v in doc.items()), (
             "the artefact now carries a top-level numeric metric, so an adapter may claim it and "
             "this whole class needs re-reading")
-
-

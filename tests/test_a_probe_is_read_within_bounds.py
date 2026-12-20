@@ -25,9 +25,8 @@ from __future__ import annotations
 
 import json
 
-from senbonzakura_check import registry
-
 from senbonzakura import probe as probefmt
+from senbonzakura.checker import registry
 
 MANIFEST = """
 [probe]

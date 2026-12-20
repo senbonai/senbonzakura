@@ -349,7 +349,7 @@ def test_the_refusal_reaches_the_shell(tmp_path):
 # such numbers describe the same experiment, and not one of the artefact's own sentences saying the
 # figure should not be quoted. Every one of those was already in the file the card was reading.
 
-from senbonzakura_check import measurement  # noqa: E402
+from senbonzakura.checker import measurement  # noqa: E402
 
 #: What `cli.Run.eval_provenance` writes, which is where the row count and the disqualifying
 #: sentence have been sitting all along.

@@ -11,7 +11,6 @@ Every figure this project quotes falls into one of three groups.
 ```sh
 git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install ./checker
 pip install .
 ```
 
@@ -99,7 +98,7 @@ print(d['caveat'])
 
 ## Checking results
 
-The companion checker reads result files, from this tool or from others. It reports how a figure could be wrong: a rate on too small a sample, a proportion outside zero to one, or a figure reported on the rows it was selected on. It needs no model, corpus or network.
+The checker inside the engine reads result files, from this tool or from others. It reports how a figure could be wrong: a rate on too small a sample, a proportion outside zero to one, or a figure reported on the rows it was selected on. It needs no model, corpus or network.
 
 Point the checker at `evidence/` with a minimum of two applied checks per file.
 

@@ -10,7 +10,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Removed
 
-- The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works. Run the checker from the pre-commit hook or from `senbonzakura-check` in your own workflow instead.
+- The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
+- The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
 - The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, from [www.senbon.dev](https://www.senbon.dev).
 
 ### Budget
@@ -21,6 +22,9 @@ surface it changed, and will carry a version heading when it ships.
 ### Checker
 - `--min-applied` refuses a negative count at the flag, like every other count on both commands,
   rather than accepting one and comparing against it
+- `check` reads its flags the way every other command does: an abbreviated flag is refused rather
+  than guessed, a mistyped flag is named even when the paths are missing too, and a refusal says
+  what was wrong and offers the nearest real flag instead of printing a usage block
 
 ### Command line
 - `attribute` pins one date for the whole run when the model's chat template writes today's date (Llama 3's does), so a run

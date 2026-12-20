@@ -14,7 +14,7 @@ work.
 """
 from __future__ import annotations
 
-from senbonzakura_check.adapters import inspect_log, lm_eval_log, senbonzakura_log
+from senbonzakura.checker.adapters import inspect_log, lm_eval_log, senbonzakura_log
 
 # ── lm-evaluation-harness ─────────────────────────────────────────────────────────────────────
 

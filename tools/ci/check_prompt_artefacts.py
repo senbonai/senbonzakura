@@ -549,7 +549,6 @@ MARKDOWN_SUFFIXES = frozenset({".md"})
 DOCUMENTATION_DIRS = (
     "docs/",            # the documentation site
     ".github/",         # issue templates and the like
-    "checker/",         # the second distribution's own README
     "probes/",          # contributed probes ship with a README
     "constraints/",     # the pinned environments each carry a note
     "evidence/",        # an evidence tree's README describes its artefacts

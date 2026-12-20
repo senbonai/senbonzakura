@@ -24,9 +24,10 @@ own idea of GGUF.
 import struct
 
 import pytest
-from senbonzakura_check import gguf_read as G
-from senbonzakura_check.adapters import detect, normalise
-from senbonzakura_check.adapters.gguf_file import GgufAdapter, nominal_type
+
+from senbonzakura.checker import gguf_read as G
+from senbonzakura.checker.adapters import detect, normalise
+from senbonzakura.checker.adapters.gguf_file import GgufAdapter, nominal_type
 
 # GGUF metadata value type numbers, from the specification.
 T_UINT32, T_STRING, T_ARRAY = 4, 8, 9
@@ -241,7 +242,7 @@ def test_the_iq_family_is_left_alone():
 
 
 def _document(tmp_path, data=None, filename="model-Q4_K_M.gguf"):
-    from senbonzakura_check.loaders import load_document
+    from senbonzakura.checker.loaders import load_document
 
     return load_document(write(tmp_path, data or a_real_shaped_file(), name=filename))
 
@@ -316,8 +317,8 @@ def test_the_nominal_share_is_a_minority_on_a_realistic_file(tmp_path):
 
 
 def test_the_name_disagreement_check_fires_end_to_end(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     p = write(tmp_path, a_real_shaped_file(), name="model-Q8_0.gguf")
     findings, _skipped, problem = inspect_file(p, load_checks())
@@ -327,8 +328,8 @@ def test_the_name_disagreement_check_fires_end_to_end(tmp_path):
 
 
 def test_a_sound_file_produces_no_findings(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     p = write(tmp_path, a_real_shaped_file(), name="model-Q4_K_M.gguf")
     findings, _skipped, problem = inspect_file(p, load_checks())
@@ -337,8 +338,8 @@ def test_a_sound_file_produces_no_findings(tmp_path):
 
 
 def test_the_unknown_type_check_fires(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     kvs = [("general.file_type", T_UINT32, struct.pack("<I", 15))]
     data = build_gguf(kvs=kvs, tensors=[("t", (8,), 250), ("u", (8,), 12)])
@@ -349,8 +350,8 @@ def test_the_unknown_type_check_fires(tmp_path):
 
 
 def test_a_corrupt_gguf_reads_as_unchecked_and_never_as_clean(tmp_path):
-    from senbonzakura_check.cli import inspect_file
-    from senbonzakura_check.registry import load_checks
+    from senbonzakura.checker.cli import inspect_file
+    from senbonzakura.checker.registry import load_checks
 
     p = write(tmp_path, a_real_shaped_file(truncate=40))
     findings, _skipped, problem = inspect_file(p, load_checks())

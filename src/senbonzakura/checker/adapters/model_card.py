@@ -29,7 +29,7 @@ from __future__ import annotations
 # Absolute rather than `from .. import`: the lint rule bans reaching into the parent
 # package relatively, and the sibling convention here (`from ._units import ...`)
 # does not apply to a module that lives one level up.
-from senbonzakura_check import cardread
+from senbonzakura.checker import cardread
 
 #: Stamped by the loader. A card is Markdown, not a JSON document, so it arrives the same way the
 #: GGUF and leaderboard artefacts do.
