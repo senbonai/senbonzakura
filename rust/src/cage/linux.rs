@@ -2057,7 +2057,7 @@ mod tests {
         assert!(stat.is_some(), "the launch's scope has a cpu.stat file the watchdog can read");
     }
 
-    /// How long the tree may take to be gone after a kill before a test calls it a survivor. The ROG
+    /// How long the tree may take to be gone after a kill before a test calls it a survivor. A Windows test machine
     /// measured 1 ms in 40 of 40 runs (sweep, supervised kill and drop), where the first poll after the
     /// kill already found no process. The bound is 5 s, over a thousand times that figure, so it only
     /// matters on a machine far more loaded than the measurement.
@@ -2113,7 +2113,7 @@ mod tests {
     }
 
     /// Killing through the supervisor takes the whole tree down at once. The bound is the time a
-    /// `cgroup.kill` needs to reach every process, measured on atlas, with margin for a loaded machine.
+    /// `cgroup.kill` needs to reach every process, measured on a Linux test machine, with margin for a loaded machine.
     #[test]
     fn integration_killing_through_the_supervisor_takes_the_tree_down_at_once() {
         let model = TempTree::new("model-kill");
