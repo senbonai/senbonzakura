@@ -57,6 +57,16 @@ def test_a_real_header_parses(tmp_path):
     assert h["file_type_id"] == 15
 
 
+def test_read_all_returns_the_header_the_tensors_and_where_the_read_ended(tmp_path):
+    path = _gguf(tmp_path, tensors=0)
+    header, tensors, kv_count, bytes_read = gguf_io.read_all(path)
+    assert header == gguf_io.read_header(path)
+    assert tensors == gguf_io.read_tensor_info(path)
+    assert (tensors, kv_count) == ([], 2)
+    # 4 magic + 4 version + 8 + 8 counts, then the two entries; the padding is not read.
+    assert bytes_read == path.stat().st_size - 512
+
+
 def test_only_the_head_is_read(tmp_path):
     """A 5 GB model must not be read into memory to answer 'what are you'."""
     p = _gguf(tmp_path)

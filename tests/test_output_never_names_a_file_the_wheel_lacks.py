@@ -33,7 +33,7 @@ from senbonzakura import bundled
 PACKAGE = pathlib.Path(bundled.__file__).resolve().parent
 
 #: A repository path under `docs/`, as it would appear inside a string a user reads. Deliberately
-#: not a bare "docs" match: `docs_commands_run.py` and a docstring mentioning the directory are not
+#: not a bare "docs" match: a tool script's file name and a docstring mentioning the directory are not
 #: defects, and a check that flags them would be routed around within a week.
 #:
 #: WIDENED 2026-09-28. It used to be `docs/(guide|reference)/[a-z0-9-]+`, which reads only the two
@@ -48,9 +48,9 @@ A_DOCS_PATH = re.compile(r"(?<![/\w])docs/[a-z0-9][a-z0-9._/-]*")
 
 #: Literal strings whose `docs/` mention is legitimate, each with the reason. Nothing in the package
 #: needs one today, and the list exists so that the next legitimate case is written down here rather
-#: than answered by loosening the pattern again. `tools/ci/docs_commands_run.py` is the shape of a
-#: legitimate mention: it drives the commands printed in the guide and names pages by repository
-#: path on purpose. It lives outside `PACKAGE`, so this scan never reads it.
+#: than answered by loosening the pattern again. A tool under `tools/ci/` that names pages by
+#: repository path on purpose is the shape of a legitimate mention. It lives outside `PACKAGE`, so
+#: this scan never reads it.
 ALLOWED_DOCS_MENTIONS: dict[str, str] = {}
 
 

@@ -178,7 +178,8 @@ class _Cursor:
 
 
 def _read_head(path, max_bytes):
-    """The parse itself, returning the header AND the cursor sitting on the tensor info section.
+    """The parse itself: the header, the cursor sitting on the tensor info section, and the
+    metadata entry count the file declared.
 
     Split out so `read_tensor_info` continues where `read_header` stopped rather than keeping a
     second copy of the metadata walk. Two parsers over one format is how a reader ends up
@@ -231,7 +232,7 @@ def _read_head(path, max_bytes):
         "file_type_id": ftype_id,
         "file_type": FILE_TYPES.get(ftype_id) if isinstance(ftype_id, int) else None,
     }
-    return info, c
+    return info, c, kv_count
 
 
 def read_header(path, *, max_bytes=MAX_HEADER_BYTES):
@@ -270,9 +271,14 @@ def read_tensor_info(path, *, max_bytes=MAX_HEADER_BYTES):
     on the tensor I named", which the file-level label cannot: an override leaves
     `general.file_type` completely unchanged.
     """
-    _info, c = _read_head(path, max_bytes)
+    info, c, _kv_count = _read_head(path, max_bytes)
+    return _read_tensors(info, c)
+
+
+def _read_tensors(info, c):
+    """The tensor info section, read from the cursor `_read_head` left on it."""
     out = []
-    for i in range(_info["tensor_count"]):
+    for i in range(info["tensor_count"]):
         n = c.count()
         if n > MAX_TENSOR_NAME:
             raise GGUFError(
@@ -296,6 +302,18 @@ def read_tensor_info(path, *, max_bytes=MAX_HEADER_BYTES):
             "offset": offset,
         })
     return out
+
+
+def read_all(path, *, max_bytes=MAX_HEADER_BYTES):
+    """The header, every tensor's info, and how the read ended, from one pass over the head.
+
+    Returns `(header, tensors, kv_count, bytes_read)`: what `read_header` and `read_tensor_info`
+    return, the number of metadata entries the file declared, and the offset the tensor info
+    section ended at. For a caller that wants both halves and should not read the head twice.
+    """
+    info, c, kv_count = _read_head(path, max_bytes)
+    tensors = _read_tensors(info, c)
+    return info, tensors, kv_count, c.pos
 
 
 def type_census(path, *, max_bytes=MAX_HEADER_BYTES):
