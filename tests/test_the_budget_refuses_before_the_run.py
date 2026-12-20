@@ -26,6 +26,8 @@ deep learning stack, which is the machine most of this suite runs on.
 import json
 import pathlib
 import struct
+import sys
+import types
 
 import pytest
 
@@ -612,7 +614,20 @@ def test_own_footprint_says_unmeasured_rather_than_zero_without_proc(monkeypatch
             raise OSError("no /proc here")
         return real(path, *args, **kwargs)
     monkeypatch.setattr(builtins, "open", refuse_statm)
+    monkeypatch.setattr(resources, "sys", types.SimpleNamespace(platform="linux"))
     assert resources.own_footprint() is None
+
+
+def test_own_footprint_on_windows_is_the_working_set_the_system_reports(monkeypatch):
+    monkeypatch.setattr(resources, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(resources, "_windows_working_set_bytes", lambda: 123456789)
+    assert resources.own_footprint() == 123456789
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the working set call exists only on Windows")
+def test_the_windows_working_set_is_a_real_figure_for_this_process():
+    nbytes = resources._windows_working_set_bytes()
+    assert nbytes is not None and nbytes > 1_000_000
 
 
 def test_free_disk_walks_up_to_a_directory_that_exists(tmp_path, monkeypatch):

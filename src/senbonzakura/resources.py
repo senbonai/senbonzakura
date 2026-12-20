@@ -861,6 +861,37 @@ def host_ram_available():
         return None
 
 
+def _windows_working_set_bytes():  # pragma: no cover - runs on Windows only, and its test is skipped elsewhere
+    """The working set of this process in bytes from the Windows process counters, or None if the call fails."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    counters = ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    if not psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return None
+    return int(counters.WorkingSetSize)
+
+
 def own_footprint():
     """The calling process's resident set in bytes, or None where the platform will not say.
 
@@ -880,8 +911,11 @@ def own_footprint():
     is "how much is held right now", which is the one that grows.
 
     None means UNMEASURED, never zero. `/proc/self/statm` is Linux only, which includes WSL2, and
-    a caller that treats None as "small" has to say out loud that it did not measure.
+    Windows answers with the process's working set. A caller that treats None as "small" has to say
+    out loud that it did not measure.
     """
+    if sys.platform == "win32":
+        return _windows_working_set_bytes()
     try:
         import os
         with open("/proc/self/statm", encoding="utf-8") as f:

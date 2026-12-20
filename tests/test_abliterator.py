@@ -15,7 +15,7 @@ import pytest
 import torch
 from artefacts import cuda_available
 
-from senbonzakura import cli, crashsafe, metrics, modelload
+from senbonzakura import cli, crashsafe, metrics, modelload, resources
 from senbonzakura import parser as parser_mod
 
 
@@ -880,6 +880,9 @@ def test_the_ram_probe_returns_none_when_both_posix_sources_are_absent(monkeypat
     # the same line mean "this attribute is absent" on both platforms, which is the
     # condition being simulated. The first Windows CI run failed on exactly this.
     monkeypatch.delattr(cli.os, "sysconf", raising=False)
+    # The same simulation has to hold on real Windows, where the answer comes from the native module and
+    # not from the two POSIX sources, so the platform is made to say Linux for the length of the test.
+    monkeypatch.setattr(resources, "sys", types.SimpleNamespace(platform="linux"))
     assert cli._available_ram_bytes() is None
 
 
