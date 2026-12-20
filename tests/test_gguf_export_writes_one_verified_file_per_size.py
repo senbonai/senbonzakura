@@ -152,7 +152,7 @@ def test_a_run_writes_the_target_through_a_staged_file_and_leaves_no_work_folder
     assert target.read_bytes() == b"Q4_K_M"
     assert results == [("Q4_K_M", target, "written")]
     assert quantiser.calls[0][0] == str(tmp_path / "model-f16.gguf")
-    assert quantiser.calls[0][1].endswith("/.export-Q4_K_M/model-Q4_K_M.gguf")
+    assert Path(quantiser.calls[0][1]).parts[-2:] == (".export-Q4_K_M", "model-Q4_K_M.gguf")
     assert quantiser.calls[0][-2:] == ["--type", "Q4_K_M"]
     assert not (tmp_path / "out" / ".export-Q4_K_M").exists()
 
