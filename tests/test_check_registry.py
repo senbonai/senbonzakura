@@ -622,18 +622,18 @@ def test_the_check_files_are_declared_as_package_data():
     installed, imported and answered `--help` perfectly while `--track default` failed for every
     user, because a generated artefact was missing and nothing checked the glob.
 
-    Declared in the CHECKER's own pyproject since it moved to its own
-    distribution, so this reads that file rather than the abliterator's.
+    Declared in the checker's own pyproject while it was a separate distribution, and in the
+    engine's since the checker was folded in, so this reads the engine's.
     """
     from pathlib import Path
 
     from tomlread import tomllib
 
     root = Path(__file__).resolve().parents[1]
-    with (root / "checker" / "pyproject.toml").open("rb") as f:
+    with (root / "pyproject.toml").open("rb") as f:
         cfg = tomllib.load(f)
-    globs = cfg["tool"]["setuptools"]["package-data"]["senbonzakura_check"]
-    assert "checks/*.json" in globs, (
+    globs = cfg["tool"]["setuptools"]["package-data"]["senbonzakura"]
+    assert "checker/checks/*.json" in globs, (
         "the check registry is not declared as package data, so a built wheel would carry no "
         "checks and would report every artefact clean")
 

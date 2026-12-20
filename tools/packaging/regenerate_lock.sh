@@ -25,7 +25,7 @@
 set -euo pipefail
 
 # THE COMMAND. One definition, read by the test. Keep the flags on this line.
-UV_EXPORT_COMMAND="uv export --frozen --extra cpu --no-emit-project --no-emit-package senbonzakura-check --no-header --no-annotate"
+UV_EXPORT_COMMAND="uv export --frozen --extra cpu --no-emit-project --no-header --no-annotate"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"

@@ -167,7 +167,7 @@ ROUND_TWO = [
     ("envsetup marks a cut card", "src/senbonzakura/envsetup.py",
      "say.shorten(g, say.width() - _CARD_INDENT)", "g[:60]",
      "tests/test_a_cut_gpu_line_says_it_was_cut.py"),
-    ("the checker names --fail-on-empty", "checker/src/senbonzakura_check/cli.py",
+    ("the checker names --fail-on-empty", "src/senbonzakura/checker/cli.py",
      "            if args.fail_on_empty:", "            if False:",
      "tests/test_check_cli.py"),
     ("quantise hashes its files", "src/senbonzakura/quantise.py",
@@ -214,7 +214,7 @@ ROUND_THREE = [
     # `.pyc` survives the restore, and the run on 2026-10-01 that chased a phantom pass was a
     # same-length `sys.stderr` to `sys.stdout` edit.
     ("the heartbeat resolves its stream at write time",
-     "checker/src/senbonzakura_check/cli.py",
+     "src/senbonzakura/checker/cli.py",
      "        self._stream = stream\n",
      "        self._stream = stream if stream is not None else sys.stderr\n",
      "tests/test_the_checker_reports_as_it_goes.py"),

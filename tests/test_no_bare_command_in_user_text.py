@@ -170,8 +170,8 @@ def test_the_scan_reaches_the_workbench():
 def test_the_scan_reaches_the_documentation():
     docs = {str(p) for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
-    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md",
-                     "src/senbonzakura/checker/README.md"):
+    # The checker's README was on this list until it was folded into the checker's docstring.
+    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md"):
         assert required in docs, f"the walk did not reach {required}"
 
 
@@ -296,13 +296,12 @@ PIP_RUN_QUOTED = {
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
     ".github/workflows/supply-chain.yml": 1,
     "CHANGELOG.md": 4,
-    "RELEASING.md": 6,
-    "checker/pyproject.toml": 1,
+    "RELEASING.md": 2,
     "constraints/README.md": 2,
     "constraints/floors.txt": 1,
     "constraints/loaders.lock": 1,
     "constraints.txt": 1,
-    "pyproject.toml": 7,
+    "pyproject.toml": 5,
     "setup.py": 2,
     "src/senbonzakura/cli.py": 1,
     "src/senbonzakura/doctor.py": 1,
@@ -323,7 +322,6 @@ PIP_RUN_QUOTED = {
     "tests/test_package_imports.py": 1,
     "tests/test_platform_wheel.py": 2,
     "tests/test_say_wraps_prose_and_nothing_else.py": 1,
-    "tests/test_second_distribution.py": 2,
     "tests/test_startup_cost.py": 2,
     "tests/test_the_bundled_prompt_count_is_derivable.py": 1,
     "tests/test_the_consequence_comes_before_the_instruction.py": 2,

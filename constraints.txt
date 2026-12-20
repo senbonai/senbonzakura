@@ -23,7 +23,7 @@
 #
 # HOW IT WAS PRODUCED, so it can be produced again
 #
-#     uv export --frozen --no-hashes --extra cpu --no-emit-project --no-emit-package senbonzakura-check --no-header --no-annotate
+#     uv export --frozen --no-hashes --extra cpu --no-emit-project --no-header --no-annotate
 accelerate==1.15.0
 alembic==1.20.1
 annotated-doc==0.0.5

@@ -6,7 +6,8 @@
 It lived in `cli.py`, which imports torch, optuna and transformers, so asking this package what
 version it was cost roughly four seconds and a gigabyte of resident memory. The entry point needs
 it before it knows which command is being run, and `doctor` needs to be able to answer on a
-machine where torch is exactly what is missing.
+machine where torch is exactly what is missing. `senbonzakura.checker` reads it for the same
+reason: it is the one engine module the checker's import closure admits.
 """
 
 # The `.devN` counts wheels BUILT FOR another machine, not commits.
@@ -39,8 +40,9 @@ machine where torch is exactly what is missing.
 #          to dev4 or to the 2026-09-10 table: the search itself changed, not only the report.
 #
 # Two different wheels sharing a version is how a bug gets reported against a build nobody can
-# identify, and pip's cache reuses the older one without saying so. Bump this, and
-# `checker/src/senbonzakura_check/_version.py` with it, on every dev cut. Note that .dev2 was
+# identify, and pip's cache reuses the older one without saying so. Bump this on every dev cut;
+# the checker reads it too, now that it is part of this package rather than a second distribution
+# with a copy of its own. Note that .dev2 was
 # bumped past rather than reused even though it never left this machine: a version that was
 # built is spent, because a wheel with that name existed and could have been copied.
 # See RELEASING.md, "A dev-only cut".
