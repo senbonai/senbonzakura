@@ -216,7 +216,7 @@ def test_the_conditioning_gate_sits_clear_of_both_real_models():
 
 # ── what reaches an artefact, and the project's own check on it ──────────────────────
 def _findings(doc):
-    from senbonzakura_check.registry import load_checks, run_checks
+    from senbonzakura.checker.registry import load_checks, run_checks
     found, _skipped = run_checks(doc, load_checks())
     return [f.check_id for f in found]
 

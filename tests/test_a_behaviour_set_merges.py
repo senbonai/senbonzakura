@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 import pytest
-from senbonzakura_check.measurement import METRICS_KEY
+from senbonzakura.checker.measurement import METRICS_KEY
 
 from senbonzakura import behaviourset
 

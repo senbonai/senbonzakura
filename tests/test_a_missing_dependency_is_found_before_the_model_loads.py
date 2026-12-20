@@ -103,11 +103,14 @@ def test_the_present_case_costs_nothing_and_changes_nothing():
     assert time.monotonic() - started < 0.5, "the pre-flight is doing real work when it should not"
 
 
-def test_the_checker_is_a_declared_dependency_and_not_an_extra():
+def test_the_checker_ships_inside_this_package_and_not_as_an_extra():
     """The premise. Refusing on a missing OPTIONAL package would be the wrong call entirely.
 
-    If this ever becomes an extra, the loader must stop refusing and start degrading, so the
-    premise is asserted rather than assumed.
+    The checker was a separate distribution that this package declared by name, and this test
+    asserted the declaration. It is now the `senbonzakura.checker` subpackage, so the premise is
+    that it ships inside this package: its absence is a broken install, which is worth refusing
+    over before a load. If it ever moves behind an extra, the loader must stop refusing and start
+    degrading, so the premise is asserted rather than assumed.
 
     Through `tomlread`, not `tomllib` directly. The first draft of this file imported `tomllib`,
     which is 3.11+, and `requires-python` is ">=3.10"; the suite would not have COLLECTED on the
@@ -120,9 +123,12 @@ def test_the_checker_is_a_declared_dependency_and_not_an_extra():
 
     from tomlread import tomllib
 
-    root = pathlib.Path(cli.__file__).resolve().parents[2]
-    meta = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    declared = " ".join(meta["project"]["dependencies"])
-    assert DEP.replace("_", "-") in declared, (
-        f"{DEP} is not a hard dependency in pyproject.toml, so refusing a run over its absence is "
-        f"no longer the right behaviour: it should degrade instead")
+    package = pathlib.Path(cli.__file__).resolve().parent
+    assert DEP == "senbonzakura.checker", f"the loader looks for {DEP!r}, not the subpackage"
+    assert (package / "checker" / "__init__.py").is_file(), (
+        f"{DEP} is not inside {package}, so the loader refuses over a package this one does not ship")
+    meta = tomllib.loads((package.parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    extras = " ".join(" ".join(reqs) for reqs in meta["project"].get("optional-dependencies", {}).values())
+    assert "senbonzakura-check" not in extras, (
+        "the checker is behind an extra again, so refusing a run over its absence is no longer the "
+        "right behaviour: it should degrade instead")

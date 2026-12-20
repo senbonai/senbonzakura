@@ -1307,7 +1307,7 @@ def _stamp(res, arms, pinned):
     identity goes into a local and is unpacked from it, which is the shape that scan recognises
     for a writer that stamps more than once.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     for arm_name in sorted(arms):
         arm = arms[arm_name]

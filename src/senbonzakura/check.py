@@ -19,7 +19,7 @@ and would only show up on somebody else's machine.
 The checker's own route is `python -m senbonzakura_check`, which needs nothing but the small
 distribution. Both routes reach the same code.
 """
-from senbonzakura_check.cli import build_parser, main
+from senbonzakura.checker.cli import build_parser, main
 
 __all__ = ["build_parser", "main"]
 

@@ -689,8 +689,8 @@ class TestTheConversionRecord:
         """THE WHOLE POINT OF WRITING IT. The check could not be written against a real file
         before, because `convert` produced no file at all.
         """
-        from senbonzakura_check import check_document
-        from senbonzakura_check.registry import load_checks
+        from senbonzakura.checker import check_document
+        from senbonzakura.checker.registry import load_checks
 
         _, out = self._converted(tmp_path, monkeypatch,
                                  source_template=True, target_template=False)
@@ -701,8 +701,8 @@ class TestTheConversionRecord:
 
     @needs_converter
     def test_the_checker_is_quiet_on_a_conversion_that_kept_it(self, tmp_path, monkeypatch):
-        from senbonzakura_check import check_document
-        from senbonzakura_check.registry import load_checks
+        from senbonzakura.checker import check_document
+        from senbonzakura.checker.registry import load_checks
 
         _, out = self._converted(tmp_path, monkeypatch,
                                  source_template=True, target_template=True)

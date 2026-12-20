@@ -60,7 +60,7 @@ from dataclasses import dataclass, field
 # checker's own and the reasoning for the values lives beside them in
 # `senbonzakura_check/registry.py`. `senbonzakura-check` is a hard dependency of this package, so
 # the import costs nothing and the two bounds cannot disagree.
-from senbonzakura_check.registry import MAX_ARTEFACT_BYTES, MAX_ARTEFACT_DEPTH, too_deep
+from senbonzakura.checker.registry import MAX_ARTEFACT_BYTES, MAX_ARTEFACT_DEPTH, too_deep
 
 try:
     import tomllib

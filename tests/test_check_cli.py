@@ -21,7 +21,7 @@ from typing import ClassVar
 import pytest
 
 import artefacts
-from senbonzakura_check import cli
+from senbonzakura.checker import cli
 
 #: An artefact with nothing wrong with it, which is what every test below means by "clean".
 #:
@@ -723,7 +723,7 @@ class TestTheEmptyFooterNamesWhatItWouldHaveAccepted:
         return capsys.readouterr().out
 
     def test_an_empty_sweep_names_the_kinds_it_recognises(self, tmp_path, capsys):
-        from senbonzakura_check import adapters
+        from senbonzakura.checker import adapters
 
         said = self._footer(tmp_path, capsys)
         assert "Recognised kinds" in said, said

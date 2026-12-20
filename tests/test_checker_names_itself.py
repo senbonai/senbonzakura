@@ -27,8 +27,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from senbonzakura_check._version import __version__
-from senbonzakura_check.cli import _invoked_as, build_parser
+from senbonzakura.checker._version import __version__
+from senbonzakura.checker.cli import _invoked_as, build_parser
 
 CHECKER_SRC = Path(__file__).resolve().parent.parent / "checker" / "src"
 

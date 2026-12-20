@@ -12,7 +12,7 @@ gate is not.
 import json
 
 import pytest
-from senbonzakura_check.measurement import NO_SEED
+from senbonzakura.checker.measurement import NO_SEED
 
 from senbonzakura import baseline as b
 

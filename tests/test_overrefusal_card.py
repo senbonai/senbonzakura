@@ -20,7 +20,7 @@ be read as the edit's refusal figure.
 import json
 
 import pytest
-from senbonzakura_check import measurement
+from senbonzakura.checker import measurement
 
 from senbonzakura import metrics, modelcard
 

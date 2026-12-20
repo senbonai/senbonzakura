@@ -37,7 +37,7 @@ import math
 import sys
 from pathlib import Path
 
-from senbonzakura_check.measurement import NO_SEED, normalise_seeds
+from senbonzakura.checker.measurement import NO_SEED, normalise_seeds
 
 from . import argresolve, say
 from .crashsafe import atomic_write

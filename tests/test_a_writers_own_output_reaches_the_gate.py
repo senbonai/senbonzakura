@@ -62,7 +62,7 @@ def _stamped(accuracy=0.82, graded=40, interval=(0.67, 0.92)):
     decided in this file: if that call changes, this fixture changes with it or the test fails,
     which is the point.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     result = {"label": "after", "model": "Qwen/Qwen3-1.7B",
               "items_digest": capability.items_digest(QUESTIONS)}

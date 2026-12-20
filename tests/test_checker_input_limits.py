@@ -18,7 +18,7 @@ These tests are the control. A refusal nobody exercises is a claim.
 import json
 
 import pytest
-from senbonzakura_check.registry import (
+from senbonzakura.checker.registry import (
     MAX_ARTEFACT_BYTES,
     MAX_ARTEFACT_DEPTH,
     ArtefactTooLargeError,
@@ -72,7 +72,7 @@ def test_the_cli_reports_an_over_large_file_as_a_refusal(tmp_path, monkeypatch):
     """End to end through the CLI's own reader, which must answer (None, why) rather than raise."""
     import functools
 
-    from senbonzakura_check import cli, loaders, registry
+    from senbonzakura.checker import cli, loaders, registry
 
     # THE CAP IS PATCHED WHERE THE LOADER CALLS IT, not on the module constant. `read_json_bounded`
     # binds its default at definition time, so patching `MAX_ARTEFACT_BYTES` leaves the real 64 MB
