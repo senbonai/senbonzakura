@@ -1027,9 +1027,11 @@ def _project(model, tok, parts, nb, conv, args, log, *, template_date=None):
     # and timing it projected 1,061 minutes for a run that is an order of magnitude cheaper. So one
     # untimed pass warms everything and the timed pass is the steady state.
     probe.readout(sample, direction, range(nb))
-    t = time.monotonic()
+    # `perf_counter` and not `monotonic`: on Windows the latter ticks every 15 ms, so a fast pass measures
+    # as no time at all and projects as free.
+    t = time.perf_counter()
     probe.readout(sample, direction, range(nb))
-    per_prompt = (time.monotonic() - t) / len(sample)
+    per_prompt = (time.perf_counter() - t) / len(sample)
     prompts = len(parts["measure"]["harmful"].prompts) + len(parts["measure"]["harmless"].prompts)
     # What the prefix cache can hold: every block's output for every prompt, at the model's own width
     # and precision, against its cap. Read from the sample's real token counts, not assumed.
