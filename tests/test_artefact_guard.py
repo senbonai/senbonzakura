@@ -32,11 +32,17 @@ def track_path(tmp_path, monkeypatch):
     return target
 
 
+#: The folder and the executable's name for the platform the test runs on, because the probe asks for
+#: `llama-quantize.exe` under a `windows-` key and a bare `llama-quantize` under any other.
+KEY = "windows-x86_64" if os.name == "nt" else "linux-x86_64"
+QUANTIZE = "llama-quantize.exe" if os.name == "nt" else "llama-quantize"
+
+
 @pytest.fixture
 def vendor_bin(tmp_path, monkeypatch):
     root = tmp_path / "bin"
     monkeypatch.setattr(vendored, "VENDOR_BIN", root)
-    monkeypatch.setattr(vendored, "platform_key", lambda: "linux-x86_64")
+    monkeypatch.setattr(vendored, "platform_key", lambda: KEY)
     monkeypatch.setattr(shutil, "which", lambda _name: None)
     return root
 
@@ -135,7 +141,7 @@ def test_a_path_binary_counts_when_there_is_no_vendored_folder(vendor_bin, monke
 
 
 def test_a_vendored_folder_with_no_binary_is_partial_and_path_does_not_rescue_it(vendor_bin, monkeypatch):
-    (vendor_bin / "linux-x86_64").mkdir(parents=True)
+    (vendor_bin / KEY).mkdir(parents=True)
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     state, problems = artefacts.probe("binary")
     assert state == artefacts.PARTIAL
@@ -143,18 +149,19 @@ def test_a_vendored_folder_with_no_binary_is_partial_and_path_does_not_rescue_it
 
 
 def test_a_vendored_binary_that_is_executable_is_complete(vendor_bin):
-    platform_dir = vendor_bin / "linux-x86_64"
+    platform_dir = vendor_bin / KEY
     platform_dir.mkdir(parents=True)
-    binary = platform_dir / "llama-quantize"
+    binary = platform_dir / QUANTIZE
     binary.write_bytes(b"\x7fELF")
     os.chmod(binary, 0o700)
     assert artefacts.probe("binary") == (artefacts.COMPLETE, ())
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no execute bit; there the file's extension decides what runs")
 def test_a_vendored_binary_without_its_execute_bit_is_partial(vendor_bin):
-    platform_dir = vendor_bin / "linux-x86_64"
+    platform_dir = vendor_bin / KEY
     platform_dir.mkdir(parents=True)
-    binary = platform_dir / "llama-quantize"
+    binary = platform_dir / QUANTIZE
     binary.write_bytes(b"\x7fELF")
     os.chmod(binary, 0o644)
     if os.access(binary, os.X_OK):
@@ -163,7 +170,7 @@ def test_a_vendored_binary_without_its_execute_bit_is_partial(vendor_bin):
 
 
 def test_an_interrupted_binary_download_is_partial(vendor_bin):
-    platform_dir = vendor_bin / "linux-x86_64"
+    platform_dir = vendor_bin / KEY
     platform_dir.mkdir(parents=True)
     (platform_dir / "llama-quantize.part").write_bytes(b"half")
     assert artefacts.probe("binary")[0] == artefacts.PARTIAL
