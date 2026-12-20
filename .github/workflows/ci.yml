@@ -255,9 +255,21 @@ jobs:
       - name: Install torch (CPU build)
         # The CPU wheel is a fraction of the CUDA one and the suite never touches
         # a GPU: every test runs against hand-built fixtures, no model downloads.
-        # One line for all three platforms: the CPU index carries manylinux,
-        # win_amd64 and macosx arm64 wheels for every Python this matrix uses.
-        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+        # Linux and Windows take the CPU index. macOS takes PyPI, because the CPU index
+        # carries no macOS arm64 wheel for torch 2.15 (the same reason pyproject.toml sends
+        # darwin to PyPI), and the runner's `macosx_26_0_arm64` tag only matches PyPI's wheel.
+        #
+        # `--no-config` is load bearing. Run from the checkout, uv reads `exclude-newer` from
+        # pyproject.toml, and the PyTorch index publishes no upload dates, so its own
+        # dependencies (filelock, typing-extensions) were all filtered out and every row failed
+        # with "no versions of filelock" on 2026-12-19. The lock still carries the cutoff; this
+        # one pinned install does not need it.
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            uv pip install --no-config --system torch==2.15.0
+          else
+            uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+          fi
 
       - name: Install the package and its dev extra
         # From the published extras rather than a bespoke list, so a broken
@@ -675,7 +687,7 @@ jobs:
 
       - name: Install the pinned environment
         run: |
-          uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+          uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
           uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[cpu,dev]" -c constraints/ci.txt
 
@@ -760,7 +772,7 @@ jobs:
         # 2026-10-07 with that floor, because transformers 5.x declares torch>=2.5
         # and then uses a dtype PyTorch added in 2.7.0.
         run: |
-          uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
+          uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
           uv pip install --system -e ./checker --no-deps
           uv pip install --system -e ".[dev]" -c constraints/floors.txt
 
@@ -869,7 +881,7 @@ jobs:
           version: "0.11.28"
 
       - name: Install torch (CPU build)
-        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+        run: uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
       - name: Install from the archive
         working-directory: /tmp/archive
         run: |
@@ -1175,7 +1187,7 @@ jobs:
           version: "0.11.28"
 
       - name: Install torch (CPU build)
-        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+        run: uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 
       - name: Install the package
         # Plain install, no extras: since the editor's dependencies became base
@@ -1277,7 +1289,7 @@ jobs:
           version: "0.11.28"
 
       - name: Install torch (CPU build)
-        run: uv pip install --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+        run: uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 
       - name: Install the package and its dev extra
         run: |
