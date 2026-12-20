@@ -154,14 +154,17 @@ def _probe_binary():
         # No vendored directory for this platform. A llama-quantize on PATH is the documented
         # second route, so the artefact counts as present through it; neither route means absent.
         return (COMPLETE, []) if shutil.which("llama-quantize") else (ABSENT, [])
-    name = "llama-quantize.exe" if key.startswith("windows") else "llama-quantize"
-    if (msg := _interrupted(platform_dir / name)) is not None:
+    # `find_binary` adds the `.exe` itself under a `windows-` key, so it is given the bare name; the file
+    # on disk, which the interrupted-write check looks beside, carries the suffix.
+    name = "llama-quantize"
+    on_disk = name + ".exe" if key.startswith("windows") else name
+    if (msg := _interrupted(platform_dir / on_disk)) is not None:
         return PARTIAL, [msg]
     try:
         vendored.find_binary(name, key=key, search_path=False)
     except vendored.VendorError as e:
         # PATH does not rescue this: the directory is there, so the vendored copy was meant to be.
-        return PARTIAL, [f"{platform_dir} exists but holds no runnable {name}. {e}"]
+        return PARTIAL, [f"{platform_dir} exists but holds no runnable {on_disk}. {e}"]
     return COMPLETE, []
 
 
