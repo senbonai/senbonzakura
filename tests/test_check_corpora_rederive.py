@@ -117,13 +117,21 @@ def test_fetching_from_the_pinned_urls_reproduces_the_blob(world):
     assert [url for url, _ in opener.calls] == [URL_S1, URL_S2], "one fetch per distinct source"
 
 
-def require_real_sources(cache, names):
+def require_real_sources(cache, names, allow_missing=False):
     """Fails loudly, with the reason, unless every pinned source is in the cache.
 
     A missing cache is a failure and never a skip. A skip let a gate pass without checking the committed blob
     against its pinned bytes, and whether that happened depended on what an earlier run had left in the cache.
+
+    The one way to skip is the `--allow-missing-model-cache` flag, the same opt-out the real-model proofs take.
+    The workflow rows that have no network pass it on their command line, so what they leave unproved is named
+    there and not hidden in an empty cache. Only a cache with nothing in it is skipped under the flag: a
+    cache holding some of the sources is a broken fetch, and that still fails.
     """
     state, missing = artefacts.rederive_sources(cache, names)
+    if state == artefacts.ABSENT and allow_missing:
+        pytest.skip(f"none of the {len(names)} pinned corpus sources is in the build cache at {cache}; skipped "
+                    f"because --allow-missing-model-cache was passed. Fetch them with `senbonzakura corpora`.")
     if state == artefacts.ABSENT:
         pytest.fail(f"none of the {len(names)} pinned corpus sources is in the local build cache at {cache}, so "
                     f"the committed blob cannot be re-derived here. Fetch them with `senbonzakura corpora` (it needs "
@@ -134,11 +142,11 @@ def require_real_sources(cache, names):
                     f"with `senbonzakura corpora`.", pytrace=False)
 
 
-def test_the_real_pinned_sources_reproduce_the_committed_blob():
+def test_the_real_pinned_sources_reproduce_the_committed_blob(request):
     """The one test against the real corpus. It needs every pinned source in the build cache, and fails without them."""
     cache = corporabuild.CACHE
     names = sorted({f"{c.commit[:12]}-{Path(c.path).name}" for c in corpora.CORPORA.values()})
-    require_real_sources(cache, names)
+    require_real_sources(cache, names, request.config.getoption("--allow-missing-model-cache"))
     blob = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
     pins = json.loads(corporabuild.PINS.read_text(encoding="utf-8"))
     assert rd.problems(pins, blob, sources_dir=cache) == []
@@ -152,6 +160,19 @@ def test_a_missing_cache_fails_with_the_reason_and_never_skips(tmp_path):
     assert "none of the 2 pinned corpus sources" in message
     assert "senbonzakura corpora" in message
     assert "skip" not in message.lower()
+
+
+def test_the_opt_out_skips_an_empty_cache_and_says_so(tmp_path):
+    with pytest.raises(pytest.skip.Exception) as info:
+        require_real_sources(tmp_path, ["000000000000-example.csv"], allow_missing=True)
+    assert "--allow-missing-model-cache" in str(info.value)
+
+
+def test_the_opt_out_still_fails_a_cache_holding_only_some_sources(tmp_path):
+    (tmp_path / "000000000000-example.csv").write_bytes(b"x")
+    with pytest.raises(pytest.fail.Exception) as info:
+        require_real_sources(tmp_path, ["000000000000-example.csv", "111111111111-other.csv"], allow_missing=True)
+    assert "holds some pinned sources" in str(info.value)
 
 
 # ── the blob and the pins do not describe the sources ─────────────────────────────
