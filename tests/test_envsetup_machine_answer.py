@@ -121,6 +121,10 @@ def test_json_flag_prints_one_object_and_changes_nothing(monkeypatch, capsys):
     monkeypatch.setattr(envsetup, "driver_cuda_version", lambda: (13, 4))
     monkeypatch.setattr(envsetup, "compute_capability", lambda: (8, 6))
     monkeypatch.setattr(envsetup, "is_wsl", lambda: False)
+    # The channel depends on the operating system as well as the card, and macOS has no CUDA channel,
+    # so the machine is pinned to a Linux one or this passes only where it happens to run.
+    monkeypatch.setattr(envsetup.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(envsetup.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(envsetup.subprocess, "run",
                         lambda *a, **k: pytest.fail("--json must not run anything"))
     assert envsetup.main(["--json"]) == 0

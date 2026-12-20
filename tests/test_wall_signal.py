@@ -10,6 +10,7 @@ either, because only the device numbers of a `/dev/null` bind count.
 
 import os
 import stat
+import sys
 
 import pytest
 
@@ -48,6 +49,9 @@ def test_a_character_device_with_other_numbers_is_not_the_wall():
     assert safeweights.inside_wall(zero) is False
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"),
+                    reason="the wall is a Linux sandbox and it recognises the Linux device numbers 1:3 for /dev/null; "
+                           "macOS numbers its /dev/null 3:2, and Windows has no such device")
 def test_a_dev_null_bind_is_the_wall():
     null = "/dev/null"
     if not os.path.exists(null) or not stat.S_ISCHR(os.stat(null).st_mode):

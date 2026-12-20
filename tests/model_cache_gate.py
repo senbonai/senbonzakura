@@ -37,6 +37,8 @@ def add_option(parser) -> None:
         default=False,
         help=(f"Run even when a model or dataset that a test needs is missing from the Hugging Face cache. "
               f"Those tests are skipped with the reason shown, instead of failing. "
+              f"The test that re-derives the corpora from their pinned sources takes the same flag when its "
+              f"build cache is empty. "
               f"Fetch the models with: {FETCH_COMMAND}"),
     )
     parser.addoption(

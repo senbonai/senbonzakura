@@ -38,6 +38,11 @@ SUBMODULES = submodule_roots(REPO)
 WORKBENCH = REPO.parent / "workbench" / "src" / "senbonzakura_workbench"
 #: The checker is `src/senbonzakura/checker/`, so the walk of the package reaches it.
 SCAN_ROOTS = (REPO / "src" / "senbonzakura", *((WORKBENCH,) if WORKBENCH.is_dir() else ()))
+#: Third party sources that the release build and the coverage job fetch into the package folder
+#: (llama.cpp's converter, which has its own install advice in its messages). They are untracked, they
+#: are not written for our readers, and they are absent on a plain checkout, so a scan that read them
+#: would pass or fail by whether the job had fetched them.
+VENDORED_SOURCES = (REPO / "src" / "senbonzakura" / "vendor" / "src",)
 
 #: Every word that is a command, alias or retired name. The first test below fails if a new
 #: command is added to DELEGATED without being listed here, so the guard cannot fall behind.
@@ -127,7 +132,7 @@ def _user_strings(path):
 
 def _scanned_files():
     for root in SCAN_ROOTS:
-        yield from walk_files(root, SUBMODULES, "*.py")
+        yield from walk_files(root, (*SUBMODULES, *VENDORED_SOURCES), "*.py")
 
 
 def _label(path):
@@ -305,7 +310,8 @@ PIP_RUN_QUOTED = {
     # downloaded wheels, as a second, independent check of the lock hashes beside uv. It installs
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
     ".github/workflows/supply-chain.yml": 1,
-    "CHANGELOG.md": 4,
+    # Four past entries, and two annotations (December 2026) that quote the withdrawn install line in order to say it no longer works.
+    "CHANGELOG.md": 6,
     "RELEASING.md": 2,
     "constraints/README.md": 2,
     "constraints/floors.txt": 1,
