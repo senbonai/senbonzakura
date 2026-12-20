@@ -299,12 +299,12 @@ mod tests {
     fn a_reserved_reason_is_read_and_must_be_said_plainly() {
         let base = "[[package]]\nname = \"torch\"\necosystem = \"pypi\"\nid = \"torch\"\nlock = \"uv.lock\"\nlock_format = \"uv\"\n";
         let reserved = parse(&format!(
-            "{base}reserved = \"lane-t526 owns this upgrade\"\n"
+            "{base}reserved = \"another change owns this upgrade\"\n"
         ))
         .unwrap();
         assert_eq!(
             reserved[0].reserved.as_deref(),
-            Some("lane-t526 owns this upgrade")
+            Some("another change owns this upgrade")
         );
         assert!(parse(base).unwrap()[0].reserved.is_none());
         let empty = parse(&format!("{base}reserved = \"\"\n")).unwrap_err();
