@@ -15,6 +15,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 _spec = importlib.util.spec_from_file_location(
     "readme_links_resolve",
     Path(__file__).resolve().parent.parent / "tools" / "ci" / "readme_links_resolve.py")
@@ -23,6 +25,12 @@ sys.modules["readme_links_resolve"] = links
 _spec.loader.exec_module(links)
 
 SITE = links.SITE
+
+
+@pytest.fixture(autouse=True)
+def _the_readme_is_a_source(monkeypatch):
+    """The shipped SOURCES is empty (Pages is deleted); these tests exercise the checker itself."""
+    monkeypatch.setattr(links, "SOURCES", ("README.md",))
 
 
 def build_site(root, pages):
@@ -127,3 +135,19 @@ def test_the_real_readme_only_links_to_pages_this_repository_holds():
     assert not missing, f"the README links to pages with no source: {missing}"
 
 
+
+
+def test_with_no_sources_there_is_nothing_to_check_and_that_is_said(tmp_path, monkeypatch, capsys):
+    # GitHub Pages is deleted and the README links to repository files, so SOURCES is empty. That
+    # must be announced rather than reported as a failure for finding no links.
+    monkeypatch.setattr(links, "SOURCES", ())
+    dist = build_site(tmp_path, ["index.html"])
+    assert links.main([str(dist), "--root", str(tmp_path)]) == 0
+    assert "no public prose links into the docs site" in capsys.readouterr().out
+
+
+def test_the_shipped_sources_are_empty_because_the_readme_has_no_site_links(monkeypatch):
+    monkeypatch.undo()
+    root = Path(__file__).resolve().parent.parent
+    assert links.SOURCES == ()
+    assert not links.links_in((root / "README.md").read_text(encoding="utf-8"))

@@ -56,8 +56,10 @@ SITE = "https://elementmerc.github.io/senbonzakura"
 # `href="..."` attributes and inside Markdown `[text](...)`, so the closing delimiter varies.
 _URL = re.compile(re.escape(SITE) + r"[^\s\"'<>)\]]*")
 
-# Public prose that links into the docs site. The README is the one that reaches PyPI.
-SOURCES = ("README.md",)
+# Public prose that links into the docs site. Empty since 2026-12-21: GitHub Pages is deleted and the
+# README links to files in the repository, so nothing public points into the site any more. Add a
+# file here if one starts to.
+SOURCES = ()
 
 
 def links_in(text):
@@ -232,7 +234,9 @@ def main(argv=None):
             if served_by(url, a.dist) is None:
                 broken.append((name, url))
 
-    if not checked:
+    if not SOURCES:
+        print("no public prose links into the docs site, so there are no documentation links to check")
+    elif not checked:
         # Zero links found is not a pass. Either the README stopped linking to the docs, which is
         # a change worth noticing, or the pattern stopped matching and this check went quiet.
         print(f"FAILED: found no links to {SITE} in {', '.join(SOURCES)}. A check that examines "
@@ -242,7 +246,9 @@ def main(argv=None):
         return 1
 
     status = 0
-    if broken:
+    if not SOURCES:
+        pass
+    elif broken:
         print(f"FAILED: {len(broken)} of {checked} documentation links point at a page the site "
               f"does not build. A reader following one gets a 404, and on PyPI that reader has "
               f"not installed anything yet.", file=sys.stderr)

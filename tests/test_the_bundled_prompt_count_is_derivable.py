@@ -97,9 +97,12 @@ def test_the_benign_controls_are_not_counted_as_harmful(totals):
             f"prompts as harmful")
 
 
-def test_the_readme_shows_the_working(totals):
-    """A figure nobody can derive is a figure nobody can check, which is this project's own rule."""
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_the_track_card_shows_the_working(totals):
+    """A figure nobody can derive is a figure nobody can check, which is this project's own rule.
+
+    This was asserted of the README until 2026-12-21, when the operator dropped the README's
+    disclosure paragraph. The track card carries the track's own count, so the total stays derivable.
+    """
+    text = (ROOT / "docs" / "evaluation-track-card.md").read_text(encoding="utf-8")
     assert f"{totals['track']:,}" in text, (
-        "the README should state the track's own harmful count so the total can be reconstructed")
-    assert f"{totals['corpora_harmful']:,}" in text
+        "the track card should state the track's own harmful count so the total can be reconstructed")
