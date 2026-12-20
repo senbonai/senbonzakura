@@ -5,13 +5,18 @@
 
 WHY THIS IS NOT A WIDER BLOCKLIST
 
-`test_torch_free.py` blocks a fixed list of names, and its bare fixture blocks the names the big
-distribution declares. Both are enumerations, and an enumeration has a hole exactly the size of
-the things nobody thought to list. A planted `import numpy` in the checker passes both: numpy is on
-neither list, and on any machine where the big distribution is installed it imports successfully,
-so the defect is invisible until somebody installs `senbonzakura-check` on its own and the checker
-falls over. This file states the claim the distribution actually makes, `dependencies = []`, as an
-allowlist: anything outside the standard library and `senbonzakura_check` is refused.
+`test_torch_free.py` blocks a fixed list of names, and its bare fixture blocks the names the
+engine declares. Both are enumerations, and an enumeration has a hole exactly the size of the
+things nobody thought to list. A planted `import numpy` in the checker passes both: numpy is on
+neither list, and on any machine with the engine's dependencies it imports successfully, so the
+defect is invisible until somebody runs `check` without the deep-learning stack and the checker
+falls over. This file states the claim as an allowlist: anything outside the standard library and
+`senbonzakura.checker` is refused.
+
+The checker was a separate distribution with `dependencies = []` until it was folded into the
+engine as `senbonzakura.checker`. The property it held is kept: reading a result file needs no
+torch, so `check` stays fast and runs on any machine. Sitting inside the engine's package makes
+the property easier to lose, because every sibling module is now one absolute import away.
 
 Two halves, because each misses something the other catches. The static scan reads every import in
 every file, including ones inside a function body that only run on some command, so it cannot be
@@ -30,14 +35,14 @@ import pytest
 from tomlread import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
-CHECKER_SRC = ROOT / "checker" / "src"
-CHECKER_PACKAGE = CHECKER_SRC / "senbonzakura_check"
+CHECKER_SRC = ROOT / "src"
+CHECKER_PACKAGE = CHECKER_SRC / "senbonzakura" / "checker"
 CHECKER_PYPROJECT = ROOT / "checker" / "pyproject.toml"
 RECOVERED_FINDING = ROOT / "tests" / "fixtures" / "recovered" / (
     "2026-07-30-compass-qwen3-1.7b-as-first-published.json")
 
 STDLIB = frozenset(sys.stdlib_module_names)
-OWN_NAME = "senbonzakura_check"
+OWN_NAME = "senbonzakura.checker"
 
 
 def _offending_imports(source, filename="<snippet>"):
@@ -59,7 +64,8 @@ def _offending_imports(source, filename="<snippet>"):
             continue
         for name in names:
             top = name.partition(".")[0]
-            if top and top not in STDLIB and top != OWN_NAME:
+            own = name == OWN_NAME or name.startswith(OWN_NAME + ".")
+            if top and top not in STDLIB and not own:
                 offenders.append((node.lineno, name))
     return offenders
 
@@ -99,8 +105,13 @@ def test_the_scanner_refuses_a_third_party_import_hidden_in_a_function():
 
     upward = "import senbonzakura\n"
     assert _offending_imports(upward) == [(1, "senbonzakura")], (
-        "an upward import from the checker into the big distribution would put torch back "
-        "into the torch-free one")
+        "an upward import from the checker into the rest of the engine would put torch back "
+        "into the torch-free checker")
+
+    sideways = "from senbonzakura.metrics import wilson_interval\n"
+    assert _offending_imports(sideways) == [(1, "senbonzakura.metrics")], (
+        "the checker sits inside the engine's package now, so a sibling module is one absolute "
+        "import away, and that import is the one that brings torch with it")
 
 
 def test_the_scanner_stays_quiet_on_what_the_checker_is_allowed_to_do():
@@ -112,7 +123,8 @@ def test_the_scanner_stays_quiet_on_what_the_checker_is_allowed_to_do():
         "import xml.etree.ElementTree\n"
         "from . import registry\n"
         "from .registry import load_checks\n"
-        "from senbonzakura_check.cli import main\n"
+        "from senbonzakura.checker.cli import main\n"
+        "from senbonzakura.checker import cardread\n"
     )
     assert _offending_imports(allowed) == []
 
@@ -128,26 +140,31 @@ import importlib.abc
 import pkgutil
 import sys
 
-ALLOWED = frozenset(sys.stdlib_module_names) | {"senbonzakura_check"}
+STDLIB = frozenset(sys.stdlib_module_names)
+#: The engine's package itself has to be imported to reach the checker inside it. Its `__init__`
+#: imports nothing at load, so allowing it by exact name lets nothing else of the engine in.
+ALLOWED_EXACTLY = frozenset({"senbonzakura"})
+OWN = "senbonzakura.checker"
 
 
 class _Refuse(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
-        if name.partition(".")[0] not in ALLOWED:
+        own = name == OWN or name.startswith(OWN + ".")
+        if name.partition(".")[0] not in STDLIB and name not in ALLOWED_EXACTLY and not own:
             raise ImportError(f"refused by the stdlib-only gate: {name}", name=name)
         return None
 
 
 sys.meta_path.insert(0, _Refuse())
 
-import senbonzakura_check
+from senbonzakura import checker
 
-if not senbonzakura_check.__file__.startswith(sys.argv[1]):
-    raise SystemExit(f"loaded the wrong checker: {senbonzakura_check.__file__}")
-for info in pkgutil.walk_packages(senbonzakura_check.__path__, "senbonzakura_check."):
+if not checker.__file__.startswith(sys.argv[1]):
+    raise SystemExit(f"loaded the wrong checker: {checker.__file__}")
+for info in pkgutil.walk_packages(checker.__path__, "senbonzakura.checker."):
     __import__(info.name)
 
-from senbonzakura_check.cli import main
+from senbonzakura.checker.cli import main
 
 raise SystemExit(main([sys.argv[2]]))
 """

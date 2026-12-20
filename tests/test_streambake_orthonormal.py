@@ -26,10 +26,10 @@ def _child_env():
     """The environment for `python -m senbonzakura`, which must import this checkout's own source.
 
     pytest's `pythonpath` setting reaches only the test process, so a child started here would
-    otherwise import whatever is installed (or nothing at all). The repo's two source folders go
+    otherwise import whatever is installed (or nothing at all). The repo's source folder goes
     first, and any PYTHONPATH the caller already set is kept after them.
     """
-    sources = [str(_OPEN_ROOT / "src"), str(_OPEN_ROOT / "checker" / "src")]
+    sources = [str(_OPEN_ROOT / "src")]
     inherited = os.environ.get("PYTHONPATH")
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(sources + ([inherited] if inherited else []))

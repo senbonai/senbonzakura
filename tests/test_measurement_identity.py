@@ -13,8 +13,8 @@ let a writer do. A vocabulary that accepts anything is a free-text field with ex
 import json
 
 import pytest
-from senbonzakura_check import measurement
-from senbonzakura_check.measurement import (
+from senbonzakura.checker import measurement
+from senbonzakura.checker.measurement import (
     METRICS,
     METRICS_KEY,
     MeasurementError,
@@ -230,7 +230,7 @@ def test_the_declared_separation_estimators_are_the_ones_that_exist():
         "abliterator can actually compute have drifted:\n"
         f"  declared and not computable: {sorted(declared - computable)}\n"
         f"  computable and not declared: {sorted(computable - declared)}\n"
-        "Change `SEPARATION_ESTIMATORS` in checker/src/senbonzakura_check/measurement.py in the "
+        "Change `SEPARATION_ESTIMATORS` in src/senbonzakura/checker/measurement.py in the "
         "same commit as the statistic, and give the new one a description a reader can tell from "
         "its siblings.")
 
