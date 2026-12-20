@@ -35,6 +35,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from senbonzakura.checker import UnknownArtefactError, check_document
 from senbonzakura.checker.registry import load_checks
 

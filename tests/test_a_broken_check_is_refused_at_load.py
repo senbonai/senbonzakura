@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from senbonzakura.checker import cli, registry
 from senbonzakura.checker.registry import CheckError, _validate_rule, load_checks
 

@@ -18,6 +18,7 @@ These tests are the control. A refusal nobody exercises is a claim.
 import json
 
 import pytest
+
 from senbonzakura.checker.registry import (
     MAX_ARTEFACT_BYTES,
     MAX_ARTEFACT_DEPTH,

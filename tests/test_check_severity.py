@@ -18,6 +18,7 @@ written before it existed, including a contributor's. The discipline lives here 
 check THIS PROJECT ships declares one explicitly, and the test below fails if one does not.
 """
 import pytest
+
 from senbonzakura.checker.registry import (
     CONFIDENCES,
     SEVERITIES,

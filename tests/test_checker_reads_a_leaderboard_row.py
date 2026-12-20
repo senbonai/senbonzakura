@@ -20,6 +20,7 @@ a private outreach note. The file itself is 667 KB and is not
 committed; these tests build the rows they need and download nothing.
 """
 import pytest
+
 from senbonzakura.checker.adapters import detect, normalise
 from senbonzakura.checker.adapters.leaderboard_row import (
     LeaderboardRowAdapter,

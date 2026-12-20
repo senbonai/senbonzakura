@@ -12,9 +12,9 @@ gate is not.
 import json
 
 import pytest
-from senbonzakura.checker.measurement import NO_SEED
 
 from senbonzakura import baseline as b
+from senbonzakura.checker.measurement import NO_SEED
 
 BASE = {
     "model": "Qwen/Qwen3-1.7B",

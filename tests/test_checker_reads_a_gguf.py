@@ -24,6 +24,7 @@ own idea of GGUF.
 import struct
 
 import pytest
+
 from senbonzakura.checker import gguf_read as G
 from senbonzakura.checker.adapters import detect, normalise
 from senbonzakura.checker.adapters.gguf_file import GgufAdapter, nominal_type

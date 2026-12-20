@@ -20,6 +20,7 @@ import math
 import pathlib
 
 import pytest
+
 from senbonzakura.checker import family
 
 

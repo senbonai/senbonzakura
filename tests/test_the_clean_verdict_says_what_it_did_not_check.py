@@ -20,6 +20,7 @@ import io
 import json
 
 import pytest
+
 from senbonzakura.checker import cli, normalise
 from senbonzakura.checker.registry import Finding, load_checks, run_checks
 

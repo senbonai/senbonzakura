@@ -33,6 +33,7 @@ import threading
 from pathlib import Path
 
 import pytest
+
 from senbonzakura.checker import cli
 
 ROOT = Path(__file__).resolve().parent.parent
