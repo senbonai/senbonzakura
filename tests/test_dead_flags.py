@@ -578,69 +578,36 @@ def test_only_the_completion_writer_is_exempt_from_the_drop_check():
     assert frozenset({"completion.py"}) == audit_flags.NAMES_EVERY_FLAG
 
 
-def test_only_the_check_shim_is_exempt_as_a_re_export():
-    """The same decision for the shim that re-exports the checker's parser. Pinned for the same reason."""
-    assert frozenset({"check.py"}) == audit_flags.RE_EXPORTS_ONLY
+def test_a_shim_that_forwards_the_namespace_is_not_blamed_but_a_re_export_is(tmp_path):
+    """The shape `check.py` takes, held by the general rule rather than by a named exception.
 
-
-def test_the_check_shim_parses_nothing_it_re_exports():
-    """The check the `check.py` exemption depends on.
-
-    The shim may take the checker's `build_parser` and `main` and hand them on. The moment it parses
-    an argument line itself, or reads a flag, it is answerable for every flag it inherits, and the
-    exemption has to go rather than cover it.
+    A module that imports a parser and only re-exports it reads none of its flags, so it is blamed
+    for all of them. Parsing and handing the whole namespace on discharges them, the way `entry.py`
+    does, and the module that reads the flags stays answerable for one nothing reads.
     """
-    tree = ast.parse((ROOT / "src" / "senbonzakura" / "check.py").read_text(encoding="utf-8"))
-    imported = {(node.module, alias.name) for node in ast.walk(tree)
-                if isinstance(node, ast.ImportFrom) for alias in node.names}
-    assert imported == {("senbonzakura.checker.cli", "build_parser"),
-                        ("senbonzakura.checker.cli", "main")}, imported
-    parses = [node.lineno for node in ast.walk(tree)
-              if isinstance(node, ast.Attribute) and node.attr.startswith("parse_")]
-    assert not parses, f"check.py now parses an argument line itself, at line(s) {parses}"
-    reads = [node.lineno for node in ast.walk(tree)
-             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-             and node.value.id in audit_flags.NAMESPACE_NAMES]
-    assert not reads, f"check.py now reads a flag itself, at line(s) {reads}"
+    parser = """
+        def build_parser():
+            ap = make()
+            ap.add_argument("--kept", default="")
+            ap.add_argument("--gone", default="")
+            return ap
 
-
-def test_a_re_export_is_not_blamed_and_the_module_that_parses_still_is(tmp_path, monkeypatch):
-    """The exemption moves the blame to where the flags are read, and nowhere else.
-
-    Without it the shim is reported for every flag it hands on, which is the finding the real tree
-    produced once the checker was inside the package. With it the shim is quiet, and a flag the
-    parsing module never reads is still reported dead there.
+        def run_parsed(args):
+            return args.kept
     """
-    pkg = tmp_path / "pkg"
-    sources = {
-        "checker/cli.py": """
-            def build_parser():
-                ap = make()
-                ap.add_argument("--kept", default="")
-                ap.add_argument("--gone", default="")
-                return ap
+    _dead, _inspected, unkept = analyse_source(
+        tmp_path / "reexport", cli=parser, check="""
+            from .cli import build_parser, run_parsed
+        """)
+    assert [(d, m) for d, m, *_rest in unkept] == [("kept", "check.py")]
+
+    dead, _inspected, unkept = analyse_source(
+        tmp_path / "forward", cli=parser, check="""
+            from .cli import build_parser, run_parsed
 
             def main(argv=None):
                 args = build_parser().parse_args(argv)
-                return args.kept
-        """,
-        "checker/__init__.py": "",
-        "check.py": """
-            from pkg.checker.cli import build_parser, main
-        """,
-    }
-    for name, src in sources.items():
-        path = pkg / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(textwrap.dedent(src), encoding="utf-8")
-
-    monkeypatch.setattr(audit_flags, "RE_EXPORTS_ONLY", frozenset())
-    declared, read, _splat, _n = audit_flags.analyse(pkg)
-    _dead, _inspected, unkept = audit_flags.findings(declared, read)
-    assert [(d, m) for d, m, *_rest in unkept] == [("kept", "check.py")]
-
-    monkeypatch.setattr(audit_flags, "RE_EXPORTS_ONLY", frozenset({"check.py"}))
-    declared, read, _splat, _n = audit_flags.analyse(pkg)
-    dead, _inspected, unkept = audit_flags.findings(declared, read)
+                return run_parsed(args)
+        """)
     assert not unkept, unkept
     assert [d for d, _ in dead] == ["gone"]

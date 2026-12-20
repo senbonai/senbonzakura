@@ -247,7 +247,20 @@ def test_check_is_a_delegated_command():
     from senbonzakura import entry
 
     assert entry.DELEGATED["check"] == ("check", "main")
-    assert entry.dispatch("check") is cli.main
+    from senbonzakura import check
+
+    assert entry.dispatch("check") is check.main
+
+
+def test_the_delegated_command_parses_and_forwards_to_the_checker(tmp_path):
+    """`check.main` parses and hands the namespace on, so it answers exactly as the checker does."""
+    from senbonzakura import check
+
+    target = str(_write(tmp_path, "bad.json", BAD))
+    mine, theirs = io.StringIO(), io.StringIO()
+    assert check.main([target], out=mine) == cli.main([target], out=theirs) == 1
+    assert "metric-reported-without-its-estimator" in mine.getvalue()
+    assert check.build_parser is cli.build_parser
 
 
 def test_the_command_runs_from_the_entry_point(tmp_path, capsys):
