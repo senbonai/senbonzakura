@@ -13,6 +13,7 @@ let a writer do. A vocabulary that accepts anything is a free-text field with ex
 import json
 
 import pytest
+
 from senbonzakura.checker import measurement
 from senbonzakura.checker.measurement import (
     METRICS,

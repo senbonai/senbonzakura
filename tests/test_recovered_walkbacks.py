@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from senbonzakura.checker import check_document, normalise
 
 ROOT = Path(__file__).resolve().parent.parent

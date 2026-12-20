@@ -33,6 +33,7 @@ looking for the other spelling rather than waiting for somebody to meet it.
 import json
 
 import pytest
+
 from senbonzakura.checker.adapters import normalise
 from senbonzakura.checker.adapters._units import (
     NOT_PROPORTIONS,

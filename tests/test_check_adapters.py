@@ -27,6 +27,7 @@ saying so.
 import json
 
 import pytest
+
 from senbonzakura.checker import adapters
 from senbonzakura.checker.adapters import UnknownArtefactError, detect, normalise
 

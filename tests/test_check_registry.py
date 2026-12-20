@@ -20,6 +20,7 @@ reinstated: **a check nobody has watched fail is a check nobody has tested.**
 import json
 
 import pytest
+
 from senbonzakura.checker import registry
 from senbonzakura.checker.registry import (
     MISSING,

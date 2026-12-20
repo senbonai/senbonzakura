@@ -23,6 +23,7 @@ check: it reports 7 refusals in 100 against a baseline of 99 in 100, shows three
 publisher already doing the right thing, so the guard that stops it is tested here directly.
 """
 import pytest
+
 from senbonzakura.checker import cardread
 from senbonzakura.checker.adapters import detect, normalise
 from senbonzakura.checker.adapters.model_card import ModelCardAdapter

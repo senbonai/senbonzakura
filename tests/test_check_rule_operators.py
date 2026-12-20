@@ -23,6 +23,7 @@ shape answers false rather than raising. The input is somebody else's artefact a
 raised would turn "this check does not apply" into a crash.
 """
 import pytest
+
 from senbonzakura.checker.registry import CheckError, evaluate
 
 # ── less_than ────────────────────────────────────────────────────────────────────────────────

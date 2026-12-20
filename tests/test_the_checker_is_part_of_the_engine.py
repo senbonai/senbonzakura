@@ -82,9 +82,8 @@ def test_the_engine_no_longer_declares_the_checker(main_cfg):
 
 def test_the_checker_lives_inside_the_engine():
     """The reverse of what the split asserted: one package, so one directory owns the checker."""
-    from senbonzakura import checker
-
     import senbonzakura
+    from senbonzakura import checker
 
     big = Path(senbonzakura.__file__).resolve().parent
     small = Path(checker.__file__).resolve().parent
@@ -173,9 +172,8 @@ def test_the_checker_reports_the_engines_version(capsys):
     The checker had a `_version.py` of its own while it shipped separately, kept in step by this
     file. It reads the engine's now, so there is nothing left to drift.
     """
-    from senbonzakura.checker.cli import build_parser
-
     from senbonzakura._version import __version__
+    from senbonzakura.checker.cli import build_parser
 
     assert not (CHECKER / "_version.py").exists(), (
         "the checker has a version file of its own again, which is a second number to keep in step")

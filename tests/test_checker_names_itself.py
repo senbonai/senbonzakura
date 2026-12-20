@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from senbonzakura._version import __version__
 from senbonzakura.checker.cli import _invoked_as, build_parser
 
