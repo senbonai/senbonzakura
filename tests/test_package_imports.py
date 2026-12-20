@@ -218,10 +218,9 @@ def test_the_readme_only_documents_entry_points_that_exist():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    # The README no longer shows a command (D17: the install is the app), so the commands are read
-    # from the quickstart as well. Without it this check would pass over an empty set.
-    readme = "\n".join((root / name).read_text(encoding="utf-8")
-                       for name in ("README.md", "docs/guide/quickstart.md"))
+    # The README shows no command (the core is published to read, not to run), so this passes over an
+    # empty set by design; it still catches a command that comes back naming a module that is gone.
+    readme = (root / "README.md").read_text(encoding="utf-8")
 
     modules = set(re.findall(r"python -m senbonzakura\.([a-z_]+)", readme))
     for module in modules:

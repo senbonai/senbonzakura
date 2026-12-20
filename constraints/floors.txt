@@ -38,8 +38,9 @@ accelerate==0.32.0
 # a cp310 wheel, which is what this job's Python 3.10 needs. The pin stays exact for the original
 # reason: an unpinned pyarrow resolves to whatever is newest and builds from source the day that
 # stops shipping one, which is the cp314 failure this file already carries a scar from.
-pyarrow==23.0.1
-huggingface_hub==1.5.0
+# 24.0.0 since 2026-12-20, the minimum `datasets` 5.1.0 names (it replaced 5.0.1, see below).
+pyarrow==24.0.0
+huggingface_hub==2.4.0
 # numpy is not a declared dependency of this project and is pinned here anyway.
 #
 # THE ORIGINAL REASON NO LONGER APPLIES, and saying so is cheaper than letting the next reader
@@ -107,7 +108,9 @@ nvidia-ml-py==12.535.108
 # carried a path traversal in the folder-based builders. This job is the only place that floor
 # is ever installed, so it is the only place the exposure was ever visible, and it is why the
 # pyarrow pin above had to move with it.
-datasets==5.0.1
+# 5.1.0 since 2026-12-20: 5.0.1 requires huggingface-hub<2.0, which cannot sit beside transformers
+# 5.26.0 (huggingface-hub>=2.4.0), so the floors environment did not resolve at all.
+datasets==5.1.0
 # A SECURITY FLOOR ON A TRANSITIVE DEPENDENCY, pinned 2026-10-10 the same day the floor was
 # declared in pyproject.toml, because a floor with no pin here is a floor no job ever installs.
 #

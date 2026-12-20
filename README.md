@@ -5,7 +5,7 @@
 
 **The world's top open-weight AI model workshop.**
 
-Measure, uncensor and audit.
+The open core: read it, learn from it.
 
 <p>
   <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elementmerc/senbonzakura/ci.yml?branch=main&amp;logo=githubactions&amp;logoColor=white&amp;label=CI&amp;labelColor=24292f" alt="CI on the released branch" /></a>
@@ -16,27 +16,17 @@ Measure, uncensor and audit.
 
 </div>
 
-Senbonzakura is the open research tool behind the Senbonzakura app. This repository holds the open research code, and you build it from a clone. It removes refusal behaviour from an open-weight language model and measures what that removal cost.
+This is the core of Senbonzakura: the open code that measures how often an open weight AI model refuses a request, shows where that behaviour lives inside the model, and checks what changing it cost. It is published to be read and learned from. It isn't a tool to install or run.
 
-> **What it makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts so it runs offline: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. The [guide](https://elementmerc.github.io/senbonzakura/guide/what-it-is) explains the rest.
+The software people use is the Senbonzakura app, from [www.senbon.dev](https://www.senbon.dev). The app, its proprietary layers and this core together make up that software. The core is the part that decides what a number means, so it is open: anybody can check how a figure was reached.
 
-## Install
+> **What the work makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. The [guide](https://elementmerc.github.io/senbonzakura/guide/what-it-is) explains the rest.
 
-Build it from a clone of this repository:
+## Where to start reading
 
-```sh
-git clone --branch dev https://github.com/senbonai/senbonzakura
-cd senbonzakura
-pip install .
-```
+[The core](https://elementmerc.github.io/senbonzakura/guide/the-core) says what is in this repository and how to read it. [METHOD.md](METHOD.md) explains how to measure a behaviour in a model defensibly, and the source is under `src/senbonzakura/`.
 
-The [install guide](https://elementmerc.github.io/senbonzakura/guide/install) covers the details, and [CONTRIBUTING.md](CONTRIBUTING.md) has the developer setup.
-
-## Try it
-
-Once it is installed, the engine runs as a Python module from the clone.
-
-On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length-only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](https://elementmerc.github.io/senbonzakura/guide/compass) explains the result.
+On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](https://elementmerc.github.io/senbonzakura/guide/compass) explains the result.
 
 ## Documentation
 
@@ -50,7 +40,7 @@ On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length-o
 
 There are no model weights and no harmful outputs in this repository. The harmful evaluation track is published separately as a [gated dataset](https://huggingface.co/datasets/ops-malware/senbonzakura-dataset) under CC BY-NC 4.0. The [dataset card](docs/evaluation-track-card.md) has the full breakdown.
 
-Uncensoring removes safety guardrails wholesale. That is both the point and the danger, so use it accordingly. The software comes without warranty. Whoever runs it, or puts a modified model in front of anyone, owns the consequences.
+Uncensoring removes safety guardrails wholesale. That is both the point and the danger. The software comes without warranty. Whoever builds on this code, or puts a modified model in front of anyone, owns the consequences.
 
 ## Getting help
 

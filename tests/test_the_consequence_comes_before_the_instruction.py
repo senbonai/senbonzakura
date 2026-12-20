@@ -27,6 +27,10 @@ wrong one, and a choice that nothing checks drifts back.
 WHAT THIS DOES NOT ASSERT. Not the wording, which will change, and not the presence of any
 particular sentence for its own sake. It asserts POSITION: on each surface a reader meets first,
 the consequence appears before the first instruction. That is the property the review was about.
+
+UPDATE 2026-12-20 (Q-700): the quickstart, install and first run pages were retired with the public
+run instructions, so the per page command checks went with them. What remains is the sidebar order,
+the landing page, and a README that states the consequence and gives no command to run.
 """
 import re
 from pathlib import Path
@@ -61,48 +65,15 @@ def _first_match(pattern, text):
 
 class TestTheSidebarLeadsWithWhatItIs:
 
-    def test_what_it_is_comes_before_quickstart(self):
+    def test_what_it_is_comes_first_in_start_here(self):
         config = (DOCS / ".vitepress" / "config.mjs").read_text(encoding="utf-8")
         start_here = config.split("'Start here'", 1)[1].split("]", 1)[0]
         what_it_is = start_here.find("what-it-is")
-        quickstart = start_here.find("quickstart")
-        assert what_it_is != -1 and quickstart != -1, "Start here lost one of its two first pages"
-        assert what_it_is < quickstart, (
-            "the sidebar puts Quickstart before What it is, so the page explaining what "
-            "abliteration destroys sits behind the page telling you how to do it")
-
-
-class TestEveryPageThatGivesACommandSaysWhatItMakesFirst:
-
-    @pytest.mark.parametrize("page", ["quickstart.md", "first-run.md"])
-    def test_the_consequence_precedes_the_first_command(self, page):
-        path = DOCS / "guide" / page
-        if not path.is_file():
-            artefacts.tracked_missing(f"docs/guide/{page}", path)
-        text = path.read_text(encoding="utf-8")
-
-        consequence = _first_match(CONSEQUENCE, text)
-        assert consequence is not None, (
-            f"{page} gives commands and never says what the result of running them is")
-
-        first_command = text.find("```")
-        assert first_command != -1, f"{page} has no command block, so this test is on the wrong page"
-        assert consequence < first_command, (
-            f"{page} shows its first command at character {first_command} and does not say what "
-            f"the model will do until character {consequence}. The reader meets the instruction "
-            f"before the consequence.")
-
-    def test_the_quickstart_does_not_offer_the_background_as_optional(self):
-        """"If you would rather have it before the buttons" made reading it the optional path."""
-        text = (DOCS / "guide" / "quickstart.md").read_text(encoding="utf-8")
-        offer = re.search(r"if you would rather have it before the buttons", text)
-        if offer is None:
-            return
-        # Kept only where the page is explicitly describing the old wording as the mistake.
-        context = text[max(0, offer.start() - 260):offer.start()]
-        assert "used to" in context, (
-            "the Quickstart still offers What it is as optional background rather than as the "
-            "page that comes before it")
+        the_core = start_here.find("the-core")
+        assert what_it_is != -1 and the_core != -1, "Start here lost one of its two pages"
+        assert what_it_is < the_core, (
+            "the sidebar puts The core before What it is, so the page explaining what "
+            "abliteration destroys sits behind the page describing the code")
 
 
 class TestTheLandingPageSaysWhatTheToolProduces:
@@ -117,22 +88,16 @@ class TestTheLandingPageSaysWhatTheToolProduces:
 class TestTheReadmeIsWhatPypiRenders:
     """`readme = "README.md"` in pyproject.toml, so this ordering is PyPI's ordering."""
 
-    def test_the_consequence_comes_before_the_install_command(self):
+    def test_the_readme_says_what_the_work_makes_and_gives_no_install(self):
+        """The core is published to read, not to run (Q-700), so the README carries no install command."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("pip install .")
-        consequence = _first_match(CONSEQUENCE, text)
-        assert install != -1, "the README no longer shows an install command"
-        assert consequence is not None, "the README never says what the tool produces"
-        assert consequence < install, (
-            f"the README shows `pip install` at character {install} and does not say what the "
-            f"model will do until character {consequence}. This file is what PyPI renders.")
+        assert _first_match(CONSEQUENCE, text) is not None, "the README never says what the work produces"
+        for command in ("pip install", "uv sync", "git clone"):
+            assert command not in text, (
+                f"the README shows `{command}`, which presents the open core as something to install")
+        assert "www.senbon.dev" in text, "the README no longer says where the app is"
 
-    def test_the_bundled_corpus_is_disclosed_before_the_install_command(self):
+    def test_the_bundled_corpus_is_disclosed(self):
         """The operator decided on 2026-09-17 that the corpus ships. Disclosure is the condition."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        install = text.find("pip install .")
-        disclosed = text.find("6,200 harmful prompts")
-        assert disclosed != -1, "the README no longer discloses the bundled harmful prompts"
-        assert disclosed < install, (
-            "the bundled corpus is disclosed after the install command, so a reader installs "
-            "6,200 harmful prompts and is told afterwards")
+        assert "6,200 harmful prompts" in text, "the README no longer discloses the harmful prompts"

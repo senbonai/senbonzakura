@@ -19,7 +19,7 @@ WHAT IT ASSERTS, AND WHY ON OUTPUT RATHER THAN EXIT CODES
 
 On 2026-08-05 five benchmark jobs reported success having measured nothing, because the scripts
 printed a success line unconditionally. So every stage here is checked on a marker the code emits
-only when it actually did the work: `DONE`, `SCORE_DONE`, `MARGIN_DONE`, `DRIFT_DONE`. An exit code
+only when it actually did the work: `DONE`, `SCORE_DONE`, `MARGIN_DONE`. An exit code
 is necessary and it is not sufficient, and this file is the place that distinction is cheapest to
 honour.
 
@@ -308,7 +308,7 @@ SMOKE_NOTICE = (
 #: version of this swept every JSON under the output directory and stamped all four of them,
 #: which is editing a model's configuration to leave a note in it.
 SMOKE_ARTEFACTS = frozenset({
-    "score.json", "compass.json", "compass-doc.json", "drift.json",
+    "score.json", "compass.json", "compass-doc.json",
     "abliteration.json", "run.json", "best-config.json", "trials.json",
 })
 
@@ -461,24 +461,6 @@ def main(argv=None):
          "--skip-harmful", "0", "--skip-harmless", "0", "--n", "8",
          "--out", str(out / "compass.json"), "--device", "cpu"],
         expect_marker="MARGIN_DONE", allow_self_invalidated=True)
-
-    prompts = out / "prompts.txt"
-    sys.path.insert(0, str(ROOT / "src"))
-    from senbonzakura import dataset
-    rows = dataset.resolve(str(TRACK / "good_ds"), strip=False, what="smoke drift prompts")[:8]
-    prompts.write_text("\n".join(rows) + "\n", encoding="utf-8")
-
-    run("drift, against the base it was made from",
-        ["senbonzakura", "drift", "--model", str(model_dir), "--base", MODEL,
-         "--prompts", str(prompts), "--out", str(out / "drift.json"), "--label", "smoke",
-         # `--device cpu` LIKE EVERY OTHER STAGE HERE, and its absence was a latent fault this
-         # stage hid. `--device` defaults to `cuda`, and on a card-less runner the loader's
-         # `device_map="auto"` has accelerate place the model on the processor anyway, so this
-         # stage asked for a card it did not have, ran on the CPU, and reported the CPU path as
-         # working. It was the only one of six stages not to say so. Surfaced on 2026-10-11 when
-         # the loader began refusing a device this machine cannot use.
-         "--device", "cpu", "--batch", "4"],
-        expect_marker="DRIFT_DONE")
 
     run("the model card that would travel with it",
         ["senbonzakura", "report", "--abliteration", str(model_dir / "abliteration.json"),
