@@ -350,11 +350,23 @@ jobs:
           python tools/packaging/vendor_llama.py
           python tools/packaging/build_corpora.py
 
+      - name: Fetch the models the real-model proofs read
+        # The same ONE row as the artefacts above, for the same reason: it is where the proofs
+        # that need weights run. The fetch script checks each download against the commit pinned
+        # in `tests/fixture_models.py` and fails loud, so a model that cannot be fetched stops
+        # the row here instead of being skipped further on.
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: python tests/fetch_fixture_models.py
+
       - name: Test, with the coverage gate
+        # Every row but that one has no cache of those models and says so with the opt-out on
+        # the command line, which the suite otherwise refuses to skip without. It is a flag
+        # rather than `PYTEST_ADDOPTS` because the mutation tests run pytest in a bare copy
+        # of the tree that has no conftest to define the flag, and they would refuse it.
         # The floor comes from this row's matrix entry, where the measurement that justifies it
         # is written down. `pyproject.toml` still carries fail_under = 95, which is what a bare
         # `pytest` meets locally and what four of these five rows meet here.
-        run: pytest -n 4 --cov-report=xml --cov-fail-under=${{ matrix.floor }}
+        run: pytest -n 4 --cov-report=xml --cov-fail-under=${{ matrix.floor }} ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.12') && '' || '--allow-missing-model-cache' }}
 
       - name: Publish coverage to Codecov
         # ONE matrix row uploads, not five. Five uploads of the same suite measured on five
@@ -712,7 +724,11 @@ jobs:
         #
         # 94, from the measurement, never above it. The honest route back to 95 is to fetch the
         # artefacts here too, which costs this job the no-network property it exists to prove.
-        run: pytest -n 4 --cov-fail-under=94
+        # The real-model proofs read pinned checkpoints from the Hugging Face cache, and this job
+        # has none, because it is one of the jobs that run with no network. The suite refuses to
+        # skip them quietly (`tests/model_cache_gate.py`), so the skip is asked for here, by name,
+        # and the one row that fetches the models runs them.
+        run: pytest -n 4 --cov-fail-under=94 --allow-missing-model-cache
 
   dependency-floor:
     # Installs the *lowest* version each declared dependency permits. Without this
@@ -819,7 +835,11 @@ jobs:
         # weaker, and CI said so within the hour. The lesson is the project's own and I walked
         # past it: a claim about the weakest case has to be measured on every case, not on the
         # one nearest to hand.
-        run: pytest -n 4 --cov-fail-under=94.5
+        # The real-model proofs read pinned checkpoints from the Hugging Face cache, and this job
+        # has none, because it is one of the jobs that run with no network. The suite refuses to
+        # skip them quietly (`tests/model_cache_gate.py`), so the skip is asked for here, by name,
+        # and the one row that fetches the models runs them.
+        run: pytest -n 4 --cov-fail-under=94.5 --allow-missing-model-cache
 
   archive:
     # THE SUITE FROM A TREE THAT IS NOT A GIT CHECKOUT.
@@ -875,6 +895,11 @@ jobs:
         working-directory: /tmp/archive
         run: |
           uv pip install --system -e ".[cpu,dev]"
+      - name: Fetch the models the real-model proofs read
+        # This job proves WHERE the tree is, not that the suite runs offline, so it has the
+        # network and fetches the models: nothing in it is skipped.
+        working-directory: /tmp/archive
+        run: python tests/fetch_fixture_models.py
       - name: Run the suite there
         working-directory: /tmp/archive
         # No coverage gate: this job is about WHERE the tree is, and the gate is measured by the
