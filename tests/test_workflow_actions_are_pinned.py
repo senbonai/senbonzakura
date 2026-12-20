@@ -218,19 +218,25 @@ def test_the_codecov_upload_cannot_fail_the_build():
         "service must not be able to fail this build.")
 
 
-def test_the_coverage_badge_is_measured_rather_than_typed():
-    """The badge reads a figure from Codecov instead of quoting a number someone maintains.
+def test_a_coverage_badge_is_measured_rather_than_typed():
+    """A coverage badge, if the README carries one, reads a figure from Codecov instead of quoting
+    a number someone maintains.
 
     The previous badge said `coverage-95%` as static text. Nothing verified it, and CI's real
     figure is lower than 95 because a runner has none of the release artefacts. A hardcoded
     number that drifts in the flattering direction is the defect class this project keeps
     finding in its own published figures.
+
+    The README carries no coverage badge since 2026-12-21: Codecov has no record of
+    senbonai/senbonzakura, so a live badge would read "unknown". What stays asserted is that a
+    typed number never comes back, and that a badge, if added, reads from Codecov.
     """
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "img.shields.io/codecov/c/github/" in readme, (
-        "the README coverage badge no longer reads from Codecov")
     assert not re.search(r"badge/coverage-\d+", readme), (
         "the README carries a hardcoded coverage badge again; nothing verifies that number")
+    if re.search(r"shields\.io/[^\"')\s]*coverage", readme):
+        assert "img.shields.io/codecov/c/github/" in readme, (
+            "the README coverage badge no longer reads from Codecov")
 
 
 # ── a workflow that GitHub will actually accept ──────────────────────────────────────────────
