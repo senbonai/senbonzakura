@@ -39,10 +39,10 @@ The scorer is checked against a baseline that only looks at prompt length. On th
 
 ## Report issues and get help
 
-- Questions: [Discussions](https://github.com/senbonai/senbonzakura/discussions).
+- Questions: [Discussions](https://github.com/senbonai/senbonzakura/discussions). [SUPPORT.md](SUPPORT.md) says what makes a question easy to answer.
 - Defects: [Issues](https://github.com/senbonai/senbonzakura/issues).
 - Security problems: email, not in public. [SECURITY.md](SECURITY.md) has the address.
-- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and agree to the [CLA](CLA.md).
+- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and agree to the [CLA](CLA.md). Everyone taking part is held to the [code of conduct](CODE_OF_CONDUCT.md).
 - Citing: use [CITATION.cff](CITATION.cff).
 
 ## Credit
