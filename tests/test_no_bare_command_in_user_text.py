@@ -342,7 +342,6 @@ PIP_RUN_QUOTED = {
     "tests/test_trackio.py": 1,
     "tools/ci/audit_env.py": 2,
     "tools/ci/check_wheel.py": 1,
-    "tools/ci/docs_commands_run.py": 2,
 }
 
 
