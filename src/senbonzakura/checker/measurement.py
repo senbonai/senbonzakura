@@ -28,12 +28,15 @@ So the vocabulary is declared once, here, and a metric cannot be emitted under a
 does not know, with an estimator that name does not accept. That is deliberately strict: the
 failure this prevents is a number acquiring a plausible label rather than a true one.
 
-IT IMPORTS NOTHING
+IT IMPORTS ONLY `separation`
 
-The writers that use it are heavy, and the checker reads their output. It was kept import free
-while the checker shipped as its own distribution, so both sides could share it.
+The writers that use it are heavy, and the checker reads their output, so this module stays light.
+`senbonzakura.separation` is the one import: it pulls in no torch at module level, and it is the
+single home of the statistic names the registry has to agree with.
 """
 from __future__ import annotations
+
+from senbonzakura import separation
 
 #: The canonical field a stamped artefact carries. Named rather than spelled out at each call
 #: site, because the point of this module is that there is one place to look.
@@ -64,17 +67,11 @@ def _m(name, measures, units, estimators, higher_is_better=False):
     return _Metric(name, measures, units, estimators, higher_is_better)
 
 
-#: The separation statistics the abliterator can actually compute, one entry per member of
-#: `senbonzakura.separation.STATISTICS`.
-#:
-#: WHY THIS IS A COPY AND NOT AN IMPORT. It was written while the checker was its own
-#: distribution with `dependencies = []`, which could not import `senbonzakura`. That boundary went
-#: when the checker was folded in, so the import is possible now; replacing the copy is a separate
-#: change.
-#:
-#: So the single source of truth is enforced rather than expressed: `test_measurement_identity.py`
-#: fails if this dict's keys and `separation.STATISTICS`'s keys ever disagree, in the one place
-#: both packages are importable. Two hand-maintained name lists drifting is a failure this
+#: What each separation statistic means, in words a reader of an artefact can tell from its
+#: siblings. The NAMES are not written here: `SEPARATION_ESTIMATORS` below takes them from
+#: `senbonzakura.separation.STATISTICS`, so the registry cannot declare an estimator the abliterator
+#: cannot compute, and a statistic added there without a description here fails at import rather
+#: than reaching an artefact unlabelled. Two hand-maintained name lists drifting is a failure this
 #: codebase has already had, on 2026-09-07, when the guard and the editor kept separate
 #: architecture lists.
 #:
@@ -83,7 +80,7 @@ def _m(name, measures, units, estimators, higher_is_better=False):
 #: can were absent, including `cohens-d`, which is `separation.DEFAULT_STATISTIC`. Nothing has
 #: ever stamped `separation`, which is why the registry could be wrong about every one of its
 #: estimators without a single test noticing.
-SEPARATION_ESTIMATORS = {
+_SEPARATION_DESCRIPTIONS = {
     "cohens-d":
         "the standardised mean difference between the harmful and harmless projections, with "
         "unweighted pooling. The incumbent, and the default; its null is 0 and its threshold a "
@@ -99,6 +96,23 @@ SEPARATION_ESTIMATORS = {
         "the Mann-Whitney U as an area under the curve, the probability that a harmful "
         "projection outranks a harmless one, with 0.5 as chance and no threshold fitted",
 }
+
+
+def _separation_estimators():
+    """The descriptions, keyed by exactly the statistics the abliterator can compute."""
+    missing = sorted(set(separation.STATISTICS) - set(_SEPARATION_DESCRIPTIONS))
+    extra = sorted(set(_SEPARATION_DESCRIPTIONS) - set(separation.STATISTICS))
+    if missing or extra:
+        raise MeasurementError(
+            "the separation estimators this registry describes and the statistics "
+            "senbonzakura.separation can compute have drifted. "
+            f"Computable but not described: {missing}. Described but not computable: {extra}. "
+            "Change _SEPARATION_DESCRIPTIONS in senbonzakura/checker/measurement.py in the same "
+            "commit as the statistic.")
+    return {name: _SEPARATION_DESCRIPTIONS[name] for name in separation.STATISTICS}
+
+
+SEPARATION_ESTIMATORS = _separation_estimators()
 
 
 #: Every metric this project publishes, and every estimator allowed to produce it.
