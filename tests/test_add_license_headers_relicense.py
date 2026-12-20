@@ -157,6 +157,7 @@ def test_crlf_line_endings_survive_the_swap(tmp_path):
     assert f.read_bytes() == b"# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\r\nx = 1\r\n"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no execute bit, so there is no mode to survive the rewrite")
 def test_the_file_mode_survives_the_rewrite(tmp_path):
     f = _put(tmp_path / "run.sh", "#!/bin/sh\n# SPDX-License-Identifier: AGPL-3.0-or-later\necho hi\n")
     f.chmod(0o755)

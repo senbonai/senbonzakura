@@ -105,7 +105,7 @@ def test_the_pip_guard_walks_leave_out_a_declared_submodule(tmp_path, monkeypatc
     monkeypatch.setattr(pip_guard, "SCAN_ROOTS", (root / "src" / "senbonzakura",
                                                    root / "proprietary" / "src" / "senbonzakura"))
     assert set(pip_guard._pip_run_counts()) == {"ci.sh"}
-    assert {str(p) for p in pip_guard._doc_files()} == {"docs/open.md"}
+    assert {p.as_posix() for p in pip_guard._doc_files()} == {"docs/open.md"}
     assert [p.name for p in pip_guard._scanned_files()] == ["outer.py"]
 
 

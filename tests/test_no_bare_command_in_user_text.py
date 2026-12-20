@@ -134,8 +134,8 @@ def _label(path):
     """The path as the failure messages and the exemptions name it: under `open/` or the companion package."""
     for base in (REPO, REPO.parent):
         if path.is_relative_to(base):
-            return str(path.relative_to(base))
-    return str(path)
+            return path.relative_to(base).as_posix()
+    return path.as_posix()
 
 
 def _doc_files():
@@ -176,7 +176,7 @@ def test_the_scan_reaches_the_workbench():
 
 
 def test_the_scan_reaches_the_documentation():
-    docs = {str(p) for p in _doc_files()}
+    docs = {p.as_posix() for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
     # The checker's README was on this list until it was folded into the checker's docstring.
     for required in ("README.md", "CONTRIBUTING.md", "docs/guide/the-core.md"):
@@ -212,7 +212,7 @@ def test_no_user_facing_string_tells_anybody_to_run_pip():
 def test_no_user_facing_document_tells_anybody_to_run_pip():
     offenders = []
     for relative in _doc_files():
-        if str(relative) in PIP_EXEMPT_DOCS:
+        if relative.as_posix() in PIP_EXEMPT_DOCS:
             continue
         text = (REPO / relative).read_text(encoding="utf-8", errors="replace")
         offenders.extend(
@@ -358,7 +358,7 @@ def _pip_run_counts():
         text = path.read_text(encoding="utf-8", errors="replace")
         found = len(PIP_RUN.findall(text))
         if found:
-            counts[str(relative)] = found
+            counts[relative.as_posix()] = found
     return counts
 
 

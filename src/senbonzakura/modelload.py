@@ -34,7 +34,6 @@ from __future__ import annotations
 import contextlib
 import importlib.metadata
 import importlib.util
-import os
 import sys
 import threading
 import time
@@ -945,10 +944,13 @@ _active_heartbeat = None
 
 
 def _resident_bytes():
-    """The resident memory of this process in bytes, from the kernel's own account of it."""
-    with open("/proc/self/statm", "rb") as f:
-        pages = int(f.read().split()[1])
-    return pages * os.sysconf("SC_PAGE_SIZE")
+    """The resident memory of this process in bytes, from the operating system's own account of it."""
+    from . import resources
+
+    nbytes = resources.own_footprint()
+    if nbytes is None:
+        raise OSError("this system did not report how much memory the process holds")
+    return nbytes
 
 
 def _cuda_allocated_bytes():
