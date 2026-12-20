@@ -31,6 +31,8 @@ pub mod limits;
 pub mod linux;
 pub mod python;
 pub mod pythonpath;
+// The systemd scopes and `/proc` reads exist only where there is a Unix to read them from.
+#[cfg(unix)]
 pub mod scopes;
 pub mod seccomp;
 pub mod stubs;
