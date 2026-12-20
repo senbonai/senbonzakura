@@ -269,6 +269,49 @@ def test_an_abbreviated_flag_is_refused_rather_than_guessed(tmp_path, capsys):
     assert cli.build_parser().parse_args([target, "--trend"]).trend is True
 
 
+def test_the_checker_reads_its_flags_through_the_engines_parser():
+    """The same class every other command builds, so every rule the engine keeps reaches it."""
+    from senbonzakura import argresolve
+
+    assert isinstance(cli.build_parser(), argresolve.ParserThatNamesUnknownFlags)
+
+
+def test_a_typo_is_named_when_the_paths_are_missing_too(capsys):
+    """`check --jsno` with no paths used to say only that paths were required, hiding the typo."""
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args(["--jsno"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "required: paths" in said
+    assert "--jsno is not a flag" in said, said
+    assert "The shortest command line this accepts:" in said
+
+
+def test_an_unknown_flag_is_refused_in_plain_words_with_the_nearest_one(tmp_path, capsys):
+    """A plain reason, the nearest real flag, and where to look, rather than a usage block."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--trnd"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "unrecognised arguments: --trnd" in said
+    assert "unrecognized" not in said
+    assert "Did you mean --trend?" in said
+    assert f"`{cli._invoked_as()} --help` lists what this command takes." in said
+    assert "usage:" not in said
+
+
+def test_a_negative_floor_is_refused_with_a_plain_reason(tmp_path, capsys):
+    """`--min-applied` goes through the engine's shared converter, so its refusal reads the same."""
+    target = str(_write(tmp_path, "bad.json", BAD))
+    with pytest.raises(SystemExit) as refused:
+        cli.build_parser().parse_args([target, "--min-applied", "-1"])
+    assert refused.value.code == 2
+    said = capsys.readouterr().err
+    assert "--min-applied is -1, and it cannot be below 0." in said
+    assert "Pass 0 or more." in said
+
+
 def test_the_checker_does_not_write_anything_where_it_looked(tmp_path):
     """It is pointed at other people's evidence and the one unforgivable behaviour is changing
     it. Asserted on the directory as well as the file, because a report written beside the
