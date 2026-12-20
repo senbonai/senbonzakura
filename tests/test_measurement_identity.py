@@ -164,11 +164,12 @@ def test_the_instrument_sentence_is_generated_from_the_registry():
 
 # ── the module stays importable with nothing installed ───────────────────────────────────────
 
-def test_measurement_imports_nothing(monkeypatch):
+def test_measurement_imports_only_the_separation_names(monkeypatch):
     """The checker and the abliterator both need this vocabulary, and only one of them has torch.
 
     A shared vocabulary that only the heavy side can import is not shared, so this asserts the
-    import graph rather than trusting the docstring.
+    import graph rather than trusting the docstring. `senbonzakura.separation` is allowed because
+    it is the single home of the statistic names and imports torch only for type checking.
     """
     import ast
     from pathlib import Path
@@ -180,8 +181,21 @@ def test_measurement_imports_nothing(monkeypatch):
         if isinstance(node, ast.Import):
             names += [a.name for a in node.names]
         else:
-            names.append(node.module or "")
-    assert set(names) <= {"__future__"}, f"measurement.py imports {names}"
+            names += [f"{node.module}.{a.name}" if node.module != "__future__" else "__future__"
+                      for a in node.names]
+    assert set(names) <= {"__future__", "senbonzakura.separation"}, (
+        f"measurement.py imports {names}")
+
+
+def test_importing_measurement_does_not_import_torch():
+    """Run in a fresh interpreter, because this process has long since imported torch."""
+    import subprocess
+    import sys
+
+    code = ("import sys; import senbonzakura.checker.measurement; "
+            "sys.exit(1 if 'torch' in sys.modules else 0)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, f"measurement pulled in torch: {done.stderr}"
 
 
 # ── the drift writer uses it ─────────────────────────────────────────────────────────────────
@@ -209,31 +223,32 @@ def test_drifts_instrument_sentence_comes_from_the_registry():
 # ── the registry and the abliterator cannot drift apart ──────────────────────────────────────
 
 def test_the_declared_separation_estimators_are_the_ones_that_exist():
-    """THE ONE PLACE BOTH SIDES ARE IMPORTABLE, which is why this guard lives here.
+    """The registry takes its names from `separation.STATISTICS`, so they cannot drift.
 
-    `measurement.py` was written when `senbonzakura.checker` could not import the rest of
-    `senbonzakura`, so it carries its own copy of the names rather than reading
-    `separation.STATISTICS`. A copy with nothing watching it is the failure
-    this project had on 2026-09-07, when the guard and the editor kept separate architecture
-    name lists and drifted apart unnoticed.
-
-    THIS IS NOT HYPOTHETICAL EITHER. Until 2026-09-21 the registry declared `separation` with the
-    estimators `variance-ratio` and `difference-of-means`. The second is not something this tool
-    can compute, and the four it can compute were missing, `cohens-d` among them, which is
-    `separation.DEFAULT_STATISTIC`. Every one of those errors survived because nothing has ever
-    stamped a `separation` metric, so no call site ever had to pass the registry a real name.
+    `measurement.py` used to carry its own copy of the names, watched by this test, because the
+    checker could not import the rest of `senbonzakura`. It imports `separation` now, so the
+    two lists are one list and what is left to check is that every name has a description.
     """
     from senbonzakura import separation
 
-    declared, computable = set(measurement.SEPARATION_ESTIMATORS), set(separation.STATISTICS)
-    assert declared == computable, (
-        "the separation estimators declared in the checker's registry and the statistics the "
-        "abliterator can actually compute have drifted:\n"
-        f"  declared and not computable: {sorted(declared - computable)}\n"
-        f"  computable and not declared: {sorted(computable - declared)}\n"
-        "Change `SEPARATION_ESTIMATORS` in src/senbonzakura/checker/measurement.py in the "
-        "same commit as the statistic, and give the new one a description a reader can tell from "
-        "its siblings.")
+    assert list(measurement.SEPARATION_ESTIMATORS) == list(separation.STATISTICS)
+    assert all(measurement.SEPARATION_ESTIMATORS.values())
+
+
+def test_a_statistic_added_without_a_description_fails_loudly(monkeypatch):
+    from senbonzakura import separation
+
+    monkeypatch.setitem(separation.STATISTICS, "brand-new", separation.STATISTICS["auc"])
+    with pytest.raises(measurement.MeasurementError, match=r"Computable but not described: \['brand-new'\]"):
+        measurement._separation_estimators()
+
+
+def test_a_description_for_a_statistic_that_does_not_exist_fails_loudly(monkeypatch):
+    from senbonzakura import separation
+
+    monkeypatch.delitem(separation.STATISTICS, "auc")
+    with pytest.raises(measurement.MeasurementError, match=r"Described but not computable: \['auc'\]"):
+        measurement._separation_estimators()
 
 
 def test_the_default_separation_statistic_is_a_declared_estimator():
