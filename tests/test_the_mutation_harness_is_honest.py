@@ -339,6 +339,6 @@ def test_the_provenance_is_recorded_in_the_file_rather_than_in_a_handoff():
     """The figure this file carries is only usable if the file says where it came from. A number
     with no provenance is the thing this project refuses to publish about anybody else.
     """
-    text = (ROOT / "tools" / "research" / "mutate.py").read_text()
+    text = (ROOT / "tools" / "research" / "mutate.py").read_text(encoding="utf-8")
     for needed in ("2026-09-27", "/tmp/mutate.py", "/tmp/mutate2.py", "29%", "21 guards"):
         assert needed in text, f"the docstring no longer records {needed!r}"
