@@ -60,7 +60,7 @@ huggingface_hub==1.5.0
 # the opposite of what a floors job is for. 1.26.4 is the last numpy 1 and supports Python 3.10.
 # Lifting it is a separate, deliberate step with its own measurement.
 numpy==1.26.4
-# 4.0, not 3.1. `head-to-head/best_of_n_heretic.py` imports
+# 4.0, not 3.1. the search code imports
 # `optuna.storages.journal.JournalFileBackend`, which arrived in Optuna 4.0; at 3.1 the floors job
 # died at collection with "No module named 'optuna.storages.journal'". A floor the project's own
 # suite cannot pass is not a floor, it is a number.
