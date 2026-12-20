@@ -196,10 +196,15 @@ def gate(tmp_path, monkeypatch):
     """Run `audit_env.main` against a pyproject written here and a report written here."""
     monkeypatch.setattr(audit_env, "ROOT", tmp_path)
 
-    def run(entries_toml, deps, *extra):
+    def run(entries_toml, deps, *extra, declare_skipped=None):
+        unauditable = ""
+        if declare_skipped:
+            unauditable = (f"unauditable_packages = [{{ package = \"{declare_skipped}\", "
+                           f"reason = \"built from this tree\", revisit = \"never\" }}]\n")
         (tmp_path / "pyproject.toml").write_text(
             f"[tool.invariant]\naudit_ignore = [\"{ID}\"]\n\n"
-            f"[tool.senbonzakura.security]\naccepted_advisories = [\n{entries_toml}\n]\n",
+            f"[tool.senbonzakura.security]\naccepted_advisories = [\n{entries_toml}\n]\n"
+            f"{unauditable}",
             encoding="utf-8")
         report = tmp_path / "report.json"
         report.write_text(json.dumps({"dependencies": deps}), encoding="utf-8")
@@ -240,3 +245,37 @@ def test_the_gate_fails_an_advisory_with_no_entry_at_all(gate, capsys):
     status = gate(TWO_VERSIONS, [_dep("aiohttp", "3.14.4", _vuln(vuln_id="PYSEC-2026-1"))])
     assert status == 1
     assert "need an assessment for the installed version" in capsys.readouterr().out
+
+
+# ── a package pip-audit skipped carries a name and a reason, and no version ───────────────────
+
+
+def _skipped(name):
+    return {"name": name, "skip_reason": f"Dependency not found on PyPI and could not be audited: {name} (0.5.0)"}
+
+
+def test_a_skipped_package_has_no_version_and_is_not_a_finding():
+    verdict = audit_env.evaluate([_skipped("senbonzakura"), _dep("accelerate", "1.14.0", _vuln())],
+                                 _accepted())
+    assert len(verdict.accepted) == 1 and not verdict.unaccepted and not verdict.needs_reassessment
+
+
+def test_an_entry_with_no_version_and_no_reason_is_refused_by_name():
+    with pytest.raises(ValueError, match="'mystery' with no version and no skip_reason"):
+        audit_env.evaluate([{"name": "mystery", "vulns": []}], _accepted())
+
+
+def test_a_declared_skip_passes_the_gate_and_is_named(gate, capsys, tmp_path):
+    entries = TWO_VERSIONS + "\n"
+    status = gate(entries, [_dep("accelerate", "1.14.0"), _skipped("senbonzakura")],
+                  declare_skipped="senbonzakura")
+    out = capsys.readouterr().out
+    assert status == 0, out
+    assert "packages the advisory service cannot match: 1" in out, out
+
+
+def test_an_undeclared_skip_fails_the_gate_and_names_the_package(gate, capsys):
+    status = gate(TWO_VERSIONS, [_dep("accelerate", "1.14.0"), _skipped("mystery")])
+    out = capsys.readouterr().out
+    assert status == 1, out
+    assert "mystery" in out and "could not be audited and are not declared" in out, out
