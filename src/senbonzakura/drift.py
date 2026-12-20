@@ -404,8 +404,7 @@ def main(argv=None):
     # ORDER IS LOAD-BEARING, and it used to be the other way round. The candidate was loaded
     # first and `load_base_logprobs` then loaded the base while the candidate was still on the
     # device, so the peak was two full bf16 copies. On the 6 GB card this project is sized for
-    # that does not fit, and `head-to-head/best_of_n_heretic.py` states the same constraint and
-    # designs around it. A warm --base-cache hid it, so only the FIRST run against a given base
+    # that does not fit. A warm --base-cache hid it, so only the FIRST run against a given base
     # was ever cold, and that is the run the published coherence figure comes from.
     #
     # Only the tokenizer is needed to fingerprint the question, so the base is measured and freed

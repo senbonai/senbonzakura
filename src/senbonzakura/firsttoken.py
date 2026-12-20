@@ -229,9 +229,8 @@ def first_token_logprobs(model, tok, prompts, batch=16, log=None):
 
     `last_token_logits` reads position -1, which is the last REAL token only when padding is on
     the left. `cli.py` sets `tok.padding_side = "left"` on the tokenisers it loads, so every path
-    through this project was correct; `head-to-head/best_of_n_heretic.py` calls this function with
-    HERETIC'S wrapper and Heretic's tokeniser, built by their loader inside the sealed image, and
-    nothing in that file mentions padding at all.
+    through this project was correct; a caller that builds its own wrapper and tokeniser through
+    another loader can skip that step, and nothing in this function would notice.
 
     If a caller's tokeniser pads right, every prompt shorter than the longest in its batch is
     scored at a pad position, in both the base and the candidate, so the KL comes out small and

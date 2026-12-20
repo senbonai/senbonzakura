@@ -507,9 +507,8 @@ def test_first_token_logprobs_left_pads_whatever_tokenizer_it_is_given():
     """`last_token_logits` reads position -1, which is the last REAL token only under left padding.
 
     `cli.load_tokenizer` sets it, so every path through this project was correct.
-    `head-to-head/best_of_n_heretic.py` calls this function with HERETIC'S wrapper and Heretic's
-    tokenizer, built by their loader inside the sealed image, and `grep -rn padding head-to-head/`
-    returns nothing. If that tokenizer pads right, every prompt shorter than the longest in its
+    a caller that builds its tokenizer through another loader can skip that step. If that tokenizer
+    pads right, every prompt shorter than the longest in its
     batch is scored at a pad position in BOTH the base and the candidate, so the KL comes out small
     and plausible rather than obviously broken.
 
