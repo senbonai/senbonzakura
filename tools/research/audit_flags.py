@@ -85,6 +85,15 @@ NOT_OFFERED = {}
 #: the check this exemption depends on. An entry is a decision: it removes the module from the drop check.
 NAMES_EVERY_FLAG = frozenset({"completion.py"})
 
+#: Modules that hand a parser on unchanged and never parse with it. `check.py` is where the `check`
+#: subcommand is delegated: it re-exports the checker's `build_parser` and `main` and runs nothing,
+#: so the module answerable for the checker's flags is `checker/cli.py`, which declares and reads
+#: them. While the checker was another distribution that import inherited nothing; inside the
+#: package it inherits every flag and reads none, which is a re-export, not a drop. Its own test
+#: (`test_the_check_shim_parses_nothing_it_re_exports`) holds the shim to that, which is the check
+#: this exemption depends on. An entry is a decision: it removes the module from the drop check.
+RE_EXPORTS_ONLY = frozenset({"check.py"})
+
 # The names an argparse Namespace travels under in this codebase. `own` is the one that matters:
 # several commands separate their own flags from the shared loader's `args`, and a checker that
 # does not know that reports every one of them dead.
@@ -372,7 +381,7 @@ def analyse(root, not_offered=None):
                        for m, _fn in readers}
     exempt = {m for m in (forwards | {mod for mod, _fn in parser_defs})
               if m not in reads_by_module}
-    exempt |= NAMES_EVERY_FLAG
+    exempt |= NAMES_EVERY_FLAG | RE_EXPORTS_ONLY
     for sites in declared.values():
         sites[:] = [site for site in sites if site[0] not in exempt]
     return declared, read, splat, parsed
