@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Daniel Iwugo <ops@themalwarefiles.com>
+# Author:  Daniel Iwugo
+# Comment: Christ is King
+name: Fast movers bump
+
+# THE JOB THIS RUNS. Some dependencies (torch, setuptools-rust and the others listed in
+# tools/fast-movers/fast-movers.toml) move faster than a hand-kept pin can follow. The xtask
+# `fast-movers` task moves each one to its newest release that has cleared the seven day cooldown,
+# regenerates the uv lock, checks that it builds on every lane, and commits the survivors on a
+# ready branch with a report. Held candidates are recorded in tools/fast-movers/holds.json.
+#
+# WHY WEEKLY. The ruling that asks for this job (a scheduled bump, with a human merge) names no
+# interval. The cooldown is seven days, so a run more often than weekly could find nothing new.
+#
+# WHAT IT NEVER DOES. The task makes a local branch and commits. It does not push, merge, tag or
+# open a pull request, and a human merge is the ruling's last step. This workflow therefore
+# carries the result out as a downloadable artifact: a git bundle holding the ready branch, and its
+# report. Fetch the bundle into a clone, read the report, then merge the branch if it is right.
+#
+# WHY IT HOLDS NO TOKEN. The task refuses to start if it can see a push or signing credential,
+# because it runs third party install scripts while it builds the lock. So this workflow has
+# read-only permissions, the checkout keeps no credentials, and no secret is mapped into any step.
+# The bump is the only thing that runs here; nothing in this file can write to the repository.
+#
+# Remeasuring the published figures is not part of the task yet (its report says so), so the
+# branch is a candidate for review, not a release.
+on:
+  schedule:
+    - cron: "43 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-movers
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump the fast movers
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv, at the version the repository pins
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+
+      - name: Bump, build every lane and commit the ready branch
+        timeout-minutes: 105
+        run: |
+          set -uo pipefail
+          # The commit needs an identity. The git configuration is read by the credential check, so
+          # the identity goes in the environment instead of a config file.
+          export GIT_AUTHOR_NAME="github-actions[bot]"
+          export GIT_COMMITTER_NAME="github-actions[bot]"
+          export GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+
+          # The dedicated user the task requires: the hosted runner's own account, which holds no
+          # key and no credential file.
+          printf 'user = "runner"\n' > "${RUNNER_TEMP}/fast-movers-runner.marker"
+
+          today="$(date -u +%Y-%m-%d)"
+          branch="auto/fast-movers-${today}"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+
+          cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- fast-movers \
+            --today "${today}" \
+            --runner-marker "${RUNNER_TEMP}/fast-movers-runner.marker" \
+            --report "${RUNNER_TEMP}/fast-movers-plan.md" \
+            --bump --uv 0.11.28 \
+            --scratch "${RUNNER_TEMP}/fast-movers-scratch" \
+            --base dev --branch "${branch}" \
+            --deadline-secs 5400 | tee "${RUNNER_TEMP}/fast-movers-output.md"
+          code="${PIPESTATUS[0]}"
+
+          {
+            echo "## Fast movers bump, ${today}"
+            echo
+            cat "${RUNNER_TEMP}/fast-movers-output.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # Exit 0: every bump built on every lane. Exit 1: at least one was held and its hold is on
+          # the ready branch, which is a result a person must read, not a failure of the job. Exit 2
+          # is a refusal or unusable input, and fails the job.
+          case "${code}" in
+            0) ;;
+            1) echo "::warning::at least one candidate was held; its reason is in the report" ;;
+            *) echo "::error::fast-movers exited ${code}; read the output above"; exit "${code}" ;;
+          esac
+
+          # Package the ready branch. No branch means nothing was due, and that is said, not hidden.
+          if git rev-parse --verify --quiet "refs/heads/${branch}" > /dev/null; then
+            git bundle create "${RUNNER_TEMP}/fast-movers.bundle" "dev..${branch}"
+            git show "${branch}:bump-report.md" > "${RUNNER_TEMP}/bump-report.md"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::nothing was due, so no branch was made"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+        id: bump
+
+      - name: Keep the ready branch and its report for review
+        if: steps.bump.outputs.ready == 'true'
+        timeout-minutes: 5
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1, as pinned in ci.yml
+        with:
+          name: fast-movers-ready-branch
+          path: |
+            ${{ runner.temp }}/fast-movers.bundle
+            ${{ runner.temp }}/bump-report.md
+            ${{ runner.temp }}/fast-movers-plan.md
+          if-no-files-found: error
+          retention-days: 30
