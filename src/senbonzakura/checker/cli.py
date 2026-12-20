@@ -52,14 +52,13 @@ EXIT CODES, and they distinguish the three outcomes on purpose, because a CI gat
 """
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
-# The engine's version, from the one module in the engine that imports nothing. The checker had a
-# copy of it while it shipped as a separate distribution, kept in step by a test; folded into the
-# engine, it reads the original. It is the one engine module the checker's import closure admits.
+# The engine's version. The checker had a copy of it while it shipped as a separate distribution,
+# kept in step by a test; folded into the engine, it reads the original.
+from senbonzakura import argresolve
 from senbonzakura._version import __version__
 
 from . import adapters, family
@@ -97,41 +96,12 @@ def _invoked_as():
     return "python -m senbonzakura.check"
 
 
-def whole_number(what, *, minimum=0):
-    """An argparse `type=` for a count: a whole number, never below `minimum`.
-
-    A COPY OF `senbonzakura.argresolve.whole_number` AND IT HAS TO BE. The checker runs without
-    torch, so nothing here may import the rest of the engine, its version module aside. A rule
-    with one named exception is one a test can walk the import graph for; "light siblings are
-    fine" is a judgement that holds only until a sibling grows an import. The shape of the refusal
-    is held against the original by a test rather than by anyone remembering.
-
-    `--min-applied 0` is the only numeric flag this command has, and zero is documented to mean "no
-    floor": `main` reads `args.min_applied and thin`, so zero switches the check off, which is the
-    default and a legitimate thing to ask for. A negative is not. It is falsy, so it switches the
-    check off exactly as zero does, with nothing saying that is what happened, and somebody who
-    typed `--min-applied -5` meant to ask for something.
-    """
-    def parse(value):
-        try:
-            number = int(value)
-        except (TypeError, ValueError):
-            raise argparse.ArgumentTypeError(
-                f"{what} wants a whole number and got {value!r}.") from None
-        if number < minimum:
-            raise argparse.ArgumentTypeError(
-                f"{what} is {number}, and a count cannot be below {minimum}. A negative one is "
-                f"falsy, so it would switch this check off in the same way {minimum} does, and "
-                f"nothing in the output would say so. Pass {minimum} or more.")
-        return number
-    return parse
-
-
 def build_parser():
-    # ABBREVIATION OFF, the rule every other parser in the engine keeps. Outside the package the
-    # checker was never swept for it, so `--tre` meant `--trend` here and a later `--trace` would
-    # have changed that with nothing said. What argparse accepts is now exactly what --help lists.
-    ap = argparse.ArgumentParser(
+    # THE ENGINE'S PARSER, read the same way as every other command's. Outside the package the
+    # checker was never swept for either rule: abbreviation is off, so `--tre` is not `--trend` and
+    # what argparse accepts is exactly what --help lists; and a mistyped flag is named even when a
+    # required argument is also missing, in British English, with the nearest real flag offered.
+    ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
         prog=_invoked_as(),
         description="Read an evaluation result file and report how the number could be wrong.")
@@ -157,7 +127,7 @@ def build_parser():
                          "holds no result artefacts otherwise exits 0, which in CI is a green "
                          "that means 'I found no files' and is indistinguishable from 'I found "
                          "files and they were fine'. Worth setting wherever a path could drift")
-    ap.add_argument("--min-applied", type=whole_number("--min-applied", minimum=0),
+    ap.add_argument("--min-applied", type=argresolve.whole_number("--min-applied", minimum=0),
                     default=0, metavar="N",
                     help="exit non-zero when any artefact had FEWER THAN N checks apply to it. "
                          "--fail-on-empty catches a run that examined nothing; this catches a "

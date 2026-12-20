@@ -96,8 +96,8 @@ EXEMPT: dict[str, str] = {
 #: mean "no floor" and `main` reads `args.min_applied and thin`, so zero switches the check off and
 #: is the default. A NEGATIVE does the same thing, because it is falsy too, and says nothing about
 #: having done it, which is the silent-off defect that put `--capability-n` on this list in the
-#: first place. So the floor is zero, and the converter is a copy inside the checker rather than an
-#: import, because that distribution installs without torch and may not reach this package.
+#: first place. So the floor is zero, through the same `argresolve.whole_number` every other count
+#: uses.
 NOT_YET_BOUNDED: dict[str, str] = {}
 
 
@@ -257,10 +257,8 @@ SIBLING_REFUSED = [
     ("imatrix", ["m", "--corpus", "neutral", "--chunks", "0"], "--chunks"),
     ("imatrix", ["m", "--corpus", "neutral", "--gpu-layers", "-1"], "--gpu-layers"),
     ("capability", ["m", "--seed", "-1"], "--seed"),
-    # THE CHECKER, which carries a separate copy of the converter. Its one numeric flag went
-    # unbounded longest because it is the one flag the main package's `argresolve` could not
-    # reach: nothing under `senbonzakura.checker` may import the rest of `senbonzakura`, or torch
-    # comes back into the one command that runs without it.
+    # THE CHECKER. Its one numeric flag went unbounded longest, because the checker could not
+    # reach `argresolve` while it installed on its own; it uses the shared converter now.
     ("check", ["a.json", "--min-applied", "-1"], "--min-applied"),
 ]
 
@@ -487,29 +485,4 @@ def test_no_backstop_exemption_names_a_flag_the_package_no_longer_declares():
         f"exemption should go. If one of these is vendored, add it to VENDOR_SOURCED_EXEMPTIONS "
         f"rather than widening this check")
 
-
-# ── the checker's copy of the converter ─────────────────────────────────────────────────────────
-#
-# `senbonzakura.checker` runs without torch, and it was a second distribution until it was folded
-# into the engine, so it does not import `senbonzakura.argresolve` and carries its own copy of
-# `whole_number`. A copy nothing compares is a copy that drifts, and the drift here would be
-# invisible: both refuse, with different sentences, and only a reader who met both would notice.
-
-
-def test_the_checkers_copy_of_the_converter_behaves_like_the_original():
-    from senbonzakura.checker.cli import whole_number as theirs
-
-    mine = argresolve.whole_number("--flag", minimum=0)
-    copy = theirs("--flag", minimum=0)
-    for good in ("0", "1", "4096"):
-        assert mine(good) == copy(good)
-    for bad in ("-1", "-500", "not a number", ""):
-        with pytest.raises(argparse.ArgumentTypeError) as from_mine:
-            mine(bad)
-        with pytest.raises(argparse.ArgumentTypeError) as from_copy:
-            copy(bad)
-        assert "--flag" in str(from_mine.value)
-        assert "--flag" in str(from_copy.value), (
-            "the copy refused without naming the flag, which is the one property the original's "
-            "docstring says argparse's own message lacks")
 
