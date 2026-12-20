@@ -70,7 +70,10 @@ pub fn cage_bwrap_path(py: Python<'_>) -> PyResult<Option<String>> {
     #[cfg(target_os = "linux")]
     let found = super::linux::bwrap_or_none().map_err(|refusal| refused(py, refusal))?;
     #[cfg(not(target_os = "linux"))]
-    let found: Option<std::path::PathBuf> = None;
+    let found: Option<std::path::PathBuf> = {
+        let _ = py;
+        None
+    };
     match found {
         None => Ok(None),
         Some(path) => path
