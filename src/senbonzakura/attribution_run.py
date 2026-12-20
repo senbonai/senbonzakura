@@ -26,6 +26,7 @@ from pathlib import Path
 
 from . import argresolve, chattemplate, metrics, refusal_instruments
 from . import attribution as A
+from . import attribution_status as S
 from . import blockmap as BM
 from ._version import __version__
 
@@ -50,8 +51,8 @@ SCHEMA = "senbonzakura-attribution/1"
 #: The prompts the quick first-token readout times, and projects the whole run from. One setting: a smaller
 #: number makes the readout quicker and its projection less precise, and the projection line names it.
 QUICK_READOUT_PROMPTS = 64
-ARMS_DISAGREE = "arms_disagree"
-SELFTEST_FAILED = "instrument_failed_selftest"
+ARMS_DISAGREE = S.ARMS_DISAGREE
+SELFTEST_FAILED = S.SELFTEST_FAILED
 STANDIN_LIMIT = (
     "The behaviour removed control is an in-memory stand-in (the direction removed from every "
     "block by hook), not a checkpoint the abliteration tool produced.")
