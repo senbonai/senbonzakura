@@ -37,16 +37,14 @@ import math
 from dataclasses import asdict, dataclass
 
 from . import blockmap as BM
+from .attribution_status import (  # noqa: F401  (re-exported: the names this module has always carried)
+    ABSENT, DIFFUSE, DIRECTION_INERT, LOCALISED, READOUT_INVALID, REDUNDANT, UNRESOLVED)
+from .attribution_status import ALL as STATUSES
 
 INSTRUMENT = "block-attribution"
 INSTRUMENT_VERSION = "1"
 ESTIMATOR = "ablate-direction-from-block-write"
 UNITS = "readout units; share of the total effect where stated"
-
-LOCALISED, DIFFUSE, REDUNDANT = "localised", "diffuse", "redundant"
-ABSENT, DIRECTION_INERT, READOUT_INVALID, UNRESOLVED = (
-    "absent", "direction_inert", "readout_invalid", "unresolved")
-STATUSES = (ABSENT, READOUT_INVALID, UNRESOLVED, DIRECTION_INERT, REDUNDANT, DIFFUSE, LOCALISED)
 
 #: What this instrument does not do, written into every artefact so a reader meets it.
 LIMITS = (
