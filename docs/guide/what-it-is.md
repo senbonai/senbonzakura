@@ -106,6 +106,5 @@ None of this is legal advice. It's a map of which document to read.
 
 ## Where next
 
-- [Install](/guide/install) to get it running.
-- [Quickstart](/guide/quickstart) for the shortest path to an edited model.
+- [The core](/guide/the-core) for what this repository is and how to read it.
 - [The method](/guide/how-it-works) for what it does to your weights, step by step.
