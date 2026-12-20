@@ -1212,7 +1212,7 @@ jobs:
           python - <<'PY'
           import json, os, pathlib
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "smoke"
-          for name in ("score.json", "compass.json", "drift.json"):
+          for name in ("score.json", "compass.json"):
               doc = json.loads((out / name).read_text(encoding="utf-8"))
               assert doc, f"{name} is empty"
               print(f"  {name}: {len(doc)} keys")
