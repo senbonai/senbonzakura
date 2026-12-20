@@ -29,8 +29,8 @@ REPO = Path(__file__).resolve().parent.parent
 #: A companion package sits beside `open/` in the private repository, and it is the package the app
 #: runs. It is absent from a standalone checkout of `open/`, which is why the scan checks for it.
 WORKBENCH = REPO.parent / "workbench" / "src" / "senbonzakura_workbench"
-SCAN_ROOTS = (REPO / "src" / "senbonzakura", REPO / "checker" / "src" / "senbonzakura_check",
-              *((WORKBENCH,) if WORKBENCH.is_dir() else ()))
+#: The checker is `src/senbonzakura/checker/`, so the walk of the package reaches it.
+SCAN_ROOTS = (REPO / "src" / "senbonzakura", *((WORKBENCH,) if WORKBENCH.is_dir() else ()))
 
 #: Every word that is a command, alias or retired name. The first test below fails if a new
 #: command is added to DELEGATED without being listed here, so the guard cannot fall behind.
@@ -150,7 +150,7 @@ def test_the_command_word_list_covers_every_delegated_command():
 def test_the_scan_reaches_every_package():
     files = list(_scanned_files())
     assert any(p.name == "parser.py" for p in files), "the walk did not reach the package"
-    assert any(p.name == "cli.py" and "senbonzakura_check" in str(p) for p in files), (
+    assert any(p.name == "cli.py" and p.parent.name == "checker" for p in files), (
         "the walk did not reach the checker")
     scanned = sum(1 for path in files for _ in _user_strings(path))
     assert scanned > 500, f"only {scanned} strings were scanned; the walk is not finding them"
@@ -170,7 +170,8 @@ def test_the_scan_reaches_the_workbench():
 def test_the_scan_reaches_the_documentation():
     docs = {str(p) for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
-    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md", "checker/README.md"):
+    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md",
+                     "src/senbonzakura/checker/README.md"):
         assert required in docs, f"the walk did not reach {required}"
 
 

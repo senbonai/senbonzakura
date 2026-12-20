@@ -33,7 +33,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from senbonzakura_check import cli
+from senbonzakura.checker import cli
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -177,10 +177,10 @@ class TestTheOutputArrivesBeforeTheEnd:
         proof = 2048
 
         env = dict(os.environ)
-        env["PYTHONPATH"] = str(ROOT / "checker" / "src")
+        env["PYTHONPATH"] = str(ROOT / "src")
         env["PYTHONUNBUFFERED"] = "1"
         proc = subprocess.Popen(
-            [sys.executable, "-m", "senbonzakura_check.cli", str(tmp_path), "--json"],
+            [sys.executable, "-m", "senbonzakura.checker.cli", str(tmp_path), "--json"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(ROOT), env=env)
         # BOUNDED, because `read` blocks until the bytes arrive and a checker that started and
         # then said nothing would otherwise hang the suite rather than fail it. The original had

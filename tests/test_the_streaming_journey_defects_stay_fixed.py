@@ -28,7 +28,7 @@ import tempfile
 
 import pytest
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "checker" / "src"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
 np = pytest.importorskip("numpy")
 
@@ -450,7 +450,7 @@ def test_the_checker_says_a_sentence_about_a_binary_file_rather_than_tracebackin
     `UnicodeDecodeError` is a `ValueError`, so it is a SIBLING of `JSONDecodeError` and not a
     subclass, and nothing else in that block is its ancestor either.
     """
-    from senbonzakura_check import cli as check_cli
+    from senbonzakura.checker import cli as check_cli
 
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "dirs.safetensors"
@@ -472,7 +472,7 @@ def test_an_unreadable_file_is_a_problem_rather_than_an_unrecognised_one():
     whether or not anybody claimed it was a result, so it must read as unchecked either way. If
     this came back as `Unrecognised`, a corrupt file swept from a directory would go green.
     """
-    from senbonzakura_check import cli as check_cli
+    from senbonzakura.checker import cli as check_cli
 
     with tempfile.TemporaryDirectory() as tmp:
         path = pathlib.Path(tmp) / "x.json"

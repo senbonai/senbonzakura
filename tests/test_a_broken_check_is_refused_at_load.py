@@ -21,12 +21,12 @@ import re
 from pathlib import Path
 
 import pytest
-from senbonzakura_check import cli, registry
-from senbonzakura_check.registry import CheckError, _validate_rule, load_checks
+from senbonzakura.checker import cli, registry
+from senbonzakura.checker.registry import CheckError, _validate_rule, load_checks
 
 ROOT = Path(__file__).resolve().parent.parent
-SHIPPED = ROOT / "checker" / "src" / "senbonzakura_check" / "checks"
-REGISTRY_SOURCE = ROOT / "checker" / "src" / "senbonzakura_check" / "registry.py"
+SHIPPED = ROOT / "src" / "senbonzakura" / "checker" / "checks"
+REGISTRY_SOURCE = ROOT / "src" / "senbonzakura" / "checker" / "registry.py"
 
 #: A shipped check whose fields are all valid, used as the base for each broken copy.
 BASE = json.loads((SHIPPED / "null-reported-as-zero.json").read_text(encoding="utf-8"))
