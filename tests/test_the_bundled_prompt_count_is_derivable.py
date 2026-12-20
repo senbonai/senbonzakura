@@ -35,7 +35,7 @@ BENIGN_CORPORA = frozenset({"xstest-safe"})
 
 PUBLIC_FILES = [
     "README.md", "ACCEPTABLE-USE.md", "paper.md", "docs/index.md",
-    "docs/guide/install.md", "docs/guide/quickstart.md", "docs/evaluation-track-card.md",
+    "docs/evaluation-track-card.md",
 ]
 
 

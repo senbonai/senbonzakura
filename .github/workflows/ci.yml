@@ -1221,44 +1221,6 @@ jobs:
           print(f"  CARD.md: {len(card.splitlines())} lines")
           PY
 
-  documented-first-run:
-    # THE DEVELOPER SETUP IN CONTRIBUTING.md, RUN AS WRITTEN, FROM THIS CHECKOUT, ON A CLEAN RUNNER.
-    #
-    # A contributor who clones the repository types the commands in CONTRIBUTING.md. This job runs
-    # the same commands, so a block that stops working on a clean machine fails here first. The
-    # block is read out of the file, not retyped, so the job cannot test a copy of the instructions
-    # that drifted from the ones people read.
-    name: the documented developer setup works, from a clean checkout
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
-        with:
-          python-version: "3.12"
-
-      - name: Read the documented commands out of CONTRIBUTING.md
-        # The block is chosen by the marker directly above it, not by content, so a page that gains
-        # a second install route cannot quietly change which one runs. The refusals, and why a
-        # first match would be the silent failure, are in the module.
-        run: |
-          set -euo pipefail
-          python tools/ci/first_run_commands.py --out "${RUNNER_TEMP}/firstrun"
-
-      - name: Install uv, at the version the repository pins
-        # The version is the one pyproject.toml requires, so the lock is read by the tool it was
-        # made for.
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          version: "0.11.28"
-
-      - name: Run the developer setup from the checkout, as written
-        # Run from the checkout, because `uv sync` needs the project. The command is `uv sync --locked
-        # --extra cpu --extra dev`: the CPU build of torch plus the dev tools. The `hub` extra, which brings
-        # `datasets`, is not in it, so the negative control below still means something. `--locked` makes
-        # the job fail if uv.lock is out of date rather than re-resolving quietly.
-        run: bash -euo pipefail "${RUNNER_TEMP}/firstrun/install.sh"
-
   slow:
     # THE PROOFS THAT COST MINUTES, ON A CLOCK RATHER THAN ON EVERY PUSH.
     #

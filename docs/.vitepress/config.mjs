@@ -101,9 +101,7 @@ export default {
           // surface. That is an ordering choice and it was the wrong one.
           items: [
             { text: 'What it is', link: '/guide/what-it-is' },
-            { text: 'Quickstart', link: '/guide/quickstart' },
-            { text: 'Install', link: '/guide/install' },
-            { text: 'Your first run', link: '/guide/first-run' },
+            { text: 'The core', link: '/guide/the-core' },
             // The contents page at the guide root. It sits last on purpose: the ordering above is
             // a deliberate decision recorded in the comment, and a contents link is not worth
             // displacing it.
