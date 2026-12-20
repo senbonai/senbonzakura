@@ -10,8 +10,9 @@ visible.
 The byte builder below is **constructed from the GGUF format specification**, which is the weaker
 basis. It is not the only basis. The reader was also run against two genuinely published files,
 `unsloth/SmolLM2-135M-Instruct-Q4_K_M.gguf` and `...-Q6_K.gguf`, and its tensor census was
-compared against `senbonzakura.gguf_io.type_census`, an independently written reader in the main
-package. The two agreed exactly on both files:
+compared against `senbonzakura.gguf_io.type_census`, then an independently written reader. The
+checker's reader is now a shape over `gguf_io`, so the two cannot disagree, but the agreement is
+the evidence that the numbers below are right:
 
     Q4_K_M file   {'F32': 61, 'Q4_K': 16, 'Q5_0': 166, 'Q6_K': 14, 'Q8_0': 15}
     Q6_K file     {'F32': 61, 'Q6_K': 30, 'Q8_0': 181}
@@ -111,12 +112,12 @@ def test_the_two_type_tables_are_not_the_same_table():
 def test_a_file_that_is_not_a_gguf_is_refused(tmp_path):
     p = write(tmp_path, b"\x89PNG\r\n\x1a\n" + b"\x00" * 40, name="not.gguf")
     assert G.looks_like_gguf(p) is False
-    with pytest.raises(G.GGUFError, match="does not start with the four bytes GGUF"):
+    with pytest.raises(G.GGUFError, match="does not start with the GGUF magic bytes"):
         G.read_header(p)
 
 
 def test_a_file_too_short_to_hold_a_header_is_refused(tmp_path):
-    with pytest.raises(G.GGUFError, match="too short to be a GGUF"):
+    with pytest.raises(G.GGUFError, match="too short to hold even a GGUF header"):
         G.read_header(write(tmp_path, b"GGUF\x03\x00\x00\x00"))
 
 
@@ -126,12 +127,12 @@ def test_version_one_is_refused_rather_than_misparsed(tmp_path):
 
 
 def test_a_truncated_file_names_the_shortfall(tmp_path):
-    with pytest.raises(G.GGUFError, match="ends sooner than its own header says"):
+    with pytest.raises(G.GGUFError, match="truncated or is not a GGUF"):
         G.read_header(write(tmp_path, a_real_shaped_file(truncate=40)))
 
 
 def test_a_missing_file_is_a_readable_refusal(tmp_path):
-    with pytest.raises(G.GGUFError, match="could not read the file"):
+    with pytest.raises(G.GGUFError, match="could not read "):
         G.read_header(tmp_path / "absent.gguf")
 
 
@@ -145,21 +146,21 @@ def test_looks_like_gguf_is_total(tmp_path):
 
 def test_an_absurd_tensor_count_is_refused(tmp_path):
     data = bytearray(a_real_shaped_file())
-    struct.pack_into("<Q", data, 8, G.MAX_TENSORS + 1)
-    with pytest.raises(G.GGUFError, match="tensors, past the"):
+    struct.pack_into("<Q", data, 8, G.MAX_ELEMENTS + 1)
+    with pytest.raises(G.GGUFError, match="a length field claims"):
         G.read_header(write(tmp_path, bytes(data)))
 
 
 def test_an_absurd_metadata_count_is_refused(tmp_path):
     data = bytearray(a_real_shaped_file())
     struct.pack_into("<Q", data, 16, G.MAX_ELEMENTS + 1)
-    with pytest.raises(G.GGUFError, match="metadata entries, which is corrupt"):
+    with pytest.raises(G.GGUFError, match="a length field claims"):
         G.read_header(write(tmp_path, bytes(data)))
 
 
 def test_an_absurd_string_length_is_refused(tmp_path):
     kvs = [("general.name", T_STRING, struct.pack("<Q", G.MAX_ELEMENTS + 1) + b"x")]
-    with pytest.raises(G.GGUFError, match=r"past the .* this tool will read"):
+    with pytest.raises(G.GGUFError, match=r"past the .* this reader will honour"):
         G.read_header(write(tmp_path, build_gguf(kvs=kvs)))
 
 
@@ -170,13 +171,13 @@ def test_an_unknown_metadata_value_type_is_refused_rather_than_guessed(tmp_path)
 
 
 def test_a_tensor_claiming_too_many_dimensions_is_refused(tmp_path):
-    data = build_gguf(tensors=[("t", (1,) * 9, 0)])
-    with pytest.raises(G.GGUFError, match="dimensions, which no real model has"):
+    data = build_gguf(tensors=[("t", (1,) * 5, 0)])
+    with pytest.raises(G.GGUFError, match="GGUF allows at most 4"):
         G.read_header(write(tmp_path, data))
 
 
-def test_an_array_value_is_counted_and_not_materialised(tmp_path):
-    """A tokeniser vocabulary lives in here, so the reader must walk it without holding it."""
+def test_an_array_value_is_walked_past(tmp_path):
+    """A tokeniser vocabulary lives in here, and the header it is read from still has to parse."""
     payload = struct.pack("<I", T_STRING) + struct.pack("<Q", 3)
     payload += _str("a") + _str("b") + _str("c")
     kvs = [("tokenizer.ggml.tokens", T_ARRAY, payload),
@@ -200,9 +201,21 @@ def test_a_file_type_number_outside_the_table_reads_as_unknown(tmp_path):
     assert h["file_type"] is None, "a number outside the enum must not be rounded to a neighbour"
 
 
-def test_a_cursor_refuses_a_negative_length():
-    with pytest.raises(G.GGUFError, match="negative length"):
-        G._Cursor(b"abc").take(-1)
+def test_a_header_larger_than_the_read_window_is_a_limit_not_a_corrupt_file(tmp_path):
+    """The window is the caller's `max_header_bytes`, and running out of it says so."""
+    p = write(tmp_path, a_real_shaped_file())
+    with pytest.raises(G.GGUFError, match="NOT evidence that the file is damaged"):
+        G.read_header(p, max_header_bytes=60)
+
+
+def test_the_checker_reads_with_the_engines_own_reader_and_error_class():
+    """There is one GGUF reader. A second class or table here would be the copy this replaced."""
+    from senbonzakura import gguf_io
+
+    assert G.GGUFError is gguf_io.GGUFError
+    assert G.GGML_TYPES is gguf_io.GGML_TYPES
+    assert G.FILE_TYPES is gguf_io.FILE_TYPES
+    assert G.claimed_quant_from_name is gguf_io.claimed_quant
 
 
 @pytest.mark.parametrize(("name", "expected"), [
