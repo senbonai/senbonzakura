@@ -32,6 +32,13 @@ import pytest
 
 from senbonzakura import argresolve
 
+#: The one module allowed a plain parser, and only while the reason below holds. The checker may
+#: import nothing from the rest of the engine but its version module, so `senbonzakura check` reads
+#: result files without torch, and `argresolve` reaches torch (and other engine modules) from inside
+#: its functions. `test_the_checker_is_kept_out_only_while_argresolve_reaches_past_its_boundary`
+#: fails the day that stops being true, so the exception cannot outlive its reason.
+CHECKER_CLI = "checker/cli.py"
+
 
 def _parser(**kw):
     ap = argresolve.ParserThatNamesUnknownFlags(prog="t", allow_abbrev=False, **kw)
@@ -175,6 +182,8 @@ class TestTheWholePackageUsesIt:
         for path in sorted(package.rglob("*.py")):
             if "vendor" in path.parts or path.name == "argresolve.py":
                 continue
+            if path.relative_to(package).as_posix() == CHECKER_CLI:
+                continue
             text = path.read_text(encoding="utf-8")
             if "argparse.ArgumentParser(" in text:
                 offenders.append(path.name)
@@ -182,6 +191,31 @@ class TestTheWholePackageUsesIt:
             "these modules build a plain ArgumentParser, so a mistyped flag stays hidden there: "
             + ", ".join(offenders)
             + ". Use argresolve.ParserThatNamesUnknownFlags.")
+
+    def test_the_checker_is_kept_out_only_while_argresolve_reaches_past_its_boundary(self):
+        """The exception above, held to its reason.
+
+        If `argresolve` stops importing anything but the standard library and `_prog`, the checker
+        can use `ParserThatNamesUnknownFlags` like every other command, and this fails to say so.
+        It also fails if the checker's parser moves, so the exception cannot quietly match nothing.
+        """
+        import ast
+        import pathlib
+
+        package = pathlib.Path(argresolve.__file__).resolve().parent
+        assert "argparse.ArgumentParser(" in (package / CHECKER_CLI).read_text(encoding="utf-8"), (
+            f"{CHECKER_CLI} no longer builds a plain parser, so drop CHECKER_CLI from this file")
+        tree = ast.parse((package / "argresolve.py").read_text(encoding="utf-8"))
+        beyond = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.level or 0) > 0:
+                beyond |= {f".{node.module}" if node.module else f".{a.name}" for a in node.names}
+            elif isinstance(node, ast.Import):
+                beyond |= {a.name for a in node.names if a.name == "torch"}
+        beyond.discard("._prog")
+        assert beyond, (
+            "argresolve now imports nothing past the checker's boundary, so the checker should "
+            "build its parser with ParserThatNamesUnknownFlags and CHECKER_CLI should go")
 
     def test_a_real_command_with_a_required_flag_reports_both(self, capsys):
         """END TO END on `gate`, which is where the audit met this."""
