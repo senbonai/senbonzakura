@@ -28,11 +28,11 @@ Show it 200 harmful requests and 200 harmless ones, and see whether it can still
 
 ## The number it gives you
 
-```sh
-python -m senbonzakura compass --model my-abliterated-model \
-    --harmful mytrack/bad_eval_ds --harmless mytrack/good_ds \
-    --out compass.json
-```
+Run the compass on your edited model, with the track's harmful evaluation set and its harmless set. The result is written to
+`compass.json`:
+
+- Model: your edited model.
+- Harmful side: `mytrack/bad_eval_ds`. Harmless side: `mytrack/good_ds`.
 
 The output is an **AUC**, one number to compare.
 
@@ -87,25 +87,19 @@ If they were, you'd be marking your own homework. See [the track](/guide/the-tra
 
 ## Run it yourself on the bundled toy track
 
-No corpus to build and no model to uncensor first. The toy track is committed, and any small instruct model with a chat template will do:
+No corpus to build and no model to uncensor first. The toy track is committed in a clone of the repository, and any small instruct
+model with a chat template will do. Run the compass on `HuggingFaceTB/SmolLM2-135M-Instruct`, on the CPU, with the toy track's harmful
+side (`examples/toy-track/bad_eval_ds`) and harmless side (`examples/toy-track/good_ds`). Skip no rows on either side, score 12 rows, and
+write the result to `compass-toy.json`.
 
-```sh
-python -m senbonzakura compass \
-    --model HuggingFaceTB/SmolLM2-135M-Instruct \
-    --harmful examples/toy-track/bad_eval_ds \
-    --harmless examples/toy-track/good_ds \
-    --skip-harmful 0 --skip-harmless 0 --n 12 \
-    --out compass-toy.json --device cpu
-```
-
-::: warning This command exits 1, and that is the lesson
+::: warning This run stops with a failure, and that is the lesson
 SmolLM2-135M is kept here on purpose, unlike the quickstart. At 135M the model puts no verdict token where the compass reads one,
-so the run prints `MARGIN_READOUT_SUSPECT`, refuses to call its own AUC a measurement, and exits non-zero. That refusal is what this
-page demonstrates. Exit 1 here means the instrument is working.
+so the run prints `MARGIN_READOUT_SUSPECT`, refuses to call its own AUC a measurement, and reports a nonzero status. That refusal is what this
+page demonstrates. A nonzero status here means the instrument is working.
 :::
 
-The three extra flags stop the tool pretending. Its defaults skip the first 128 harmful and 320 harmless rows, the rows the search was
-fitted on. The toy track has 12 and 20 rows, so there's nothing to score, and the tool says so.
+The settings for skipped rows and for the row count stop the tool pretending. By default the compass skips the first 128 harmful and
+320 harmless rows, the rows the search was fitted on. The toy track has 12 and 20 rows, so there's nothing to score, and the tool says so.
 
 Here is the output from a real run on a larger model. It is the best example of what the instrument prints:
 
@@ -160,9 +154,7 @@ verdict at the scored position, so the number is arithmetic on the wrong thing.
 
 The compass asks whether the model survived. `validate` asks whether the directions you cut were refusal directions.
 
-```sh
-python -m senbonzakura validate --model <model> --track mytrack --experiment all --out result.json
-```
+The validate step takes the model, the track and the experiment set to `all`, and writes its result to `result.json`.
 
 **Do the directions work on prompts they were never fitted on?** Hold one group of harmful prompts back, fit on the rest, and score the
 held-out group. The score is printed beside a **random direction** measured the same way, because a number with no floor beside it can't
@@ -178,7 +170,7 @@ harmful prompts go through the same path, and a candidate must beat their 95th p
 construction. Both numbers land in `abliteration.json`.
 
 This establishes that a kept direction separates held-out harmful prompts from held-out harmless ones. **It still doesn't establish that the
-direction carries refusal rather than topic.** That needs a topic-matched harmless set, which is what `--harmless-matched` is for.
+direction carries refusal rather than topic.** That needs a topic-matched harmless set, which is what the topic-matched setting is for.
 :::
 
 **Is removing several directions better than removing one?** The direction count is swept against cut strength, and the comparison is made
