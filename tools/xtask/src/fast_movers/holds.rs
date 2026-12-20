@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn what_is_written_reads_back_unchanged_and_in_a_fixed_order() {
         let mut torch = entry("torch", "2.15.0", "2026-12-17");
-        torch.step = "reserved: lane \"t526\" owns this\n".to_string();
+        torch.step = "reserved: another change owns this upgrade\n".to_string();
         let mut holds = vec![torch];
         holds.push(entry("rustls", "0.23.48", "2026-12-17"));
         let text = render(&holds);
@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].name, "rustls", "{text}");
         assert_eq!(
-            back[1].step, "reserved: lane \"t526\" owns this\n",
+            back[1].step, "reserved: another change owns this upgrade\n",
             "{text}"
         );
         assert_eq!(render(&back), text, "rendering is stable");

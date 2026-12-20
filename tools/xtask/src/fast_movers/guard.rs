@@ -5,7 +5,7 @@
 
 //! Whether this process may run the bump job at all.
 //!
-//! Baseline section 5 says a job that runs third party install scripts must not run as the user who
+//! The project's supply chain rule is that a job that runs third party install scripts must not run as the user who
 //! holds keys and push or signing credentials. The job therefore has two ways in:
 //!
 //! - `--manual`: an operator or helper runs it by hand, on a machine they choose.

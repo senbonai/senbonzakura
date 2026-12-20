@@ -1,6 +1,6 @@
 {
   "schema": "senbonzakura-fast-mover-holds/1",
   "holds": [
-    {"name": "torch", "version": "2.15.0", "step": "reserved: lane-t526 already moves torch to 2.15.0 with its own CUDA proof and merges separately, so a bump here would clash with it", "held_on": "2026-12-17"}
+    {"name": "torch", "version": "2.15.0", "step": "reserved: torch 2.15.0 is being upgraded in a separate change that is checked on its own GPU build, so a bump here would clash with it", "held_on": "2026-12-17"}
   ]
 }

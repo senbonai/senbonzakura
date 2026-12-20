@@ -18,7 +18,7 @@ use super::dates::Day;
 use super::holds::{self, Hold};
 use super::releases::Release;
 
-/// Baseline section 5's default cooldown, the same value `vendoring.py` uses.
+/// The project's default cooldown, the same value `vendoring.py` uses.
 pub const COOLDOWN_DAYS: i64 = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
