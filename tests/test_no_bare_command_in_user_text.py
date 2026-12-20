@@ -25,6 +25,7 @@ import pytest
 
 from senbonzakura.entry import DELEGATED
 from tests.submodule_walk import submodule_roots, walk_files
+from tests.tracked import tracked_files
 
 REPO = Path(__file__).resolve().parent.parent
 #: In the super repository the closed repository is a submodule inside this folder, so every walk
@@ -136,7 +137,7 @@ def _label(path):
 
 
 def _doc_files():
-    for path in walk_files(REPO, SUBMODULES):
+    for path in tracked_files(REPO):
         if path.suffix not in DOC_SUFFIXES:
             continue
         relative = path.relative_to(REPO)
@@ -345,7 +346,7 @@ PIP_RUN_QUOTED = {
 
 def _pip_run_counts():
     counts = {}
-    for path in walk_files(REPO, SUBMODULES):
+    for path in tracked_files(REPO):
         relative = path.relative_to(REPO)
         if any(part in DOC_SKIP_DIRS or (part.startswith(".") and part != ".github")
                for part in relative.parts):
