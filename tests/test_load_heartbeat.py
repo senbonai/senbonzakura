@@ -130,6 +130,14 @@ def test_the_real_readings_work_on_this_machine():
     assert modelload._cuda_allocated_bytes() is None or modelload._cuda_allocated_bytes() >= 0
 
 
+def test_an_unreported_resident_size_is_an_error_with_its_reason_not_a_zero(monkeypatch):
+    from senbonzakura import resources
+
+    monkeypatch.setattr(resources, "own_footprint", lambda: None)
+    with pytest.raises(OSError, match="did not report how much memory"):
+        modelload._resident_bytes()
+
+
 def test_a_failing_log_sink_does_not_kill_the_load_or_the_thread(fast, capsys):
     calls = threading.Event()
 
