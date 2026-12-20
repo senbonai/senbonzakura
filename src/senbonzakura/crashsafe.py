@@ -10,7 +10,6 @@ the download" fixes. They import nothing heavy on purpose, so they are unit-test
 (cli.py imports torch/optuna at module load, which the tests must not require).
 """
 
-from ._prog import PROG
 import contextlib
 import difflib
 import hashlib
@@ -19,6 +18,8 @@ import shutil
 import sys
 import time
 from pathlib import Path
+
+from ._prog import PROG
 
 #: The torch this package refuses to start below. It must agree with the floor `pyproject.toml`
 #: declares, and on 2026-10-07 it did not: that was raised to 2.7 and this still said 2.5, which

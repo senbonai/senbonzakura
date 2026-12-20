@@ -29,11 +29,11 @@ A judge certified on agreement alone would pass. This refuses it.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 from pathlib import Path
 
 from . import argresolve
+from ._prog import PROG
 
 # `floor`, not `metrics`, for the reason that module states: this number needs none of the code
 # `metrics` carries, and a caller may need the kappa without being allowed to load that code (the

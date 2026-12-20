@@ -32,7 +32,6 @@ non-commercial use only. A user who installs a package and runs a default has no
 card, so shipping the rows without saying so would walk them into a licence breach they were
 never shown. Hence `notice()`, printed the first time the bundled track is used in a process.
 """
-from ._prog import PROG
 import hashlib
 import hmac
 import io
@@ -41,6 +40,8 @@ import os
 import struct
 import tarfile
 from pathlib import Path
+
+from ._prog import PROG
 
 #: Container magic and version. A blob that does not start with this is not ours, and saying so
 #: beats failing later with a confusing decode error.
@@ -416,7 +417,7 @@ def ensure(log=print):
         for _ in range(PUBLISH_ATTEMPTS):
             try:
                 source.rename(target)
-            except OSError:  # noqa: PERF203  (each attempt must be caught, because a retry is the point of this loop)
+            except OSError:
                 if _cache_is_current(target):
                     return target   # another process published the same track first; this copy is discarded
                 if target.exists():

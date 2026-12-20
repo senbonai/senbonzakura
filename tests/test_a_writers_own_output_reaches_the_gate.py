@@ -44,9 +44,8 @@ seam that was untested.
 """
 from __future__ import annotations
 
-import pytest
-
 import artefacts
+import pytest
 
 from senbonzakura import baseline, capability, stamps
 

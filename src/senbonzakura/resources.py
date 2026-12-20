@@ -19,10 +19,11 @@ the whole policy is unit-testable on a machine with no GPU.
 
 from __future__ import annotations
 
-from ._prog import PROG
 import os
 import sys
 import time
+
+from ._prog import PROG
 
 
 def _torch():
@@ -94,8 +95,8 @@ def cuda_used_bytes_external(index=0):
     4 Hz, and this samples at well under 1 Hz over an arm that runs for tens of minutes.
 
     Device-wide is also the only HONEST number to read the same way for any tool. A process
-    belonging to another tool is not ours to introspect, and asking each tool to report its own peak would compare four different
-    definitions. The cost is that anything else on the card is counted too, which is why the caller
+    belonging to another tool is not ours to introspect, and asking each tool to report its own peak would compare
+    four different definitions. The cost is that anything else on the card is counted too, which is why the caller
     records the baseline as well as the peak and the pair is published together.
 
     Returns bytes, or None when it cannot be read at all.

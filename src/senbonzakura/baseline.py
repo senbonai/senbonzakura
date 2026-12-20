@@ -30,7 +30,6 @@ before the intervals existed.
 
 Torch-free and import-light on purpose: the gate runs on whatever hardware a CI runner has.
 """
-from ._prog import PROG
 import hashlib
 import json
 import math
@@ -40,6 +39,7 @@ from pathlib import Path
 from senbonzakura.checker.measurement import NO_SEED, normalise_seeds
 
 from . import argresolve, say
+from ._prog import PROG
 from .crashsafe import atomic_write
 
 #: Bumped only for a change that makes an older file mean something different. Adding a field is

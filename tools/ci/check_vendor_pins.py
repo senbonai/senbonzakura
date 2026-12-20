@@ -82,7 +82,7 @@ def main(argv=None):
                     help="ISO date to evaluate against, for testing the boundaries")
     a = ap.parse_args(argv)
 
-    today = a.today or dt.datetime.now(dt.timezone.utc).date().isoformat()
+    today = a.today or dt.datetime.now(dt.UTC).date().isoformat()
     try:
         manifest = vendoring.load_manifest(a.manifest)
     except vendoring.VendorError as e:

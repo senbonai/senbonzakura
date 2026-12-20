@@ -48,7 +48,6 @@ provenance refusal.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import math
 import os
@@ -58,6 +57,7 @@ import time
 from pathlib import Path
 
 from . import _native, argresolve, checkpoint, crashsafe, say, streaming
+from ._prog import PROG
 
 HELP = f"""\
 Compare a checkpoint against the base it claims to come from, tensor by tensor.

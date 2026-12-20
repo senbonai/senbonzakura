@@ -25,12 +25,12 @@ those words, rather than being quietly omitted: an absent section reads as nothi
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import re
 from pathlib import Path
 
 from . import argresolve, say
+from ._prog import PROG
 from ._version import __version__
 from .measure import REDACTED, SECRET_FLAGS
 

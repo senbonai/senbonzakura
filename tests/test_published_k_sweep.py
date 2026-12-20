@@ -184,9 +184,7 @@ def _git_ignored():
 
 
 def _public_docs():
-    """Every public prose surface, minus the built VitePress output and private trees.
-
-    """
+    """Every public prose surface, minus the built VitePress output and private trees."""
     # The shared lister gives this repository's own files: no submodule's contents (the closed
     # repository is not the engine's to judge), no `private/`, no nested repository.
     paths = tracked_files(ROOT_MD, "*.md")

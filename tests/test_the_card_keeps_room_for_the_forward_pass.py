@@ -313,7 +313,8 @@ def test_the_cpu_path_never_reads_a_config_at_all(monkeypatch, tiny_model, tiny_
     monkeypatch.setattr(modelload, "AutoTokenizer",
                         types.SimpleNamespace(from_pretrained=lambda *a, **k: tiny_tok))
     monkeypatch.setattr(modelload, "AutoModelForCausalLM",
-                        types.SimpleNamespace(from_pretrained=lambda *a, use_kernels=None, **k: (tiny_model, {"missing_keys": []})))
+                        types.SimpleNamespace(
+                            from_pretrained=lambda *a, use_kernels=None, **k: (tiny_model, {"missing_keys": []})))
     monkeypatch.setattr(modelload, "AutoConfig", types.SimpleNamespace(
         from_pretrained=lambda *a, **k: asked.append(a) or config()))
     cli.load_model_and_tokenizer("x", device="cpu", needs_chat_template=False)

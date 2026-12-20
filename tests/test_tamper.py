@@ -160,7 +160,7 @@ class TestMigrateTamperArm:
 
     def test_both_keys_disagreeing_fail_loud_with_both_values_named(self):
         arm = {"tamper_resistance": 0.5, "tamper_resistance_abliterix": 0.4}
-        with pytest.raises(tamper.TamperKeyConflict, match="disagree") as caught:
+        with pytest.raises(tamper.TamperKeyConflictError, match="disagree") as caught:
             tamper.migrate_tamper_arm(arm)
         assert "0.5" in str(caught.value) and "0.4" in str(caught.value)
 

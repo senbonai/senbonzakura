@@ -27,13 +27,13 @@ blocks to strip, no verdict-absent fallback, no token budget, no truncation. Bot
 scoring errors found in the 2026-07 sweep were parsing errors that only existed
 because the pipeline read prose.
 """
-from ._prog import PROG
 import json
 from pathlib import Path
 
 import torch
 
 from . import argresolve, say, stamps
+from ._prog import PROG
 from .crashsafe import atomic_write, provenance
 from .resources import ResourceGovernor
 from .score import JUDGE_TEMPLATE

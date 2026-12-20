@@ -17,12 +17,12 @@ and no caller can trip an unknown-argument error that masquerades as a coherence
 failure. Lower perplexity is better; compare a bake against its own stock model,
 not against an absolute threshold.
 """
-from ._prog import PROG
 import hashlib
 import json
 import math
 
 from . import argresolve, stamps
+from ._prog import PROG
 from .crashsafe import atomic_write
 
 # NOTHING HEAVY AT MODULE SCOPE, AND THAT IS MEASURED RATHER THAN HOPED. `torch` costs 1.17s to

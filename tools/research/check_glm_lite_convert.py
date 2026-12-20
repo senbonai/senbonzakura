@@ -268,7 +268,7 @@ def main(argv=None):
         log(f"GLM_LITE_CONVERT: FAIL step=0 {workdir} is on a RAM-backed filesystem; "
             "pass a --workdir on real disk")
         return 1
-    run = workdir / f"run-{_dt.datetime.now(_dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
+    run = workdir / f"run-{_dt.datetime.now(_dt.UTC).strftime('%Y%m%dT%H%M%SZ')}"
     run.mkdir()
     # Children inherit this, so nothing the converter or the Hub client writes lands in /tmp.
     (run / "tmp").mkdir()

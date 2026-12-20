@@ -201,7 +201,7 @@ def test_a_failing_listing_is_an_error_not_an_empty_list(tmp_path, monkeypatch):
             return subprocess.CompletedProcess(cmd, 128, "", "fatal: broken index")
         return real(cmd, *args, **kwargs)
     monkeypatch.setattr(tracked.subprocess, "run", failing)
-    with pytest.raises(RuntimeError, match="git ls-files. failed"):
+    with pytest.raises(RuntimeError, match=r"git ls-files. failed"):
         tracked_files(root)
 
 

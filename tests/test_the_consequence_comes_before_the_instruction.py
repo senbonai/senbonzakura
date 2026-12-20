@@ -35,9 +35,8 @@ the landing page, and a README that states the consequence and gives no command 
 import re
 from pathlib import Path
 
-import pytest
-
 import artefacts
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"

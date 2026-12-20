@@ -57,7 +57,7 @@ def test_a_dev_null_bind_is_the_wall():
 
 def test_outside_the_wall_a_request_for_remote_code_is_refused(monkeypatch):
     monkeypatch.setattr(safeweights, "inside_wall", lambda *a, **k: False)
-    with pytest.raises(safeweights.RemoteCodeRefused):
+    with pytest.raises(safeweights.RemoteCodeRefusedError):
         safeweights._refuse_remote_code({"trust_remote_code": True})
 
 
@@ -88,7 +88,7 @@ def test_inside_the_wall_a_remote_code_error_is_not_turned_into_the_refusal(monk
 def test_outside_the_wall_a_remote_code_error_becomes_the_refusal(monkeypatch):
     monkeypatch.setattr(safeweights, "inside_wall", lambda *a, **k: False)
     error = ValueError("set the option `trust_remote_code=True` to remove this error")
-    with pytest.raises(safeweights.RemoteCodeRefused):
+    with pytest.raises(safeweights.RemoteCodeRefusedError):
         safeweights._loading_without_remote_code(_raiser(error))
 
 

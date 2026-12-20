@@ -95,13 +95,13 @@ def _git_listing(root: Path):
     """
     try:
         probe = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, text=True, timeout=60, check=False)
     except FileNotFoundError:
         return None
     if probe.returncode != 0 or Path(probe.stdout.strip()).resolve() != Path(root).resolve():
         return None
     listing = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
-                             capture_output=True, text=True, timeout=120)
+                             capture_output=True, text=True, timeout=120, check=False)
     if listing.returncode != 0:
         raise RuntimeError(
             f"`git ls-files` failed in {root} (exit {listing.returncode}): {listing.stderr.strip()}. "

@@ -28,9 +28,8 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
-
 import artefacts
+import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools" / "ci"))
 import check_prose_tells as tells

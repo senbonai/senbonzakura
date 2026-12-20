@@ -6,7 +6,6 @@ import dataclasses
 import json
 
 import pytest
-
 from test_attribution_hf import STUB_IDENTITY, StubModel, StubTok, _parts
 
 from senbonzakura import attribution as A
@@ -398,7 +397,7 @@ def test_a_stop_raised_during_the_fine_pass_ends_the_measurement_before_the_null
     def stop_after_two(event):
         seen.append(event)
         if event["phase"] == "fine" and event["index"] == 1:
-            raise Stop()
+            raise Stop
     with pytest.raises(Stop):
         A.attribute(fx.ToySubject("one_block"), fx.partitions("one_block"), seed=0, conv=FAST,
                     progress=stop_after_two)
@@ -416,7 +415,7 @@ def test_a_stop_raised_at_a_null_checkpoint_ends_the_replicates_there(monkeypatc
 
     def stop_at_three(event):
         if event["phase"] == "null" and event["done"] == 3:
-            raise Stop()
+            raise Stop
     conv = dataclasses.replace(FAST, null_early_stop=False, sequential_luck=False)
     with pytest.raises(Stop):
         A.attribute(fx.ToySubject("one_block"), fx.partitions("one_block"), seed=0, conv=conv,
@@ -433,7 +432,7 @@ def test_a_stop_raised_while_the_prompts_are_read_ends_before_any_block_or_null_
     def stop_on_first_chunk(event):
         seen.append(event["phase"])
         if event["phase"] == "reading":
-            raise Stop()
+            raise Stop
     conv = dataclasses.replace(FAST, sequential_prompts=True, prompt_chunk=7, prompt_min_share=0.0, min_prompts=1,
                                precision_target=0.0)
     with pytest.raises(Stop):
@@ -477,7 +476,7 @@ def test_a_run_stopped_part_way_keeps_its_finished_blocks_and_is_marked_incomple
 
     def stop_early(event):
         if event["phase"] == "fine" and event["done"] == 2:
-            raise Stop()
+            raise Stop
     with pytest.raises(Stop):
         R.run(args, log=lambda *_: None, progress=stop_early)
     doc = BM.load(tmp_path / BM.FILE)
@@ -491,7 +490,7 @@ def test_a_stop_at_a_null_checkpoint_in_a_whole_run_is_kept_as_stopped(monkeypat
 
     def stop_in_nulls(event):
         if event["phase"] == "null" and event["done"] == 1:
-            raise Stop()
+            raise Stop
     with pytest.raises(Stop):
         R.run(args, log=lambda *_: None, progress=stop_in_nulls)
     doc = BM.load(tmp_path / BM.FILE)

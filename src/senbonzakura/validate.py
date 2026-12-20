@@ -67,7 +67,6 @@ Usage:
 The track comes from `senbonzakura track`, which builds the fit / search / measure split these
 experiments rely on; pointing this at a bare directory of prompts will not do.
 """
-from ._prog import PROG
 import argparse
 import contextlib
 import json
@@ -75,6 +74,7 @@ import math
 import os
 
 from . import argresolve
+from ._prog import PROG
 
 # NOTHING HEAVY AT MODULE SCOPE, AND IT IS MEASURED RATHER THAN HOPED. `torch` costs 1.17s to
 # import on the development box and `.cli` pulls transformers (0.79s) and optuna (0.19s) on top of

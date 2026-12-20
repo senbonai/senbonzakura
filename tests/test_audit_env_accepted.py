@@ -199,10 +199,10 @@ def gate(tmp_path, monkeypatch):
     def run(entries_toml, deps, *extra, declare_skipped=None):
         unauditable = ""
         if declare_skipped:
-            unauditable = (f"unauditable_packages = [{{ package = \"{declare_skipped}\", "
-                           f"reason = \"built from this tree\", revisit = \"never\" }}]\n")
+            unauditable = (f'unauditable_packages = [{{ package = "{declare_skipped}", '
+                           f'reason = "built from this tree", revisit = "never" }}]\n')
         (tmp_path / "pyproject.toml").write_text(
-            f"[tool.invariant]\naudit_ignore = [\"{ID}\"]\n\n"
+            f'[tool.invariant]\naudit_ignore = ["{ID}"]\n\n'
             f"[tool.senbonzakura.security]\naccepted_advisories = [\n{entries_toml}\n]\n"
             f"{unauditable}",
             encoding="utf-8")

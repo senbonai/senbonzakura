@@ -28,7 +28,6 @@ import pytest
 
 from senbonzakura import crashsafe
 
-
 # ── the wheel's own stamp ──────────────────────────────────────────────────────────────────────────
 
 def _no_git(monkeypatch):

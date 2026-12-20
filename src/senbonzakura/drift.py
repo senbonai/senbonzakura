@@ -37,7 +37,6 @@ answer that cannot change. The cache records which base, which prompts and which
 was built from, and is refused if any of those differ: a cache keyed on nothing is how you score
 ten models against the wrong reference and never find out.
 """
-from ._prog import PROG
 import hashlib
 import json
 import math
@@ -48,6 +47,7 @@ import shutil
 from senbonzakura.checker import measurement
 
 from . import argresolve, stamps
+from ._prog import PROG
 from .crashsafe import atomic_write, provenance
 
 # NOTHING HEAVY AT MODULE SCOPE, AND IT IS MEASURED RATHER THAN HOPED. Three imports cost this

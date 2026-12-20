@@ -55,9 +55,10 @@ thing to watch is the offload directory's growth against the pre-flight's estima
 
 from __future__ import annotations
 
-from ._prog import PROG
 import os
 from pathlib import Path
+
+from ._prog import PROG
 
 #: Written into the directions file so a reader can tell an unsearched set from a searched one.
 #: `abliterate --save-directions` records the mode its search chose; this records that nothing

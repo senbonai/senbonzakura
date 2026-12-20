@@ -393,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.resolved_at is None:
         import datetime
-        args.resolved_at = datetime.datetime.now(tz=datetime.timezone.utc).date().isoformat()
+        args.resolved_at = datetime.datetime.now(tz=datetime.UTC).date().isoformat()
 
     return cmd_resolve(args) if args.resolve else cmd_check(args)
 

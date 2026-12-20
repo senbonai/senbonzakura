@@ -39,7 +39,6 @@ The code is organised in three parts: pure module-level helpers (the refusal cla
 weight math, testable without a model), the Abliterator class (everything that needs the loaded
 model: direction extraction, the reversible bake, evaluation, and the search), and a thin main().
 """
-from ._prog import PROG
 import contextlib
 import gc
 import json
@@ -64,6 +63,7 @@ from . import (
     separation,  # the candidate statistics for "does this axis carry refusal?"
     stamps,  # how a measuring command fills the fields `baseline.PINNED` decides comparability on
 )
+from ._prog import PROG
 
 # Defined in a module that imports nothing, so the entry point and `doctor` can read
 # it without paying for torch. Re-exported here because everything already asks cli.

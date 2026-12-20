@@ -347,7 +347,7 @@ def main(argv=None):
                   "say why in the commit message.", file=sys.stderr)
             return 1
         write_ratchet(a.ratchet, counts,
-                      a.today or dt.datetime.now(dt.timezone.utc).date().isoformat())
+                      a.today or dt.datetime.now(dt.UTC).date().isoformat())
         print()
         print(f"ratchet updated: journeys {before['journeys']} -> {counts['journeys']}, "
               f"surfaces {before['surfaces']} -> {counts['surfaces']}")

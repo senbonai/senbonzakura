@@ -18,10 +18,10 @@ Set SENBON_REAL_FORMATS=0 to skip them all, for instance on a metered connection
 import importlib.util
 import os
 
+import model_cache_gate
 import pytest
 import torch
 
-import model_cache_gate
 from senbonzakura import attribution as A
 from senbonzakura import attribution_hf as H
 from senbonzakura import cli, modelload

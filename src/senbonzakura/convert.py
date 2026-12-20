@@ -37,7 +37,6 @@ exactly the shape of a real one, and this project has already recorded a 987 MB 
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import shutil
 import subprocess
@@ -47,6 +46,7 @@ import time
 from pathlib import Path
 
 from . import argresolve, checkpoint, gguf_io, safeweights, say, vendored
+from ._prog import PROG
 from ._version import __version__
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for, provenance
 from .vendored import VendorError, find_script

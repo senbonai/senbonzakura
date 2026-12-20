@@ -39,7 +39,7 @@ green suite.
 """
 import os
 import shutil
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -192,7 +192,7 @@ _PROBES = {
 }
 
 
-@lru_cache(maxsize=None)
+@cache
 def probe(kind):
     """The state of one artefact as `(state, problems)`, computed once per process.
 
@@ -203,7 +203,7 @@ def probe(kind):
         raise pytest.UsageError(f"needs_artefact names {kind!r}; the known kinds are {sorted(_PROBES)}")
     try:
         state, problems = _PROBES[kind]()
-    except Exception as e:  # noqa: BLE001 - an unexpected error must fail loudly, never read as absent
+    except Exception as e:
         return PARTIAL, (f"could not be checked: {type(e).__name__}: {e}",)
     return state, tuple(problems)
 

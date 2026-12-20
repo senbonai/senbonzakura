@@ -683,7 +683,8 @@ def _corrected_max_memory(log, config=None, dtype_bytes=None):
                 f"{(current or 0) / 1e9:.1f} GB already counted against it, so the placement budget "
                 f"is {budget / 1e9:.1f} GB and not the "
                 f"{('%.1f GB' % (theirs / 1e9)) if isinstance(theirs, int) else theirs} that "
-                f"/proc/meminfo reports. On a hosted or shared machine that file describes the whole host, not this app's share.")
+                f"/proc/meminfo reports. On a hosted or shared machine that file describes the whole host, "
+                f"not this app's share.")
             budgets["cpu"] = budget
             changed = True
     if headroom is not None:
@@ -1014,7 +1015,7 @@ class _Heartbeat:
         while not self._stop.wait(self._interval):
             try:
                 self._beat()
-            except Exception as e:  # noqa: PERF203  (a failed beat must not stop the loop, so the try has to sit inside it)
+            except Exception as e:
                 self._say(f"  [load] heartbeat failed ({type(e).__name__}: {e}); the load continues")
 
     def _beat(self):

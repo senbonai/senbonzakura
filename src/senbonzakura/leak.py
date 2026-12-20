@@ -67,10 +67,10 @@ figure free of grader error and run-to-run variance; it says nothing whatever ab
 right direction was found. `validate` is the command for that question: leave-one-cluster-out
 generalisation is what a decoy should fail while scoring well on magnitude.
 """
-from ._prog import PROG
 import json
 
 from . import argresolve
+from ._prog import PROG
 
 DEFAULT_OUT = "leak.json"
 

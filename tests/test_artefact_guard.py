@@ -12,9 +12,9 @@ import os
 import shutil
 from importlib.metadata import PackageNotFoundError
 
+import artefacts
 import pytest
 
-import artefacts
 from senbonzakura import bundled, corpora, vendored
 
 
@@ -147,7 +147,7 @@ def test_a_vendored_binary_that_is_executable_is_complete(vendor_bin):
     platform_dir.mkdir(parents=True)
     binary = platform_dir / "llama-quantize"
     binary.write_bytes(b"\x7fELF")
-    os.chmod(binary, 0o755)
+    os.chmod(binary, 0o700)
     assert artefacts.probe("binary") == (artefacts.COMPLETE, ())
 
 
@@ -269,7 +269,7 @@ def test_a_tracked_artefact_absent_fails_even_on_a_checkout(monkeypatch):
 
 
 def test_the_tracked_set_is_exactly_the_two_blobs_git_lists():
-    assert artefacts.TRACKED == frozenset({"track", "corpora"})
+    assert frozenset({"track", "corpora"}) == artefacts.TRACKED
 
 
 def test_a_partial_artefact_fails_the_test_even_on_a_checkout(monkeypatch):

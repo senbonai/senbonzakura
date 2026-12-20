@@ -31,7 +31,6 @@ and the quantisation actually written, which must be the one that was asked for.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import datetime as _dt
 import hashlib
 import json
@@ -44,6 +43,7 @@ import time
 from pathlib import Path
 
 from . import argresolve, gguf_io, say, vendored
+from ._prog import PROG
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for
 from .vendored import VendorError, find_binary
 
@@ -76,7 +76,7 @@ SIDECAR_SUFFIX = ".provenance.json"
 
 def _now():
     """One UTC timestamp per operation, to seconds. Matches `track.py`'s `promoted_at`."""
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    return _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
 
 #: llama.cpp prints this on the way into a real operation. The number is the upstream build, which
 #: is the same number our pin carries as `bNNNNN`, so the two can be checked against each other.

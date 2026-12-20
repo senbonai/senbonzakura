@@ -39,13 +39,13 @@ rather than repeating an hour of generation. `--force` re-runs everything.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import time
 from pathlib import Path
 from typing import NamedTuple
 
 from . import argresolve, bundled, say, stamps
+from ._prog import PROG
 from .crashsafe import atomic_write
 from .parser import add_format_flags
 

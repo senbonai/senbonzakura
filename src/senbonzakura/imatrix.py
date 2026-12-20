@@ -36,7 +36,6 @@ a sidecar file so a later reader can tell what a given `i1-` file was calibrated
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import json
 import subprocess
 import sys
@@ -44,6 +43,7 @@ import time
 from pathlib import Path
 
 from . import argresolve, gguf_io
+from ._prog import PROG
 from .crashsafe import free_bytes_for
 from .vendored import VendorError, find_binary
 

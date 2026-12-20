@@ -135,7 +135,7 @@ WALL_MARKER = "/senbonzakura-wall"
 _REMOTE_CODE_MARKERS = ("trust_remote_code", "custom code", "execute the configuration file")
 
 
-class RemoteCodeRefused(OSError):
+class RemoteCodeRefusedError(OSError):
     """A model, config or tokenizer whose repository needs its own code. `str()` is the plain sentence."""
 
 
@@ -162,7 +162,7 @@ def _refuse_remote_code(kwargs):
         kwargs.setdefault("trust_remote_code", False)
         return
     if kwargs.get("trust_remote_code"):
-        raise RemoteCodeRefused(REMOTE_CODE_REFUSAL)
+        raise RemoteCodeRefusedError(REMOTE_CODE_REFUSAL)
     kwargs["trust_remote_code"] = False
 
 
@@ -175,7 +175,7 @@ def _loading_without_remote_code(load):
         return load()
     except ValueError as exc:
         if not inside_wall() and any(marker in str(exc) for marker in _REMOTE_CODE_MARKERS):
-            raise RemoteCodeRefused(REMOTE_CODE_REFUSAL) from exc
+            raise RemoteCodeRefusedError(REMOTE_CODE_REFUSAL) from exc
         raise
 
 
@@ -245,7 +245,7 @@ def load_pretrained_model(cls, path, *, user_supplied=True, **kwargs):
     folder of weights, so it skips that check.
 
     `trust_remote_code` is off here unless the process is inside the OS wall (see `inside_wall`). Outside it,
-    a repository that needs its own Python is refused with `RemoteCodeRefused`.
+    a repository that needs its own Python is refused with `RemoteCodeRefusedError`.
 
     `user_supplied` defaults to True, so a new caller is refused unless it says otherwise. Only a
     folder the app itself owns passes False (ruling (b)): there the pickle folder is logged and

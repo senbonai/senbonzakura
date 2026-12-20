@@ -476,7 +476,8 @@ def card_unchecked(*, system, gpus, driver, compute):
 def fallback_channels(channel):
     """The channels an installer may fall back to, in order, if `channel` will not start. The CPU build
     is the only one there is. Whether an installer takes it is the installer's decision: the desktop
-    app does not swap a graphics card build that will not start for the CPU build."""
+    app does not swap a graphics card build that will not start for the CPU build.
+    """
     return [] if channel in (None, "cpu") else ["cpu"]
 
 

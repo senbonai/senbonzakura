@@ -29,9 +29,8 @@ from __future__ import annotations
 
 import pathlib
 
-import pytest
-
 import artefacts
+import pytest
 
 yaml = pytest.importorskip("yaml", reason="PyYAML is needed to read the workflow as data")
 

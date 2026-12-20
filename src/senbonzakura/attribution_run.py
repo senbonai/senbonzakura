@@ -16,7 +16,6 @@ reply and no prompt set ever reaches it, which `tools/ci/check_prompt_artefacts.
 """
 from __future__ import annotations
 
-from ._prog import PROG
 import dataclasses
 import datetime as _dt
 import json
@@ -28,6 +27,7 @@ from . import argresolve, chattemplate, metrics, refusal_instruments
 from . import attribution as A
 from . import attribution_status as S
 from . import blockmap as BM
+from ._prog import PROG
 from ._version import __version__
 
 #: The prefix cache's size, as `attribution_hf.PREFIX_CACHE_BYTES` sets it. Repeated here because this module
@@ -263,7 +263,7 @@ def amend(artefact_path, followups_path=None, start_path=None, *, now=None):
     """
     path = Path(artefact_path)
     doc = json.loads(path.read_text(encoding="utf-8"))
-    when = (now or _dt.datetime.now(_dt.timezone.utc)).isoformat(timespec="seconds")
+    when = (now or _dt.datetime.now(_dt.UTC)).isoformat(timespec="seconds")
     notes = doc.setdefault("amendments", [])
     doc["render"] = render_block(doc["status"], doc["tint_allowed"], doc["arms"], doc.get("model"))
     notes.append({"added": "render", "when": when, "by": f"render_block v{RENDER_VERSION}",
@@ -502,17 +502,19 @@ def spill_mode(args):
 
 
 def run(args, *, log=print, loaded=None, on_generation_batch=None, reply_store=None, progress=None):
-    """Write the attribution artefact for `args`. `loaded`, when given, is `(model, tok, identity)` already in memory,
-    and the model is not loaded again: a caller holding a model for several stages passes it here so one load serves all.
+    """Write the attribution artefact for `args`. `loaded`, when given, is `(model, tok, identity)` already in
+    memory, and the model is not loaded again: a caller holding a model for several stages passes it here so one load
+    serves all.
     `on_generation_batch`, when given, is called as `(prompts_in_batch, seconds)` after every generated reply batch,
     so a caller can show generation progress and measure its real throughput.
     `reply_store`, when given, is the greedy replies a caller already generated on this model (see `quick_reading`), so
     the fit partition's replies are never generated twice. It is used only by the fast sweep, as it always was.
-    `progress`, when given, is called with a dict as the block map fills in: `{"phase": "coarse"|"reading"|"fine"|"null"|"arm", ...}`
-    (see `attribution.attribute`), each carrying the `arm` it is for. It may raise to stop the run (the worker raises
-    its stop signal, which is a BaseException). The block map is then kept with what was finished and marked
-    incomplete, and the exception goes on up. The block map is written to `block-map.json` beside the artefact after
-    every step, whatever `progress` is.
+    `progress`, when given, is called with a dict as the block map fills in:
+    `{"phase": "coarse"|"reading"|"fine"|"null"|"arm", ...}` (see `attribution.attribute`),
+    each carrying the `arm` it is for. It may raise to stop the run (the worker raises its stop signal, which is a
+    BaseException). The block map is then kept with what was finished and marked incomplete, and the exception goes
+    on up. The block map is written to `block-map.json` beside the artefact after every step, whatever `progress`
+    is.
     """
     holder = []
     try:
@@ -532,7 +534,9 @@ def _how_it_stopped(exc):
 
 
 def _arm_progress(arm, bm, notify):
-    """The attribution's events for one arm: written to the block map, then passed on to the caller tagged with the arm."""
+    """The attribution's events for one arm: written to the block map, then passed on to the caller tagged with
+    the arm.
+    """
     def send(event):
         if event["phase"] == "coarse":
             bm.coarse(arm, event["effects"], event["total"])
@@ -547,7 +551,8 @@ def _arm_progress(arm, bm, notify):
 
 def _record_arm(bm, arm, result, notify, *, saved):
     """Put an arm's fine pass into the block map. `saved` is an arm reused from an earlier run, whose verdicts are
-    already in it. A result with no per block figures is recorded as skipped, with the reason, never as measured."""
+    already in it. A result with no per block figures is recorded as skipped, with the reason, never as measured.
+    """
     blocks = result.get("blocks")
     if not blocks:
         bm.skip_arm(arm, f"the {arm} arm gave no per block figures ({result.get('status')})")
@@ -564,7 +569,7 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
     from . import attribution_hf as H
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    stamp = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    stamp = _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
     conv = A.DEFAULT
     if args.exhaustive:
         conv = dataclasses.replace(conv, sequential_luck=False, sequential_prompts=False)
@@ -782,15 +787,15 @@ def read_raw(path):
     try:
         with safe_open(str(path), framework="pt", device="cpu") as handle:
             return _raw_from_handle(handle)
-    except _NotRawReadouts as exc:
-        log.error("refused the raw readouts file %s: %s", path, exc, exc_info=True)
+    except _NotRawReadoutsError as exc:
+        log.exception("refused the raw readouts file %s", path)
         raise ValueError(_refusal(path, f" ({exc})")) from exc
     except (OSError, ValueError, KeyError, TypeError, SafetensorError) as exc:
-        log.error("could not read the raw readouts file %s", path, exc_info=True)
+        log.exception("could not read the raw readouts file %s", path)
         raise ValueError(_refusal(path)) from exc
 
 
-class _NotRawReadouts(ValueError):
+class _NotRawReadoutsError(ValueError):
     """One of this module's own structural checks failed, so its text is ours and may be shown."""
 
 
@@ -804,14 +809,14 @@ def _raw_from_handle(handle):
 
     meta_text = (handle.metadata() or {}).get("meta")
     if meta_text is None:
-        raise _NotRawReadouts("it has no raw readouts metadata")
+        raise _NotRawReadoutsError("it has no raw readouts metadata")
     meta = json.loads(meta_text)
     if meta.get("schema") != RAW_SCHEMA:
-        raise _NotRawReadouts(f"its schema is {meta.get('schema')!r}, not {RAW_SCHEMA!r}")
+        raise _NotRawReadoutsError(f"its schema is {meta.get('schema')!r}, not {RAW_SCHEMA!r}")
     count = meta["replicates"]
     expected = set(RAW_TENSORS) | {f"replicate.{i}.{side}" for i in range(count) for side in "hl"}
     if set(handle.keys()) != expected:
-        raise _NotRawReadouts("its tensors do not match its metadata")
+        raise _NotRawReadoutsError("its tensors do not match its metadata")
     raw = {key: handle.get_tensor(key) for key in RAW_TENSORS}
     raw["conditions"] = meta["conditions"]
     raw["groups_h"] = meta["groups_h"]

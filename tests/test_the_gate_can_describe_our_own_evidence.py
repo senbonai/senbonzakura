@@ -30,9 +30,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import artefacts
+import pytest
 
 from senbonzakura import baseline
 

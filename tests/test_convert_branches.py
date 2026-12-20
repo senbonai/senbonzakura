@@ -18,7 +18,6 @@ from __future__ import annotations
 import json
 import struct
 import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -295,7 +294,8 @@ def test_a_duplicate_head_is_redundant_and_the_view_drops_it(tmp_path):
     assert view == work
     from safetensors import safe_open
     with safe_open(str(view / "model.safetensors"), framework="np") as f:
-        assert convert.TIED_HEAD not in f.keys() and convert.TIED_EMBED in f.keys()
+        names = set(f.keys())  # a safetensors handle has keys() but is not itself a container
+        assert convert.TIED_HEAD not in names and convert.TIED_EMBED in names
 
 
 def test_dropping_a_head_that_is_not_there_is_refused(tmp_path):
@@ -480,7 +480,7 @@ def test_keeping_a_redundant_head_is_honoured_and_says_so(tmp_path, run_env):
 def test_a_contradictory_head_stops_the_conversion_rather_than_choosing(tmp_path, run_env):
     d = _checkpoint(tmp_path / "m", tie=True, head="different")
     ran = run_env(_Converter())
-    with pytest.raises(SystemExit, match="contradicts|disagree"):
+    with pytest.raises(SystemExit, match=r"contradicts|disagree"):
         convert.run([str(d), str(tmp_path / "o.gguf")], log=lambda _m: None)
     assert ran.calls == [], "the converter is never started on a contradiction"
 

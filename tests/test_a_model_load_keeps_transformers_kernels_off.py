@@ -17,6 +17,8 @@ helper actually passes, which is the part that would silently regress.
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from senbonzakura import crashsafe, safeweights
@@ -25,7 +27,7 @@ from senbonzakura import crashsafe, safeweights
 class _NamesTheSwitch:
     """A stand-in model class whose `from_pretrained` names `use_kernels`, as 5.25 does."""
 
-    calls: list[dict] = []
+    calls: ClassVar[list[dict]] = []
 
     @classmethod
     def from_pretrained(cls, path, *, use_kernels=None, **kwargs):
@@ -36,7 +38,7 @@ class _NamesTheSwitch:
 class _NoSwitch:
     """A stand-in model class whose `from_pretrained` only takes `**kwargs`, as 5.21 does."""
 
-    calls: list[dict] = []
+    calls: ClassVar[list[dict]] = []
 
     @classmethod
     def from_pretrained(cls, path, **kwargs):
@@ -48,7 +50,6 @@ class _NoSwitch:
 def _reset_calls():
     _NamesTheSwitch.calls = []
     _NoSwitch.calls = []
-    yield
 
 
 def _at(monkeypatch, version):
@@ -98,7 +99,7 @@ def test_kernel_opt_out_is_empty_before_5_25_for_a_class_without_the_switch(monk
 
 
 def test_a_transformers_loader_that_reads_the_switch_from_kwargs_is_passed_it(monkeypatch):
-    """transformers 5.26 pops `use_kernels` out of `**kwargs` rather than naming it, and is trusted for that."""
+    """Transformers 5.26 pops `use_kernels` out of `**kwargs` rather than naming it, and is trusted for that."""
     transformers = pytest.importorskip("transformers")
     _at(monkeypatch, "5.26.0")
     assert safeweights.kernel_opt_out(transformers.PreTrainedModel) == {"use_kernels": False}

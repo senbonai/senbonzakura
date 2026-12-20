@@ -13,10 +13,10 @@ import ctypes.util
 import gc
 import os
 
-import pytest
-import torch
 import artefacts
 import model_cache_gate
+import pytest
+import torch
 from native_preflight import NativeModuleError, check_native_module
 from torch import nn
 

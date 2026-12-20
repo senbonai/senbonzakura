@@ -483,8 +483,9 @@ def test_the_base_is_measured_and_freed_before_the_candidate_is_loaded(
         tmp_path, monkeypatch, prompts_file):
     """THE DEFECT. The candidate was loaded first and the base loaded on top of it.
 
-    Two bf16 copies of a 1.7B model do not fit the 6 GB card this project is sized for. A warm --base-cache hid it, so only the first run against a given
-    base was ever cold, and that is the run the published coherence figure comes from.
+    Two bf16 copies of a 1.7B model do not fit the 6 GB card this project is sized for. A warm --base-cache
+    hid it, so only the first run against a given base was ever cold, and that is the run the published coherence figure
+    comes from.
     """
     order = []
 
