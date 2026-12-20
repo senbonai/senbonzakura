@@ -770,6 +770,12 @@ def test_a_real_lora_adapter_attaches_to_a_real_small_model():
     assert any("attached to 1 of 2" in line for line in said), said
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="the Windows working set steps up once after the third load and then stays flat, because the allocator "
+           "keeps freed pages; this 1.5 times threshold was written for the Linux resident set and can't tell that "
+           "step from a retained checkpoint there",
+)
 @needs_corpora
 @pytest.mark.needs_model_cache("HuggingFaceTB/SmolLM2-135M-Instruct")
 def test_the_footprint_does_not_grow_across_the_arms(monkeypatch, tmp_path):
