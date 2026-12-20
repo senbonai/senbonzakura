@@ -152,20 +152,33 @@ def test_the_check_refuses_a_script_that_names_a_hidden_flag(on, monkeypatch):
 # ── the scripts themselves ──────────────────────────────────────────────────────────────────────
 
 
+def _run_bash(probe, folder):
+    """Run a probe script in bash from `folder` and return what it printed.
+
+    The script goes in on standard input as bytes. As an argument it would be re-parsed by the Windows
+    launcher that `bash` can be there, which drops the quotes, and as text it would gain carriage returns.
+    """
+    done = subprocess.run(["bash"], input=probe.encode("utf-8"), capture_output=True, timeout=30, check=True, cwd=folder)
+    return done.stdout.decode("utf-8")
+
+
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed here")
 def test_the_bash_script_completes_the_words_on_the_first_word_and_the_flags_after(on, tmp_path):
     script = tmp_path / "senbonzakura.bash"
-    script.write_text(completion.generate("bash", _small_parser()), encoding="utf-8")
+    # Bytes, so Windows doesn't turn each newline into a carriage return and a newline, which bash reads
+    # as part of every word. The script is sourced by a relative name from its own folder, because the
+    # bash on a Windows machine may not understand a drive letter path.
+    script.write_bytes(completion.generate("bash", _small_parser()).encode("utf-8"))
     probe = (
-        f"source {script}\n"
+        "source ./senbonzakura.bash\n"
         "COMP_WORDS=(senbonzakura ''); COMP_CWORD=1; _senbonzakura_complete\n"
         "printf '%s\\n' \"${COMPREPLY[@]}\" | sort\n"
         "echo ---\n"
         "COMP_WORDS=(senbonzakura abliterate ''); COMP_CWORD=2; _senbonzakura_complete\n"
         "printf '%s\\n' \"${COMPREPLY[@]}\" | sort\n"
     )
-    out = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, timeout=30, check=True)
-    first, second = out.stdout.split("---\n")
+    out = _run_bash(probe, tmp_path)
+    first, second = out.split("---\n")
     first_names = set(first.split())
     second_names = set(second.split())
     assert {"abliterate", "compass", "--alpha", "-b", "-cd"} <= first_names
@@ -177,14 +190,17 @@ def test_the_bash_script_completes_the_words_on_the_first_word_and_the_flags_aft
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed here")
 def test_the_bash_script_completes_only_the_flags_that_start_with_what_was_typed(on, tmp_path):
     script = tmp_path / "senbonzakura.bash"
-    script.write_text(completion.generate("bash", _small_parser()), encoding="utf-8")
+    # Bytes, so Windows doesn't turn each newline into a carriage return and a newline, which bash reads
+    # as part of every word. The script is sourced by a relative name from its own folder, because the
+    # bash on a Windows machine may not understand a drive letter path.
+    script.write_bytes(completion.generate("bash", _small_parser()).encode("utf-8"))
     probe = (
-        f"source {script}\n"
+        "source ./senbonzakura.bash\n"
         "COMP_WORDS=(senbonzakura --al); COMP_CWORD=1; _senbonzakura_complete\n"
         "printf '%s\\n' \"${COMPREPLY[@]}\"\n"
     )
-    out = subprocess.run(["bash", "-c", probe], capture_output=True, text=True, timeout=30, check=True)
-    assert out.stdout.split() == ["--alpha"]
+    out = _run_bash(probe, tmp_path)
+    assert out.split() == ["--alpha"]
 
 
 def test_the_zsh_script_names_the_command_and_every_flag_quoted(on):
