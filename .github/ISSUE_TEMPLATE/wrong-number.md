@@ -26,14 +26,12 @@ Published numbers have been corrected in this project before and will be again.
 
 **Your environment**
 
-- Senbonzakura version (the app or engine version you ran):
+- Senbonzakura version (the app version, or the commit of the code you built):
 - Python version:
 - Operating system:
 - GPU, or none:
 
 <!--
-If you can, paste the engine's self check report. It helps and is usually enough on its own.
-
 Please do NOT paste model generations or the prompts that produced them. This repository is
 public and its history is permanent. The numbers, the command and the versions are what is
 needed; the text a model produced is not.

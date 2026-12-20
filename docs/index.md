@@ -4,14 +4,14 @@ hero:
   name: Senbonzakura
   text: The world's top open-weight AI model workshop
   tagline: >
-    Measure, uncensor and audit. Refusal removal for open-weight language models, and the tools to check whether it worked.
+    The open core: how refusal is measured in open weight language models, and the instruments that check whether an edit worked. Code to read and learn from. The app is at www.senbon.dev.
   image:
     src: /mark.svg
     alt: Senbonzakura
   actions:
     - theme: brand
-      text: Quickstart
-      link: /guide/quickstart
+      text: The core
+      link: /guide/the-core
     - theme: alt
       text: What it is
       link: /guide/what-it-is
@@ -41,6 +41,6 @@ features:
 
 A model that will answer requests the original refused, including harmful ones. The change is permanent in the weights. The base model's licence still governs the result.
 
-A clone carries none of the roughly 6,200 harmful prompts until you build the track, which then runs offline. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
+A clone carries none of the roughly 6,200 harmful prompts until a track is built. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
 
-[What it is](/guide/what-it-is) explains the tool. The [guide](/guide/) covers the rest.
+[What it is](/guide/what-it-is) explains the work. The [guide](/guide/) covers the rest.

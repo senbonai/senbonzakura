@@ -170,7 +170,7 @@ def test_the_scan_reaches_the_workbench():
 def test_the_scan_reaches_the_documentation():
     docs = {str(p) for p in _doc_files()}
     assert len(docs) > 30, f"only {len(docs)} documents were found; the walk is not finding them"
-    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/quickstart.md", "checker/README.md"):
+    for required in ("README.md", "CONTRIBUTING.md", "docs/guide/the-core.md", "checker/README.md"):
         assert required in docs, f"the walk did not reach {required}"
 
 

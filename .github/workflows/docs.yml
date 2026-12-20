@@ -133,7 +133,7 @@ jobs:
           base="${{ steps.deployment.outputs.page_url }}"
           base="${base%/}"
           rc=0
-          for path in "" "/guide/quickstart" "/guide/install" "/guide/compass"; do
+          for path in "" "/guide/the-core" "/guide/compass"; do
             url="$base$path"
             # FOLLOW REDIRECTS, and report the code the reader ends on.
             #

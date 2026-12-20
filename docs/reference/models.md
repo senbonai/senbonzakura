@@ -23,5 +23,5 @@ An architecture the tool does not recognise **fails loudly at load**, and names 
 
 ## Where next
 
-- [Install](/guide/install) if you have not got it yet.
+- [The core](/guide/the-core), for how the code is laid out and how to read it.
 - [The method](/guide/how-it-works), for why the shape of the model matters at all.

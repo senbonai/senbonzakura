@@ -5,9 +5,7 @@ Read [What it is](/guide/what-it-is) first. Everything else assumes you have.
 ## Start here
 
 - [What it is](/guide/what-it-is)
-- [Quickstart](/guide/quickstart)
-- [Install](/guide/install)
-- [Your first run](/guide/first-run)
+- [The core](/guide/the-core)
 
 ## How it works
 
