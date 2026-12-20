@@ -274,7 +274,7 @@ pub fn validate_relative_path(path: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const ONE: &str = "[[package]]\nname = \"rustls\"\necosystem = \"crates\"\nid = \"rustls\"\nlock = \"desktop/src-tauri/Cargo.lock\"\nlock_format = \"cargo\"\n";
+    const ONE: &str = "[[package]]\nname = \"rustls\"\necosystem = \"crates\"\nid = \"rustls\"\nlock = \"lock/Cargo.lock\"\nlock_format = \"cargo\"\n";
 
     #[test]
     fn a_well_formed_list_reads() {
