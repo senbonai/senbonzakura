@@ -4,7 +4,7 @@ Three places, depending on what you need.
 
 | You want to | Go to |
 |---|---|
-| Ask how to use it, or what a number means | [Discussions](https://github.com/elementmerc/senbonzakura/discussions) |
+| Ask about the method, or what a number means | [Discussions](https://github.com/elementmerc/senbonzakura/discussions) |
 | Report something broken | [Issues](https://github.com/elementmerc/senbonzakura/issues) |
 | Report a security problem | info@senbon.dev, and see [SECURITY.md](SECURITY.md) |
 
@@ -16,15 +16,11 @@ answer most questions:
 
 - [What is and is not established](https://elementmerc.github.io/senbonzakura/guide/what-we-know),
   if your question is whether a figure means what it looks like it means.
-- [Install](https://elementmerc.github.io/senbonzakura/guide/install), if the tool will not run.
-
-The engine includes a self check that reports whether an install can actually do what it claims: the
-pinned tools, the architecture modules, the bundled data. Its report is the single most useful thing
-to paste into a question.
+- [The core](https://elementmerc.github.io/senbonzakura/guide/the-core), if you want to know what this repository is and how to read it.
 
 ## What makes a question easy to answer
 
-The steps you took, what you expected, what happened, and the self check report.
+The steps you took, what you expected, what happened, and the versions involved.
 If a number is the problem, the result file matters more than the number: the file carries the
 conditions the figure was taken under, and the conditions are usually the answer.
 

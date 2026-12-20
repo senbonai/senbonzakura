@@ -14,4 +14,4 @@ contact_links:
     about: Do NOT open a public issue. CONTRIBUTING.md has the address to email.
   - name: Questions and support
     url: https://github.com/elementmerc/senbonzakura/discussions
-    about: Ask how to use the tool, or what a number means. Issues are for defects.
+    about: Ask about the method, or what a number means. Issues are for defects.
