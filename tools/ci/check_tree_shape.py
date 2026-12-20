@@ -70,7 +70,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 GITMODULES_PINNED = (
     b'[submodule "proprietary"]\n'
     b"\tpath = proprietary\n"
-    b"\turl = https://github.com/elementmerc/senbonzakura-proprietary.git\n"
+    b"\turl = https://github.com/senbonai/senbonzakura-proprietary.git\n"
     b"\tupdate = none\n"
 )
 
