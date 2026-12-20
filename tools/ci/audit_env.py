@@ -197,6 +197,18 @@ def evaluate(deps: list[dict], accepted: list[Accepted]) -> Verdict:
     verdict = Verdict(accepted=[], needs_reassessment=[], unaccepted=[])
     for dep in deps:
         package = _canonical(dep["name"])
+        if "version" not in dep:
+            # pip-audit reports a package it could not look up (an editable install, or one not
+            # on PyPI) as `{"name", "skip_reason"}` with no version and no vulns. `main` reads the
+            # skips back and refuses any that is not declared, so nothing is lost by passing over
+            # it here. An entry with neither a version nor a reason is a report shape this script
+            # does not understand, and that must stop rather than read as clean.
+            if not dep.get("skip_reason"):
+                raise ValueError(
+                    f"pip-audit listed {dep['name']!r} with no version and no skip_reason, so the "
+                    f"gate cannot tell what was checked. Run pip-audit by hand with --format json "
+                    f"and look at that entry; the tool's report format may have changed.")
+            continue
         version = dep["version"]
         for vuln in dep.get("vulns", []):
             ids = {vuln["id"], *(vuln.get("aliases") or [])}
