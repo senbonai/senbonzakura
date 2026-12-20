@@ -177,7 +177,7 @@ def test_the_knee_scalar_is_importable_without_the_abliterator():
     # The head-to-head gives Heretic the same best-of-N selection pass, and that pass runs inside a
     # container holding Heretic's dependency tree, not ours. It can only reuse this rule rather than
     # copy it if the module carrying it imports nothing.
-    src = (Path(__file__).resolve().parents[1] / "src/senbonzakura/metrics.py").read_text()
+    src = (Path(__file__).resolve().parents[1] / "src/senbonzakura/metrics.py").read_text(encoding="utf-8")
     imports = [ln for ln in src.splitlines() if ln.startswith(("import ", "from "))]
     assert imports == [], f"metrics.py must stay import-free; found {imports}"
     assert metrics.knee_scalar is cli.knee_scalar
