@@ -15,7 +15,7 @@ import pytest
 import torch
 from artefacts import cuda_available
 
-from senbonzakura import cli, crashsafe, metrics, modelload
+from senbonzakura import cli, crashsafe, metrics, modelload, resources
 from senbonzakura import parser as parser_mod
 
 
@@ -177,7 +177,7 @@ def test_the_knee_scalar_is_importable_without_the_abliterator():
     # The head-to-head gives Heretic the same best-of-N selection pass, and that pass runs inside a
     # container holding Heretic's dependency tree, not ours. It can only reuse this rule rather than
     # copy it if the module carrying it imports nothing.
-    src = (Path(__file__).resolve().parents[1] / "src/senbonzakura/metrics.py").read_text()
+    src = (Path(__file__).resolve().parents[1] / "src/senbonzakura/metrics.py").read_text(encoding="utf-8")
     imports = [ln for ln in src.splitlines() if ln.startswith(("import ", "from "))]
     assert imports == [], f"metrics.py must stay import-free; found {imports}"
     assert metrics.knee_scalar is cli.knee_scalar
@@ -880,6 +880,9 @@ def test_the_ram_probe_returns_none_when_both_posix_sources_are_absent(monkeypat
     # the same line mean "this attribute is absent" on both platforms, which is the
     # condition being simulated. The first Windows CI run failed on exactly this.
     monkeypatch.delattr(cli.os, "sysconf", raising=False)
+    # The same simulation has to hold on real Windows, where the answer comes from the native module and
+    # not from the two POSIX sources, so the platform is made to say Linux for the length of the test.
+    monkeypatch.setattr(resources, "sys", types.SimpleNamespace(platform="linux"))
     assert cli._available_ram_bytes() is None
 
 
