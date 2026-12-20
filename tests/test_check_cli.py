@@ -947,17 +947,18 @@ class TestOurOwnEvidenceIsNotCalledForeign:
             "this whole class needs re-reading")
 
 
-def test_the_install_text_installs_the_checker_first():
-    """A bare `pip install .` resolves senbonzakura-check from the package index, not from this clone.
+def test_the_install_text_no_longer_installs_the_checker_on_its_own():
+    """The checker is part of the engine, so the one clone install brings it.
 
-    So each page that tells a reader to install from source must install the checker from the
-    clone before the package, and must say which clone it comes from.
+    Each page used to install the checker from the clone before the package, because the package
+    depended on `senbonzakura-check` by name and a bare `pip install .` looked for it on the index.
+    The checker folder is gone, so a page that still installs it gives a command that fails. Each
+    page that installs from source must still say which clone it comes from.
     """
     root = Path(__file__).resolve().parents[1]
     for page in ("README.md", "docs/guide/install.md", "docs/guide/quickstart.md"):
         text = (root / page).read_text(encoding="utf-8")
-        checker = text.find("pip install ./checker")
-        package = text.find("pip install .\n")
-        assert checker != -1, f"{page} does not install the checker from the clone"
-        assert package != -1 and checker < package, f"{page} installs the package before the checker"
+        assert "./checker" not in text, f"{page} still installs the checker folder, which is gone"
+        assert "senbonzakura-check" not in text, f"{page} still names the retired checker package"
+        assert text.find("pip install .\n") != -1, f"{page} does not install the package from the clone"
         assert "git clone" in text, f"{page} does not say where the clone comes from"

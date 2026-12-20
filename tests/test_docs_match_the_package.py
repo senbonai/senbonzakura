@@ -112,7 +112,7 @@ def test_a_from_source_install_names_the_clone_and_its_branch(page):
     to install from a checkout must also give the clone command with its branch.
     """
     text = _text(page)
-    assert "pip install ./checker" in text, f"{page} does not give the from-source install"
+    assert "pip install .\n" in text, f"{page} does not give the from-source install"
     assert "git clone --branch dev https://github.com/senbonai/senbonzakura" in text, (f"{page} installs from a clone but does not say how to get one with a named branch")
 
 
@@ -315,8 +315,12 @@ def test_the_install_surfaces_give_the_clone_install_and_carry_no_stale_warning(
     root = pathlib.Path(__file__).resolve().parent.parent
     for name in INSTALL_SURFACES:
         text = " ".join((root / name).read_text(encoding="utf-8").split())
-        assert "pip install ./checker" in text, (
+        assert "pip install ." in text, (
             f"{name} is an install surface and does not give the from-source install")
+        # The checker folder went when the checker was folded into the engine, so a page still
+        # telling the reader to install it gives a command that fails.
+        assert "./checker" not in text, (
+            f"{name} still installs ./checker, which no longer exists")
         assert "is not on PyPI yet" not in text, (
             f"{name} still says the checker is not on PyPI, which is a stale warning")
         assert "subdirectory=checker" not in text, (

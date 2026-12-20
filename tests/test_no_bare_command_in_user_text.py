@@ -11,7 +11,8 @@ bare command.
 
 The install story is a build from a clone (2026-12-19). No user-facing string and no
 user-facing document tells anybody to install from the package index with `pip install`, `pipx install` or `uv pip install`;
-only the clone forms (`pip install .`, `pip install ./checker`, `pip install ".[extra]"`) are allowed.
+only the clone forms (`pip install .`, `pip install ".[extra]"`) are allowed. Installing the
+checker folder was one until the checker was folded into the engine.
 
 Docstrings and comments are not user-facing and are not scanned. Package names, metadata keys, the
 product name in the banner and the version line are not commands, so they do not match.
@@ -53,8 +54,9 @@ INSTALL_CONTEXT = re.compile(r"pip install\s+\S*$")
 DYNAMIC_NAMES = frozenset({"name", "word", "command", "cmd", "sub", "given", "RETIRED[word]"})
 
 #: What a pip install may point at without being a package index install: this clone (`.`, with or
-#: without extras) or its checker folder, after at most `--force-reinstall` and `--no-deps`.
-CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\./checker|\.)"
+#: without extras), after at most `--force-reinstall` and `--no-deps`. The checker folder was the
+#: other target until the checker was folded into the engine.
+CLONE_TARGET = (r"(?:\s+--(?:force-reinstall|no-deps))*\s+['\"]?(?:\.)"
                 r"(?:\[[\w,]+\])?['\"]?(?![\w/.-])")
 
 #: Any of the three ways to tell somebody to install a Python package with pip, other than from
@@ -258,7 +260,9 @@ def test_the_guard_flags_the_bare_form_and_passes_the_rest(text, flagged):
     ("%pip install --quiet senbonzakura", True),
     ("!pip install senbonzakura", True),
     ("pip install --force-reinstall .", False),
-    ("pip install ./checker", False),
+    # The checker folder went when the checker was folded into the engine, so installing it is
+    # no longer a clone install.
+    ("pip install ./checker", True),
     ("pip install '.[hub]'", False),
     ("pip install .", False),
     ("pip install ..\\evil", True),
@@ -318,7 +322,7 @@ PIP_RUN_QUOTED = {
     "tests/test_envsetup.py": 1,
     "tests/test_model_formats_real.py": 1,
     "tests/test_modelload.py": 6,
-    "tests/test_no_bare_command_in_user_text.py": 17,
+    "tests/test_no_bare_command_in_user_text.py": 18,
     "tests/test_package_imports.py": 1,
     "tests/test_platform_wheel.py": 2,
     "tests/test_say_wraps_prose_and_nothing_else.py": 1,
