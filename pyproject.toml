@@ -21,7 +21,7 @@ name = "senbonzakura"
 # tree still saying 0.3.0 across 344 commits that included withdrawn measurements and a rewritten
 # search, which made two very different trees indistinguishable in every artefact they produced.
 dynamic = ["version"]
-description = "The open core of Senbonzakura: the research code that measures refusal in open weight language models, published to read and learn from."
+description = "The world's top open-weight AI model workshop. This is its open core: the research code behind the app, published to read and learn from."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-4.0"
