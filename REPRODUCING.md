@@ -3,7 +3,7 @@
 Every figure this project quotes falls into one of three groups.
 
 1. **It traces to a committed file.** The compass figures and the per-seed drift. You can read them from a file in this repository with no hardware, and retake them with hardware.
-2. **It traces to a run whose logs are not committed.** The evidence for the Gemma withdrawal ([`docs/guide/limits.md`](docs/guide/limits.md)) and the count of rejected candidate directions in [what is and is not established](https://elementmerc.github.io/senbonzakura/guide/what-we-know). Both pages say so where the number appears.
+2. **It traces to a run whose logs are not committed.** The evidence for the Gemma withdrawal ([`docs/guide/limits.md`](docs/guide/limits.md)) and the count of rejected candidate directions in [what is and is not established](docs/guide/what-we-know.md). Both pages say so where the number appears.
 3. **Neither.** A number with no source beside it is a defect. Please open an issue.
 
 ## Setup
@@ -13,6 +13,8 @@ git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
 pip install .
 ```
+
+This setup is for checking the published figures from source. The engine isn't distributed as a tool to install, and the app is the way to use Senbonzakura: the waiting list is at https://senbon.dev/#waitlist.
 
 You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. You need the evaluation track as well: a clone lacks the two `.bin` blobs, which are generated rather than committed, so build the track first with `tools/packaging/pack_track.py`. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
 
@@ -122,4 +124,4 @@ Each result file carries a `provenance` block: tool version and commit, Python v
 
 ## If a number does not reproduce
 
-Tell us. A figure that does not reproduce is the most useful issue this project can receive, and several published numbers have been withdrawn after exactly that. Include the steps you took, the artefact you got and the engine's self check report. [What is and is not established](https://elementmerc.github.io/senbonzakura/guide/what-we-know) is the running record of which claims have survived.
+Tell us. A figure that does not reproduce is the most useful issue this project can receive, and several published numbers have been withdrawn after exactly that. Include the steps you took, the artefact you got and the engine's self check report. [What is and is not established](docs/guide/what-we-know.md) is the running record of which claims have survived.

@@ -10,13 +10,13 @@ Three places, depending on what you need.
 
 ## Before you ask
 
-The [documentation](https://elementmerc.github.io/senbonzakura) covers the method, the corpus and
+The [documentation](docs/guide/index.md) covers the method, the corpus and
 its split, and every condition attached to every number this project has published. Two pages
 answer most questions:
 
-- [What is and is not established](https://elementmerc.github.io/senbonzakura/guide/what-we-know),
+- [What is and is not established](docs/guide/what-we-know.md),
   if your question is whether a figure means what it looks like it means.
-- [The core](https://elementmerc.github.io/senbonzakura/guide/the-core), if you want to know what this repository is and how to read it.
+- [The core](docs/guide/the-core.md), if you want to know what this repository is and how to read it.
 
 ## What makes a question easy to answer
 

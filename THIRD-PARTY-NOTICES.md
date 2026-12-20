@@ -102,9 +102,9 @@ so that the gap costs a reader nothing.
 
 The full provenance, including the per-source commit hashes and the reasoning
 behind the inferred licence on the harmless side, is in the dataset card at
-<https://elementmerc.github.io/senbonzakura/evaluation-track-card>. Where the rows
+[docs/evaluation-track-card.md](docs/evaluation-track-card.md). Where the rows
 came from, and which of them cannot be reproduced, is in
-<https://elementmerc.github.io/senbonzakura/corpus-provenance>.
+[docs/corpus-provenance.md](docs/corpus-provenance.md).
 
 ## The bundled capability probe
 

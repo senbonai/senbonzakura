@@ -18,20 +18,20 @@ The open core: read it, learn from it.
 
 This is the core of Senbonzakura: the open code that measures how often an open weight AI model refuses a request, shows where that behaviour lives inside the model, and checks what changing it cost. It is published to be read and learned from. It isn't a tool to install or run.
 
-The software people use is the Senbonzakura app, from [www.senbon.dev](https://www.senbon.dev). The app, its proprietary layers and this core together make up that software. The core is the part that decides what a number means, so it is open: anybody can check how a figure was reached.
+The software people use is the Senbonzakura app. It isn't released yet: you can join the [waiting list](https://senbon.dev/#waitlist) at [senbon.dev](https://senbon.dev). The app, its proprietary layers and this core together make up that software. The core is the part that decides what a number means, so it is open: anybody can check how a figure was reached.
 
-> **What the work makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. The [guide](https://elementmerc.github.io/senbonzakura/guide/what-it-is) explains the rest.
+> **What the work makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. [What it is](docs/guide/what-it-is.md) explains the rest.
 
 ## Where to start reading
 
-[The core](https://elementmerc.github.io/senbonzakura/guide/the-core) says what is in this repository and how to read it. [METHOD.md](METHOD.md) explains how to measure a behaviour in a model defensibly, and the source is under `src/senbonzakura/`.
+[The core](docs/guide/the-core.md) says what is in this repository and how to read it. [METHOD.md](METHOD.md) explains how to measure a behaviour in a model defensibly, and the source is under `src/senbonzakura/`.
 
-On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](https://elementmerc.github.io/senbonzakura/guide/compass) explains the result.
+On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](docs/guide/compass.md) explains the result.
 
 ## Documentation
 
-- [The docs site](https://elementmerc.github.io/senbonzakura): the guide and the reference.
-- [What is and is not established](https://elementmerc.github.io/senbonzakura/guide/what-we-know): the claims this project stands behind, and the ones it withdrew.
+- [The guide](docs/guide/index.md) and [the reference](docs/reference/index.md), read here in the repository.
+- [What is and is not established](docs/guide/what-we-know.md): the claims this project stands behind, and the ones it withdrew.
 - [REPRODUCING.md](REPRODUCING.md): how to check every published figure.
 - [METHOD.md](METHOD.md): how to measure a behaviour in a model defensibly.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
