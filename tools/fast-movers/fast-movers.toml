@@ -1,0 +1,21 @@
+# The fast moving dependencies the bump job follows.
+#
+# One [[package]] table per candidate. A package may be locked on several lanes of one release
+# (torch 2.14.1 and 2.14.1+cpu): the plan treats that as one candidate and the bump moves every
+# lane together. A package locked at two different releases (windows-sys) is refused by the plan
+# rather than guessed, so it stays out until the job can tell which release the project means.
+
+[[package]]
+name = "setuptools-rust"
+ecosystem = "pypi"
+id = "setuptools-rust"
+lock = "uv.lock"
+lock_format = "uv"
+
+[[package]]
+name = "torch"
+ecosystem = "pypi"
+id = "torch"
+lock = "uv.lock"
+lock_format = "uv"
+reserved = "torch 2.15.0 is being upgraded in a separate change that is checked on its own GPU build, so a bump here would clash with it"

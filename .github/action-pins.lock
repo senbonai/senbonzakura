@@ -30,6 +30,7 @@
         "ci.yml",
         "corpora-rederive.yml",
         "docs.yml",
+        "fast-movers.yml",
         "supply-chain.yml"
       ]
     },
@@ -100,6 +101,7 @@
       "files": [
         "ci.yml",
         "corpora-rederive.yml",
+        "fast-movers.yml",
         "supply-chain.yml"
       ]
     },
@@ -114,6 +116,7 @@
       "committed": "2026-04-10T16:08:32Z",
       "files": [
         "ci.yml",
+        "fast-movers.yml",
         "supply-chain.yml"
       ]
     },
@@ -142,6 +145,7 @@
       "committed": "2026-12-02T10:40:15Z",
       "files": [
         "ci.yml",
+        "fast-movers.yml",
         "supply-chain.yml"
       ]
     },
