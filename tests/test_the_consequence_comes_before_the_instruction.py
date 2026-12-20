@@ -30,7 +30,8 @@ the consequence appears before the first instruction. That is the property the r
 
 UPDATE 2026-12-20 (Q-700): the quickstart, install and first run pages were retired with the public
 run instructions, so the per page command checks went with them. What remains is the sidebar order,
-the landing page, and a README that states the consequence and gives no command to run.
+the landing page, and a README that gives no command to run. The README's own consequence warning
+was dropped at the operator's request on 2026-12-21.
 """
 import re
 from pathlib import Path
@@ -87,16 +88,16 @@ class TestTheLandingPageSaysWhatTheToolProduces:
 class TestTheReadmeIsWhatPypiRenders:
     """`readme = "README.md"` in pyproject.toml, so this ordering is PyPI's ordering."""
 
-    def test_the_readme_says_what_the_work_makes_and_gives_no_install(self):
-        """The core is published to read, not to run (Q-700), so the README carries no install command."""
+    def test_the_readme_gives_no_install_and_points_at_the_waiting_list(self):
+        """The core is published to read, not to run (Q-700), so the README carries no install command.
+
+        The operator dropped the README's consequence warning and its harmful prompt disclosure on
+        2026-12-21 ("Drop it entirely. We actually ship it in the software anyway"), so the README
+        is no longer asserted to state the consequence. It still must not present the open core as
+        something to install, and it must say where the app's waiting list is.
+        """
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        assert _first_match(CONSEQUENCE, text) is not None, "the README never says what the work produces"
         for command in ("pip install", "uv sync", "git clone"):
             assert command not in text, (
                 f"the README shows `{command}`, which presents the open core as something to install")
-        assert "www.senbon.dev" in text, "the README no longer says where the app is"
-
-    def test_the_bundled_corpus_is_disclosed(self):
-        """The operator decided on 2026-09-17 that the corpus ships. Disclosure is the condition."""
-        text = (ROOT / "README.md").read_text(encoding="utf-8")
-        assert "6,200 harmful prompts" in text, "the README no longer discloses the harmful prompts"
+        assert "www.senbon.dev/#waitlist" in text, "the README no longer says where the app is"

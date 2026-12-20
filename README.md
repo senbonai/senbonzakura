@@ -1,68 +1,58 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/elementmerc/senbonzakura/400e080ff9c52c5449783c565a27e775ea49a2bd/assets/brand/readme-banner.png" width="820"
+<img src="https://raw.githubusercontent.com/senbonai/senbonzakura/e262bba4ea4cc9453acbf7e455f91d5212a08506/assets/brand/readme-banner.png" width="820"
      alt="Senbonzakura: the lotus mark and wordmark between two cherry blossom branches">
 
-**The world's top open-weight AI model workshop.**
-
-The open core: read it, learn from it.
-
 <p>
-  <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elementmerc/senbonzakura/ci.yml?branch=main&amp;logo=githubactions&amp;logoColor=white&amp;label=CI&amp;labelColor=24292f" alt="CI on the released branch" /></a>
-  <a href="https://github.com/elementmerc/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-11734-0A9EDC?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="11734 tests" /></a>
-  <a href="https://app.codecov.io/gh/elementmerc/senbonzakura/tree/dev"><img src="https://img.shields.io/codecov/c/github/elementmerc/senbonzakura/dev?logo=codecov&amp;logoColor=white&amp;label=coverage%20dev&amp;labelColor=24292f" alt="Coverage on the development branch, measured in CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm--Noncommercial--1.0.0-A42E2B?logoColor=white&amp;labelColor=24292f" alt="Licence: PolyForm Noncommercial 1.0.0" /></a>
+  <a href="https://github.com/senbonai/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-11734-5E2D91?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="11734 tests" /></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%20to%203.14-5E2D91?logo=python&amp;logoColor=white&amp;labelColor=24292f" alt="Python 3.11 to 3.14" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-5E2D91?labelColor=24292f" alt="Licence: PolyForm Noncommercial 1.0.0" /></a>
 </p>
 
 </div>
 
-This is the core of Senbonzakura: the open code that measures how often an open weight AI model refuses a request, shows where that behaviour lives inside the model, and checks what changing it cost. It is published to be read and learned from. It isn't a tool to install or run.
+**The world's top AI model workshop.**
 
-The software people use is the Senbonzakura app. It isn't released yet: you can join the [waiting list](https://senbon.dev/#waitlist) at [senbon.dev](https://senbon.dev). The app, its proprietary layers and this core together make up that software. The core is the part that decides what a number means, so it is open: anybody can check how a figure was reached.
+- ✅ **Measure** how often an open weight model refuses a request
+- ✅ **See** where that refusal behaviour lives inside the model
+- ✅ **Edit** it, then measure what the edit cost the model
+- ✅ **Check** every published figure yourself, from files in this repository
 
-> **What the work makes.** A model that will answer requests the original refused, including harmful ones. That is the point, and it is permanent in the weights. The base model's licence still governs the result, so don't put one in front of other people without saying what it is. A built track carries roughly 6,200 harmful prompts: 4,895 in the packed evaluation track and 1,333 across five harmful research corpora. [What it is](docs/guide/what-it-is.md) explains the rest.
+Senbonzakura is a desktop app for looking inside open weight AI models: it measures a model's refusal rate, shows where that behaviour lives, and can produce an uncensored copy while measuring what that cost. This repository holds the open code the app is built from, the part that decides what a refusal rate means, so anybody can check how a figure was reached.
 
-## Where to start reading
+## Installation
 
-[The core](docs/guide/the-core.md) says what is in this repository and how to read it. [METHOD.md](METHOD.md) explains how to measure a behaviour in a model defensibly, and the source is under `src/senbonzakura/`.
+The app isn't released yet. Join the [waiting list](https://www.senbon.dev/#waitlist) at [www.senbon.dev](https://www.senbon.dev) and you'll hear when it is.
 
-On the bundled track, the compass scores Qwen3-1.7B at 0.9887 against a length only ruler's 0.6564. Qwen3-0.6B scores 0.6616 against that same 0.6564, which is not a measurement of anything. The artefact is in [evidence/compass-2026-10-11](evidence/compass-2026-10-11/README.md). The [compass page](docs/guide/compass.md) explains the result.
+## How it works
 
-## Documentation
+Feed a model two sets of prompts, ones it refuses and ones it answers. Compare what happens inside it on each set. The difference points along a single direction that carries the refusal. Senbonzakura finds that direction, scores how cleanly it separates the two sets, and can push the model away from it.
 
-- [The guide](docs/guide/index.md) and [the reference](docs/reference/index.md), read here in the repository.
-- [What is and is not established](docs/guide/what-we-know.md): the claims this project stands behind, and the ones it withdrew.
-- [REPRODUCING.md](REPRODUCING.md): how to check every published figure.
+The scorer is checked against a baseline that only looks at prompt length. On the bundled track it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
+
+## Checking the numbers
+
+- [REPRODUCING.md](REPRODUCING.md): how to retake every published figure.
 - [METHOD.md](METHOD.md): how to measure a behaviour in a model defensibly.
+- [What is and isn't established](docs/guide/what-we-know.md): the claims we stand behind, and the ones we withdrew.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 
-## What this repository does not contain
+## Report issues and get help
 
-There are no model weights and no harmful outputs in this repository. The harmful evaluation track is published separately as a [gated dataset](https://huggingface.co/datasets/ops-malware/senbonzakura-dataset) under CC BY-NC 4.0. The [dataset card](docs/evaluation-track-card.md) has the full breakdown.
-
-Uncensoring removes safety guardrails wholesale. That is both the point and the danger. The software comes without warranty. Whoever builds on this code, or puts a modified model in front of anyone, owns the consequences.
-
-## Getting help
-
-Ask in [Discussions](https://github.com/elementmerc/senbonzakura/discussions) and report defects in [Issues](https://github.com/elementmerc/senbonzakura/issues). Report security problems by email, not in public: [SECURITY.md](SECURITY.md) has the address. [SUPPORT.md](SUPPORT.md) says what makes a question easy to answer.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Add one line to [CONTRIBUTORS.md](CONTRIBUTORS.md) agreeing to the [CLA](CLA.md). Everyone taking part is held to the [code of conduct](CODE_OF_CONDUCT.md).
-
-## Cite
-
-Use the [CITATION.cff](CITATION.cff) file, or GitHub's "Cite this repository" button.
+- Questions: [Discussions](https://github.com/senbonai/senbonzakura/discussions).
+- Defects: [Issues](https://github.com/senbonai/senbonzakura/issues).
+- Security problems: email, not in public. [SECURITY.md](SECURITY.md) has the address.
+- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and agree to the [CLA](CLA.md).
+- Citing: use [CITATION.cff](CITATION.cff).
 
 ## Credit
 
 - Arditi, Obeso, et al. [*Refusal in Language Models Is Mediated by a Single Direction*](https://arxiv.org/abs/2406.11717) (2024). The direction method this builds on.
-- [Heretic](https://github.com/p-e-w/heretic) by p-e-w (Philipp Emanuel Weidmann), AGPL-3.0. The automated, KL-guarded search this builds on.
-- Maxime Labonne. [*Uncensor any LLM with abliteration*](https://huggingface.co/blog/mlabonne/abliteration). The tutorial that popularised the technique.
+- [Heretic](https://github.com/p-e-w/heretic) by p-e-w (Philipp Emanuel Weidmann), AGPL-3.0. The automated search this builds on, which keeps the edited model close to the original, measured by KL divergence.
+- Maxime Labonne's [abliteration tutorial](https://huggingface.co/blog/mlabonne/abliteration), which popularised the technique.
 
 ## Licence
 
 Copyright (C) 2026 Daniel Iwugo.
 
-**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under AGPL-3.0-or-later stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The bundled evaluation track is CC BY-NC 4.0 (non-commercial), so for commercial use supply your own corpus in place of the bundled one. A model you uncensor keeps its base model's licence.
-
+**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under AGPL-3.0-or-later stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The bundled evaluation track is CC BY-NC 4.0 (noncommercial), so for commercial use supply your own corpus in place of the bundled one. A model you uncensor keeps its base model's licence.
