@@ -18,7 +18,7 @@ written before it existed, including a contributor's. The discipline lives here 
 check THIS PROJECT ships declares one explicitly, and the test below fails if one does not.
 """
 import pytest
-from senbonzakura_check.registry import (
+from senbonzakura.checker.registry import (
     CONFIDENCES,
     SEVERITIES,
     CheckError,
@@ -27,7 +27,7 @@ from senbonzakura_check.registry import (
     run_checks,
     weight,
 )
-from senbonzakura_check.registry import Check as _Check
+from senbonzakura.checker.registry import Check as _Check
 
 CHECKS = load_checks()
 
@@ -155,7 +155,7 @@ def test_the_report_has_a_sentence_for_every_severity(severity):
     """The label alone tells a reader who has not read the documentation nothing, and the
     person reading a finding is exactly the person who has not read the documentation.
     """
-    from senbonzakura_check.cli import _SEVERITY_SENTENCE
+    from senbonzakura.checker.cli import _SEVERITY_SENTENCE
 
     assert len(_SEVERITY_SENTENCE[severity]) > 25
 
@@ -167,7 +167,7 @@ def test_the_report_still_says_how_much_to_believe_it(confidence):
     """
     import io
 
-    from senbonzakura_check import cli
+    from senbonzakura.checker import cli
 
     out = io.StringIO()
     cli._render("run.json", [_finding(confidence=confidence, severity="withdraws")], None, out)

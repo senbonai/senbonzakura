@@ -18,8 +18,8 @@ import ast
 from pathlib import Path
 
 import pytest
-from senbonzakura_check import measurement
-from senbonzakura_check.measurement import NO_SEED
+from senbonzakura.checker import measurement
+from senbonzakura.checker.measurement import NO_SEED
 
 from senbonzakura import baseline as b
 from senbonzakura import gate, stamps

@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 
-from senbonzakura_check import registry
+from senbonzakura.checker import registry
 
 from senbonzakura import probe as probefmt
 

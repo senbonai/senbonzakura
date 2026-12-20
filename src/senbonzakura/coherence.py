@@ -119,7 +119,7 @@ def _stamp_coherence(res, precision="unknown"):
     one. A field that can disagree with the number beside it is the defect this stamp exists to
     prevent, wearing the stamp's own clothes.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     from . import baseline
     from ._version import __version__

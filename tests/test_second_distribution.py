@@ -146,7 +146,7 @@ def test_both_distributions_declare_the_same_version():
     version would be a floor at a version the checker never publishes, and the pin would be
     unsatisfiable from the index rather than merely stale.
     """
-    from senbonzakura_check._version import __version__ as checker_version
+    from senbonzakura.checker._version import __version__ as checker_version
 
     from senbonzakura._version import __version__ as main_version
 
@@ -222,7 +222,7 @@ def test_both_distributions_report_the_same_version():
     the boundary would be an upward import for the sake of one string. So the agreement is kept
     by this test instead.
     """
-    from senbonzakura_check._version import __version__ as small
+    from senbonzakura.checker._version import __version__ as small
 
     from senbonzakura._version import __version__ as big
 

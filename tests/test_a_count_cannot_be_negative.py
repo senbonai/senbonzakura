@@ -497,7 +497,7 @@ def test_no_backstop_exemption_names_a_flag_the_package_no_longer_declares():
 
 
 def test_the_checkers_copy_of_the_converter_behaves_like_the_original():
-    from senbonzakura_check.cli import whole_number as theirs
+    from senbonzakura.checker.cli import whole_number as theirs
 
     mine = argresolve.whole_number("--flag", minimum=0)
     copy = theirs("--flag", minimum=0)
@@ -512,6 +512,10 @@ def test_the_checkers_copy_of_the_converter_behaves_like_the_original():
         assert "--flag" in str(from_copy.value), (
             "the copy refused without naming the flag, which is the one property the original's "
             "docstring says argparse's own message lacks")
+
+
+#: The checker's own package, which it may name absolutely as well as relatively.
+OWN_PACKAGE = "senbonzakura.checker"
 
 
 def test_nothing_in_the_checker_imports_the_big_package():
@@ -536,9 +540,9 @@ def test_nothing_in_the_checker_imports_the_big_package():
     import ast
     from pathlib import Path
 
-    import senbonzakura_check
+    from senbonzakura import checker
 
-    pkg = Path(senbonzakura_check.__file__).resolve().parent
+    pkg = Path(checker.__file__).resolve().parent
     offenders = []
     for py in sorted(pkg.rglob("*.py")):
         for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
@@ -550,8 +554,10 @@ def test_nothing_in_the_checker_imports_the_big_package():
                 names = [] if node.level else [node.module or ""]
             else:
                 continue
+            # The checker spelling its own modules absolutely is still the checker.
             offenders += [f"{py.name}:{node.lineno} imports {n}" for n in names
-                          if n == "senbonzakura" or n.startswith("senbonzakura.")]
+                          if (n == "senbonzakura" or n.startswith("senbonzakura."))
+                          and n != OWN_PACKAGE and not n.startswith(OWN_PACKAGE + ".")]
     assert not offenders, (
         "the checker is a separate distribution that installs without torch, so an import of the "
         "big package puts torch back into the torch-free wheel and nothing on a development "

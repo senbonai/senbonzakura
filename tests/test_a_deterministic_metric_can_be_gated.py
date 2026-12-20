@@ -18,8 +18,8 @@ constructing a baseline dict by hand. A test that hand-writes the artefact is a 
 have passed while the tool refused everything.
 """
 import pytest
-from senbonzakura_check import measurement
-from senbonzakura_check.measurement import NO_SEED
+from senbonzakura.checker import measurement
+from senbonzakura.checker.measurement import NO_SEED
 
 from senbonzakura import baseline, stamps
 

@@ -368,7 +368,7 @@ def stamp_report(doc, report):
     artefact. The mean is over the pre-norm positions only; a mean that includes the post-norm
     output is a basis artefact divided by the depth.
     """
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     # THE FIVE PINNED FIELDS ARE NAMED RATHER THAN SPREAD, which the guard on this allows in those
     # words: name them explicitly where the writer knows better than the derivation does. It does

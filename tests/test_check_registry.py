@@ -20,8 +20,8 @@ reinstated: **a check nobody has watched fail is a check nobody has tested.**
 import json
 
 import pytest
-from senbonzakura_check import registry
-from senbonzakura_check.registry import (
+from senbonzakura.checker import registry
+from senbonzakura.checker.registry import (
     MISSING,
     Check,
     CheckError,
@@ -129,7 +129,7 @@ _RECORDS_NOTHING_ELSE = {"model": "m", "label": "arm", "instrument": "senbonzaku
 
 
 def _keys_the_adapter_always_writes():
-    from senbonzakura_check import normalise
+    from senbonzakura.checker import normalise
     doc = normalise(json.loads(json.dumps(_RECORDS_NOTHING_ELSE)))
     return {k for k, v in doc.items() if v is None}
 
@@ -214,7 +214,7 @@ def test_an_artefact_recording_nothing_for_a_field_skips_the_check_that_reads_it
     real file does: the trap was created by the adapter, and a test that fed the rule evaluator a
     handwritten document would never have met it.
     """
-    from senbonzakura_check import check_document, normalise
+    from senbonzakura.checker import check_document, normalise
 
     doc = json.loads(json.dumps(_RECORDS_NOTHING_ELSE))
     assert normalise(doc)[field] is None, (
@@ -549,7 +549,7 @@ def test_the_ordinary_ceiling_case_fires_only_the_notes_half():
     """A search ceiling above the applied count is what a search DOES. Firing a withdrawal on it
     would shout on every normal run, and a check people learn to ignore is worse than no check.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     findings, skipped = check_document(json.loads(json.dumps(_CEILING_ABOVE_APPLIED)), CHECKS)
     fired = {f.check_id: f.severity for f in findings}
@@ -563,7 +563,7 @@ def test_the_serious_case_needs_two_arms_and_withdraws_when_it_has_them():
     one direction: the same edit under two labels, and the significant difference between them
     came from something nobody had meant to compare.
     """
-    from senbonzakura_check import check_pair
+    from senbonzakura.checker import check_pair
 
     findings, _ = check_pair(json.loads(json.dumps(_CEILING_EQUALS_APPLIED)),
                              json.loads(json.dumps(_CEILING_ABOVE_APPLIED)), CHECKS)
@@ -575,7 +575,7 @@ def test_a_comparison_whose_arms_really_did_differ_is_quiet():
     """The half that makes the split worth having. If the ordinary case tripped the withdrawal,
     or an honest comparison did, the split would have bought nothing.
     """
-    from senbonzakura_check import check_pair
+    from senbonzakura.checker import check_pair
 
     honest = {**_CEILING_ABOVE_APPLIED, "max_directions": 3, "num_directions": 3}
     findings, _ = check_pair(json.loads(json.dumps(_CEILING_EQUALS_APPLIED)),
@@ -694,7 +694,7 @@ def test_the_checker_finds_nothing_wrong_with_our_own_published_arms(path):
     the check did not know. That was the check being incomplete rather than the artefacts being
     wrong, and it is why `instrument` is now one of the places it looks.
     """
-    from senbonzakura_check import UnknownArtefactError, check_document
+    from senbonzakura.checker import UnknownArtefactError, check_document
 
     doc = json.loads(path.read_text(encoding="utf-8"))
     try:
@@ -748,7 +748,7 @@ def _always_written_keys():
     Computed from the adapter rather than listed here, so a key added to `normalise` is covered
     the day it is added rather than the day somebody remembers this test exists.
     """
-    from senbonzakura_check.adapters import normalise
+    from senbonzakura.checker.adapters import normalise
     return set(normalise({"label": "a", "model": "m", "nll": 1.0}))
 
 
@@ -841,7 +841,7 @@ def test_a_rate_with_no_denominator_is_skipped_by_the_sample_size_check():
     deliberately tolerates a skip, so moving the null-denominator case there would have proved
     nothing.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     check = next(c for c in CHECKS if c.id == "rate-reported-on-a-sample-too-small-to-carry-it")
     doc = {"label": "arm", "model": "m",
@@ -892,7 +892,7 @@ def test_a_file_that_calls_its_own_figure_invalid_is_refused():
     apply)`. Their words: two commands in the same tool looked at one run and disagreed, and the one
     that reads like a verdict was the one that was wrong.
     """
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     doc = json.loads(json.dumps(_RECORDS_NOTHING_ELSE))
     doc["self_invalidated"] = True
@@ -904,7 +904,7 @@ def test_a_file_that_calls_its_own_figure_invalid_is_refused():
 
 
 def test_a_file_that_does_not_invalidate_itself_is_not_flagged():
-    from senbonzakura_check import check_document
+    from senbonzakura.checker import check_document
 
     doc = json.loads(json.dumps(_RECORDS_NOTHING_ELSE))
     doc["self_invalidated"] = False

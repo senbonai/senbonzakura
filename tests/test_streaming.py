@@ -816,7 +816,7 @@ def test_the_cap_is_the_formats_own_ceiling_and_not_the_checkers(tmp_path):
 
     Borrowing the checker's artefact bound, set for result files, would refuse real checkpoints.
     """
-    from senbonzakura_check.registry import MAX_ARTEFACT_BYTES
+    from senbonzakura.checker.registry import MAX_ARTEFACT_BYTES
     assert streaming.MAX_HEADER_BYTES == 100 * 1024 * 1024
     assert streaming.MAX_HEADER_BYTES > MAX_ARTEFACT_BYTES
 
@@ -844,7 +844,7 @@ def test_the_depth_bound_is_the_checkers_rather_than_a_second_copy():
     import inspect
     import textwrap
 
-    from senbonzakura_check.registry import MAX_ARTEFACT_DEPTH
+    from senbonzakura.checker.registry import MAX_ARTEFACT_DEPTH
     src = inspect.getsource(streaming.read_header)
     assert "MAX_ARTEFACT_DEPTH" in src
     # THE CODE ONLY, WITH THE PROSE REMOVED. The first version of this searched the whole source

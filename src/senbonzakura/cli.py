@@ -5221,7 +5221,7 @@ def _stamp_separation(record, run, args):
     value = record.get("max_axis_separation")
     if value is None:
         return
-    from senbonzakura_check import measurement
+    from senbonzakura.checker import measurement
 
     from ._version import __version__
     measurement.stamp(

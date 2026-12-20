@@ -1852,7 +1852,7 @@ def main(argv=None):
     # too small to report is a run with no capability number, and stamping `None` under a
     # declared metric would hand a reader an identity for a measurement that was not taken.
     if summary.get("accuracy") is not None:
-        from senbonzakura_check import measurement
+        from senbonzakura.checker import measurement
 
         from . import stamps
         measurement.stamp(result, "capability", summary["accuracy"], "code-graded",

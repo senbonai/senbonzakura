@@ -33,13 +33,13 @@ looking for the other spelling rather than waiting for somebody to meet it.
 import json
 
 import pytest
-from senbonzakura_check.adapters import normalise
-from senbonzakura_check.adapters._units import (
+from senbonzakura.checker.adapters import normalise
+from senbonzakura.checker.adapters._units import (
     NOT_PROPORTIONS,
     PROPORTION_METRICS,
     units_for,
 )
-from senbonzakura_check.registry import load_checks, run_checks
+from senbonzakura.checker.registry import load_checks, run_checks
 
 
 def _lm_eval(metrics, *, n=3):
