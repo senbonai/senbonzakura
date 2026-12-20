@@ -51,7 +51,7 @@ const HEARTBEAT_SECS: u64 = 60;
 const USAGE: &str =
     "usage: xtask fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE) \
 [--repo DIR] [--candidates FILE] [--holds FILE] [--offline-dir DIR] [--curl BIN] [--report FILE] \
-[--bump --uv BIN --scratch ABSOLUTE_DIR --cargo BIN... [--base REF] [--branch NAME] [--deadline-secs N]]";
+[--bump --uv BIN --scratch ABSOLUTE_DIR [--base REF] [--branch NAME] [--deadline-secs N]]";
 
 pub fn run(args: &[String]) -> ExitCode {
     match execute(args, &host_probe, current_user().as_deref()) {
@@ -76,8 +76,6 @@ struct Options {
     report: Option<PathBuf>,
     bump: bool,
     uv: Option<String>,
-    cargo: Vec<String>,
-    stage_uv: Vec<String>,
     base: Option<String>,
     branch: Option<String>,
     scratch: Option<PathBuf>,
@@ -115,8 +113,6 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--curl" => once(&mut o.curl, OsString::from(value), flag)?,
             "--report" => once(&mut o.report, PathBuf::from(value), flag)?,
             "--uv" => once(&mut o.uv, value.clone(), flag)?,
-            "--cargo" => o.cargo.push(value.clone()),
-            "--stage-uv" => o.stage_uv.push(value.clone()),
             "--base" => once(&mut o.base, value.clone(), flag)?,
             "--branch" => once(&mut o.branch, value.clone(), flag)?,
             "--scratch" => once(&mut o.scratch, PathBuf::from(value), flag)?,
@@ -308,8 +304,6 @@ fn bump_stage(
         branch: &branch,
         scratch: &scratch,
         uv: &uv,
-        cargo: &o.cargo,
-        stage_triples: &o.stage_uv,
         holds_rel: &holds_rel,
         today,
         candidates,
@@ -643,8 +637,6 @@ mod tests {
             "sbz-no-such-uv-binary",
             "--scratch",
             &abs,
-            "--cargo",
-            "sbz-no-such-cargo",
         ]);
         let err = execute(&args, &clean, Some("t")).unwrap_err();
         assert!(err.contains("could not run the pinned uv"), "{err}");

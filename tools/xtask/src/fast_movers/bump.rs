@@ -28,12 +28,6 @@ use super::{read_text, write_atomic};
 const TAIL_BYTES: u64 = 2048;
 /// The largest `pyproject.toml` read to find the uv pin.
 const PYPROJECT_MAX_BYTES: u64 = 1024 * 1024;
-/// The desktop app's staging script, which fetches the pinned uv for one target and checks it.
-const STAGE_UV_SCRIPT: &str = "desktop/tools/stage-uv.sh";
-/// Where the desktop build script looks for the bundled uv.
-const STAGE_UV_OUTPUT: &str = "desktop/src-tauri/resources/bin";
-/// The largest Cargo.toml read to find an exact pin.
-const MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
 const POLL: Duration = Duration::from_millis(500);
 
 /// One external command. Owned, so a step can be built and logged without borrowing anything.
@@ -168,10 +162,6 @@ pub struct Request<'a> {
     pub scratch: &'a Path,
     /// The pinned uv, as typed on the command line.
     pub uv: &'a str,
-    /// One cargo per lane. A Rust candidate must build on every one.
-    pub cargo: &'a [String],
-    /// Target triples whose pinned uv the desktop build script needs staged before a lane builds.
-    pub stage_triples: &'a [String],
     /// Where the hold file lives, relative to the repository root.
     pub holds_rel: &'a str,
     pub today: Day,
@@ -196,8 +186,6 @@ pub struct Attempt {
     pub to: String,
     pub released: Day,
     pub lanes: Vec<Lane>,
-    /// The manifest whose exact pin was moved with the lock, relative to the repository root.
-    pub manifest: Option<String>,
     pub failure: Option<String>,
 }
 
@@ -221,12 +209,6 @@ impl Summary {
 
 /// Runs the stage. The worktree is removed on every path, so a failed run leaves no folder behind.
 pub fn run(req: &Request<'_>, runner: &dyn Runner) -> Result<Summary, String> {
-    if req.cargo.is_empty() {
-        return Err(
-            "a bump needs at least one cargo lane, because every Rust candidate is built on it"
-                .to_string(),
-        );
-    }
     if req.scratch.exists() {
         return Err(format!(
             "{} already exists; a bump needs a folder that does not exist yet",
@@ -341,7 +323,6 @@ fn bump_in_worktree(req: &Request<'_>, wt: &Path, runner: &dyn Runner) -> Result
     git(runner, wt, &["switch", "-c", req.branch])?;
     let mut add: Vec<String> = vec!["add".into(), "--".into()];
     add.extend(attempts.iter().map(|a| a.lock.clone()));
-    add.extend(attempts.iter().filter_map(|a| a.manifest.clone()));
     add.push(req.holds_rel.to_string());
     add.push("bump-report.md".into());
     git_owned(runner, wt, &add)?;
@@ -367,34 +348,10 @@ fn attempt(
     let lock_path = wt.join(&candidate.lock);
     let original = fs::read_to_string(&lock_path)
         .map_err(|e| format!("could not read {} in the worktree: {e}", candidate.lock))?;
-    let manifest_path = lock_dir(wt, &candidate.lock).join("Cargo.toml");
-    let original_manifest = if matches!(candidate.ecosystem, Ecosystem::Crates) {
-        Some(read_text(&manifest_path, MANIFEST_MAX_BYTES).map_err(|e| {
-            format!(
-                "could not read {} in the worktree: {e}",
-                manifest_rel(&candidate.lock)
-            )
-        })?)
-    } else {
-        None
-    };
     let mut lanes = Vec::new();
-    let mut manifest = None;
-    let failure = run_candidate(
-        req,
-        wt,
-        runner,
-        candidate,
-        (from, to),
-        &mut lanes,
-        &mut manifest,
-    )?;
+    let failure = run_candidate(req, wt, runner, candidate, &mut lanes)?;
     if failure.is_some() {
         write_atomic(&lock_path, &original)?;
-        if let Some(text) = &original_manifest {
-            write_atomic(&manifest_path, text)?;
-        }
-        manifest = None;
     }
     Ok(Attempt {
         name: candidate.name.clone(),
@@ -403,17 +360,8 @@ fn attempt(
         to: to.to_string(),
         released,
         lanes,
-        manifest,
         failure,
     })
-}
-
-/// The manifest that sits beside a Rust lock, relative to the repository root.
-fn manifest_rel(lock: &str) -> String {
-    match lock.rsplit_once('/') {
-        Some((dir, _)) => format!("{dir}/Cargo.toml"),
-        None => "Cargo.toml".to_string(),
-    }
 }
 
 /// Moves one lock and proves it. `Ok(Some(step))` is a failed check, held with that step name.
@@ -423,104 +371,14 @@ fn run_candidate(
     wt: &Path,
     runner: &dyn Runner,
     candidate: &Candidate,
-    versions: (&str, &str),
     lanes: &mut Vec<Lane>,
-    manifest_moved: &mut Option<String>,
 ) -> Result<Option<String>, String> {
-    let (from, to) = versions;
     let lock_dir = lock_dir(wt, &candidate.lock);
     match candidate.ecosystem {
-        Ecosystem::Crates => {
-            let manifest_path = lock_dir.join("Cargo.toml");
-            let manifest = path_text(&manifest_path)?;
-            let text = read_text(&manifest_path, MANIFEST_MAX_BYTES).map_err(|e| {
-                format!(
-                    "could not read {} in the worktree: {e}",
-                    manifest_rel(&candidate.lock)
-                )
-            })?;
-            match move_exact_pin(&text, &candidate.id, from, to) {
-                Err(reason) => {
-                    return Ok(Some(format!(
-                        "the exact pin in {} cannot be moved: {reason}",
-                        manifest_rel(&candidate.lock)
-                    )))
-                }
-                Ok(None) => {}
-                Ok(Some(new_text)) => {
-                    write_atomic(&manifest_path, &new_text)?;
-                    *manifest_moved = Some(manifest_rel(&candidate.lock));
-                }
-            }
-            let update = Step {
-                label: format!("update-{}", candidate.name),
-                program: req.cargo[0].clone(),
-                args: vec![
-                    "update".into(),
-                    "--manifest-path".into(),
-                    manifest.clone(),
-                    "-p".into(),
-                    candidate.id.clone(),
-                    "--precise".into(),
-                    to.to_string(),
-                ],
-                cwd: wt.to_path_buf(),
-            };
-            let done = runner.run(&update)?;
-            if !done.success {
-                return Ok(Some(format!("lock update failed: {}", explain(&done))));
-            }
-            for triple in req.stage_triples {
-                let stage = Step {
-                    label: format!("stage-uv-{triple}"),
-                    program: "bash".into(),
-                    args: vec![
-                        path_text(&wt.join(STAGE_UV_SCRIPT))?,
-                        triple.clone(),
-                        path_text(&wt.join(STAGE_UV_OUTPUT))?,
-                    ],
-                    cwd: wt.to_path_buf(),
-                };
-                let done = runner.run(&stage)?;
-                if !done.success {
-                    return Ok(Some(format!(
-                        "the bundled uv could not be staged for {triple}: {}",
-                        explain(&done)
-                    )));
-                }
-            }
-            let total = req.cargo.len();
-            for (index, cargo) in req.cargo.iter().enumerate() {
-                let lane = index + 1;
-                // Relative to the worktree, which is the working directory. A Windows cargo cannot read
-                // a Linux absolute path such as /mnt/c/..., so the lane paths stay relative.
-                let build = Step {
-                    label: format!("build-{}-lane-{lane}", candidate.name),
-                    program: cargo.clone(),
-                    args: vec![
-                        "build".into(),
-                        "--locked".into(),
-                        "--manifest-path".into(),
-                        manifest_rel(&candidate.lock),
-                        "--target-dir".into(),
-                        format!("target-lane-{lane}"),
-                    ],
-                    cwd: wt.to_path_buf(),
-                };
-                let done = runner.run(&build)?;
-                lanes.push(Lane {
-                    label: format!("cargo build, lane {lane} of {total}"),
-                    passed: done.success,
-                });
-                if !done.success {
-                    return Ok(Some(format!(
-                        "cargo build failed on lane {lane} of {total}: {}",
-                        explain(&done)
-                    )));
-                }
-            }
-            Ok(None)
-        }
+        Ecosystem::Crates => Err(format!(
+            "{} is a crates candidate, and this job does not bump crates",
+            candidate.name
+        )),
         Ecosystem::PyPi => {
             let cutoff = req.today.minus_days(COOLDOWN_DAYS).to_string();
             let update = Step {
@@ -566,46 +424,7 @@ fn lock_dir(wt: &Path, lock: &str) -> PathBuf {
     wt.join(Path::new(lock).parent().unwrap_or(Path::new("")))
 }
 
-/// Moves an exact `=` pin on `dependency` from `from` to `to`, and nothing else. The pin stays exact,
-/// so it is never widened to a range. `Ok(None)` means the manifest does not pin the dependency
-/// exactly, and the lock update alone moves it. A pin on another version, or a dependency written as
-/// a table, is refused rather than guessed at.
-fn move_exact_pin(
-    manifest: &str,
-    dependency: &str,
-    from: &str,
-    to: &str,
-) -> Result<Option<String>, String> {
-    let from_pin = format!("\"={from}\"");
-    let to_pin = format!("\"={to}\"");
-    let table_suffix = format!(".{dependency}]");
-    let mut out = String::with_capacity(manifest.len());
-    let mut moved = 0usize;
-    for piece in manifest.split_inclusive('\n') {
-        let line = piece.trim_start();
-        if line.starts_with('[') && line.trim_end().ends_with(&table_suffix) {
-            return Err(format!(
-                "{dependency} is written as a table, which this job does not rewrite"
-            ));
-        }
-        let key = line.split('=').next().unwrap_or("").trim();
-        if key == dependency && line.contains('=') && line.contains("\"=") {
-            if piece.contains(&from_pin) {
-                out.push_str(&piece.replacen(&from_pin, &to_pin, 1));
-                moved += 1;
-                continue;
-            }
-            return Err(format!(
-                "{dependency} is pinned exactly to another version on this line: {}",
-                line.trim_end()
-            ));
-        }
-        out.push_str(piece);
-    }
-    Ok((moved > 0).then_some(out))
-}
-
-/// The cargo or uv line that explains a failed step, with the log that holds the rest. The last
+/// The line of a tool's output that explains a failed step, with the log that holds the rest. The last
 /// error line is the one a reader needs; without one, the last line of output is the best there is.
 fn explain(done: &Finished) -> String {
     let lines: Vec<&str> = done
@@ -769,14 +588,6 @@ fn render_report(
             ));
         }
         out.push('\n');
-        for a in attempts.iter().filter(|a| a.failure.is_none()) {
-            if let Some(manifest) = &a.manifest {
-                out.push_str(&format!(
-                    "The exact pin of {} in {manifest} moved from ={} to ={}.\n\n",
-                    a.name, a.from, a.to
-                ));
-            }
-        }
     }
 
     out.push_str("## Held this run\n\n");
@@ -834,12 +645,6 @@ fn commit_message(today: Day, attempts: &[Attempt], reserved: &[(String, String)
                     "{}: {} to {}, released {}\n",
                     a.name, a.from, a.to, a.released
                 ));
-                if let Some(manifest) = &a.manifest {
-                    out.push_str(&format!(
-                        "{}: exact pin in {manifest} moved from ={} to ={}\n",
-                        a.name, a.from, a.to
-                    ));
-                }
             }
             Some(step) => out.push_str(&format!("{}: {} held, {step}\n", a.name, a.to)),
         }
@@ -909,20 +714,11 @@ mod tests {
             fs::write(&log, &text).expect("fake log");
             if first == Some("worktree") && step.args.get(1).map(String::as_str) == Some("add") {
                 let dest = PathBuf::from(&step.args[3]);
-                for rel in [
-                    "desktop/src-tauri/Cargo.lock",
-                    "desktop/src-tauri/Cargo.toml",
-                    "uv.lock",
-                    "pyproject.toml",
-                ] {
+                for rel in ["uv.lock", "pyproject.toml"] {
                     let to = dest.join(rel);
                     fs::create_dir_all(to.parent().expect("parent")).expect("worktree folder");
                     fs::copy(self.repo.join(rel), &to).expect("copy base file");
                 }
-            }
-            if first == Some("update") {
-                let lock = Path::new(&step.args[2]).with_file_name("Cargo.lock");
-                fs::write(lock, "[bumped]\n").expect("marker");
             }
             if step.args.get(1).map(String::as_str) == Some("--upgrade-package") {
                 fs::write(step.cwd.join("uv.lock"), "[bumped]\n").expect("marker");
@@ -935,13 +731,9 @@ mod tests {
         }
     }
 
-    const RUSTLS_MANIFEST: &str = "[dependencies]\nrustls = { version = \"=0.23.46\", default-features = false, features = [\"ring\", \"std\"] }\nrustls-webpki = \"=0.103.0\"\n";
-
     fn base_repo(tag: &str) -> PathBuf {
         let repo = scratch_dir(tag).join("repo");
-        fs::create_dir_all(repo.join("desktop/src-tauri")).unwrap();
-        fs::write(repo.join("desktop/src-tauri/Cargo.lock"), "lock-v1\n").unwrap();
-        fs::write(repo.join("desktop/src-tauri/Cargo.toml"), RUSTLS_MANIFEST).unwrap();
+        fs::create_dir_all(&repo).unwrap();
         fs::write(repo.join("uv.lock"), "uv-lock-v1\n").unwrap();
         fs::write(
             repo.join("pyproject.toml"),
@@ -951,17 +743,6 @@ mod tests {
         repo
     }
 
-    fn rustls() -> Candidate {
-        Candidate {
-            name: "rustls".into(),
-            ecosystem: Ecosystem::Crates,
-            id: "rustls".into(),
-            lock: "desktop/src-tauri/Cargo.lock".into(),
-            lock_format: LockFormat::Cargo,
-            reserved: None,
-        }
-    }
-
     fn torch() -> Candidate {
         Candidate {
             name: "torch".into(),
@@ -969,7 +750,9 @@ mod tests {
             id: "torch".into(),
             lock: "uv.lock".into(),
             lock_format: LockFormat::Uv,
-            reserved: Some("lane-t526 moves torch to 2.15.0 and merges separately".into()),
+            reserved: Some(
+                "a separate upgrade to 2.15.0 is under way and will be merged on its own".into(),
+            ),
         }
     }
 
@@ -987,7 +770,7 @@ mod tests {
     fn due(name: &str, current: &str, to: &str) -> Decision {
         Decision {
             name: name.into(),
-            ecosystem: Ecosystem::Crates,
+            ecosystem: Ecosystem::PyPi,
             id: name.into(),
             current: current.into(),
             lanes: vec![current.into()],
@@ -998,10 +781,6 @@ mod tests {
         }
     }
 
-    fn cargo_lanes() -> Vec<String> {
-        vec!["cargo-a".to_string(), "cargo-b".to_string()]
-    }
-
     fn today() -> Day {
         Day::parse("2026-12-17").unwrap()
     }
@@ -1009,7 +788,6 @@ mod tests {
     fn request<'a>(
         repo: &'a Path,
         scratch: &'a Path,
-        cargo: &'a [String],
         candidates: &'a [Candidate],
         decisions: &'a [Decision],
     ) -> Request<'a> {
@@ -1019,8 +797,6 @@ mod tests {
             branch: "auto/fast-movers-2026-12-17",
             scratch,
             uv: "uv",
-            cargo,
-            stage_triples: &[],
             holds_rel: "tools/fast-movers/holds.json",
             today: today(),
             candidates,
@@ -1033,10 +809,9 @@ mod tests {
     fn a_passing_bump_is_committed_on_the_ready_branch_with_its_report_and_holds() {
         let repo = base_repo("bump-pass");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let summary = run(&req, &fake).unwrap();
 
@@ -1045,22 +820,23 @@ mod tests {
             Some("auto/fast-movers-2026-12-17")
         );
         assert!(summary.all_passed());
-        assert_eq!(summary.attempts[0].lanes.len(), 2);
+        assert_eq!(summary.attempts[0].lanes.len(), 1);
         assert!(summary.attempts[0].lanes.iter().all(|l| l.passed));
         let commands = fake.commands().join("\n");
         assert!(
             commands.contains("git switch -c auto/fast-movers-2026-12-17"),
             "{commands}"
         );
+        assert!(commands.contains("git add -- uv.lock"), "{commands}");
         assert!(commands.contains("git commit -F"), "{commands}");
         assert!(
             commands.contains("git worktree remove --force"),
             "{commands}"
         );
         assert!(
-            summary.report.contains(
-                "| rustls | desktop/src-tauri/Cargo.lock | 0.23.46 | 0.23.48 | 2026-12-03 |"
-            ),
+            summary
+                .report
+                .contains("| setuptools-rust | uv.lock | 1.13.0 | 1.14.0 | 2026-12-03 |"),
             "{}",
             summary.report
         );
@@ -1071,117 +847,34 @@ mod tests {
         );
         let message = fs::read_to_string(scratch.join("commit-message.txt")).unwrap();
         assert!(
-            message.starts_with("Bump fast movers: rustls to 0.23.48\n"),
+            message.starts_with("Bump fast movers: setuptools-rust to 1.14.0\n"),
             "{message}"
         );
         assert!(message.ends_with("Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>\n"));
-        let manifest =
-            fs::read_to_string(scratch.join("worktree/desktop/src-tauri/Cargo.toml")).unwrap();
-        assert!(manifest.contains("version = \"=0.23.48\""), "{manifest}");
-        assert!(!manifest.contains("=0.23.46"), "{manifest}");
-        assert!(
-            fake.commands().iter().any(|c| c
-                .contains("git add -- desktop/src-tauri/Cargo.lock desktop/src-tauri/Cargo.toml")),
-            "{:?}",
-            fake.commands()
-        );
-        assert!(
-            message.contains(
-                "rustls: exact pin in desktop/src-tauri/Cargo.toml moved from =0.23.46 to =0.23.48"
-            ),
-            "{message}"
-        );
-        assert!(summary.report.contains("The exact pin of rustls in desktop/src-tauri/Cargo.toml moved from =0.23.46 to =0.23.48."));
     }
 
     #[test]
-    fn a_failing_lane_holds_the_candidate_and_writes_its_lock_back_unchanged() {
-        let repo = base_repo("bump-lane");
+    fn a_crates_candidate_is_refused_because_this_job_does_not_bump_crates() {
+        let repo = base_repo("bump-crates");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
-        fake.fail = vec!["cargo-b build"];
-        let summary = run(&req, &fake).unwrap();
-
-        let attempt = &summary.attempts[0];
-        let step = attempt.failure.clone().unwrap_or_default();
-        assert!(
-            step.starts_with(
-                "cargo build failed on lane 2 of 2: error: build-rustls-lane-2 failed"
-            ),
-            "{step}"
-        );
-        assert_eq!(
-            fs::read_to_string(scratch.join("worktree/desktop/src-tauri/Cargo.toml")).unwrap(),
-            RUSTLS_MANIFEST,
-            "a held pin is written back exactly as it was"
-        );
-        assert!(attempt.manifest.is_none());
-        assert_eq!(
-            attempt.lanes.iter().map(|l| l.passed).collect::<Vec<_>>(),
-            vec![true, false]
-        );
-        assert_eq!(
-            fs::read_to_string(scratch.join("worktree/desktop/src-tauri/Cargo.lock")).unwrap(),
-            "lock-v1\n",
-            "the held lock is written back"
-        );
-        assert_eq!(summary.holds.len(), 1);
-        assert_eq!(summary.holds[0].version, "0.23.48");
-        assert!(
-            summary.holds[0].step.starts_with(
-                "cargo build failed on lane 2 of 2: error: build-rustls-lane-2 failed on purpose; output in "
-            ),
-            "{}",
-            summary.holds[0].step
-        );
-        assert!(summary.holds[0].step.ends_with("build-rustls-lane-2.log"));
-        assert_eq!(
-            summary.branch.as_deref(),
-            Some("auto/fast-movers-2026-12-17")
-        );
-        assert!(summary
-            .report
-            .contains("## Held this run\n\n- rustls 0.23.48: cargo build failed on lane 2 of 2"));
-        assert!(!summary.all_passed());
-    }
-
-    #[test]
-    fn a_lock_that_will_not_update_is_held_before_any_build_runs() {
-        let repo = base_repo("bump-update");
-        let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
-        fake.fail = vec!["cargo-a update"];
-        let summary = run(&req, &fake).unwrap();
-        let step = summary.attempts[0].failure.clone().unwrap_or_default();
-        assert!(
-            step.starts_with(
-                "lock update failed: error: update-rustls failed on purpose; output in "
-            ),
-            "{step}"
-        );
-        assert!(summary.attempts[0].lanes.is_empty());
-        assert!(!fake.commands().iter().any(|c| c.contains("build")));
+        let mut krate = setuptools();
+        krate.ecosystem = Ecosystem::Crates;
+        let candidates = vec![krate];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
+        let fake = Fake::new(repo.clone(), scratch.join("logs"));
+        assert!(run(&req, &fake)
+            .unwrap_err()
+            .contains("does not bump crates"));
     }
 
     #[test]
     fn a_reserved_candidate_is_never_bumped_and_its_hold_carries_the_reason() {
         let repo = base_repo("bump-reserved");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls(), torch()];
-        let decisions = vec![
-            due("rustls", "0.23.46", "0.23.48"),
-            due("torch", "2.14.1", "2.15.0"),
-        ];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![torch()];
+        let decisions = vec![due("torch", "2.14.1", "2.15.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let summary = run(&req, &fake).unwrap();
 
@@ -1197,12 +890,12 @@ mod tests {
         assert_eq!(torch_hold.version, "2.15.0");
         assert_eq!(
             torch_hold.step,
-            "reserved: lane-t526 moves torch to 2.15.0 and merges separately"
+            "reserved: a separate upgrade to 2.15.0 is under way and will be merged on its own"
         );
         assert_eq!(summary.reserved.len(), 1);
-        assert!(summary
-            .report
-            .contains("- torch: lane-t526 moves torch to 2.15.0 and merges separately"));
+        assert!(summary.report.contains(
+            "- torch: a separate upgrade to 2.15.0 is under way and will be merged on its own"
+        ));
         assert!(summary.all_passed());
     }
 
@@ -1210,7 +903,6 @@ mod tests {
     fn a_pypi_bump_upgrades_under_the_cooldown_cutoff_and_checks_the_lock() {
         let repo = base_repo("bump-uv");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
         let candidates = vec![setuptools()];
         let decisions = vec![Decision {
             name: "setuptools-rust".into(),
@@ -1223,7 +915,7 @@ mod tests {
                 published: Day::parse("2026-12-03").unwrap(),
             },
         }];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let summary = run(&req, &fake).unwrap();
         let commands = fake.commands();
@@ -1245,7 +937,6 @@ mod tests {
     fn a_pypi_lock_that_fails_its_check_is_restored_and_held() {
         let repo = base_repo("bump-uv-check");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
         let candidates = vec![setuptools()];
         let decisions = vec![Decision {
             name: "setuptools-rust".into(),
@@ -1258,7 +949,7 @@ mod tests {
                 published: Day::parse("2026-12-03").unwrap(),
             },
         }];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["lock --check"];
         let summary = run(&req, &fake).unwrap();
@@ -1277,17 +968,16 @@ mod tests {
     fn nothing_due_means_no_branch_and_no_commit() {
         let repo = base_repo("bump-none");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
+        let candidates = vec![setuptools()];
         let decisions = vec![Decision {
-            name: "rustls".into(),
-            ecosystem: Ecosystem::Crates,
-            id: "rustls".into(),
-            current: "0.23.46".into(),
-            lanes: vec!["0.23.46".into()],
+            name: "setuptools-rust".into(),
+            ecosystem: Ecosystem::PyPi,
+            id: "setuptools-rust".into(),
+            current: "1.13.0".into(),
+            lanes: vec!["1.13.0".into()],
             outcome: Outcome::Current,
         }];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let summary = run(&req, &fake).unwrap();
         assert!(summary.branch.is_none());
@@ -1305,13 +995,12 @@ mod tests {
     fn the_stage_never_merges_tags_resets_or_pushes() {
         let repo = base_repo("bump-verbs");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls(), torch(), setuptools()];
+        let candidates = vec![setuptools(), torch(), setuptools()];
         let decisions = vec![
-            due("rustls", "0.23.46", "0.23.48"),
+            due("setuptools-rust", "1.13.0", "1.14.0"),
             due("torch", "2.14.1", "2.15.0"),
         ];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         run(&req, &fake).unwrap();
         let verbs = [
@@ -1327,10 +1016,9 @@ mod tests {
     fn a_uv_of_another_version_is_refused_before_a_worktree_exists() {
         let repo = base_repo("bump-uv-version");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.uv_version = "0.11.15".into();
         let err = run(&req, &fake).unwrap_err();
@@ -1347,10 +1035,9 @@ mod tests {
         let repo = base_repo("bump-scratch");
         let scratch = repo.parent().unwrap().join("scratch");
         fs::create_dir_all(&scratch).unwrap();
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let err = run(&req, &fake).unwrap_err();
         assert!(err.contains("already exists"), "{err}");
@@ -1358,27 +1045,12 @@ mod tests {
     }
 
     #[test]
-    fn a_bump_without_a_cargo_lane_is_refused() {
-        let repo = base_repo("bump-no-cargo");
-        let scratch = repo.parent().unwrap().join("scratch");
-        let cargo: Vec<String> = Vec::new();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        let fake = Fake::new(repo.clone(), scratch.join("logs"));
-        assert!(run(&req, &fake)
-            .unwrap_err()
-            .contains("at least one cargo lane"));
-    }
-
-    #[test]
     fn a_failed_worktree_is_reported_with_its_log_and_nothing_is_removed() {
         let repo = base_repo("bump-git");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["worktree add"];
         let err = run(&req, &fake).unwrap_err();
@@ -1394,27 +1066,25 @@ mod tests {
     fn a_lock_the_candidate_names_but_the_base_lacks_is_an_error() {
         let repo = base_repo("bump-missing-lock");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let mut missing = rustls();
-        missing.lock = "nowhere/Cargo.lock".into();
+        let mut missing = setuptools();
+        missing.lock = "nowhere/uv.lock".into();
         let candidates = vec![missing];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let err = run(&req, &fake).unwrap_err();
-        assert!(err.contains("could not read nowhere/Cargo.lock"), "{err}");
+        assert!(err.contains("could not read nowhere/uv.lock"), "{err}");
     }
 
     #[test]
     fn npm_candidates_are_refused_until_they_are_built() {
         let repo = base_repo("bump-npm");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let mut npm = rustls();
+        let mut npm = setuptools();
         npm.ecosystem = Ecosystem::Npm;
         let candidates = vec![npm];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         assert!(run(&req, &fake)
             .unwrap_err()
@@ -1425,10 +1095,9 @@ mod tests {
     fn a_decision_without_a_candidate_is_an_error_not_a_skip() {
         let repo = base_repo("bump-orphan");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
         let candidates: Vec<Candidate> = Vec::new();
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         assert!(run(&req, &fake).unwrap_err().contains("no candidate entry"));
     }
@@ -1437,10 +1106,9 @@ mod tests {
     fn a_worktree_that_will_not_be_removed_is_named_after_a_good_bump() {
         let repo = base_repo("bump-remove");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["worktree remove"];
         let err = run(&req, &fake).unwrap_err();
@@ -1454,16 +1122,15 @@ mod tests {
     fn a_failed_bump_and_a_failed_cleanup_are_both_named() {
         let repo = base_repo("bump-both");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let mut missing = rustls();
-        missing.lock = "nowhere/Cargo.lock".into();
+        let mut missing = setuptools();
+        missing.lock = "nowhere/uv.lock".into();
         let candidates = vec![missing];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["worktree remove"];
         let err = run(&req, &fake).unwrap_err();
-        assert!(err.contains("could not read nowhere/Cargo.lock"), "{err}");
+        assert!(err.contains("could not read nowhere/uv.lock"), "{err}");
         assert!(err.contains("could not be removed either"), "{err}");
     }
 
@@ -1471,10 +1138,9 @@ mod tests {
     fn a_commit_that_fails_is_an_error_and_names_the_git_command() {
         let repo = base_repo("bump-commit");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let candidates = vec![setuptools()];
+        let decisions = vec![due("setuptools-rust", "1.13.0", "1.14.0")];
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
         fake.fail = vec!["commit -F"];
         let err = run(&req, &fake).unwrap_err();
@@ -1485,17 +1151,16 @@ mod tests {
     fn a_candidate_with_nothing_aged_is_left_alone_and_makes_no_branch() {
         let repo = base_repo("bump-aged");
         let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
+        let candidates = vec![setuptools()];
         let decisions = vec![Decision {
-            name: "rustls".into(),
-            ecosystem: Ecosystem::Crates,
-            id: "rustls".into(),
-            current: "0.23.46".into(),
-            lanes: vec!["0.23.46".into()],
+            name: "setuptools-rust".into(),
+            ecosystem: Ecosystem::PyPi,
+            id: "setuptools-rust".into(),
+            current: "1.13.0".into(),
+            lanes: vec!["1.13.0".into()],
             outcome: Outcome::NothingAged,
         }];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
+        let req = request(&repo, &scratch, &candidates, &decisions);
         let fake = Fake::new(repo.clone(), scratch.join("logs"));
         let summary = run(&req, &fake).unwrap();
         assert!(summary.branch.is_none());
@@ -1504,143 +1169,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_uv_is_staged_for_each_triple_before_any_lane_builds() {
-        let repo = base_repo("bump-stage");
-        let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let triples = vec![
-            "x86_64-unknown-linux-gnu".to_string(),
-            "x86_64-pc-windows-msvc".to_string(),
-        ];
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let mut req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        req.stage_triples = &triples;
-        let fake = Fake::new(repo.clone(), scratch.join("logs"));
-        let summary = run(&req, &fake).unwrap();
-        assert!(summary.all_passed());
-        let commands = fake.commands();
-        let position = |needle: &str| {
-            commands
-                .iter()
-                .position(|c| c.contains(needle))
-                .unwrap_or_else(|| panic!("no step containing {needle}: {commands:?}"))
-        };
-        let stage_linux = position("stage-uv.sh x86_64-unknown-linux-gnu");
-        let stage_windows = position("stage-uv.sh x86_64-pc-windows-msvc");
-        let first_build = position("cargo-a build");
-        assert!(
-            stage_linux < stage_windows && stage_windows < first_build,
-            "{commands:?}"
-        );
-    }
-
-    #[test]
-    fn a_failed_uv_stage_holds_the_candidate_and_names_the_triple() {
-        let repo = base_repo("bump-stage-fail");
-        let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let triples = vec!["x86_64-pc-windows-msvc".to_string()];
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let mut req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        req.stage_triples = &triples;
-        let mut fake = Fake::new(repo.clone(), scratch.join("logs"));
-        fake.fail = vec!["x86_64-pc-windows-msvc"];
-        let summary = run(&req, &fake).unwrap();
-        let step = summary.attempts[0].failure.clone().unwrap_or_default();
-        assert!(
-            step.starts_with(
-                "the bundled uv could not be staged for x86_64-pc-windows-msvc: error: "
-            ),
-            "{step}"
-        );
-        assert!(!fake.commands().iter().any(|c| c.contains("build")));
-    }
-
-    #[test]
-    fn an_exact_pin_moves_to_the_new_version_and_stays_exact() {
-        let moved = move_exact_pin(RUSTLS_MANIFEST, "rustls", "0.23.46", "0.23.48")
-            .unwrap()
-            .expect("a moved pin");
-        assert!(
-            moved.contains("rustls = { version = \"=0.23.48\", default-features = false, features = [\"ring\", \"std\"] }"),
-            "{moved}"
-        );
-        assert!(
-            !moved.contains("\"0.23.48\""),
-            "the pin must not lose its =: {moved}"
-        );
-        assert!(!moved.contains("0.23.46"), "{moved}");
-        assert!(
-            moved.contains("rustls-webpki = \"=0.103.0\""),
-            "a similar name is untouched: {moved}"
-        );
-        assert!(moved.ends_with('\n'), "the final newline survives");
-    }
-
-    #[test]
-    fn a_range_or_an_absent_dependency_leaves_the_manifest_alone() {
-        assert_eq!(
-            move_exact_pin("rustls = \"0.23\"\n", "rustls", "0.23.46", "0.23.48").unwrap(),
-            None
-        );
-        assert_eq!(
-            move_exact_pin("serde = \"1\"\n", "rustls", "0.23.46", "0.23.48").unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn an_exact_pin_on_another_version_is_refused_with_the_line() {
-        let err =
-            move_exact_pin("rustls = \"=0.23.40\"\n", "rustls", "0.23.46", "0.23.48").unwrap_err();
-        assert!(err.contains("pinned exactly to another version"), "{err}");
-        assert!(err.contains("=0.23.40"), "{err}");
-    }
-
-    #[test]
-    fn a_dependency_written_as_a_table_is_refused() {
-        let plain = "[dependencies.rustls]\nversion = \"=0.23.46\"\n";
-        let err = move_exact_pin(plain, "rustls", "0.23.46", "0.23.48").unwrap_err();
-        assert!(err.contains("written as a table"), "{err}");
-        let target = "[target.'cfg(unix)'.dependencies.rustls]\nversion = \"=0.23.46\"\n";
-        assert!(move_exact_pin(target, "rustls", "0.23.46", "0.23.48").is_err());
-    }
-
-    #[test]
-    fn a_pin_that_cannot_be_moved_holds_the_candidate_and_names_the_manifest() {
-        let repo = base_repo("bump-pin-refused");
-        fs::write(
-            repo.join("desktop/src-tauri/Cargo.toml"),
-            "rustls = \"=0.23.40\"\n",
-        )
-        .unwrap();
-        let scratch = repo.parent().unwrap().join("scratch");
-        let cargo = cargo_lanes();
-        let candidates = vec![rustls()];
-        let decisions = vec![due("rustls", "0.23.46", "0.23.48")];
-        let req = request(&repo, &scratch, &cargo, &candidates, &decisions);
-        let fake = Fake::new(repo.clone(), scratch.join("logs"));
-        let summary = run(&req, &fake).unwrap();
-        let step = summary.attempts[0].failure.clone().unwrap_or_default();
-        assert!(
-            step.starts_with("the exact pin in desktop/src-tauri/Cargo.toml cannot be moved: "),
-            "{step}"
-        );
-        assert!(!fake.commands().iter().any(|c| c.contains("update")));
-    }
-
-    #[test]
-    fn the_held_step_names_the_cargo_error_and_its_log() {
+    fn the_held_step_names_the_tool_error_and_its_log() {
         let done = Finished {
             success: false,
-            log: PathBuf::from("/logs/003-update-rustls.log"),
+            log: PathBuf::from("/logs/003-update-pkg.log"),
             tail: "    Updating crates.io index\nerror: failed to select a version\n  required by package x\n".into(),
         };
         assert_eq!(
             explain(&done),
-            "error: failed to select a version; output in /logs/003-update-rustls.log"
+            "error: failed to select a version; output in /logs/003-update-pkg.log"
         );
         let silent = Finished {
             success: false,
@@ -1747,26 +1284,22 @@ mod tests {
     #[test]
     fn the_report_and_message_read_plainly_for_a_mixed_outcome() {
         let attempts = vec![Attempt {
-            name: "rustls".into(),
-            lock: "desktop/src-tauri/Cargo.lock".into(),
-            from: "0.23.46".into(),
-            to: "0.23.48".into(),
+            name: "setuptools-rust".into(),
+            lock: "uv.lock".into(),
+            from: "1.13.0".into(),
+            to: "1.14.0".into(),
             released: Day::parse("2026-12-03").unwrap(),
             lanes: vec![Lane {
-                label: "cargo build, lane 1 of 1".into(),
+                label: "uv lock --check".into(),
                 passed: true,
             }],
-            manifest: None,
             failure: None,
         }];
         let report = render_report(today(), &attempts, &[], &[]);
         assert!(report.contains("## Open holds\n\nNone.\n"), "{report}");
-        assert!(
-            report.contains("cargo build, lane 1 of 1: passed"),
-            "{report}"
-        );
+        assert!(report.contains("uv lock --check: passed"), "{report}");
         let message = commit_message(today(), &attempts, &[]);
-        assert!(message.starts_with("Bump fast movers: rustls to 0.23.48\n"));
+        assert!(message.starts_with("Bump fast movers: setuptools-rust to 1.14.0\n"));
         let all_held = vec![Attempt {
             failure: Some("lock update failed".into()),
             lanes: Vec::new(),
