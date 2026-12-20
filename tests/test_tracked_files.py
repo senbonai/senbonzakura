@@ -154,7 +154,7 @@ def test_git_lists_only_tracked_files_and_not_a_nested_repository(tmp_path):
     root = _repo(tmp_path)
     private = root / "private"
     private.mkdir()
-    (private / "plan.md").write_text("pip install nothing\n")
+    (private / "plan.md").write_text(PIP_LINE)
     _git(private, "init", "-q")
     (root / "scratch.txt").write_text("untracked\n")
     names = [p.relative_to(root).as_posix() for p in tracked_files(root)]
