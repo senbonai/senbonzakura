@@ -14,7 +14,8 @@
 //! Exit codes: 0 every candidate was checked, 1 at least one could not be checked (its reason is in
 //! the report), 2 the run was refused or the inputs were unusable.
 //!
-//! It runs by hand. Nothing here schedules it; that is the operator's call.
+//! It runs by hand, or weekly from `.github/workflows/fast-movers.yml`, which names the dedicated
+//! user and holds no credentials.
 
 mod bump;
 mod candidates;
@@ -168,7 +169,7 @@ fn execute(
         (false, None) => {
             return Err(
                 "refusing to run: pass --manual to run by hand, or --runner-marker naming the dedicated user \
-                 this job runs as. Nothing schedules this job."
+                 this job runs as."
                     .to_string(),
             )
         }
