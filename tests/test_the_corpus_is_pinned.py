@@ -191,7 +191,7 @@ def test_every_provenance_call_in_score_pins_the_corpus_it_measured():
     keyword rather than the value because the value is a call, and the parameter name is the thing
     that has to stay wired.
     """
-    src = (ROOT / "src/senbonzakura/score.py").read_text()
+    src = (ROOT / "src/senbonzakura/score.py").read_text(encoding="utf-8")
     calls = []
     i = 0
     while (i := src.find("provenance(device=", i)) != -1:
@@ -220,7 +220,7 @@ def test_the_resolution_order_still_matches_the_one_the_corpus_is_read_through()
     would be pinned to whatever that directory happened to contain, and the artefact would be
     confidently wrong rather than merely unpinned.
     """
-    src = (ROOT / "src/senbonzakura/track.py").read_text()
+    src = (ROOT / "src/senbonzakura/track.py").read_text(encoding="utf-8")
     body = src[src.index("def revision_entry("):]
     body = body[:body.index("\ndef ")]
     alias_at = body.index("BUNDLED_ALIAS")

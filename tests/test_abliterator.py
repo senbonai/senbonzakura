@@ -874,6 +874,9 @@ def test_the_ram_probe_returns_none_when_both_posix_sources_are_absent(monkeypat
     def no_proc(*_a, **_k):
         raise FileNotFoundError("no /proc on this platform")
 
+    # Windows and macOS answer through the native module and never reach /proc, so the platform
+    # is pinned to the one that does, or this would measure the runner's own memory there.
+    monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setattr("builtins.open", no_proc)
     # delattr, not setattr: on real Windows os.sysconf does not exist at all, so
     # replacing it raises AttributeError before the test can run. raising=False makes
