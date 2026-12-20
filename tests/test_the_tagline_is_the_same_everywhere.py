@@ -62,6 +62,10 @@ SURFACES = {
     "src/senbonzakura/entry.py": "the banner the tool prints to its own users",
 }
 
+#: Surfaces that carry a shorter wording on purpose. The README's tagline is the one in its approved
+#: banner and mockup (the operator's, 2026-12-21), which leaves "open-weight" to the sentence below it.
+OVERRIDES = {"README.md": "The world's top AI model workshop"}
+
 #: The superseded wordings, newest last. Present anywhere outside the private tree, one of these
 #: means a surface was missed rather than that somebody chose the old words.
 #:
@@ -78,8 +82,9 @@ def test_every_surface_carries_the_current_tagline(path):
     if not p.is_file():
         artefacts.tracked_missing(path, p)
     text = p.read_text(encoding="utf-8", errors="replace")
-    assert TAGLINE in text, (
-        f"{path} does not carry the tagline {TAGLINE!r}, and it is {SURFACES[path]}. "
+    want = OVERRIDES.get(path, TAGLINE)
+    assert want in text, (
+        f"{path} does not carry the tagline {want!r}, and it is {SURFACES[path]}. "
         f"A tagline that differs by surface is one a reader meets twice and trusts less.")
 
 

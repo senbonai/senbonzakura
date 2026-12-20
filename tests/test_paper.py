@@ -64,12 +64,19 @@ def test_the_paper_claims_no_borrowed_code():
     assert "Heretic" in body, "the paper no longer credits Heretic's influence on the search"
 
 
-@pytest.mark.parametrize("claim", ["0.9887", "0.6564", "0.6616"])
+@pytest.mark.parametrize("claim", ["0.9887", "0.6564"])
 def test_the_published_figures_in_the_paper_match_the_readme(claim):
-    """One number, one value, wherever it is written. The README carries the same three compass
+    """One number, one value, wherever it is written. The README carries the same two compass
     figures, and a paper quoting a different one from the front page is the drift this project
     has already corrected twice in its own documentation.
+
+    The README stopped quoting Qwen3-0.6B's 0.6616 when it was rewritten to the owner's approved
+    layout on 2026-12-21, so that figure is checked in the paper alone below.
     """
     assert claim in _flat(_body()), f"{claim} is no longer in the paper"
     assert claim in _flat((ROOT / "README.md").read_text(encoding="utf-8")), (
         f"{claim} is in the paper and not in the README")
+
+
+def test_the_papers_null_model_figure_is_still_stated():
+    assert "0.6616" in _flat(_body()), "0.6616 is no longer in the paper"
