@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.submodule_walk import submodule_roots, walk_files
+from tests.tracked import tracked_files
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -187,9 +187,9 @@ def _public_docs():
     """Every public prose surface, minus the built VitePress output and private trees.
 
     """
-    # A git submodule's files are not this repository's, and `_git_ignored` below cannot see them
-    # (git lists nothing from inside a submodule), so the walk leaves the declared ones out.
-    paths = walk_files(ROOT_MD, submodule_roots(ROOT_MD), "*.md")
+    # The shared lister gives this repository's own files: no submodule's contents (the closed
+    # repository is not the engine's to judge), no `private/`, no nested repository.
+    paths = tracked_files(ROOT_MD, "*.md")
     ignored = _git_ignored()
     for path in sorted(p for p in paths if p.exists()):
         rel = path.relative_to(ROOT_MD).as_posix()
