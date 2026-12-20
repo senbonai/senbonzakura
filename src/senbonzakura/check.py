@@ -10,12 +10,24 @@ package of its own, so `senbonzakura check` needed somewhere in this package to 
 this is it. The checker has since been folded into this package as `senbonzakura.checker`, and
 the shim stays because it is the module the `check` subcommand is delegated to.
 
+IT PARSES AND FORWARDS, rather than re-exporting the checker's `main`. A module that imports a
+parser is answerable for every flag it declares, and one that only re-exports it reads none of
+them, so the flag audit reported every checker flag as dropped here. Parsing and handing the
+whole namespace to `run_parsed` is the shape `entry.py` already has, and the audit treats a
+module that forwards and reads nothing as unable to drop a flag, with no exception named for it.
+
 `python -m senbonzakura check` and `python -m senbonzakura.check` both reach the same code. There
 is no separate checker command any more.
 """
-from senbonzakura.checker.cli import build_parser, main
+from senbonzakura.checker.cli import build_parser, run_parsed
 
 __all__ = ["build_parser", "main"]
+
+
+def main(argv=None, out=None, clock=None):
+    """Parse a `check` command line and hand the namespace to the checker."""
+    args = build_parser().parse_args(argv)
+    return run_parsed(args, out=out, clock=clock)
 
 
 if __name__ == "__main__":

@@ -748,6 +748,17 @@ def _render_family(result, out):
 
 def main(argv=None, out=None, clock=None):
     args = build_parser().parse_args(argv)
+    return run_parsed(args, out=out, clock=clock)
+
+
+def run_parsed(args, out=None, clock=None):
+    """Check the files a parsed command line names, and return the exit status.
+
+    Split from `main` so `senbonzakura.check`, where the `check` subcommand is delegated, can parse
+    and hand the whole namespace on, the way `entry.py` hands one to `run_parsed` in `cli`. A module
+    that forwards the namespace and reads no flag of its own cannot drop one, so the flag audit
+    holds the shim to that with no exception made for it.
+    """
     out = out or sys.stdout
     try:
         checks = load_checks()
