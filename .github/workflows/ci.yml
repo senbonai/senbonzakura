@@ -900,6 +900,15 @@ jobs:
         # network and fetches the models: nothing in it is skipped.
         working-directory: /tmp/archive
         run: python tests/fetch_fixture_models.py
+      - name: Fetch the pinned corpus sources
+        # `test_the_real_pinned_sources_reproduce_the_committed_blob` re-derives the committed
+        # corpora from their pinned sources and refuses to pass without them, so a job that
+        # runs the whole suite has to fetch them, as the coverage row does. The fetch reads
+        # files at pinned commits through `gh`.
+        working-directory: /tmp/archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/packaging/build_corpora.py
       - name: Run the suite there
         working-directory: /tmp/archive
         # No coverage gate: this job is about WHERE the tree is, and the gate is measured by the
