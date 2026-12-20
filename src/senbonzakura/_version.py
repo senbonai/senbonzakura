@@ -6,8 +6,8 @@
 It lived in `cli.py`, which imports torch, optuna and transformers, so asking this package what
 version it was cost roughly four seconds and a gigabyte of resident memory. The entry point needs
 it before it knows which command is being run, and `doctor` needs to be able to answer on a
-machine where torch is exactly what is missing. `senbonzakura.checker` reads it for the same
-reason: it is the one engine module the checker's import closure admits.
+machine where torch is exactly what is missing. `senbonzakura.checker` reads it too, for its
+`--version`.
 """
 
 # The `.devN` counts wheels BUILT FOR another machine, not commits.

@@ -44,9 +44,7 @@ import math
 import os
 import shutil
 
-# THE METRIC VOCABULARY LIVES IN THE TORCH-FREE CHECKER, because both sides need it and only
-# one of them has torch. The dependency runs engine-to-checker, which is the only direction
-# allowed: `senbonzakura.checker` may never import the rest of `senbonzakura`.
+# THE METRIC VOCABULARY LIVES IN THE CHECKER, because both the writers and the reader need it.
 from senbonzakura.checker import measurement
 
 from . import argresolve, stamps

@@ -9,11 +9,9 @@ WHY THIS IS A SECOND READER AND NOT AN IMPORT, WHICH IS THE DECISION THIS FILE R
 be the obvious move. It was not available while the checker shipped as its own distribution with
 `dependencies = []`: a user who installed only the checker had no `senbonzakura` on the path at
 all. The checker has since been folded into the engine as `senbonzakura.checker`, so the import
-would now resolve, and this file still does not make it. The checker's import closure is held to
-the standard library and itself by a test, with the engine's version module as the one named
-exception, and a second exception for a module that happens to be light today is the kind that
-stops being true without anybody noticing. Merging the two readers is a reasonable follow up; it
-would be a change to that rule, made on purpose, rather than an import that slips past it.
+would now resolve. The rule that kept the checker from importing the rest of the engine went
+too, once it no longer installed on its own, so merging the two readers is a reasonable follow
+up, made as its own change.
 
 Vendoring a copy was the other option and was rejected: `one-home.manifest` would need a `pair`
 entry requiring the two files to hash-match for ever, and the first divergence would be a failing

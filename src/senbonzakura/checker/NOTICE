@@ -29,5 +29,6 @@ the bundled corpora and the bundled evaluation track, are at:
   https://github.com/elementmerc/senbonzakura/blob/main/THIRD-PARTY-NOTICES.md
 
 If this subpackage ever gains third-party code, this file is wrong and the
-notice belongs here. `tests/test_the_checker_is_part_of_the_engine.py` asserts
-the import graph that keeps it true.
+notice belongs here. Importing another module of the engine does not copy that
+module's code into this subpackage, so the answer above is about the files
+under this folder.
