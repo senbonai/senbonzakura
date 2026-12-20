@@ -58,8 +58,8 @@ from dataclasses import dataclass, field
 #
 # Two numbers in two places drift, and this project has paid for that already, so these are the
 # checker's own and the reasoning for the values lives beside them in
-# `senbonzakura_check/registry.py`. `senbonzakura-check` is a hard dependency of this package, so
-# the import costs nothing and the two bounds cannot disagree.
+# `senbonzakura/checker/registry.py`. The checker is part of this package, so the import costs
+# nothing and the two bounds cannot disagree.
 from senbonzakura.checker.registry import MAX_ARTEFACT_BYTES, MAX_ARTEFACT_DEPTH, too_deep
 
 try:
@@ -166,7 +166,7 @@ def _read_bounded(path, problems, *, what):
 #: half of both options: it looks shared and is not, and two guards that disagree about what "too
 #: deep" means is precisely the class of defect the whole 2026-09-25 panel kept finding. The
 #: checker grew a public `too_deep` instead, so both ingestion points ask one question of one
-#: implementation. `senbonzakura_check` is a hard dependency, so there is nothing to fall back to.
+#: implementation. `senbonzakura.checker` is part of this package, so there is nothing to fall back to.
 _too_deep = too_deep
 
 

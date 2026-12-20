@@ -398,7 +398,7 @@ def test_nothing_can_vary_the_passage_which_is_what_lets_the_adapter_name_the_es
         assert forbidden not in flags, (
             f"`--{forbidden}` would let this command score something other than the neutral "
             f"passage, and the checker's adapter names the estimator on the assumption that it "
-            f"cannot. Change `_older_shapes` in senbonzakura_check before adding it.")
+            f"cannot. Change `_older_shapes` in senbonzakura.checker before adding it.")
 
     src = inspect.getsource(coherence.main)
     assert "coherence(model, tok)" in src, (

@@ -1,23 +1,22 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""`senbonzakura check`, which lives in the `senbonzakura-check` distribution.
+"""`senbonzakura check`, which lives in `senbonzakura.checker`.
 
 WHY THIS SHIM EXISTS
 
-The checker ships as its own distribution so that `pip install ./checker`
-costs seconds and pulls nothing, while `pip install .` keeps meaning "I want to
-abliterate a model". Two distributions cannot both own files inside one import package,
-so the checker owns `senbonzakura_check` and this package depends on it.
+The checker shipped as its own distribution, `senbonzakura-check`, and owned a top-level import
+package of its own, so `senbonzakura check` needed somewhere in this package to dispatch to, and
+this is it. The checker has since been folded into this package as `senbonzakura.checker`, and
+the shim stays because it is the module the `check` subcommand is delegated to.
 
-That leaves `senbonzakura check` needing somewhere to dispatch to, and this is it. The direction
-matters: the big package imports the small one, never the other way round. Nothing under
-`senbonzakura_check` may import `senbonzakura`, and a test walks its import graph to keep that
-true, because an upward import would silently put torch back into the torch-free distribution
-and would only show up on somebody else's machine.
+The direction still matters: the rest of the engine imports the checker, never the other way
+round. Nothing under `senbonzakura.checker` may import the rest of `senbonzakura`, its version
+module aside, and a test walks its import graph to keep that true, because an upward import would
+silently put torch back into the one command that reads result files without it.
 
-The checker's own route is `python -m senbonzakura_check`, which needs nothing but the small
-distribution. Both routes reach the same code.
+`python -m senbonzakura check` and `python -m senbonzakura.check` both reach the same code. There
+is no separate checker command any more.
 """
 from senbonzakura.checker.cli import build_parser, main
 

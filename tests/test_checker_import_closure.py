@@ -37,12 +37,15 @@ from tomlread import tomllib
 ROOT = Path(__file__).resolve().parent.parent
 CHECKER_SRC = ROOT / "src"
 CHECKER_PACKAGE = CHECKER_SRC / "senbonzakura" / "checker"
-CHECKER_PYPROJECT = ROOT / "checker" / "pyproject.toml"
+ENGINE_PYPROJECT = ROOT / "pyproject.toml"
 RECOVERED_FINDING = ROOT / "tests" / "fixtures" / "recovered" / (
     "2026-07-30-compass-qwen3-1.7b-as-first-published.json")
 
 STDLIB = frozenset(sys.stdlib_module_names)
 OWN_NAME = "senbonzakura.checker"
+#: The one engine module outside the checker that it may import, by exact name. It imports nothing
+#: itself, and it is how the checker reports the engine's version instead of a copy kept in step.
+ALLOWED_ENGINE_MODULES = frozenset({"senbonzakura._version"})
 
 
 def _offending_imports(source, filename="<snippet>"):
@@ -64,19 +67,43 @@ def _offending_imports(source, filename="<snippet>"):
             continue
         for name in names:
             top = name.partition(".")[0]
-            own = name == OWN_NAME or name.startswith(OWN_NAME + ".")
+            own = name == OWN_NAME or name.startswith(OWN_NAME + ".") or name in ALLOWED_ENGINE_MODULES
             if top and top not in STDLIB and not own:
                 offenders.append((node.lineno, name))
     return offenders
 
 
-def test_the_checker_declares_no_runtime_dependencies():
-    """The claim the distribution makes, read from the file that makes it."""
-    data = tomllib.loads(CHECKER_PYPROJECT.read_text(encoding="utf-8"))
-    assert data["project"]["dependencies"] == [], (
-        "senbonzakura-check declares a runtime dependency. Adding one is a decision that costs the "
-        "property this distribution exists to hold, and the v0.8 plan says a check that needs one "
-        "does not ship.")
+def test_the_checker_imports_nothing_the_engine_declares():
+    """The claim the checker's own distribution made with `dependencies = []`, read against the
+    engine's dependency list now that the engine is the only distribution.
+
+    The checker had a pyproject of its own whose empty dependency list was the product. Folded into
+    the engine, it has none, so the claim is checked from the other side: no package the engine
+    declares, torch and the rest, is imported anywhere in the checker. A check that needs one does
+    not ship (the v0.8 plan).
+    """
+    import re
+
+    declared = tomllib.loads(ENGINE_PYPROJECT.read_text(encoding="utf-8"))["project"]["dependencies"]
+    names = {re.split(r"[<>=!~;\[ ]", spec.strip(), maxsplit=1)[0].lower().replace("-", "_")
+             for spec in declared}
+    names |= {"pynvml"}  # nvidia-ml-py is imported under this name
+    assert names, "read no dependencies from the engine's pyproject, so this checked nothing"
+    found = {}
+    for path in sorted(CHECKER_PACKAGE.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                tops = [a.name.partition(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                tops = [(node.module or "").partition(".")[0]]
+            else:
+                continue
+            hits = [t for t in tops if t.lower() in names]
+            if hits:
+                found.setdefault(str(path.relative_to(ROOT)), []).extend(hits)
+    assert not found, (
+        f"the checker imports packages the engine declares, so `check` needs them installed: {found}")
 
 
 def test_every_import_in_the_checker_source_is_stdlib_or_the_checker_itself():
@@ -125,6 +152,7 @@ def test_the_scanner_stays_quiet_on_what_the_checker_is_allowed_to_do():
         "from .registry import load_checks\n"
         "from senbonzakura.checker.cli import main\n"
         "from senbonzakura.checker import cardread\n"
+        "from senbonzakura._version import __version__\n"
     )
     assert _offending_imports(allowed) == []
 
@@ -141,9 +169,10 @@ import pkgutil
 import sys
 
 STDLIB = frozenset(sys.stdlib_module_names)
-#: The engine's package itself has to be imported to reach the checker inside it. Its `__init__`
-#: imports nothing at load, so allowing it by exact name lets nothing else of the engine in.
-ALLOWED_EXACTLY = frozenset({"senbonzakura"})
+#: The engine's package itself has to be imported to reach the checker inside it, and the checker
+#: reads the engine's version module. Both import nothing at load, so allowing them by exact name
+#: lets nothing else of the engine in.
+ALLOWED_EXACTLY = frozenset({"senbonzakura", "senbonzakura._version"})
 OWN = "senbonzakura.checker"
 
 

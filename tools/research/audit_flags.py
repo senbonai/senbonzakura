@@ -34,8 +34,8 @@ Exit status is 0 when clean and 1 when a flag is unkept, so it works as a gate.
 MODULE IDENTITY IS THE PATH UNDER THE ROOT, NOT THE LEAF NAME
 
 Two modules that share a leaf name are different modules. The package has `cli.py` at its top, and an
-importer of `senbonzakura_check.cli` (a different distribution entirely) was attributed to the
-first-party one because both answer to `cli.py`.
+importer of `senbonzakura_check.cli` (a different distribution, before the checker was folded in)
+was attributed to the first-party one because both answer to `cli.py`.
 Keying by the leaf made every such import inherit whatever parser the other module declared, and
 the audit then reported those flags as dropped by modules that were never handed them.
 

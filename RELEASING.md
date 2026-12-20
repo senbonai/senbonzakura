@@ -70,23 +70,15 @@ tag PyPI refuses.
 upload will refuse this wheel after the GitHub Release is already published and the version number
 is spent."* The gate held; the runbook did not.
 
-**What ships, per distribution:**
+**What ships:** the `senbonzakura` **platform** wheel, repaired to a manylinux tag (see below),
+and the **sdist**. Two artefacts. Every wheel is platform-specific now, so a platform with no
+published wheel builds from the sdist and needs a Rust toolchain, which the CHANGELOG states
+plainly. An upload step pointed at an empty directory reports success having sent nothing, so
+check the output directory is neither empty nor holding stale artefacts before attaching.
 
-- `senbonzakura`: the **platform** wheel, repaired to a manylinux tag (see below), and the
-  **sdist**. Two artefacts. Every wheel is platform-specific now, so a platform with no published
-  wheel builds from the sdist and needs a Rust toolchain, which the CHANGELOG states plainly.
-- `senbonzakura-check`: a genuine **`py3-none-any`** wheel and its **sdist**. It has no compiled
-  half and no dependencies at all, so it is the only pure artefact here.
-
-That is **four files on the Release**, and `publish.yml` refuses to proceed if either distribution's
-directory comes out empty, because an upload step pointed at an empty directory reports success
-having sent nothing.
-
-**Build the checker too.** The old order never mentioned it, and it is not optional: the main
-package depends on it, and the workflow uploads it first so the dependency exists before the thing
-that needs it. `python -m build --outdir dist-checker ./checker`. Check the output directory for
-stale artefacts before attaching; a `0.4.0.dev9` wheel from a previous build was sitting there on
-2026-10-13 and would have been offered to PyPI as a dev release.
+The result file checker shipped as a second distribution, `senbonzakura-check`, until it was
+folded in. It is now the `senbonzakura.checker` subpackage and ships inside the one wheel, so
+there is no second build, no second version and no upload order to get right.
 
 ### The platform wheel is repaired before it goes anywhere
 
@@ -135,9 +127,8 @@ export SENBON_BUILD_COMMIT=<the sha you are releasing>
 
 # 1. the PLATFORM wheel, repaired to a manylinux tag so PyPI will take it
 python -m build --wheel
-# ONE WHEEL PER CALL. `dist/*.whl` globs to both distributions once the checker has its
-# own tree, and this script takes a single positional argument: it exits 2 on "unrecognized
-# arguments" having checked nothing. That is how the distribute workflow shipped a release lane
+# ONE WHEEL PER CALL. `dist/*.whl` can glob to more than one wheel, and this script takes a
+# single positional argument: it exits 2 on "unrecognized arguments" having checked nothing. That is how the distribute workflow shipped a release lane
 # whose wheel check had never once run.
 # `--intermediate`, because this wheel is the INPUT to the repair below and is published nowhere.
 # Without it the release checks turn themselves on at a release version and refuse the bare
@@ -162,11 +153,6 @@ python -m build --outdir dist-pypi
 mv /tmp/senbon-vendor-bin src/senbonzakura/vendor/bin
 
 python tools/ci/check_wheel.py dist-pypi/*.tar.gz         # nothing platform-specific in the sdist
-
-# 3. the CHECKER, which the main package depends on and the upload sends first.
-python -m build --outdir dist-checker ./checker
-ls dist-checker/                           # LOOK: a stale dev wheel here would be offered to PyPI
-python tools/ci/check_wheel.py dist-checker/*.whl --release
 
 python tools/ci/check_cuda_channels.py     # the channels the setup step recommends still exist
 ```
@@ -428,73 +414,23 @@ the GitHub Release are covered by the PyPI attestations above once uploaded, and
 
 ---
 
-## Two distributions, not one
+## One distribution, since the checker was folded in
 
-This repository publishes **two** packages, and a release means both.
+Until the checker was folded in, this repository published two packages: `senbonzakura` and
+`senbonzakura-check`, the torch free result file checker, which `senbonzakura` depended on by name. The checker is now the
+`senbonzakura.checker` subpackage, so a release is one distribution again.
 
-| Distribution | What it is | Dependencies |
-|---|---|---|
-| `senbonzakura` | the engine: the abliterator and its instruments | torch, transformers, accelerate, optuna and the rest; most of a gigabyte |
-| `senbonzakura-check` | the result-file checker | **none at all** |
+Two things that the split used to enforce still hold, and both are gated rather than remembered:
 
-The small one is built from `checker/`, owns the `senbonzakura_check` import package, and is a
-DEPENDENCY of the big one. That direction is the whole arrangement: the checker is available from
-a full install because the big distribution depends on the small one, and installing it alone
-costs seconds because the small one depends on nothing.
+- Nothing under `senbonzakura/checker/` imports the rest of the engine, the engine's version module
+  aside. `tests/test_checker_import_closure.py` and `tests/test_the_checker_is_part_of_the_engine.py`
+  walk its import graph, and `tests/test_torch_free.py` runs `check` with the deep-learning stack
+  made unimportable.
+- The checks are data the checker reads at runtime, so `checker/checks/*.json` is package data of
+  `senbonzakura`. A wheel without them loads zero checks and reports every artefact clean.
 
-```sh
-python -m build --wheel --outdir dist-checker checker/
-python -m build --sdist --outdir dist-checker checker/
-```
-
-**Three things that have to hold, and all three are gated rather than remembered.**
-
-The two versions must agree. They are separate `_version.py` files, because reading one from the
-other would be an upward import for the sake of a string, so `tests/test_second_distribution.py`
-asserts the agreement instead. Bump both.
-
-Nothing under `senbonzakura_check/` may import `senbonzakura`. An upward import works perfectly
-here, where both are installed, and breaks only for the person who installed the checker alone,
-which is the one person this distribution exists for and the one who never appears in our CI.
-
-The checker's dependency list stays empty. The `checker` CI job builds the wheel, installs it
-into an empty environment WITHOUT `--no-deps`, and reads back what pip resolved. Measured
-2026-09-11: `['pip', 'senbonzakura-check']`, a 13 MB virtualenv.
-
-**Order.** Publish `senbonzakura-check` FIRST. The big distribution depends on it by name, so
-uploading them the other way round leaves a window in which `pip install senbonzakura` cannot
-resolve, and a version number on PyPI can never be replayed.
-
-**Both projects need a trusted publisher on PyPI before the first upload, and that is a browser
-step nobody can do from here.** `.github/workflows/publish.yml` uploads with OIDC rather than a
-token, which is the whole reason it exists, so PyPI has to be told in advance which workflow in
-which repository is allowed to publish each name. For a project that does not exist on the index
-yet, that is a **pending publisher**: PyPI supports exactly this case so that a first upload does
-not have to come from an API token on somebody's laptop. Configure it for `senbonzakura-check`
-against this repository, workflow `publish.yml`, environment `pypi` (and `testpypi` for the
-rehearsal), or the first upload fails at the last step with the artefacts already built.
-
-**The pre-release trap, and where it stands.** pip excludes pre-releases unless the requirement
-asks for one, so a dependency with no specifier would leave `pip install senbonzakura` failing
-against a `senbonzakura-check 0.4.0.dev9` on the index, for a different reason that reads the
-same. That was the state when this paragraph was first written. It is not the state now:
-`pyproject.toml` declares `senbonzakura-check>=0.4.0.dev0,<0.5`, which names a pre-release and
-therefore admits one.
-
-The other half of that trade is already guarded. A STABLE wheel whose specifier admits
-pre-releases resolves to whatever is newest for ever after, which is how a pinned-looking build
-changes underneath a rented card, so `tools/ci/check_wheel.py` refuses a stable wheel carrying
-that specifier and reads the wheel's own version rather than trusting anyone to remember. So the
-decision this paragraph used to ask for is made: ship the pre-release specifier while the
-versions are pre-releases, and the release gate stops it surviving into a stable one.
-
-**This was the whole blocker and it is now discharged.** `senbonzakura-check` was on no index at
-all until 2026-09-26, so `senbonzakura` could not be installed by anybody: the dependency resolved
-to nothing. Both names went up at 0.4.0 and `pip install senbonzakura` resolves. What remains live
-from that paragraph is the ORDER, below: the checker is uploaded first, every time.
-**This was never a missing credential.** Until 2026-09-17 the workflow's tag check named one
-distribution, so a file called `senbonzakura_check-<version>-py3-none-any.whl` failed it and the
-release stopped. The procedure above had been written and the machinery had never been told.
+`senbonzakura-check` stays on PyPI at the versions already published. Its trusted publisher there
+is no longer used by anything in this repository.
 
 ---
 
@@ -519,13 +455,11 @@ machine that is going to use it, and nowhere else.
 ### Cutting one
 
 ```sh
-# 1. Give it a version nobody can confuse with another cut. BOTH files, and the suite fails if
-#    they disagree.
+# 1. Give it a version nobody can confuse with another cut. One file: the checker reads it too.
 #    PEP 440 dev releases sort below the release: 0.4.0.dev1 < 0.4.0. Bump the number every
 #    time. Two different wheels sharing a version is how a tester ends up reporting a bug
 #    against a build nobody can identify, and pip's cache will happily reuse the older one.
 $EDITOR src/senbonzakura/_version.py
-$EDITOR checker/src/senbonzakura_check/_version.py
 
 # 2. The blobs must be present, or the bundled track fails for the tester and for nobody here.
 python tools/packaging/pack_track.py --track <your held-out track>   # if src/senbonzakura/data/ is empty
@@ -542,18 +476,9 @@ rm -rf build
 python -m build --wheel
 python tools/ci/check_wheel.py dist/senbonzakura-*.whl
 
-# 5. THE CHECKER'S WHEEL, which is not optional on a dev cut. `senbonzakura` declares a
-#    dependency on `senbonzakura-check`, which is on PyPI from 0.4.0, so a tester handed only the
-#    big wheel can resolve it from the index. Hand both over anyway whenever the cut's checker
-#    version is NOT on the index, which is every dev cut that bumps it: otherwise pip takes the
-#    published checker and the tester runs one that does not match the build under test.
-python -m build --wheel --outdir dist-checker checker/
-
-# 6. Hand BOTH over, and install the small one first: pip resolves the dependency at install
-#    time and will go to the index for it if it is not already present.
-scp dist/senbonzakura-<version>-*.whl dist-checker/senbonzakura_check-<version>-*.whl <host>:
+# 5. Hand it over. The checker is inside this wheel, so there is nothing else to send.
+scp dist/senbonzakura-<version>-*.whl <host>:
 #    On the far machine:
-#      pip install --no-deps senbonzakura_check-<version>-py3-none-any.whl
 #      pip install senbonzakura-<version>-*.whl
 ```
 

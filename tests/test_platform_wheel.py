@@ -321,10 +321,12 @@ def test_a_release_wheel_carrying_a_real_commit_passes(tmp_path):
 
 
 def test_the_checker_is_never_asked_for_a_stamp_it_cannot_write(tmp_path):
-    """`senbonzakura-check` builds from `checker/` with no setup.py, so it has nowhere to write one.
+    """A wheel with no top-level `senbonzakura/` package is left alone, such as the checker's old one.
 
-    Asking it would fail every release honestly, which is the shape that gets a gate loosened for
-    both distributions, and loosening a gate for both is how the 0.3.0 wheel shipped with no corpora.
+    `senbonzakura-check` built from `checker/` with no setup.py, so it had nowhere to write a stamp.
+    Asking it would have failed every release honestly, which is the shape that gets a gate
+    loosened, and a loosened gate is how the 0.3.0 wheel shipped with no corpora. The checker is part
+    of `senbonzakura` now; an old wheel of it handed to this tool must still not be asked.
     """
     cw = _wheel_check()
     checker = _wheel_with_stamp(tmp_path, "senbonzakura_check-0.4.0-py3-none-any.whl",
@@ -590,24 +592,31 @@ def test_the_gate_is_wired_into_the_release_checks(tmp_path, capsys):
 
 
 def test_the_shipped_pyproject_is_honest_about_which_state_it_is_in():
-    """Whatever the specifier says, it must match what this tree's version actually is.
+    """Whatever the specifiers say, they must match what this tree's version actually is.
 
-    A tree at a release version carrying the dev specifier would build a wheel the gate above
+    A tree at a release version carrying a dev specifier would build a wheel the gate above
     refuses, which is correct but late: the build is already done by then.
+
+    This read the one specifier that had a dev form, the pin on `senbonzakura-check`, until the
+    checker was folded into this package and the pin went. It reads every required dependency now,
+    which is what the gate above asks of the built wheel.
     """
     import re
+
+    from tomlread import tomllib
 
     from senbonzakura import _version
 
     raw = getattr(_version, "__version__", None) or _version.version
-    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    spec = re.search(r'"(senbonzakura-check[^"]*)"', text).group(1)
+    specs = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+    assert specs, "read no dependencies from pyproject.toml, so this checked nothing"
     is_dev = bool(re.search(r"(dev|a|b|rc)\d*$", raw))
-    admits_pre = bool(re.search(r"\d(?:\.\d+)*\s*(?:\.dev|[abc]|rc)\d*", spec, re.IGNORECASE))
+    loose = [spec for spec in specs
+             if re.search(r"\d(?:\.\d+)*\s*(?:\.dev|[abc]|rc)\d*", spec, re.IGNORECASE)]
     if not is_dev:
-        assert not admits_pre, (
-            f"this tree is at release version {raw} and still declares {spec!r}, which admits a "
-            f"pre-release. Tighten it to a stable floor before tagging.")
+        assert not loose, (
+            f"this tree is at release version {raw} and still declares {loose!r}, which admit a "
+            f"pre-release. Tighten them to a stable floor before tagging.")
 
 
 # ── the licence files, and the artefact that quietly dropped two of them ─────────────────────

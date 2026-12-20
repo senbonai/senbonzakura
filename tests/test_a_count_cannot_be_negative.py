@@ -257,10 +257,10 @@ SIBLING_REFUSED = [
     ("imatrix", ["m", "--corpus", "neutral", "--chunks", "0"], "--chunks"),
     ("imatrix", ["m", "--corpus", "neutral", "--gpu-layers", "-1"], "--gpu-layers"),
     ("capability", ["m", "--seed", "-1"], "--seed"),
-    # THE CHECKER, which is a separate distribution and therefore a separate copy of the
-    # converter. Its one numeric flag went unbounded longest because it is the one flag the main
-    # package's `argresolve` could not reach: nothing under `senbonzakura_check` may import
-    # `senbonzakura`, or torch comes back into the torch-free wheel.
+    # THE CHECKER, which carries a separate copy of the converter. Its one numeric flag went
+    # unbounded longest because it is the one flag the main package's `argresolve` could not
+    # reach: nothing under `senbonzakura.checker` may import the rest of `senbonzakura`, or torch
+    # comes back into the one command that runs without it.
     ("check", ["a.json", "--min-applied", "-1"], "--min-applied"),
 ]
 
@@ -490,8 +490,8 @@ def test_no_backstop_exemption_names_a_flag_the_package_no_longer_declares():
 
 # ── the checker's copy of the converter ─────────────────────────────────────────────────────────
 #
-# `senbonzakura_check` installs without torch, which is the whole point of it being a second
-# distribution, so it cannot import `senbonzakura.argresolve` and carries its own copy of
+# `senbonzakura.checker` runs without torch, and it was a second distribution until it was folded
+# into the engine, so it does not import `senbonzakura.argresolve` and carries its own copy of
 # `whole_number`. A copy nothing compares is a copy that drifts, and the drift here would be
 # invisible: both refuse, with different sentences, and only a reader who met both would notice.
 
@@ -516,6 +516,8 @@ def test_the_checkers_copy_of_the_converter_behaves_like_the_original():
 
 #: The checker's own package, which it may name absolutely as well as relatively.
 OWN_PACKAGE = "senbonzakura.checker"
+#: The engine's version module, which imports nothing and is the one engine module the checker reads.
+VERSION_MODULE = "senbonzakura._version"
 
 
 def test_nothing_in_the_checker_imports_the_big_package():
@@ -557,8 +559,9 @@ def test_nothing_in_the_checker_imports_the_big_package():
             # The checker spelling its own modules absolutely is still the checker.
             offenders += [f"{py.name}:{node.lineno} imports {n}" for n in names
                           if (n == "senbonzakura" or n.startswith("senbonzakura."))
-                          and n != OWN_PACKAGE and not n.startswith(OWN_PACKAGE + ".")]
+                          and n != OWN_PACKAGE and not n.startswith(OWN_PACKAGE + ".")
+                          and n != VERSION_MODULE]
     assert not offenders, (
-        "the checker is a separate distribution that installs without torch, so an import of the "
-        "big package puts torch back into the torch-free wheel and nothing on a development "
+        "the checker runs without torch, so an import of the rest of the engine puts torch back "
+        "into the one command that reads result files without it, and nothing on a development "
         "machine would show it:\n  " + "\n  ".join(offenders))

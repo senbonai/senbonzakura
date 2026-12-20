@@ -9,4 +9,4 @@ fails if a message names the bare command again.
 """
 
 PROG = "python -m senbonzakura"
-CHECK_PROG = "python -m senbonzakura_check"
+CHECK_PROG = "python -m senbonzakura check"

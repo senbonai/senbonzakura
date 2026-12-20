@@ -57,8 +57,12 @@ import json
 import sys
 from pathlib import Path
 
+# The engine's version, from the one module in the engine that imports nothing. The checker had a
+# copy of it while it shipped as a separate distribution, kept in step by a test; folded into the
+# engine, it reads the original. It is the one engine module the checker's import closure admits.
+from senbonzakura._version import __version__
+
 from . import adapters, family
-from ._version import __version__
 from .adapters import UnknownArtefactError, normalise
 from .loaders import LoaderError, load_document
 from .registry import (
@@ -82,25 +86,25 @@ _SEVERITY_SENTENCE = {
 def _invoked_as():
     """The command line a reader can type to reach this, which is a module route and nothing else.
 
-    There is no console script, so the usage line names the route that exists: `python -m`
-    with the package that is running. The abliterator's `check` subcommand reaches this same parser
-    through its own module, and the usage line says so.
+    There is no console script, so the usage line names the route that exists. The engine's
+    `check` subcommand reaches this parser through `python -m senbonzakura check`, and the module
+    `senbonzakura.check` reaches it directly; the usage line names whichever one is running. The
+    checker's own route, `python -m senbonzakura_check`, went with its separate distribution.
     """
     running = getattr(sys.modules.get("__main__"), "__spec__", None)
     if running is not None and running.name == "senbonzakura.__main__":
         return "python -m senbonzakura check"
-    return "python -m senbonzakura_check"
+    return "python -m senbonzakura.check"
 
 
 def whole_number(what, *, minimum=0):
     """An argparse `type=` for a count: a whole number, never below `minimum`.
 
-    A COPY OF `senbonzakura.argresolve.whole_number` AND IT HAS TO BE. This distribution installs
-    without torch and that is its whole reason for existing, so nothing here may import the
-    big package; a test walks this import graph to keep it true. The alternative to a copy would be
-    a third distribution holding two dozen lines, which costs more to carry than the duplication
-    does, and the shape of the refusal is held against the original by a test rather than by anyone
-    remembering.
+    A COPY OF `senbonzakura.argresolve.whole_number` AND IT HAS TO BE. The checker runs without
+    torch, so nothing here may import the rest of the engine, its version module aside. A rule
+    with one named exception is one a test can walk the import graph for; "light siblings are
+    fine" is a judgement that holds only until a sibling grows an import. The shape of the refusal
+    is held against the original by a test rather than by anyone remembering.
 
     `--min-applied 0` is the only numeric flag this command has, and zero is documented to mean "no
     floor": `main` reads `args.min_applied and thin`, so zero switches the check off, which is the
@@ -133,7 +137,8 @@ def build_parser():
     # build. `--version` raised argparse's "unrecognised arguments" and exited 2, so a pipeline
     # asking which checker ran got a usage block and a failure. Found 2026-09-26; the abliterator
     # has carried `--version` throughout, which is how the gap survived in the smaller package.
-    ap.add_argument("--version", action="version", version=f"senbonzakura-check {__version__}")
+    # It names the engine since the checker was folded into it: one distribution, one version.
+    ap.add_argument("--version", action="version", version=f"senbonzakura {__version__}")
     ap.add_argument("paths", nargs="+",
                     help="result files, or directories to search for .json files")
     ap.add_argument("--json", action="store_true",

@@ -317,9 +317,9 @@ def test_the_checker_reports_an_unreadable_file_with_no_stack(stripped, tmp_path
 # `stripped` blocks the deep-learning stack, which is the adoption question for the checker. The
 # gate asks a different one. The gate runs on every change, so the CI check that invokes it
 # installs this distribution without resolving its dependencies, and what that leaves behind is
-# the standard library plus the checker and nothing else. Blocking torch alone would pass while
-# an import of `rich` for a nicer verdict line quietly broke every gated build on somebody
-# else's runner.
+# the standard library plus this package, the checker inside it, and nothing else. Blocking torch
+# alone would pass while an import of `rich` for a nicer verdict line quietly broke every gated
+# build on somebody else's runner.
 #
 # THE LIST IS READ FROM `pyproject.toml` RATHER THAN TYPED, because a guard that covers one
 # spelling of a defect is this project's most recurring failure. A dependency added next month is
@@ -327,8 +327,6 @@ def test_the_checker_reports_an_unreadable_file_with_no_stack(stripped, tmp_path
 # rather than silently skipping it.
 
 #: Distribution name to the module name it is imported as, for everything this package declares.
-#: `senbonzakura-check` is deliberately absent: it IS installed on the path the CI check takes, as
-#: its own step and by name, so blocking it would test an install nobody performs.
 IMPORT_NAMES = {
     "tomli": "tomli",
     "pyarrow": "pyarrow",
@@ -348,7 +346,9 @@ IMPORT_NAMES = {
 
 #: Declared dependencies that are NOT blocked, each with the reason, so an exemption is a
 #: decision somebody wrote down rather than a name that fell off a list.
-NOT_BLOCKED = {"senbonzakura-check": "installed by name as its own step on the gate's path"}
+#: Empty since the checker was folded into this package: `senbonzakura-check` was the one entry,
+#: installed by name as its own step on the gate's path.
+NOT_BLOCKED: dict[str, str] = {}
 
 
 def _declared_dependencies():

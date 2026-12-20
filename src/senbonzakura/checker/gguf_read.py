@@ -6,17 +6,18 @@
 WHY THIS IS A SECOND READER AND NOT AN IMPORT, WHICH IS THE DECISION THIS FILE RESTS ON
 
 `senbonzakura/gguf_io.py` already reads GGUF headers and imports no torch, so importing it would
-be the obvious move. It is not available to us. `checker/pyproject.toml` declares
-`dependencies = []`, and the whole point of the `senbonzakura-check` distribution is that
-`pip install ./checker` pulls nothing: no torch, no CUDA, no model, no corpus. A user who
-installs only the checker does not have `senbonzakura` on the path at all, so an import across the
-boundary would be an `ImportError` on the machine of exactly the person this subpackage exists to
-serve.
+be the obvious move. It was not available while the checker shipped as its own distribution with
+`dependencies = []`: a user who installed only the checker had no `senbonzakura` on the path at
+all. The checker has since been folded into the engine as `senbonzakura.checker`, so the import
+would now resolve, and this file still does not make it. The checker's import closure is held to
+the standard library and itself by a test, with the engine's version module as the one named
+exception, and a second exception for a module that happens to be light today is the kind that
+stops being true without anybody noticing. Merging the two readers is a reasonable follow up; it
+would be a change to that rule, made on purpose, rather than an import that slips past it.
 
 Vendoring a copy was the other option and was rejected: `one-home.manifest` would need a `pair`
-entry requiring the two files to hash-match for ever, across two distributions that ship
-separately and on different schedules, and the first divergence would be a failing commit hook
-rather than a caught bug.
+entry requiring the two files to hash-match for ever, and the first divergence would be a failing
+commit hook rather than a caught bug.
 
 So this is a deliberate minimal re-implementation, and the justification is the one the adapters
 package already makes for reading artefacts instead of importing harnesses: a file format changes
