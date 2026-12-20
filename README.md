@@ -1,10 +1,7 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/elementmerc/senbonzakura/b02383ab124f8d38f2886323d39b8a933883c6ce/assets/brand/readme-banner-dark.png">
-  <img src="https://raw.githubusercontent.com/elementmerc/senbonzakura/b02383ab124f8d38f2886323d39b8a933883c6ce/assets/brand/readme-banner.png" width="820"
-       alt="Senbonzakura">
-</picture>
+<img src="https://raw.githubusercontent.com/elementmerc/senbonzakura/400e080ff9c52c5449783c565a27e775ea49a2bd/assets/brand/readme-banner.png" width="820"
+     alt="Senbonzakura: the lotus mark and wordmark between two cherry blossom branches">
 
 **The world's top open-weight AI model workshop.**
 
