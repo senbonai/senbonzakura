@@ -652,7 +652,6 @@ fn commit_message(today: Day, attempts: &[Attempt], reserved: &[(String, String)
     for (name, reason) in reserved {
         out.push_str(&format!("{name}: reserved, not bumped: {reason}\n"));
     }
-    out.push_str("\nCo-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>\n");
     out
 }
 
@@ -850,7 +849,10 @@ mod tests {
             message.starts_with("Bump fast movers: setuptools-rust to 1.14.0\n"),
             "{message}"
         );
-        assert!(message.ends_with("Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>\n"));
+        assert!(
+            !message.contains("Co-Authored-By"),
+            "a bump commit carries no attribution trailer: {message}"
+        );
     }
 
     #[test]
