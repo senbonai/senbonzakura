@@ -34,7 +34,7 @@ and `senbonzakura-check` was not published, so the install failed. The route off
 **It said:** three different sizes, on three pages.
 
 **It says:** 70 packages and 5.9 GB, measured on 2026-09-28 in an empty virtualenv on Python 3.14, with the
-breakdown on the [install page](/guide/install). A test fails when the pages disagree.
+breakdown on a page that has since been retired along with the install instructions. A test fails when the pages disagree.
 
 ## No abliterated checkpoints were published, and that correction was the error
 
