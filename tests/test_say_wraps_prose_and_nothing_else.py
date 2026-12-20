@@ -260,13 +260,15 @@ def test_is_verbatim_covers_both_reasons():
 
 def test_width_falls_back_when_the_terminal_cannot_be_measured(monkeypatch):
     """`shutil.get_terminal_size` raising must not take a refusal path down with it."""
-    import shutil as _shutil
+    import types
     monkeypatch.delenv("COLUMNS", raising=False)
 
     def _boom(fallback=(80, 24)):
         raise OSError("no terminal here")
 
-    monkeypatch.setattr(_shutil, "get_terminal_size", _boom)
+    # Only `say` sees the failing call: patching the shutil module itself broke the test runner's own
+    # terminal measuring on Windows and took a worker down.
+    monkeypatch.setattr(say, "shutil", types.SimpleNamespace(get_terminal_size=_boom))
     assert 40 <= say.width() <= say.CEILING
 
 
