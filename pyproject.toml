@@ -110,7 +110,8 @@ dependencies = [
   # 14 is the floor because it is the release that removed `pyarrow.PyExtensionType`, and
   # every pyarrow this project has ever run against is newer. Nothing here uses an API added
   # since 8, so the floor is about the ecosystem around it rather than about our own calls.
-  "pyarrow>=23.0.1",
+  # 24.0.0 since 2026-12-20, because datasets 5.1.0 (the hub extra floor) requires `pyarrow>=24.0.0`.
+  "pyarrow>=24.0.0",
   # DECLARED DIRECTLY rather than leaned on transitively through transformers, which
   # is where it already comes from. `preflight_snapshot_ram` reads a checkpoint's safetensors
   # headers to size the reversible snapshot BEFORE anything is downloaded, and on rented hardware
@@ -122,7 +123,10 @@ dependencies = [
   # `get_safetensors_metadata`, and the preflight imports both in one statement and treats an
   # ImportError as "skipped, not passed", so an older hub degrades to no preflight rather than to
   # a crash. The floor is what has been measured, not the oldest that might work.
-  "huggingface_hub>=1.5.0",
+  # Raised from 1.5.0 to 2.4.0 on 2026-12-20: transformers 5.26.0, the one release this project is
+  # approved to run, declares `huggingface-hub>=2.4.0`, so 1.5.0 was a floor nothing could install
+  # (the declared floors job failed to resolve with the two pins in conflict).
+  "huggingface_hub>=2.4.0",
   # THE EDITOR, in the base install since 2026-09-10. These were the base dependencies until
   # 2026-09-08, moved out to the `abliterate` extra so a checker could install
   # torch-free, and moved back because the split served the wrong reader: somebody who types
@@ -357,7 +361,10 @@ completion = ["shtab>=1.6"]
 # binary was missing and the leg had been skipped, and CI's audit step runs with
 # AUDIT_REQUIRED=false. Three layers and the finding reached nobody. Building the binary is what
 # surfaced it.
-hub = ["datasets>=5.0.1", "multidict>=6.9.1"]
+# datasets 5.0.1 caps huggingface-hub below 2.0 while transformers 5.26.0 needs 2.4.0 or newer, so
+# 5.0.1 could not be installed beside the approved transformers (the declared floors job failed to
+# resolve on 2026-12-19). 5.1.0 is the first release that admits both, and stays clear of PYSEC-2026-3716.
+hub = ["datasets>=5.1.0", "multidict>=6.9.1"]
 # The finetune arms of `senbonzakura tamper --method lora`, which trains an adapter beside the
 # frozen weights to measure whether a customer's adapter can route around an abliteration.
 #
