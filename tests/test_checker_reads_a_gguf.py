@@ -98,6 +98,20 @@ def test_a_real_shaped_header_reads(tmp_path):
     assert h["header_bytes_read"] > 0
 
 
+@pytest.mark.parametrize(("key", "present"), [
+    ("tokenizer.chat_template", True),
+    ("tokenizer.chat_template.tool_use", True),      # the named form
+    ("tokenizer.chat_templates", True),              # the list form
+    ("tokenizer.ggml.model", False),
+])
+def test_a_chat_template_is_found_under_any_of_the_three_keys(tmp_path, key, present):
+    """A file carrying only the named or list form has a template, and saying otherwise is a
+    false alarm on a good export."""
+    kvs = [(key, T_STRING, _str("{{ messages }}"))]
+    h = G.read_header(write(tmp_path, build_gguf(kvs=kvs)))
+    assert h["has_chat_template"] is present
+
+
 def test_the_two_type_tables_are_not_the_same_table():
     """The trap the reader is built around, asserted so a merge cannot quietly unify them.
 

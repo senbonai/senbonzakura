@@ -84,7 +84,7 @@ def read_header(path, *, max_header_bytes: int = MAX_HEADER_BYTES) -> dict:
         # so beats naming the nearest neighbour.
         "file_type": info["file_type"],
         "quantization_version": metadata.get("general.quantization_version"),
-        "has_chat_template": bool(metadata.get(CHAT_TEMPLATE_KEY)),
+        "has_chat_template": gguf_io.has_chat_template(info),
         "tensor_type_census": dict(sorted(census.items())),
         "unknown_tensor_types": dict(sorted(unknown_types.items())),
         "header_bytes_read": bytes_read,
