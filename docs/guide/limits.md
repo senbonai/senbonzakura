@@ -122,8 +122,8 @@ the coherence step with 4-bit loading for perplexity). It lacks comparability wi
 The engine's self check on a plain source checkout reports mostly failures, and that is expected. On 2026-10-10 it ran on a clean
 export (`git archive HEAD`, no release build) and printed `15 checks, 4 pass, 3 advisory, 8 failed`, exiting with status 2.
 
-The eight failures are parts built at release time rather than stored in git: the vendored converter, the bundled evaluation
-track, and the six bundled prompt corpora. A released build carries them. The gap is that the self check can't
+The eight failures are parts that aren't stored in git: the vendored converter, which is built at release time, and the
+evaluation track and the six prompt corpora, which ship inside the desktop app. The gap is that the self check can't
 yet tell "not built yet" from "broken", so a contributor on a checkout sees a red report that is correct but uninformative.
 
 ## Where next

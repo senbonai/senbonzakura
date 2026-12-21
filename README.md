@@ -28,7 +28,7 @@ The app isn't released yet. Join the [waiting list](https://www.senbon.dev/#wait
 
 Feed a model two sets of prompts, ones it refuses and ones it answers. Compare what happens inside it on each set. The difference points along a single direction that carries the refusal. Senbonzakura finds that direction, scores how cleanly it separates the two sets, and can push the model away from it.
 
-The scorer is checked against a baseline that only looks at prompt length. On the bundled track it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
+The scorer is checked against a baseline that only looks at prompt length. On the measuring set that ships inside the app, it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
 
 ## Checking the numbers
 
@@ -55,4 +55,4 @@ The scorer is checked against a baseline that only looks at prompt length. On th
 
 Copyright (C) 2026 Daniel Iwugo.
 
-**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under AGPL-3.0-or-later stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The bundled evaluation track is CC BY-NC 4.0 (noncommercial), so for commercial use supply your own corpus in place of the bundled one. A model you uncensor keeps its base model's licence.
+**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under AGPL-3.0-or-later stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The evaluation track that ships inside the app is CC BY-NC 4.0 (noncommercial), so for commercial use supply your own corpus in its place. It isn't in this repository; the engine's track builder rebuilds a set of the same shape from the public sources. A model you uncensor keeps its base model's licence.

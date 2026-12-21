@@ -55,28 +55,27 @@ vendoring tool now places it, so a re-vendor cannot drop it again.
 Which release is pinned, and its hashes, are in
 `src/senbonzakura/vendor/pins.json`, and the engine's self check reports them.
 
-## Bundled corpora
+## Packed corpora
 
-Six prompt sets ship inside the wheel so the tool runs offline. Each is
-redistributed under its own licence, several of which require attribution.
-Those notices are in [THIRD-PARTY-CORPORA.md](THIRD-PARTY-CORPORA.md), which
-ships inside the package, and the tool prints the relevant one the first time a
-bundled corpus is loaded in a process.
+Six public prompt sets are fetched from their pinned sources by
+`python -m senbonzakura corpora` and packed for the engine; the desktop app carries a
+packed copy. None of them is in this repository or in a wheel built from it.
+Each is used under its own licence, several of which require attribution. Those
+notices are in [THIRD-PARTY-CORPORA.md](THIRD-PARTY-CORPORA.md), which ships
+inside the package, and the tool prints the relevant one the first time a corpus
+is loaded in a process.
 
-## The bundled evaluation track
+## The evaluation track
 
-**A seventh thing ships in the wheel and was attributed nowhere inside it.**
-`src/senbonzakura/data/default-track.bin` is the corpus behind the bundled track,
-and `tools/ci/check_wheel.py` requires every release wheel to carry it. Its licence
-chain was documented only in `docs/evaluation-track-card.md`, and `docs/` is in
-neither `package-data` nor `license-files`, so it does not ship. The runtime
-notice printed an attribution and then pointed the reader at a file their install
-did not contain. Found on 2026-09-10; it is the same defect shape already fixed
-once for THIRD-PARTY-CORPORA.md, recurring one level down.
+The evaluation track ships inside the Senbonzakura desktop app, which supplies it
+to the engine; it isn't in this repository, and `tools/ci/check_wheel.py` refuses
+a wheel of the open engine that carries it. Its attribution stays here because
+the engine prints this notice whenever it loads the track, and the notice names
+this file.
 
 The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in
 its chain. Attribution is required and **commercial use is not permitted**; a
-commercial user should supply their own corpus in place of the bundled one.
+commercial user should supply their own corpus in its place.
 
 | Source | What it contributes | Its licence |
 |---|---|---|
@@ -108,10 +107,9 @@ came from, and which of them cannot be reproduced, is in
 
 ## The bundled capability probe
 
-**An eighth thing ships in the wheel and was attributed nowhere, and this is the
-third time that sentence has had to be written in this file.** The section above
-records it happening to the evaluation track, which records it happening to
-THIRD-PARTY-CORPORA.md before that. Found on 2026-09-26 by a reader who was
+**A data file shipped in the wheel and was attributed nowhere, and this was the
+third time that had happened: to THIRD-PARTY-CORPORA.md, to the evaluation track,
+and then to this.** Found on 2026-09-26 by a reader who was
 trying to work out whom to credit for a capability number and could not: the
 string `gsm8k` appeared in no notice, no licence file and no user-facing
 document, while the tool told them six times per run that *"every bundled corpus
@@ -120,8 +118,7 @@ and its terms are listed in THIRD-PARTY-CORPORA.md"*.
 `src/senbonzakura/data/capability-gsm8k.jsonl` is what the bundled capability
 benchmark reads, which is the **default**, so any capability figure this tool
 reports was measured on it unless the user supplied their own benchmark. At
-152 KB it is the largest data file in the package, larger than either prompt
-blob.
+152 KB it is the largest data file in the package.
 
 | | |
 |---|---|
@@ -241,9 +238,9 @@ Recorded 2026-09-22, because the v1.0 gate asks for it and because "these notice
 is not an answer anybody can check.
 
 **The test is redistribution, not use.** A notice obligation attaches to code this project
-*ships*. Everything above is shipped: Heretic's marker list inside `metrics.py`, the vendored
-`llama.cpp` and `gguf-py` trees, the bundled corpora, the bundled evaluation track. They travel
-inside the wheel, so their terms travel with them.
+*ships*. Everything above is shipped: Heretic's marker list inside `metrics.py` and the vendored
+`llama.cpp` and `gguf-py` trees travel inside the wheel, and the packed corpora and the evaluation
+track travel inside the desktop app, so their terms travel with them.
 
 **The declared runtime dependencies are not shipped.** `torch`, `transformers`, `accelerate`,
 `optuna`, `pyarrow`, `huggingface_hub`, `gguf`, `sentencepiece` and `datasets` are resolved by pip

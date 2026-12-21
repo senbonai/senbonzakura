@@ -41,6 +41,6 @@ features:
 
 A model that will answer requests the original refused, including harmful ones. The change is permanent in the weights. The base model's licence still governs the result.
 
-A clone carries none of the roughly 6,200 harmful prompts until a track is built. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
+A clone carries none of the roughly 6,200 harmful prompts: they ship inside the desktop app. The [evaluation track card](/evaluation-track-card) says which artefact carries what.
 
 [What it is](/guide/what-it-is) explains the work. The [guide](/guide/) covers the rest.
