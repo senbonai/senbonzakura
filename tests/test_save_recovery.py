@@ -13,6 +13,7 @@ fail on demand, because a test that needs a full disk is a test that never runs.
 import types
 
 import pytest
+import torch
 
 from senbonzakura import cli
 from senbonzakura.crashsafe import (
@@ -173,3 +174,47 @@ def test_a_successful_retry_saves_the_tokenizer_too():
     tok = _Recorder()
     _abliterator(m, tok)._save_weights()
     assert tok.shard_sizes == []          # the tokenizer takes no shard size
+
+
+# ── an unpacked model's save: the absent modules are not written, and the record is carried ──
+class _SavedState(torch.nn.Module):
+    """A model double with a real state dict, recording what the save was asked to write."""
+
+    def __init__(self, unpacked_from=None):
+        super().__init__()
+        self.saved_state = "whole model"
+        self.config = types.SimpleNamespace(model_type="qwen3", _name_or_path=unpacked_from)
+
+    def save_pretrained(self, out, **kw):
+        self.saved_state = kw.get("state_dict", "whole model")
+
+
+def test_a_model_unpacked_without_a_vision_tower_saves_without_it_and_keeps_its_record(tmp_path):
+    """Without this the copy would hand on a vision tower that was filled at random and never trained, and
+    the record that says the weights were quantised would be lost from the saved folder. The record is read
+    from the folder the model was loaded from (its config's name), which is the unpacked copy, not the GGUF.
+    """
+    from senbonzakura import unpackers
+
+    unpacked, out = tmp_path / "unpacked", tmp_path / "out"
+    unpacked.mkdir()
+    out.mkdir()
+    unpackers.write_sidecar(unpacked, {"schema": unpackers.SCHEMA, "absent": ["vision_tower."], "quant": "Q8_0"})
+    model = _SavedState(unpacked_from=str(unpacked))
+    model.language = torch.nn.Linear(2, 2)
+    model.vision_tower = torch.nn.Linear(2, 2)
+    model.senbon_absent = ("vision_tower.",)
+    obj = _abliterator(model)
+    obj.args = types.SimpleNamespace(out=str(out), model="org/gguf-repo")
+    obj._save_weights()
+    assert set(model.saved_state) == {"language.weight", "language.bias"}
+    assert unpackers.read_sidecar(out) == {"schema": unpackers.SCHEMA, "absent": ["vision_tower."],
+                                           "quant": "Q8_0", "derived": True}
+
+
+def test_a_model_with_nothing_absent_saves_its_whole_state_as_before(tmp_path):
+    model = _SavedState()
+    obj = _abliterator(model)
+    obj.args = types.SimpleNamespace(out=str(tmp_path), model=str(tmp_path))
+    obj._save_weights()
+    assert model.saved_state == "whole model"
