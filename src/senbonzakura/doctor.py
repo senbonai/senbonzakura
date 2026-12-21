@@ -449,10 +449,10 @@ def check_track():
         from . import bundled
         p = Path(bundled.data_path())
         if not p.is_file():
-            return _warn("bundled track", "not installed, so `--track default` is closed",
-                         "every other command works. Point `--track` at a track you built, or "
-                         "pack one with tools/packaging/pack_track.py. Published builds ship "
-                         "without it because the corpus it is packed from is held out")
+            return _warn("bundled track", f"not found at {p}, so `--track default` is closed",
+                         "every other command works. The measuring set ships inside the desktop "
+                         f"app; set {bundled.DATA_ENV} to a folder holding it, or point `--track` "
+                         "at a track you built")
         # THE PATH, not just the size. Auditing the bundled track is a real task and it is the
         # one that decides a rented-card booking, and the only way to find where it unpacks to
         # was to import `senbonzakura.bundled` and call `ensure()` in a REPL. Reading the source

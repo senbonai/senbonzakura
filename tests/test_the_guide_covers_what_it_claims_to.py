@@ -220,8 +220,8 @@ def test_the_non_commercial_track_is_named_on_the_same_surface():
     text = _text(GUIDE / "what-it-is.md")
     assert "CC BY-NC" in text, text[-400:]
     # The public command line was retired on 2026-12-17, so the page cannot name a flag for the
-    # track. It has to say where the reader gets the track instead, which is a build from a clone.
-    assert "from a clone" in text, (
+    # track. It has to say where the reader gets the track instead: inside the desktop app.
+    assert "desktop app" in text, (
         "the page says the bundled track is non-commercial without saying how a reader gets it, "
         "which is the only actionable part of that fact")
 

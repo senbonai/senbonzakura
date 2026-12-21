@@ -39,6 +39,8 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(corporabuild, "PINS", pkg / "vendor" / "corpora-pins.json")
     monkeypatch.setattr(corporabuild, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(corporabuild, "ROOT", tmp_path / "root")
+    # A folder supplied by the environment would redirect the pack out of the sandbox.
+    monkeypatch.delenv("SENBONZAKURA_DATA_DIR", raising=False)
     # An install by default: the notices file belongs to a checkout and is asserted separately.
     monkeypatch.setattr(corporabuild, "in_a_checkout", lambda: False)
     return tmp_path
@@ -223,3 +225,12 @@ def test_two_corpora_sharing_a_file_share_a_key():
         by_key.setdefault(corporabuild.source_key(c), []).append(name)
     assert any(len(v) > 1 for v in by_key.values()), (
         "no upstream file backs two corpora, so the keying this asserts is untested")
+
+
+def test_the_pack_goes_to_the_supplied_folder_when_one_is_given(sandbox, monkeypatch, tmp_path):
+    """The loader reads the supplied folder with nothing passed, so the builder writes there too."""
+    assert corporabuild.pack_dir() == corporabuild.PKG / "data"
+    monkeypatch.setenv("SENBONZAKURA_DATA_DIR", str(tmp_path / "app"))
+    assert corporabuild.pack_dir() == tmp_path / "app"
+    monkeypatch.setenv("SENBONZAKURA_DATA_DIR", "  ")
+    assert corporabuild.pack_dir() == corporabuild.PKG / "data"

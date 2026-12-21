@@ -224,7 +224,7 @@ def test_the_filter_that_recognises_the_stale_advice_still_holds_it():
 #: Module in the package → the notice file it points a reader at, and a token that has to be in that
 #: file for the pointer to have led anywhere. Lower-cased on both sides before comparing.
 NOTICE_POINTERS = {
-    "bundled.py": ("THIRD-PARTY-NOTICES.md", ("bundled evaluation track",)),
+    "bundled.py": ("THIRD-PARTY-NOTICES.md", ("the evaluation track",)),
     "capability.py": ("THIRD-PARTY-NOTICES.md", ("gsm8k",)),
     "corpora.py": ("THIRD-PARTY-CORPORA.md", ("advbench", "harmbench")),
     "corporabuild.py": ("THIRD-PARTY-CORPORA.md", ("advbench", "harmbench")),

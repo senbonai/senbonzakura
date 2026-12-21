@@ -222,47 +222,26 @@ def test_a_probe_that_raises_reports_zero_rather_than_killing_the_run(fn, monkey
     assert fn("cuda:0") == 0
 
 
-# ── bundled.ensure: the two refusals, which say opposite things on purpose ───────────────────
+# ── bundled.ensure: the refusal when no measuring set was supplied ───────────────────────────
 
-def test_a_checkout_with_no_packed_track_is_told_to_build_one(monkeypatch, tmp_path):
-    """A source checkout does not carry the blob, deliberately: it holds harmful prompts and is
-    kept out of git. So the remedy is real and the user can act on it.
+@pytest.mark.parametrize("checkout", [True, False])
+def test_with_no_set_supplied_the_refusal_says_where_one_comes_from(monkeypatch, tmp_path, checkout):
+    """A checkout and an install both lack the set now, deliberately: it ships inside the desktop app.
+    So both get the same remedy, which is real and actionable, and neither is sent to a packer it lacks
+    or told to file a bug about a normal state.
     """
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
     monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
     monkeypatch.setattr(bundled, "is_available", lambda: False)
     monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: False)
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: True)
+    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: checkout)
 
     with pytest.raises(bundled.BundledTrackError) as e:
         bundled.ensure(log=lambda *_a, **_k: None)
     msg = str(e.value)
-    assert "tools/packaging/pack_track.py" in msg
-    assert "kept out of git on purpose" in msg
-
-
-def test_an_install_with_no_packed_track_is_told_it_is_a_packaging_fault(monkeypatch, tmp_path):
-    """THE MESSAGE THAT REPLACED A HARMFUL ONE, and it had never been asserted.
-
-    An install with no track is a packaging fault, not something the user did. The sentence this
-    replaced told them to run a tool their install does not carry, and to build a corpus of
-    harmful prompts they have no way to obtain. This one says it cannot be repaired from their
-    side, points at the issue tracker, and gives them a way to carry on now.
-
-    It is the wheel that shipped as 0.3.0, so this is not hypothetical.
-    """
-    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
-    monkeypatch.setattr(bundled, "is_available", lambda: False)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: False)
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: False)
-
-    with pytest.raises(bundled.BundledTrackError) as e:
-        bundled.ensure(log=lambda *_a, **_k: None)
-    msg = str(e.value)
-    assert "fault in the package rather than anything you did" in msg
-    assert bundled.ISSUES in msg
-    assert "tools/packaging/pack_track.py" not in msg, (
-        "an installed user cannot run a tool their install does not carry; that is the exact "
-        "advice this message exists to stop giving")
+    assert "desktop app" in msg and bundled.DATA_ENV in msg
+    assert "tools/packaging/pack_track.py" not in msg
+    assert bundled.ISSUES not in msg
 
 
 def test_a_current_cache_is_returned_without_unpacking_anything(monkeypatch, tmp_path):

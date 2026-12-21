@@ -25,13 +25,11 @@ The only thing that distinguishes a working tree from a clone is what git TRACKS
 what this asks. It does not clone anything, which would make the suite slow and need a network;
 it asks git the same question a clone's contents answer.
 
-TRACKED ON PURPOSE
+NOT TRACKED, ON PURPOSE
 
-`corpora.bin` and `default-track.bin` hold 6,228 harmful prompts between them under a key that
-ships beside them (4,895 in the track, 1,333 across the five harmful corpora; the sixth corpus is
-250 benign controls and is not counted). The operator ruled on 2026-12-12 that the prompt sets ship
-as they are, so they are tracked and a clone has them. This test asserts both halves: tracked, and
-present on disk, with a plain message that names the restore command when either is false.
+`corpora.bin` and `default-track.bin` are the measuring set. It ships inside the desktop app and
+is not in this repository, so this asserts the opposite of what it once did: neither file is
+tracked, and the engine finds the set through the folder its caller supplies.
 """
 from __future__ import annotations
 
@@ -104,40 +102,28 @@ def test_the_package_data_directory_is_not_swallowed_by_an_ignore_rule():
 
 
 @pytest.mark.parametrize("blob", ["corpora.bin", "default-track.bin"])
-def test_the_prompt_sets_are_tracked_and_present(blob):
-    """The engine's prompt sets are tracked in the single tree (operator ruling, 2026-12-12).
-
-    A tracked name with no file on disk is a broken checkout, so the message names the restore
-    command rather than failing on an obscure path.
-    """
-    restore = f"git checkout -- open/src/senbonzakura/data/{blob}"
-    path = Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "data" / blob
-    assert path.is_file(), f"{blob} is missing from the working tree. Restore it with `{restore}`."
-    if not (ROOT.parent / ".git").exists():
-        pytest.skip("this tree is not inside the senbonzakura-proprietary checkout, so git tracking cannot be read")
-    assert _tracked(f"src/senbonzakura/data/{blob}"), (
-        f"{blob} is not tracked by git, so a clone would have no bundled track. "
-        f"Check `git check-ignore -v open/src/senbonzakura/data/{blob}` and restore the ignore negation.")
+def test_the_measuring_set_is_not_tracked(blob):
+    """The measuring set ships inside the desktop app, so neither of its files is in git."""
+    assert not _tracked(f"src/senbonzakura/data/{blob}"), (
+        f"{blob} is tracked by git, which publishes the measuring set. Remove it with "
+        f"`git rm --cached src/senbonzakura/data/{blob}`; the ignore rules keep it out after that.")
 
 
-def test_the_engine_finds_the_bundled_track_through_its_data_path():
-    """The engine's own lookup, not a path the test rebuilt, must find the track.
-
-    If this fails, the message says where the engine looked and how to put the file back.
-    """
+def test_the_engine_reads_the_measuring_set_from_the_folder_its_caller_supplies(monkeypatch, tmp_path):
+    """The engine's own lookup follows the supplied folder, and falls back to its package data."""
     from senbonzakura import bundled
 
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
     expected = Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "data" / "default-track.bin"
     assert bundled.data_path() == expected, (
-        f"the engine looks for the bundled track at {bundled.data_path()}, not {expected}")
-    assert bundled.is_available(), (
-        f"the bundled track is missing at {bundled.data_path()}. "
-        f"Restore it with `git checkout -- open/src/senbonzakura/data/default-track.bin`.")
+        f"with nothing supplied the engine looks at {bundled.data_path()}, not {expected}")
+    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    assert bundled.data_path() == tmp_path / "default-track.bin"
 
 
 @pytest.mark.parametrize(("module", "attr", "builder"), [
-    ("bundled", "_read", "tools/packaging/pack_track.py"),
-    ("corpora", "load", "senbonzakura corpora"),
+    ("bundled", "_read", "SENBONZAKURA_DATA_DIR"),
+    ("corpora", "load", "SENBONZAKURA_DATA_DIR"),
 ])
 def test_a_missing_blob_is_explained_rather_than_just_failing(module, attr, builder, monkeypatch):
     """Correct absence still has to be legible. A clone genuinely does not have these, so the
