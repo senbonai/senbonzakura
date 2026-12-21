@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -220,7 +221,7 @@ def build(*, check_only=False, log=print):
 
     # Packed through the same container as the evaluation track, and for the same stated reason:
     # a speed bump against a scraper, not protection. `bundled.py` says so in as many words.
-    blob = PKG / "data" / corpora.CORPORA_BLOB
+    blob = pack_dir() / corpora.CORPORA_BLOB
     blob.parent.mkdir(parents=True, exist_ok=True)
     blob.write_bytes(bundled.pack(raw))
     log(f"packed {_relative(blob)} ({blob.stat().st_size:,} bytes)")
@@ -244,13 +245,23 @@ def build(*, check_only=False, log=print):
     notices = ROOT / "THIRD-PARTY-CORPORA.md"
     notices.write_text(
         "# Bundled corpora\n\n"
-        "These prompt sets ship inside the wheel so the tool runs with no network. Each is "
-        "redistributed under its own licence, and MIT and CC-BY both require the notice to travel "
-        "with the work. This file is generated from the same table the loader reads, so it cannot "
-        "fall out of step with what actually ships.\n\n"
+        f"These public prompt sets are what `{PROG} corpora` fetches from their sources at "
+        "pinned commits and packs for the engine; the desktop app carries a packed copy. They are "
+        "not in this repository. Each is used under its own licence, and MIT and CC BY both "
+        "require the notice to travel with the work. This file is generated from the same table "
+        "the loader reads, so it cannot fall out of step with what is packed.\n\n"
         "```\n" + corpora.notices() + "\n```\n", encoding="utf-8")
     log(f"wrote {_relative(notices)}")
     return payload
+
+
+def pack_dir():
+    """Where the pack is written: the folder supplied through `SENBONZAKURA_DATA_DIR`, else this package's data.
+
+    The same folder the loader reads with nothing passed, so the round trip reads what was written.
+    """
+    supplied = os.environ.get(bundled.DATA_ENV, "").strip()
+    return Path(supplied) if supplied else PKG / "data"
 
 
 def build_parser():
@@ -271,7 +282,7 @@ def main(argv=None):
         return 1
     total = sum(len(v) for v in payload.values())
     print(f"{len(payload)} corpora, {total:,} prompts")
-    print(f"(bundling into the wheel is {Path(bundled.__file__).name}'s job at release time)")
+    print(f"(packed into {pack_dir()}; no wheel of the open engine carries it)")
     return 0
 
 

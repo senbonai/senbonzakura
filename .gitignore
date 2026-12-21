@@ -70,12 +70,9 @@ src/senbonzakura/data/*
 # A clone install without it could not run the capability gate that is on by default (the
 # 2026-09-22 `--track default` defect). Its negation cannot live here, because `*.jsonl` further
 # down would undo it; see there.
-# `corpora.bin` and `default-track.bin` are TRACKED, on the operator's ruling of 2026-12-12: the prompt
-# sets ship as they are, and their licence covers the data as well as the code. The negations
-# sit here, after `src/senbonzakura/data/*`, because git applies the last matching rule and `*.bin`
-# above would otherwise hide them. `tests/test_shipped_files.py` checks they stay tracked and present.
-!src/senbonzakura/data/corpora.bin
-!src/senbonzakura/data/default-track.bin
+# `corpora.bin` and `default-track.bin` are NOT in this repository: the measuring set ships inside
+# the desktop app. `src/senbonzakura/data/*` above keeps a set somebody built locally out of git,
+# and `tests/test_shipped_files.py` checks neither file is tracked.
 # Retained generations and per-prompt margins. These hold harmful prompts and the
 # replies a model gave to them, so the default is out.
 *.jsonl

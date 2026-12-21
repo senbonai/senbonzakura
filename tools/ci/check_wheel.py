@@ -142,8 +142,6 @@ RELEASE_LICENCES = {
 
 RELEASE_DATA = {
     "senbonzakura": {
-        "senbonzakura/data/corpora.bin": "senbonzakura corpora",
-        "senbonzakura/data/default-track.bin": "python tools/packaging/pack_track.py",
         "senbonzakura/data/templates/plain.jinja": "it is committed; check the ignore rules",
         # The capability gate is ON BY DEFAULT as of 2026-09-22, so a wheel without its probe
         # installs, imports, answers --help, and fails on the first bake. That is the exact shape
@@ -259,6 +257,21 @@ def missing_release_data(wheel: Path) -> list[str]:
     return [f"a release wheel must carry {want}, and this one does not. Build it with: {how}"
             for want, how in _requirements(RELEASE_DATA, wheel).items()
             if not any(n.endswith(want) for n in names)]
+
+
+#: The measuring set, which ships inside the desktop app and in no public artefact. A wheel of the
+#: open engine that carries either file would publish it, so either one is refused in ANY wheel,
+#: release or not: a development wheel handed to somebody publishes it just as well.
+PRIVATE_DATA = ("senbonzakura/data/default-track.bin", "senbonzakura/data/corpora.bin")
+
+
+def carries_private_data(wheel: Path) -> list[str]:
+    """The measuring set files this wheel carries, each as a reason to refuse it."""
+    with zipfile.ZipFile(wheel) as z:
+        names = z.namelist()
+    return [f"{name} is the measuring set, which ships inside the desktop app and must not be in "
+            f"a wheel of the open engine. Delete it from src/senbonzakura/data and rebuild."
+            for name in names if name.endswith(PRIVATE_DATA)]
 
 
 #: A path that belongs to whoever built the wheel rather than to whoever installs it. Baseline 13:
@@ -490,7 +503,7 @@ def main(argv=None):
               "exists for. Pass whichever is true of this wheel.")
         return 1
 
-    found = problems(info)
+    found = problems(info) + carries_private_data(a.wheel)
     release_mode = a.release
     if not release_mode and is_release_artefact(a.wheel):
         release_mode = True

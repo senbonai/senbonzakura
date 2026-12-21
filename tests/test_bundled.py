@@ -19,13 +19,10 @@ from artefacts import needs_track
 
 from senbonzakura import bundled
 
-#: The blob is packed at RELEASE time, not committed, so a clone and every CI job run without
-#: one. Those tests skip rather than fail.
-#:
-#: Skipping quietly is the danger, not the skip: a release that forgot to pack would go out with
-#: no corpus and a green suite. So the release job sets SENBON_REQUIRE_BUNDLED=1 and the same
-#: tests become hard failures there. A skip is a statement about a source checkout; in a release
-#: it is a defect.
+#: The measuring set ships inside the desktop app and is not in this repository, so a clone and
+#: every CI job run without one, and the tests that read the real set skip there. Where the set is
+#: supplied (SENBONZAKURA_DATA_DIR pointing at the app's copy), they run, and SENBON_REQUIRE_BUNDLED=1
+#: turns a missing set into a failure for a run that means to check it.
 _REQUIRE = os.environ.get("SENBON_REQUIRE_BUNDLED") == "1"
 
 
@@ -225,10 +222,72 @@ def test_extract_prints_the_notice(tmp_path):
     assert any("CC BY-NC 4.0" in s for s in said)
 
 
-def test_a_missing_blob_says_what_to_run(monkeypatch, tmp_path):
+def test_a_missing_blob_says_how_to_supply_one(monkeypatch, tmp_path):
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
     monkeypatch.setattr(bundled, "data_path", lambda: tmp_path / "absent.bin")
-    with pytest.raises(ValueError, match=r"pack_track\.py"):
+    with pytest.raises(bundled.BundledTrackError) as e:
         bundled._read()
+    said = str(e.value)
+    assert "desktop app" in said and bundled.DATA_ENV in said and "track build" in said
+
+
+def test_a_supplied_folder_without_the_track_is_named_in_the_refusal(monkeypatch, tmp_path):
+    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    with pytest.raises(bundled.BundledTrackError) as e:
+        bundled._read()
+    assert f"{bundled.DATA_ENV} is set to {tmp_path}" in str(e.value)
+
+
+def test_the_refusal_is_still_a_value_error_for_older_callers(monkeypatch, tmp_path):
+    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    with pytest.raises(ValueError):
+        bundled._read()
+
+
+# ── the folder the caller supplies ───────────────────────────────────────────────
+def test_with_nothing_supplied_the_package_data_folder_is_read(monkeypatch):
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
+    assert bundled.data_dir() == bundled.PACKAGE_DATA
+    assert bundled.data_path() == bundled.PACKAGE_DATA / bundled.DATA_NAME
+
+
+def test_a_blank_supplied_folder_counts_as_nothing_supplied(monkeypatch):
+    monkeypatch.setenv(bundled.DATA_ENV, "   ")
+    assert bundled.data_dir() == bundled.PACKAGE_DATA
+
+
+def test_set_data_dir_supplies_the_folder_to_this_process_and_its_children(monkeypatch, tmp_path):
+    # `setenv` to blank rather than `delenv`: monkeypatch records nothing for a variable `delenv` found
+    # absent, so the value `set_data_dir` writes would outlive the test. Blank counts as nothing supplied.
+    monkeypatch.setenv(bundled.DATA_ENV, "")
+    assert bundled.set_data_dir(tmp_path) == tmp_path
+    assert os.environ[bundled.DATA_ENV] == str(tmp_path.resolve())
+    assert bundled.data_path() == tmp_path.resolve() / bundled.DATA_NAME
+
+
+def test_set_data_dir_refuses_a_folder_that_does_not_exist(monkeypatch, tmp_path):
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
+    with pytest.raises(bundled.BundledTrackError, match="does not exist"):
+        bundled.set_data_dir(tmp_path / "nowhere")
+    assert bundled.DATA_ENV not in os.environ
+
+
+def test_a_supplied_track_is_extracted_and_used(monkeypatch, tmp_path):
+    """The whole path a caller takes: supply a folder, and `ensure` unpacks the track from it."""
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w:gz") as tar:
+        body = json.dumps({"counts": {}}).encode()
+        info = tarfile.TarInfo("track/track.json")
+        info.size = len(body)
+        tar.addfile(info, io.BytesIO(body))
+    supplied = tmp_path / "app"
+    supplied.mkdir()
+    (supplied / bundled.DATA_NAME).write_bytes(bundled.pack(payload.getvalue()))
+    monkeypatch.setenv(bundled.DATA_ENV, "")      # recorded, so the setting below is undone after the test
+    bundled.set_data_dir(supplied)
+    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
+    got = bundled.ensure(log=lambda *a: None)
+    assert (got / "track.json").is_file()
 
 
 # ── the resolver alias ───────────────────────────────────────────────────────────

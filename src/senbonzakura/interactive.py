@@ -305,13 +305,10 @@ def confirm(question, *, default=True, ask_fn=input, log=print):
 
 
 def warn_if_unbundled(log=print):
-    """The bundled track is packed at release time. Returns True when there is none here.
+    """Returns True when no measuring set was supplied here, after saying so.
 
-    TWO CAUSES, TWO REMEDIES, AND IT USED TO PRINT ONE SENTENCE FOR BOTH. A source checkout with no
-    packed track is normal and one command fixes it. An installed wheel with no packed track is
-    defective, and `tools/packaging/pack_track.py` is not in that install, so naming it sends the
-    reader looking for a file that was never shipped. `bundled.running_from_a_checkout` exists to
-    tell those apart and this was the one caller not asking it.
+    The set ships inside the desktop app and in no checkout or plain install, so its absence is
+    normal rather than a fault, and the note says how to supply one rather than asking for a report.
 
     It also promised "choose another option" while the caller returned the bundled track anyway, so
     the only way out of the screen was Ctrl+C at the confirm. The offer is the caller's job now, and
@@ -320,15 +317,10 @@ def warn_if_unbundled(log=print):
     if bundled.is_available():
         return False
     log("")
-    log("  NOTE: no bundled track is installed here.")
-    if bundled.running_from_a_checkout():
-        _say("It is packed at release time, so a source checkout carries none until "
-             "`python tools/packaging/pack_track.py --track <dir>` has been run.",
-             log=log, indent="        ")
-    else:
-        _say("A wheel is supposed to ship one, so its absence in an installed copy is a "
-             "packaging fault rather than something you can fix here. Please report it.",
-             log=log, indent="        ")
+    log("  NOTE: no measuring set was supplied here.")
+    _say("It ships inside the desktop app. To use the engine on its own, set "
+         f"{bundled.DATA_ENV} to a folder holding it, or choose a track of your own.",
+         log=log, indent="        ")
     return True
 
 

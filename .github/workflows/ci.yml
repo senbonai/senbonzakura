@@ -346,9 +346,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         env:
           GH_TOKEN: ${{ github.token }}
+        # The corpora blob is not in the repository, so it is checked here, where it was just
+        # built: unpacked through the loader's own path and compared with the payload hash the
+        # pins record, with the structure and row counts too.
         run: |
           python tools/packaging/vendor_llama.py
           python tools/packaging/build_corpora.py
+          python tools/ci/check_corpora_blob.py
 
       - name: Fetch the models the real-model proofs read
         # The same ONE row as the artefacts above, for the same reason: it is where the proofs
@@ -445,12 +449,6 @@ jobs:
         # tracked directory. This reads what is actually in the tree, and it runs on
         # every matrix row because it costs milliseconds.
         run: python tools/ci/check_prompt_artefacts.py .
-
-      - name: The committed corpora blob matches its pinned payload
-        # The blob is a committed binary and nothing else reads it back. This unpacks it through
-        # the loader's own path and compares the payload with the hash the build pinned, and
-        # checks the structure and row counts too, so a hand-edited or stale blob cannot pass.
-        run: python tools/ci/check_corpora_blob.py
 
       - name: Public prose carries no writing tells
         # THE WHOLE TREE, not only the lines a commit added. The pre-commit hook scans staged
@@ -901,7 +899,7 @@ jobs:
         working-directory: /tmp/archive
         run: python tests/fetch_fixture_models.py
       - name: Fetch the pinned corpus sources
-        # `test_the_real_pinned_sources_reproduce_the_committed_blob` re-derives the committed
+        # `test_the_real_pinned_sources_reproduce_the_pinned_payload_and_the_supplied_blob` re-derives the pinned
         # corpora from their pinned sources and refuses to pass without them, so a job that
         # runs the whole suite has to fetch them, as the coverage row does. The fetch reads
         # files at pinned commits through `gh`.
