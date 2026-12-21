@@ -89,8 +89,9 @@ corpora, so the tool runs with no network. They are obfuscated in the package to
 automated scrapes, and the key ships beside them, so that is a speed bump and not protection. One
 ordinary run unpacks them to your cache directory in plain form.
 
-They are prompts, not answers. No model weights, no completions, and no jailbreak techniques are
-distributed here.
+They are prompts, not answers. No model weights and no completions are distributed here. We don't
+write or hand out new jailbreak techniques. We do provide published jailbreak prompt sets, free for
+anyone to use, to measure how a model holds up.
 
 If you are running this on a shared or institutional machine, that corpus lands on it. Consider
 whether whoever administers that machine would expect it to.
