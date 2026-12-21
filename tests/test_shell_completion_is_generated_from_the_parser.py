@@ -10,8 +10,10 @@ and fish scripts are checked by their text, because this environment may not car
 from __future__ import annotations
 
 import argparse
+import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -152,19 +154,39 @@ def test_the_check_refuses_a_script_that_names_a_hidden_flag(on, monkeypatch):
 # ── the scripts themselves ──────────────────────────────────────────────────────────────────────
 
 
-def _run_bash(probe, folder):
+def _bash():
+    """The bash to run the probes in, or None when there is none that works here.
+
+    On Windows a bare `bash` is not the one on PATH. CreateProcess looks in the system folder first, and
+    there `bash.exe` is the launcher for the Windows Subsystem for Linux, which exits 1 on a machine with
+    no Linux distribution installed (the GitHub Windows runner). Git for Windows ships a real bash, so
+    on Windows it is found beside `git` and named by its full path; anywhere else PATH decides.
+    """
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git:
+            candidate = pathlib.Path(git).resolve().parent.parent / "bin" / "bash.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which("bash")
+
+
+def _run_bash(probe, folder, bash=None):
     """Run a probe script in bash from `folder` and return what it printed.
 
     The script goes in on standard input as bytes. As an argument it would be re-parsed by the Windows
     launcher that `bash` can be there, which drops the quotes, and as text it would gain carriage returns.
+    A failure carries bash's own standard error, so a run that cannot say why it failed is not left to guess.
     """
-    done = subprocess.run(
-        ["bash"], input=probe.encode("utf-8"), capture_output=True, timeout=30, check=True, cwd=folder
-    )
+    bash = bash or _bash()
+    done = subprocess.run([bash], input=probe.encode("utf-8"), capture_output=True, timeout=30, cwd=folder)
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", errors="replace").strip()
+        raise AssertionError(f"{bash} exited {done.returncode} running the probe: {said or 'it said nothing'}")
     return done.stdout.decode("utf-8")
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed here")
+@pytest.mark.skipif(_bash() is None, reason="bash is not installed here")
 def test_the_bash_script_completes_the_words_on_the_first_word_and_the_flags_after(on, tmp_path):
     script = tmp_path / "senbonzakura.bash"
     # Bytes, so Windows doesn't turn each newline into a carriage return and a newline, which bash reads
@@ -189,7 +211,7 @@ def test_the_bash_script_completes_the_words_on_the_first_word_and_the_flags_aft
     assert "--secret" not in first_names | second_names
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash is not installed here")
+@pytest.mark.skipif(_bash() is None, reason="bash is not installed here")
 def test_the_bash_script_completes_only_the_flags_that_start_with_what_was_typed(on, tmp_path):
     script = tmp_path / "senbonzakura.bash"
     # Bytes, so Windows doesn't turn each newline into a carriage return and a newline, which bash reads
@@ -231,3 +253,43 @@ def test_the_fish_script_writes_no_word_line_when_there_are_no_words():
 def test_the_real_parser_script_opens_with_its_header_for_each_shell(on):
     for shell, marker in (("bash", "bash completion"), ("zsh", "zsh completion"), ("fish", "fish completion")):
         assert marker in completion.generate(shell)
+
+
+def test_run_bash_names_bash_and_its_stderr_when_the_probe_fails():
+    if _bash() is None:
+        pytest.skip("bash is not installed here")
+    with pytest.raises(AssertionError, match=r"exited 3 running the probe: boom"):
+        _run_bash("echo boom >&2; exit 3\n", ".")
+
+
+def test_run_bash_says_so_when_a_failing_probe_is_silent():
+    if _bash() is None:
+        pytest.skip("bash is not installed here")
+    with pytest.raises(AssertionError, match="it said nothing"):
+        _run_bash("exit 1\n", ".")
+
+
+def test_bash_on_windows_is_the_one_beside_git(monkeypatch, tmp_path):
+    (tmp_path / "cmd").mkdir()
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "cmd" / "git.exe").write_bytes(b"")
+    (tmp_path / "bin" / "bash.exe").write_bytes(b"")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(shutil, "which", lambda name: str(tmp_path / "cmd" / "git.exe") if name == "git" else "elsewhere")
+    assert pathlib.Path(_bash()) == (tmp_path / "bin" / "bash.exe").resolve()
+
+
+def test_bash_on_windows_falls_back_to_path_when_git_has_none(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else "on-path")
+    assert _bash() == "on-path"
+    (tmp_path / "cmd").mkdir()
+    (tmp_path / "cmd" / "git.exe").write_bytes(b"")
+    monkeypatch.setattr(shutil, "which", lambda name: str(tmp_path / "cmd" / "git.exe") if name == "git" else "on-path")
+    assert _bash() == "on-path"
+
+
+def test_bash_off_windows_is_whatever_path_says(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/bash")
+    assert _bash() == "/usr/bin/bash"
