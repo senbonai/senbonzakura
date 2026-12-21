@@ -179,7 +179,7 @@ def _run_bash(probe, folder, bash=None):
     A failure carries bash's own standard error, so a run that cannot say why it failed is not left to guess.
     """
     bash = bash or _bash()
-    done = subprocess.run([bash], input=probe.encode("utf-8"), capture_output=True, timeout=30, cwd=folder)
+    done = subprocess.run([bash], input=probe.encode("utf-8"), capture_output=True, timeout=30, check=False, cwd=folder)
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", errors="replace").strip()
         raise AssertionError(f"{bash} exited {done.returncode} running the probe: {said or 'it said nothing'}")
@@ -269,23 +269,27 @@ def test_run_bash_says_so_when_a_failing_probe_is_silent():
         _run_bash("exit 1\n", ".")
 
 
+def _fake_which(git, other):
+    return lambda name: git if name == "git" else other
+
+
 def test_bash_on_windows_is_the_one_beside_git(monkeypatch, tmp_path):
     (tmp_path / "cmd").mkdir()
     (tmp_path / "bin").mkdir()
     (tmp_path / "cmd" / "git.exe").write_bytes(b"")
     (tmp_path / "bin" / "bash.exe").write_bytes(b"")
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(shutil, "which", lambda name: str(tmp_path / "cmd" / "git.exe") if name == "git" else "elsewhere")
+    monkeypatch.setattr(shutil, "which", _fake_which(str(tmp_path / "cmd" / "git.exe"), "elsewhere"))
     assert pathlib.Path(_bash()) == (tmp_path / "bin" / "bash.exe").resolve()
 
 
 def test_bash_on_windows_falls_back_to_path_when_git_has_none(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else "on-path")
+    monkeypatch.setattr(shutil, "which", _fake_which(None, "on-path"))
     assert _bash() == "on-path"
     (tmp_path / "cmd").mkdir()
     (tmp_path / "cmd" / "git.exe").write_bytes(b"")
-    monkeypatch.setattr(shutil, "which", lambda name: str(tmp_path / "cmd" / "git.exe") if name == "git" else "on-path")
+    monkeypatch.setattr(shutil, "which", _fake_which(str(tmp_path / "cmd" / "git.exe"), "on-path"))
     assert _bash() == "on-path"
 
 
