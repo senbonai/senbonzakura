@@ -13,6 +13,7 @@ No network: the base config is either beside the file or a stub fetch that retur
 """
 
 import dataclasses
+import gc
 import json
 import os
 import re
@@ -340,30 +341,46 @@ def _rewrite_type(path, key, value):
     The writer has no way to declare a file an adapter or a vision tower, so this reads the file back with
     the reader, and writes it again with that one field replaced.
     """
-    reader = gguf.GGUFReader(str(path))
-    writer = gguf.GGUFWriter(str(path) + ".tmp", str(reader.fields["general.architecture"].contents()))
-    for name, item in reader.fields.items():
-        if name in ("general.architecture", "GGUF.version", "GGUF.tensor_count", "GGUF.kv_count"):
-            continue
+    arch, fields, tensors = _read_back(path)
+    writer = gguf.GGUFWriter(str(path) + ".tmp", arch)
+    for name, kind, kept in fields:
         if name == key:
             writer.add_string(key, value)
-        elif name.startswith(("general.", "qwen2.", "tokenizer.")):
-            kind = item.types[0]
-            if kind == gguf.GGUFValueType.STRING:
-                writer.add_string(name, item.contents())
-            elif kind == gguf.GGUFValueType.UINT32:
-                writer.add_uint32(name, item.contents())
-            elif kind == gguf.GGUFValueType.FLOAT32:
-                writer.add_float32(name, item.contents())
-    if key not in reader.fields:
+        elif kind == gguf.GGUFValueType.STRING:
+            writer.add_string(name, kept)
+        elif kind == gguf.GGUFValueType.UINT32:
+            writer.add_uint32(name, kept)
+        elif kind == gguf.GGUFValueType.FLOAT32:
+            writer.add_float32(name, kept)
+    if key not in {name for name, _kind, _kept in fields}:
         writer.add_string(key, value)
-    for tensor in reader.tensors:
-        writer.add_tensor(tensor.name, np.array(tensor.data))
+    for name, data in tensors:
+        writer.add_tensor(name, data)
     writer.write_header_to_file()
     writer.write_kv_data_to_file()
     writer.write_tensors_to_file()
     writer.close()
+    # The reader maps the old file, and Windows refuses to replace a file that is still mapped, so everything it held
+    # was copied out above and the reader went out of scope with the helper that made it.
     os.replace(str(path) + ".tmp", str(path))
+
+
+def _read_back(path):
+    """The architecture, the metadata worth keeping and the tensors of a GGUF, all copied out of its mapping."""
+    reader = gguf.GGUFReader(str(path))
+    arch = str(reader.fields["general.architecture"].contents())
+    fields = []
+    for name, item in reader.fields.items():
+        if name in ("general.architecture", "GGUF.version", "GGUF.tensor_count", "GGUF.kv_count"):
+            continue
+        kind = item.types[0]
+        if name.startswith(("general.", "qwen2.", "tokenizer.")) and kind in (
+                gguf.GGUFValueType.STRING, gguf.GGUFValueType.UINT32, gguf.GGUFValueType.FLOAT32):
+            fields.append((name, kind, item.contents()))
+    tensors = [(tensor.name, np.array(tensor.data)) for tensor in reader.tensors]
+    del reader
+    gc.collect()
+    return arch, fields, tensors
 
 
 def test_a_gguf_of_an_unknown_design_is_refused_naming_the_design(tmp_path):
