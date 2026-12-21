@@ -64,7 +64,7 @@ Questions about the method, or what a number means, go to [Discussions](https://
 
 ## Reporting a security issue
 
-Do not open a public issue. Email info@senbon.dev, and see [SECURITY.md](SECURITY.md) for what to include and what to expect.
+Do not open a public issue. Email security@senbon.dev, and see [SECURITY.md](SECURITY.md) for what to include and what to expect.
 
 ## Never paste prompts or generations
 
