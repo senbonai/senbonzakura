@@ -40,9 +40,15 @@ def _names(info, key):
     return sorted(str(k) for k in (info or {}).get(key) or ())
 
 
-def missing_weights(model_id, info):
-    """The refusal for a load that left weights missing, or None when every weight arrived."""
-    missing = _names(info, "missing_keys")
+def missing_weights(model_id, info, absent=()):
+    """The refusal for a load that left weights missing, or None when every weight arrived.
+
+    `absent` is the module prefixes an unpacked folder declares its source never held (a GGUF's vision
+    tower, at most; `unpackers.absent_modules` checks that). Weights under them are allowed to be missing,
+    because text measuring never runs them; any other missing weight is still refused.
+    """
+    absent = tuple(absent)
+    missing = [k for k in _names(info, "missing_keys") if not (absent and k.startswith(absent))]
     if not missing:
         return None
     unexpected = _names(info, "unexpected_keys")
