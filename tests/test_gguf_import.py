@@ -956,3 +956,17 @@ def test_a_norm_shift_is_taken_off_in_32_bit_before_the_cast(tmp_path):
 
     out = G._unpack(_Item, torch.bfloat16, shift=1.0)
     assert torch.equal(out, values.to(torch.bfloat16))
+
+
+def test_a_matrix_padded_with_leading_ones_is_squeezed_to_the_shape_the_model_needs():
+    padded = torch.arange(6.0).reshape(1, 1, 2, 3)
+    squeezed = G._squeeze_leading(padded, (2, 3))
+    assert tuple(squeezed.shape) == (2, 3)
+    assert torch.equal(squeezed, padded.reshape(2, 3))
+
+
+def test_a_shape_that_differs_in_more_than_padding_is_left_for_the_shape_check_to_refuse():
+    wrong = torch.zeros(2, 1, 2, 3)
+    assert tuple(G._squeeze_leading(wrong, (2, 3)).shape) == (2, 1, 2, 3)
+    same = torch.zeros(2, 3)
+    assert G._squeeze_leading(same, (2, 3)) is same
