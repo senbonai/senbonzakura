@@ -158,7 +158,9 @@ def _run_bash(probe, folder):
     The script goes in on standard input as bytes. As an argument it would be re-parsed by the Windows
     launcher that `bash` can be there, which drops the quotes, and as text it would gain carriage returns.
     """
-    done = subprocess.run(["bash"], input=probe.encode("utf-8"), capture_output=True, timeout=30, check=True, cwd=folder)
+    done = subprocess.run(
+        ["bash"], input=probe.encode("utf-8"), capture_output=True, timeout=30, check=True, cwd=folder
+    )
     return done.stdout.decode("utf-8")
 
 
