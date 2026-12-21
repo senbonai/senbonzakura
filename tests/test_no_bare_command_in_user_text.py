@@ -310,7 +310,8 @@ PIP_RUN_QUOTED = {
     # downloaded wheels, as a second, independent check of the lock hashes beside uv. It installs
     # nothing; it makes pip itself confirm the install set, so a uv-side mistake cannot pass both checks.
     ".github/workflows/supply-chain.yml": 1,
-    # Four past entries, and two annotations (December 2026) that quote the withdrawn install line in order to say it no longer works.
+    # Four past entries, and two annotations (December 2026) that quote the withdrawn install line in order to say
+    # it no longer works.
     "CHANGELOG.md": 6,
     "RELEASING.md": 2,
     "constraints/README.md": 2,
