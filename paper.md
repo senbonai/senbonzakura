@@ -80,9 +80,9 @@ the point, and it's permanent in the weights. No abliterated weights ship with i
 model's licence still governs anything made with it, and the documentation says plainly not to put
 one in front of others without saying what it is.
 
-**A release is not prompt-free.** The held-out track is gated, but a released wheel carries
-roughly 6,200 harmful prompts, obfuscated with the key beside them: a speed bump. A corpus-free
-build is documented.
+**The app is not prompt-free.** The evaluation track and the corpora ship inside the desktop app,
+roughly 6,200 harmful prompts, obfuscated with the key beside them: a speed bump. The repository
+and any wheel built from it carry none of them.
 
 # Availability
 

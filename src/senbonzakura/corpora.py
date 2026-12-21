@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The corpora that ship inside the wheel, and what each one is actually for.
+"""The public corpora the engine packs and reads, and what each one is actually for.
 
 WHY THEY SHIP RATHER THAN DOWNLOAD
 
@@ -478,9 +478,10 @@ def load(key, *, root=None, log=print, attribute=True):
     path = (Path(root) if root else Path(bundled.data_path()).parent) / CORPORA_BLOB
     if not path.is_file():
         raise CorpusError(
-            f"the bundled corpora are not installed at {path}. A source checkout does not carry "
-            f"them until `{PROG} corpora` has been run; a wheel should. Point "
-            f"--track at your own corpus, or build one with `{PROG} track`.")
+            f"the packed corpora are not at {path}. The desktop app supplies them through "
+            f"{bundled.DATA_ENV}; on its own, `{PROG} corpora` fetches them from their public "
+            f"sources and packs them there. Or point --track at your own corpus, built with "
+            f"`{PROG} track`.")
     try:
         doc = _json.loads(bundled.unpack(path.read_bytes()).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as e:

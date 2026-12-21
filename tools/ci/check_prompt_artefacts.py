@@ -667,18 +667,12 @@ def is_documentation_markdown(path: Path) -> bool:
     return any(posix.startswith(d.lower()) for d in DOCUMENTATION_DIRS)
 
 
-#: The bundled prompt sets. Each is an encrypted container holding the prompts a published track
-#: and a published corpus pack are built from, and the operator ruled that these ship as they are.
-#: They are recorded BY EXACT PATH AND HASH, and nothing else with a `.bin` suffix is cleared: a
-#: new file of that kind, at any other path, is refused, and a recorded file whose bytes change is
-#: refused until somebody re-records it. The hash is what stops a regenerated or substituted set
-#: passing under a name it was already recorded under.
-SHIPPED_BUNDLED_SETS = {
-    "src/senbonzakura/data/corpora.bin":
-        "aa4a4e1d80d54863fdbc777e8e87c560ee9b69d4a2ce90a8eb2ebe2735138489",
-    "src/senbonzakura/data/default-track.bin":
-        "9b9908ab2a03fa11ea8b7b51c5dceb1dfe8a24c5b9518d3648d5774eed00711d",
-}
+#: Encrypted prompt set containers cleared BY EXACT PATH AND HASH. Empty: the measuring set ships
+#: inside the desktop app and is not in this repository, so no `.bin` clears at all and any file of
+#: that kind is refused. The mechanism stays so a recorded set, should one ever be added, is cleared
+#: only at its path and only with its bytes: a regenerated or substituted set cannot pass under a
+#: name it was recorded under.
+SHIPPED_BUNDLED_SETS: dict[str, str] = {}
 
 
 def bundled_set_findings(path: Path, raw: bytes) -> list[str]:

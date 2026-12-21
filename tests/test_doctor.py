@@ -574,26 +574,35 @@ def test_the_flag_reaches_report_from_the_command_line(monkeypatch):
     assert seen["advisories_ok"] is True
 
 
-def test_the_bundled_track_check_says_where_it_unpacks_to():
+def test_the_bundled_track_check_says_where_it_unpacks_to(monkeypatch, tmp_path):
     """Auditing the bundled track is the task that decides a rented-card booking.
 
     Its location was discoverable only by importing `senbonzakura.bundled` and calling `ensure()`
     in a REPL: not in the man page, not in `track --help`, and `doctor` printed the size without
     the path. Reading the source to find a directory is exactly what the discoverability brief
     says a user must never have to do, and `doctor` is where somebody already is when they ask.
+
+    The set is supplied through the same folder the desktop app supplies, so this runs everywhere
+    rather than only where somebody happens to have a set.
     """
     from senbonzakura import bundled
     from senbonzakura import doctor as doc
+    (tmp_path / bundled.DATA_NAME).write_bytes(bundled.pack(b"a stand in, never unpacked here"))
+    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
     row = doc.check_track()
-    # CI runs rows WITHOUT the packed blob (the artefact-fetch step is skipped there), and a row
-    # that reports "not installed" has no unpack path to name yet. The contract is about the
-    # installed case: when the track is there, say where it goes. Asserting unconditionally is
-    # what turned this green here and red on every CI platform, which is this project's oldest
-    # recurring shape: my machine has an artefact CI does not.
-    if not pathlib.Path(bundled.data_path()).is_file():
-        pytest.skip("the packed track is not installed here, so there is no unpack path to report")
+    assert row.status == "pass"
     assert str(bundled.cache_dir()) in row.detail, (
         f"the bundled-track row should carry its path, got: {row.detail}")
+
+
+def test_a_missing_measuring_set_is_a_warning_that_says_how_to_supply_one(monkeypatch, tmp_path):
+    from senbonzakura import bundled
+    from senbonzakura import doctor as doc
+    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    row = doc.check_track()
+    assert row.status == "warn"
+    assert str(tmp_path) in row.detail
+    assert bundled.DATA_ENV in row.fix and "desktop app" in row.fix
 
 
 # ── the check six of seven readers reported, 2026-09-26 ──────────────────────────────

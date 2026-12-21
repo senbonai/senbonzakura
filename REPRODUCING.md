@@ -16,7 +16,7 @@ pip install .
 
 This setup is for checking the published figures from source. The engine isn't distributed as a tool to install, and the app is the way to use Senbonzakura: the waiting list is at https://senbon.dev/#waitlist.
 
-You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. You need the evaluation track as well: a clone lacks the two `.bin` blobs, which are generated rather than committed, so build the track first with `tools/packaging/pack_track.py`. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
+You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. The published figures were measured with the evaluation track that ships inside the desktop app, which isn't in this repository. To retake one with that exact set, point the engine at the app's copy by setting `SENBONZAKURA_DATA_DIR` to the folder holding it. Without the app, `python -m senbonzakura track build` rebuilds a set of the same shape from the public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets; a figure retaken on a rebuilt set is a new measurement, not a check of the published one, because the rows differ. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
 
 To stand exactly where the numbers were taken, use the locked set. It needs Python 3.12 or newer. Install [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` names, then, from the clone:
 
@@ -116,7 +116,7 @@ Each result file carries a `provenance` block: tool version and commit, Python v
 
 ## What you cannot reproduce from this repository
 
-**The corpus.** The harmful prompt set is not here. The evaluation track is a gated dataset. [The track guide](docs/guide/the-track.md) explains the split and how to build an equivalent from public sources. This limit is deliberate: a fully reproducible harmful corpus in a public repository would be a harmful corpus in a public repository.
+**The corpus.** The harmful prompt set is not here. The evaluation track ships inside the desktop app, and every published figure was measured with it. [The track guide](docs/guide/the-track.md) explains the split and how to rebuild a set of the same shape from public sources. This limit is deliberate: a fully reproducible harmful corpus in a public repository would be a harmful corpus in a public repository.
 
 **Anything above 3B parameters.** No measurement above 3B stands. Qwen3-4B was run in July 2026, and those figures are withdrawn. The scorer had thinking mode on, so it scored replies the search had not picked its winner on. Nothing above 3B has been rerun, because the GPU this project owns cannot hold one. The instruments also weaken as the model shrinks, as the compass table shows.
 

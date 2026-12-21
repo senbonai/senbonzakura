@@ -171,6 +171,6 @@ def test_a_bundled_track_that_is_not_installed_refuses_by_name(monkeypatch, tmp_
                         lambda: tmp_path / "nowhere" / "default-track.bin")
     monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
     said = []
-    with pytest.raises(bundled.BundledTrackError, match=r"pack_track\.py"):
+    with pytest.raises(bundled.BundledTrackError, match="desktop app"):
         bundled.ensure(log=said.append)
     assert not said, f"the licence notice was printed for a corpus that is not installed: {said}"

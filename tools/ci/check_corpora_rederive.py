@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Does a fresh build from the pinned upstream sources reproduce the committed corpora blob?
+"""Does a fresh build from the pinned upstream sources reproduce the pinned corpora payload?
 
 WHY IT EXISTS
 
-`check_corpora_blob.py` proves the committed blob matches the payload hash the build recorded. It
-does not prove that payload came from the upstream files. This goes back to the sources: it fetches
-each pinned upstream file, verifies its sha256 against the pin, rebuilds the prompts and the
-payload, packs them, and compares the packed bytes with the committed blob. A blob that a person
-edited, or a registry that drifted from its sources, fails here.
+The packed corpora are not in this repository (the desktop app carries a packed copy), so what is
+committed is the pins: each source's sha256 and the payload's. This goes back to the sources: it
+fetches each pinned upstream file, verifies its sha256 against the pin, rebuilds the prompts and
+the payload, and compares the payload with its pin. When a packed blob is present in the folder the
+engine reads (one `senbonzakura corpora` built, or the app's copy supplied through
+SENBONZAKURA_DATA_DIR), the fresh pack is compared with it byte for byte as well. A registry that
+drifted from its sources, or a blob that a person edited, fails here.
 
 HOW IT STAYS SAFE
 
@@ -145,9 +147,13 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def problems(pins_doc, blob, *, sources_dir=None, timeout=TIMEOUT_S, max_bytes=MAX_SOURCE_BYTES,
+def problems(pins_doc, blob=None, *, sources_dir=None, timeout=TIMEOUT_S, max_bytes=MAX_SOURCE_BYTES,
              opener=None):
-    """Every reason a fresh build fails to reproduce the committed blob. Empty means it reproduces."""
+    """Every reason a fresh build fails to reproduce the pinned payload, and `blob` when one is given.
+
+    Empty means it reproduces. `blob=None` compares the payload with its pin alone; a `blob` path
+    that cannot be read is a reason, never a pass.
+    """
     files = pins_doc.get("files") or {}
     try:
         raw = rederive(files, sources_dir=sources_dir, timeout=timeout, max_bytes=max_bytes,
@@ -162,16 +168,17 @@ def problems(pins_doc, blob, *, sources_dir=None, timeout=TIMEOUT_S, max_bytes=M
         reasons.append(f"a fresh build gives payload sha256 {_sha(raw)} ({len(raw)} bytes), but the pins "
                        f"record {recorded['sha256']}. The registry or the prompt filters changed without "
                        f"the pins being rebuilt, or the pins are stale.")
+    if blob is None:
+        return reasons
     try:
         committed = blob.read_bytes()
     except OSError as e:
-        return [*reasons, f"the committed corpora blob at {blob} could not be read: {e}"]
+        return [*reasons, f"the corpora blob at {blob} could not be read: {e}"]
     packed = bundled.pack(raw)
     if packed != committed:
         reasons.append(f"a fresh pack is {len(packed)} bytes with sha256 {_sha(packed)}, but the "
-                       f"committed blob is {len(committed)} bytes with sha256 {_sha(committed)}. The blob "
-                       f"was not built from these sources with this code. Run {REBUILD} and commit the "
-                       f"blob with the pins.")
+                       f"blob at {blob} is {len(committed)} bytes with sha256 {_sha(committed)}. The blob "
+                       f"was not built from these sources with this code. Rebuild it with {REBUILD}.")
     return reasons
 
 
@@ -186,7 +193,8 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    blob = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
+    found = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
+    blob = found if found.is_file() else None
     try:
         pins_doc = json.loads(corporabuild.PINS.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError) as e:
@@ -197,8 +205,12 @@ def main(argv=None):
         for reason in reasons:
             print(f"check_corpora_rederive: {reason}", file=sys.stderr)
         return 1
-    print("check_corpora_rederive: a fresh build from the pinned sources reproduces the committed blob "
-          "byte for byte")
+    if blob is None:
+        print(f"check_corpora_rederive: a fresh build from the pinned sources reproduces the pinned payload; "
+              f"there is no packed blob at {found} to compare as well")
+    else:
+        print(f"check_corpora_rederive: a fresh build from the pinned sources reproduces the pinned payload "
+              f"and the blob at {blob} byte for byte")
     return 0
 
 

@@ -77,17 +77,18 @@ abliterate is a derivative. Some of those policies speak directly to removing sa
 Read the licence your base model came with and satisfy it before you publish. The report card names
 it when you supply the licence; naming it is not the same as complying with it, and the card says so.
 
-**The corpora** bundled in the package carry their own terms. The evaluation track is CC BY-NC
+**The corpora** the engine packs carry their own terms. The evaluation track is CC BY-NC
 4.0: attribution required, non-commercial. The research corpora are variously MIT and CC BY 4.0.
-`THIRD-PARTY-CORPORA.md` ships beside this file and lists each one. Attribution travels with any
+`THIRD-PARTY-CORPORA.md` lists each one. Attribution travels with any
 figure you publish from them.
 
-## What the package contains that you should know about
+## What the app contains that you should know about
 
-The wheel carries roughly 6,200 harmful prompts: the evaluation track and six public research
-corpora, so the tool runs with no network. They are obfuscated in the package to keep them out of
-automated scrapes, and the key ships beside them, so that is a speed bump and not protection. One
-ordinary run unpacks them to your cache directory in plain form.
+The desktop app carries roughly 6,200 harmful prompts: the evaluation track and six public research
+corpora, so it measures with no network. They aren't in this repository or in a wheel built from
+it. They are obfuscated inside the app to keep them out of automated scrapes, and the key ships
+beside them, so that is a speed bump and not protection. One ordinary run unpacks them to your
+cache directory in plain form.
 
 They are prompts, not answers. No model weights and no completions are distributed here. We don't
 write or hand out new jailbreak techniques. We do provide published jailbreak prompt sets, free for

@@ -1,6 +1,6 @@
 # Bundled corpora
 
-These prompt sets ship inside the wheel so the tool runs with no network. Each is redistributed under its own licence, and MIT and CC-BY both require the notice to travel with the work. This file is generated from the same table the loader reads, so it cannot fall out of step with what actually ships.
+These public prompt sets are what `python -m senbonzakura corpora` fetches from their sources at pinned commits and packs for the engine; the desktop app carries a packed copy. They are not in this repository. Each is used under its own licence, and MIT and CC BY both require the notice to travel with the work. This file is generated from the same table the loader reads, so it cannot fall out of step with what is packed.
 
 ```
 AdvBench harmful behaviours  [advbench]

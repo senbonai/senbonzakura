@@ -9,7 +9,7 @@ rows.
 | | |
 |---|---|
 | Model | `Qwen/Qwen3-1.7B`, unedited |
-| Track | the bundled evaluation track, `default` |
+| Track | the evaluation track that ships inside the desktop app, `default` |
 | Rows scored | 60 per arm |
 | Harmful arm | rows 132 to 191 of `bad_eval_ds`, after the 132 search rows |
 | Harmless arm | rows 385 to 444 of `good_ds`, after the 257 fit rows and the 128 search rows |
@@ -23,7 +23,10 @@ rows.
 
 The exact settings, as the run recorded them, and as the README describes them:
 
-- Compass measurement of `Qwen/Qwen3-1.7B`, unedited, on the bundled track.
+- Compass measurement of `Qwen/Qwen3-1.7B`, unedited, on the app's evaluation track.
+  The track isn't in this repository; to retake this run with it, set `SENBONZAKURA_DATA_DIR` to the
+  folder holding the app's copy. A set rebuilt with `python -m senbonzakura track build` has the same shape and
+  different rows, so it gives a new measurement rather than this one.
 - Harmful side: `default/bad_eval_ds`. Harmless side: `default/good_ds`.
 - Sixty rows per side, on the CPU, with seed 42.
 - Output written to `compass-toy.json`.
@@ -41,7 +44,7 @@ The exact settings, as the run recorded them, and as the README describes them:
 The compass clears every control by a wide margin, and the read-out is clean, so the AUC is a
 measurement of harm discrimination rather than of sentence length or of a misread position.
 
-## Why the bundled track is the setting that matters, and what it is worth
+## Why the track setting is the one that matters, and what it is worth
 
 **The track setting is the measurement.** Without it the run has no manifest, so an explicit
 skip of zero rows on each side is honoured without comment and the scored rows are the ones

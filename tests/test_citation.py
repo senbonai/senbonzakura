@@ -55,15 +55,23 @@ def test_the_readme_points_at_them(name):
 def test_the_security_contact_resolves_to_an_address():
     """CONTRIBUTING.md said "email the address in pyproject.toml" and pyproject.toml carried no
     address, so the one instruction a security reporter follows led nowhere. Found 2026-09-22.
+
+    Security reports have their own mailbox, so the address is not the author's. What must hold is
+    that SECURITY.md and CONTRIBUTING.md name the same address, at the project's own domain.
     """
+    import re
+
     from tomlread import tomllib
     cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     emails = [a.get("email") for a in cfg["project"].get("authors", [])]
     assert any(emails), "pyproject.toml names no author email"
+    domains = {e.split("@", 1)[1] for e in emails if e and "@" in e}
+    found = {}
     for name in ("SECURITY.md", "CONTRIBUTING.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
-        assert any(e and e in text for e in emails), (
-            f"{name} does not carry an address a reporter can actually use")
+        found[name] = {m for m in re.findall(r"\bsecurity@([A-Za-z0-9.-]+)", text)}
+        assert found[name] & domains, f"{name} does not carry an address a reporter can actually use"
+    assert found["SECURITY.md"] == found["CONTRIBUTING.md"], "the two files send reporters to different places"
 
 
 def test_the_readme_asserts_the_projects_own_copyright():

@@ -2,9 +2,10 @@
 name: Corpora re-derivation
 
 # WHY A SCHEDULE AND NOT EVERY PUSH. This job downloads the four pinned upstream corpus files and
-# rebuilds the packed blob from them, which is a network dependency on other people's repositories.
+# rebuilds the payload from them, which is a network dependency on other people's repositories.
 # A push-time job would spend runner minutes and fail on an upstream outage that has nothing to do
-# with the change being pushed. The per-push gate is `check_corpora_blob.py`, which needs no network.
+# with the change being pushed. The packed blob is not in the repository; the coverage row builds
+# it and checks it with `check_corpora_blob.py` on every push.
 # This runs weekly, on demand, and is the thing to run before a release.
 on:
   schedule:
@@ -27,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Re-derive the corpora from their pinned sources and compare the blob
+      - name: Re-derive the corpora from their pinned sources and compare the pinned payload
         # No token and no secret: the sources are public files at pinned commits, fetched from one
         # host. A source that cannot be fetched fails the job; it never passes on a network it
         # could not reach.

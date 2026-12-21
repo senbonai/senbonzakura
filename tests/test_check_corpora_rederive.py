@@ -120,7 +120,7 @@ def test_fetching_from_the_pinned_urls_reproduces_the_blob(world):
 def require_real_sources(cache, names, allow_missing=False):
     """Fails loudly, with the reason, unless every pinned source is in the cache.
 
-    A missing cache is a failure and never a skip. A skip let a gate pass without checking the committed blob
+    A missing cache is a failure and never a skip. A skip let a gate pass without checking the corpora
     against its pinned bytes, and whether that happened depended on what an earlier run had left in the cache.
 
     The one way to skip is the `--allow-missing-model-cache` flag, the same opt-out the real-model proofs take.
@@ -134,7 +134,7 @@ def require_real_sources(cache, names, allow_missing=False):
                     f"because --allow-missing-model-cache was passed. Fetch them with `senbonzakura corpora`.")
     if state == artefacts.ABSENT:
         pytest.fail(f"none of the {len(names)} pinned corpus sources is in the local build cache at {cache}, so "
-                    f"the committed blob cannot be re-derived here. Fetch them with `senbonzakura corpora` (it needs "
+                    f"the corpora cannot be re-derived here. Fetch them with `python -m senbonzakura corpora` (it needs "
                     f"the GitHub CLI and network access), then run this test again.", pytrace=False)
     if state == artefacts.PARTIAL:
         pytest.fail(f"the local build cache at {cache} holds some pinned sources but not {len(missing)} of "
@@ -142,14 +142,20 @@ def require_real_sources(cache, names, allow_missing=False):
                     f"with `senbonzakura corpora`.", pytrace=False)
 
 
-def test_the_real_pinned_sources_reproduce_the_committed_blob(request):
-    """The one test against the real corpus. It needs every pinned source in the build cache, and fails without them."""
+def test_the_real_pinned_sources_reproduce_the_pinned_payload_and_the_supplied_blob(request):
+    """The one test against the real corpus. It needs every pinned source in the build cache, and fails without them.
+
+    The blob is not committed any more: the desktop app carries it. So this re-derives the payload and compares it
+    with the committed pins, and compares the fresh pack byte for byte with the blob in the folder the engine reads,
+    which is the app's copy when SENBONZAKURA_DATA_DIR supplies it, whenever one is there.
+    """
     cache = corporabuild.CACHE
     names = sorted({f"{c.commit[:12]}-{Path(c.path).name}" for c in corpora.CORPORA.values()})
     require_real_sources(cache, names, request.config.getoption("--allow-missing-model-cache"))
-    blob = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
+    found = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
     pins = json.loads(corporabuild.PINS.read_text(encoding="utf-8"))
-    assert rd.problems(pins, blob, sources_dir=cache) == []
+    # The blob is compared only where one is present: it is not in this repository.
+    assert rd.problems(pins, found if found.is_file() else None, sources_dir=cache) == []
 
 
 def test_a_missing_cache_fails_with_the_reason_and_never_skips(tmp_path):
@@ -193,6 +199,24 @@ def test_pins_without_a_payload_hash_are_refused(world):
     del world["pins"]["payload"]
     reasons = rd.problems(world["pins"], world["blob"], sources_dir=world["sources"])
     assert any("record no payload hash" in r for r in reasons)
+
+
+def test_with_no_blob_the_payload_is_compared_with_its_pin_alone(world):
+    assert rd.problems(world["pins"], None, sources_dir=world["sources"]) == []
+    world["pins"]["payload"] = {"sha256": "0" * 64, "bytes": 1}
+    reasons = rd.problems(world["pins"], None, sources_dir=world["sources"])
+    assert len(reasons) == 1 and "a fresh build gives payload sha256" in reasons[0]
+
+
+def test_main_with_no_blob_says_it_compared_the_pin_alone(world, monkeypatch, capsys):
+    pins_file = world["tmp"] / "pins.json"
+    pins_file.write_text(json.dumps(world["pins"]), encoding="utf-8")
+    monkeypatch.setattr(corporabuild, "PINS", pins_file)
+    empty = world["tmp"] / "empty"
+    empty.mkdir()
+    monkeypatch.setattr(bundled, "data_path", lambda: empty / "default-track.bin")
+    assert rd.main(["--sources", str(world["sources"])]) == 0
+    assert "no packed blob" in capsys.readouterr().out
 
 
 def test_a_missing_blob_is_reported_and_not_silently_passed(world):
@@ -315,7 +339,7 @@ def test_main_passes_on_a_fixture_folder_and_fails_on_a_tampered_blob(world, mon
     blob_name.write_bytes(world["blob"].read_bytes())
 
     assert rd.main(["--sources", str(world["sources"])]) == 0
-    assert "reproduces the committed blob byte for byte" in capsys.readouterr().out
+    assert "and the blob at" in capsys.readouterr().out
 
     blob_name.write_bytes(bundled.pack(b"tampered"))
     assert rd.main(["--sources", str(world["sources"])]) == 1

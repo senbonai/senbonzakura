@@ -25,6 +25,16 @@ The tag is the part that earns its place. A truncated or corrupted blob would ot
 to plausible-looking rubbish, and rubbish prompts produce a refusal direction fitted on noise and
 a number that looks like a result. It fails loudly instead.
 
+WHERE THE TRACK COMES FROM
+
+The measuring set is not in this repository and not in this package. It ships inside the desktop
+app, which hands it to the engine by setting `SENBONZAKURA_DATA_DIR` (or calling
+`set_data_dir`) to the folder holding `default-track.bin` and `corpora.bin`. Without that, the
+engine looks in its own `data/` folder, which is empty unless somebody built a set there, and every
+path that needs the set refuses with the reason and the two ways out: supply a folder, or pass
+`--track` with a track of your own (`senbonzakura track build` rebuilds one of the same shape from
+the public sources).
+
 WHAT THE LICENCE REQUIRES, AND WHY YOU ARE TOLD ON FIRST USE
 
 The bundled track is distributed under CC BY-NC 4.0: attribution to every upstream source, and
@@ -85,22 +95,57 @@ def doc_url(page):
     return f"{DOCS}/{str(page).strip('/')}.md"
 
 
-def _installed_version():
-    """The version string to quote in a bug report, or a placeholder that cannot be mistaken."""
-    try:
-        from ._version import __version__
-    except ImportError:      # pragma: no cover - _version is generated and always present
-        return "(version unknown)"
-    return __version__
-
 #: Whether the licence notice has been printed in this process. A module-level flag in a mutable
 #: holder rather than a bare global, so the linter's objection to `global` does not have to be
 #: silenced and tests can reset it without reaching into module internals.
 _state = {"notified": False}
 
 
+#: The environment variable through which a caller supplies the folder holding the measuring set.
+#: An environment variable rather than only an argument, so every child process the caller starts
+#: (a sweep step, a pod stage) reads the same folder without each argv having to carry it.
+DATA_ENV = "SENBONZAKURA_DATA_DIR"
+
+#: The package's own data folder: the capability probe and the chat templates live here, and so
+#: does a measuring set somebody built locally. Never the place to look for the app's set.
+PACKAGE_DATA = Path(__file__).resolve().parent / "data"
+
+
+def data_dir():
+    """The folder the measuring set is read from: the one the caller supplied, else the package's."""
+    supplied = os.environ.get(DATA_ENV, "").strip()
+    return Path(supplied) if supplied else PACKAGE_DATA
+
+
+def set_data_dir(path):
+    """Supply the folder holding the measuring set, for this process and every child it starts.
+
+    Refuses a folder that does not exist, so a wrong path fails here, where the caller can see what
+    it passed, rather than later as a missing track.
+    """
+    folder = Path(path)
+    if not folder.is_dir():
+        raise BundledTrackError(
+            f"the measuring set folder {folder} does not exist, so it cannot be used. Pass the "
+            f"folder that holds {DATA_NAME}.")
+    os.environ[DATA_ENV] = str(folder.resolve())
+    return folder
+
+
 def data_path():
-    return Path(__file__).resolve().parent / "data" / DATA_NAME
+    return data_dir() / DATA_NAME
+
+
+def _where_to_get_one():
+    """The two ways to get a measuring set, said the same way everywhere it is missing."""
+    supplied = os.environ.get(DATA_ENV, "").strip()
+    if supplied:
+        return (f"{DATA_ENV} is set to {supplied}, and that folder holds no {DATA_NAME}. Point it at "
+                f"the folder that does, or pass --track with a track of your own.")
+    return (f"The measuring set ships inside the Senbonzakura desktop app, which supplies it to the "
+            f"engine. To use the engine on its own, set {DATA_ENV} to a folder holding {DATA_NAME}, "
+            f"or pass --track with a track of your own: `{PROG} track build` rebuilds one of the "
+            f"same shape from the public sources.")
 
 
 def is_available():
@@ -255,10 +300,7 @@ def manifest():
 def _read():
     path = data_path()
     if not path.is_file():
-        raise ValueError(
-            f"no bundled evaluation track is installed at {path}. A source checkout does not "
-            f"carry one until `python tools/packaging/pack_track.py` has been run; a wheel should. Pass "
-            f"--track with your own corpus, or build one with `{PROG} track`.")
+        raise BundledTrackError(f"no measuring set was found at {path}. {_where_to_get_one()}")
     return path.read_bytes()
 
 
@@ -339,14 +381,14 @@ def _cache_is_current(target):
         return False
 
 
-class BundledTrackError(Exception):
-    """The bundled track is not in this install, said in a form callers can turn into a refusal.
+class BundledTrackError(ValueError):
+    """No measuring set was supplied, said in a form callers can turn into a refusal.
 
     A `ValueError` used to come out of here and nothing between the loader and the command line
-    caught it, so `--track default` on an install without the packed track was a traceback rather
-    than the one-line refusal every other missing-input path produces. That install is a normal
-    thing to have: the blob is a generated artefact kept out of git, so every source checkout has
-    none until it is built.
+    caught it, so `--track default` without a measuring set was a traceback rather than the one
+    line refusal every other missing input path produces. Still a `ValueError`, so a caller written
+    against the old exception keeps catching it. Having no set is the normal state of a checkout
+    and of a plain install: the set ships inside the desktop app, not in this repository.
     """
 
 
@@ -379,25 +421,7 @@ def ensure(log=print):
     """The bundled track as a directory on disk, extracting it the first time it is needed."""
     target = cache_dir()
     if not is_available() and not _cache_is_current(target):
-        if running_from_a_checkout():
-            raise BundledTrackError(
-                f"no bundled evaluation track is installed at {data_path()}. A source checkout "
-                f"does not carry one until it is built, because the blob holds harmful prompts and "
-                f"is kept out of git on purpose:\n"
-                f"  python tools/packaging/pack_track.py --track <your track>\n"
-                f"Or pass --track with your own corpus.")
-        # An INSTALL with no packed track is a packaging fault, not something the user did. Telling
-        # them to run `tools/packaging/pack_track.py` sends them looking for a file their install never had,
-        # and telling them to build their own track asks for a corpus of harmful prompts they have
-        # no way to obtain. Both were in the single sentence this replaced.
-        raise BundledTrackError(
-            f"this installation of senbonzakura {_installed_version()} was built without its "
-            f"bundled evaluation track, so `--track {ALIAS}` cannot work here. That is a fault in "
-            f"the package rather than anything you did, and it cannot be repaired from your side: "
-            f"the track is a generated artefact that has to be built into the wheel.\n"
-            f"  Please report it at {ISSUES}, quoting that version.\n"
-            f"  To carry on now, point --track at a corpus of your own; `{PROG} track "
-            f"--help` builds one from prompt files you supply.")
+        raise BundledTrackError(f"no measuring set was found at {data_path()}. {_where_to_get_one()}")
     if _cache_is_current(target):
         notice(log=log)
         return target

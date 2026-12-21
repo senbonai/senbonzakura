@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Email **info@senbon.dev**. Please do not open a public issue.
+Email **security@senbon.dev**. Please do not open a public issue.
 
 Include what you did, what happened, and which version you were running. The engine's self check
 prints the version and the pinned tool versions, and pasting its report saves a round trip.
