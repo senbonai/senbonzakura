@@ -9,11 +9,13 @@ reused exactly when every input matches, and is computed again the moment any of
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
 from test_attribution_run import _stub_run
 
+from senbonzakura import attribution as A
 from senbonzakura import attribution_hf as H
 from senbonzakura import attribution_run as R
 
@@ -141,3 +143,34 @@ def test_a_whole_run_keeps_the_stand_in_and_the_next_run_reuses_it(monkeypatch, 
     assert first["controls"]["behaviour_removed_standin"]["cache"]["reused"] is False
     assert standin["cache"]["reused"] is True and standin["ran"] is True
     assert any("stand-in: reusing" in line for line in lines)
+
+
+# ------------------------------------------------------------------- what the prefix cache is asked to hold
+
+
+def _arms(n_measure, n_search=0):
+    def side(n, tag):
+        return A.arm([f"{tag} {i}" for i in range(n)], [f"{tag}{i}" for i in range(n)])
+
+    return {"search": {"harmful": side(n_search, "sh"), "harmless": side(n_search, "sl")},
+            "measure": {"harmful": side(n_measure, "mh"), "harmless": side(n_measure, "ml")}}
+
+
+def test_a_cards_cache_counts_the_whole_arms_the_cut_arms_and_the_chunks_each_in_full_batches():
+    conv = dataclasses.replace(A.DEFAULT, sequential_prompts=True, prompt_chunk=50)
+    # Per side: the whole arm (13 batches, 208 rows), the arm cut where the reading stopped (208 again), and four
+    # chunks of 50, each four batches (256); then the search arms, one batch each side.
+    assert R.cached_rows(_arms(200, 10), 16, conv) == 2 * (208 + 208 + 256) + 2 * 16
+
+
+def test_without_sequential_reading_only_the_whole_arms_are_counted():
+    conv = dataclasses.replace(A.DEFAULT, sequential_prompts=False)
+    assert R.cached_rows(_arms(200), 16, conv) == 2 * 208
+
+
+def test_parts_without_a_search_partition_count_the_measurement_alone():
+    conv = dataclasses.replace(A.DEFAULT, sequential_prompts=False)
+    parts = _arms(16)
+    del parts["search"]
+    assert R.cached_rows(parts, 16, conv) == 32
+

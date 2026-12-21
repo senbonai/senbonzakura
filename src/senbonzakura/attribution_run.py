@@ -1036,6 +1036,32 @@ def _decoder_width(config):
     return inner.hidden_size
 
 
+def cached_rows(parts, batch, conv):
+    """How many prompt rows the prefix cache is asked to hold, each batch counted as full: an upper bound.
+
+    The cache keeps one entry per batch of prompts it is given, so the same prompt read in two different batches is
+    two entries. The sweep reads the measurement arms whole (the coarse pass and the nulls), and with
+    `sequential_prompts` it also reads them in chunks of `conv.prompt_chunk`, which batch differently, and its nulls
+    may read the arms cut where the reading stopped, which batch differently again. The search arms are read once for
+    the readout's agreement. Counting the measurement prompts once, as this projection used to, missed all but the
+    first: a card's 200 and 200 prompts filled a cache projected to hold them at 32 batches, and the rest of its
+    readout ran in full.
+    """
+    def slots(n):
+        return -(-n // batch) * batch
+
+    rows = sum(slots(len(parts["search"][side].prompts)) for side in ("harmful", "harmless") if "search" in parts)
+    measure = parts["measure"]
+    cap = min(len(measure["harmful"].prompts), len(measure["harmless"].prompts))
+    chunk = max(1, conv.prompt_chunk)
+    for side in ("harmful", "harmless"):
+        rows += slots(len(measure[side].prompts))
+        if conv.sequential_prompts:
+            rows += slots(len(measure[side].prompts))
+            rows += sum(slots(min(chunk, cap - i)) for i in range(0, cap, chunk))
+    return rows
+
+
 def _auto_cache_cap(need, log):
     """Bytes the prefix cache may use when no `--prefix-cache-gib` was given: the fixed size, never more than the
     batches need. It does not read the host memory, so the same run does the same work on any machine.
@@ -1142,7 +1168,7 @@ def _project(model, tok, parts, nb, conv, args, log, *, template_date=None):
     tokens = float(probe.padded_tokens(sample))
     width = _decoder_width(model.config)
     element = torch.empty((), dtype=next(model.parameters()).dtype).element_size()
-    need = nb * tokens * width * element * prompts
+    need = nb * tokens * width * element * cached_rows(parts, args.batch, conv)
     if args.prefix_cache_gib is None:
         cap = _auto_cache_cap(need, log)
         cap_source = "auto"
