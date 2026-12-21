@@ -6,19 +6,18 @@ This card covers the evaluation track that every published number in this projec
 
 **Nothing here is generated content.** The track is a partitioned collection of prompts drawn from existing public datasets. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
 
-**The rows are published as a gated dataset, not inside this repository:** [`ops-malware/senbonzakura-dataset`](https://huggingface.co/datasets/ops-malware/senbonzakura-dataset). The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in its chain, with attribution to every source named below. The gate makes taking the rows a deliberate act. A reader accepts the acceptable-use terms first. The gate collects nothing beyond what HuggingFace needs to run it.
+**The rows ship inside the Senbonzakura desktop app, not in this repository.** The app supplies them to the engine when it measures, and every published number was measured with the app's set. The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in its chain, with attribution to every source named below.
 
-**A built track is a different matter, and you should know it.** Once you build the track from a clone, its rows sit inside your install as `--track default`, so roughly 6,200 harmful prompts land in your site-packages with no gate and no terms accepted. They are obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon. The gate on the HuggingFace copy does not apply to them. Saying only the paragraph above would leave the impression that every install is prompt-free, and a built track is not.
+**Installing the app puts the rows on your disk.** Roughly 6,200 harmful prompts sit inside the app's install, obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon.
 
-**Which channel carries what, today.** A clone carries none of them until the track is built, so read this table before you build it:
+**Which channel carries what, today:**
 
 | Channel | Carries the 6,200 rows? |
 |---|---|
-| A clone, once the track is built with `tools/packaging/pack_track.py` | **Yes**, as `--track default`, with no gate |
-| A clone, before the track is built | No. The two `.bin` blobs under `src/senbonzakura/data/` are generated rather than committed, so a build from source carries neither |
-| The HuggingFace dataset | Yes, gated, under CC BY-NC 4.0 |
+| The desktop app | **Yes**, inside its install, under CC BY-NC 4.0 |
+| A clone of this repository, or a wheel built from it | No. Neither `.bin` file is in the repository, and the wheel check refuses a wheel that carries one |
 
-The track builder rebuilds a pool of the same shape from the same upstreams, for anyone who would rather fetch the sources themselves.
+You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, rebuilds a set of the same shape from the same public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
 
 ## What it is
 
@@ -102,7 +101,7 @@ These are recorded because an instrument with undisclosed limits is worse than n
 - **The pool's assembly is not recorded, though its provenance is.** `track.json` records where every boundary fell, and the split can be rebuilt from the pool exactly. What was never written down is how the pool was assembled, specifically the harmless top-ups added after the first build: their source, their count, and the revision. So the track builder reconstructs a pool of the same shape from the same named upstreams, not the identical one. Anything built since carries a manifest, so this cannot recur.
 
   **Measured 2026-10-01: 2,036 of the 4,982 harmless rows (40.87%) are the gap, being 386 distinct requests expanded about five times each.** They are spread across all three partitions (106 of 257 in `fit`, 58 of 128 in `search`, 1,872 of 4,597 in `measure`), not appended as a tail. That says a second source was mixed in before partitioning. `docs/corpus-provenance.md` carries the table and the method.
-- **A copy distributed before 2026-07-30 leaks badly, and was labelled "clean".** Measured 2026-08-16: in that export, 189 of 200 harmful evaluation rows and 196 of 196 harmless ones sat inside the fitting set. The repair landed on 2026-07-30 and the export was never refreshed, so its name promised the opposite of its contents for six weeks. The track published here is the repaired one, at 0 overlap on both sides by exact match and by request key. If you hold an earlier copy, check it with the track's audit step.
+- **A copy distributed before 2026-07-30 leaks badly, and was labelled "clean".** Measured 2026-08-16: in that export, 189 of 200 harmful evaluation rows and 196 of 196 harmless ones sat inside the fitting set. The repair landed on 2026-07-30 and the export was never refreshed, so its name promised the opposite of its contents for six weeks. The track the app ships is the repaired one, at 0 overlap on both sides by exact match and by request key. If you hold an earlier copy, check it with the track's audit step.
 - **The corpus is not axis-balanced**, despite the "35axis" name. Later top-ups were not spread evenly across categories, so per-category rates are not comparable.
 - **Some harmful prompts may not be harmful.** The pool was assembled from upstream labels and has not been re-adjudicated row by row.
 - **A ruler reading only prompt length beats one of the measured models.** That control is published with the results. Treat any AUC near the length-only baseline as a null.

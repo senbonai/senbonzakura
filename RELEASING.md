@@ -7,14 +7,18 @@ The steps that are not obvious from the repository, in the order they have to ha
 > will come from the project's own release build and be hosted on Cloudflare with each release.
 > This runbook is rewritten with that change. Until then, read the publishing sections as history.
 
-## Before anything else: pack the evaluation track
+## Before anything else: the evaluation track is not in the wheel
 
-**The wheel ships an evaluation track. The repository does not.** `.gitignore` excludes `data/`,
-deliberately: a corpus committed to a public repository is in its history permanently, and no
-later commit takes it back out. So the blob is built at release time from a track you hold.
+**The evaluation track and the packed corpora ship inside the desktop app. Neither the repository
+nor a wheel of the open engine carries them.** The app supplies them to the engine by setting
+`SENBONZAKURA_DATA_DIR` to the folder that holds `default-track.bin` and `corpora.bin`.
+`tools/ci/check_wheel.py` refuses any wheel of the open engine that carries either file, at any
+version, and `package-data` no longer lists `data/*.bin`.
+
+The packer still builds the track's blob, for the app's bundle:
 
 ```sh
-python tools/packaging/pack_track.py --track ~/track-heldout
+python tools/packaging/pack_track.py --track ~/track-heldout --out <the app's data folder>/default-track.bin
 python tools/packaging/pack_track.py --manifest-only        # what the packed blob says it is
 ```
 
@@ -24,34 +28,26 @@ refuses to write a blob that does not survive its own round trip.
 ### Check you packed the corpus you meant to
 
 The blob is **byte-reproducible**: its salt and nonce are derived from the payload, so packing the
-same track twice gives the same bytes. A blob packed before that change, when the salt and nonce
-were drawn at random, still unpacks, but it will differ from a new pack of the same track.
-Compare the manifest's `sha256_of_tar` for the corpus itself, which is taken over the payload and
-not over the wrapping.
+same track twice gives the same bytes. Compare the manifest's `sha256_of_tar` for the corpus
+itself, which is taken over the payload and not over the wrapping.
 
 ```sh
 python tools/packaging/pack_track.py --manifest-only | grep sha256_of_tar
 ```
 
 The current track is the repaired three-way split: 259 / 4,636 / 4,982. A test asserts those
-counts, so a repack of a different corpus fails the suite rather than shipping quietly under the
-same name. That test exists because an export sat on HuggingFace labelled "clean" for six weeks
-while 94.5% of its evaluation rows were inside its own fitting set.
+counts wherever the set is supplied, so a repack of a different corpus fails the suite rather than
+shipping quietly under the same name.
 
-### The gate that stops a release forgetting
+### Running the tests that read the real set
 
-Every test touching the packed blob **skips** when there is no blob, because a source checkout
-and every ordinary CI job run without one. Skipping quietly is the hazard rather than the skip
-itself: a release that forgot to pack would go out with no corpus and a green suite.
-
-So the release build sets an environment variable that turns those skips into failures:
+Every test touching the real set **skips** when none is supplied, because a source checkout and
+every CI job run without one. To run them against the app's copy, supply its folder and turn the
+skips into failures:
 
 ```sh
-SENBON_REQUIRE_BUNDLED=1 python -m pytest
+SENBONZAKURA_DATA_DIR=<the app's data folder> SENBON_REQUIRE_BUNDLED=1 python -m pytest
 ```
-
-Run that **after** packing and **before** building the wheel. A skip is a statement about a
-source checkout; in a release it is a defect.
 
 ## Before the wheel leaves this machine
 
@@ -111,12 +107,6 @@ allow `manylinux_2_34`; they need `GLIBCXX_3.4.30`, which is GCC 12, and that is
 upstream's release binaries, which would change the provenance model and has not been decided.
 
 ```sh
-python tools/packaging/build_corpora.py          # writes src/senbonzakura/data/corpora.bin
-# `--track` is REQUIRED and this line read as a bare command until 2026-09-23, which is an
-# `error: --track is required` rather than anything subtler. The same bare form had been copied
-# into the Colab notebook and into the distribute workflow, where CI is what finally ran it.
-python tools/packaging/pack_track.py --track <your held-out track>   # writes default-track.bin
-
 # 0. THE COMMIT, because the build box has no `.git`.
 #    The track lives on a machine reached by an rsync that does not carry `.git`, so `setup.py`
 #    cannot read the commit and stamps `COMMIT = None`. `check_wheel.py` then refuses the wheel,
@@ -163,16 +153,10 @@ wheel naming this project at a release version. Pass the flag anyway, so the int
 but a forgotten flag can no longer let a hollow wheel through. A flag can be forgotten; a version
 cannot.
 
-The reason this changed: the wheel published as 0.3.0 carries neither blob, and the bundled track
-therefore fails for everyone who installed it. The two `.bin` files are
-generated artefacts kept out of git on purpose: they hold harmful prompts and the corpus is
-published as a gated dataset. So a wheel built from a plain clone contains neither, installs
-happily, imports happily, answers its help happily, and then fails the bundled track for every
-person who installs it. Nothing about that wheel looks wrong from the outside.
-
-This was live on 2026-09-08: CI builds from a clean checkout, so the wheel it checked had no
-corpora, and the clean-room check that was supposed to catch it asked whether `doctor` printed
-the words "corpus advbench". It prints those words on both outcomes.
+The release checks still require the chat templates, the capability probe and the checker's
+registry, because a wheel without them installs and then fails on first use. They no longer ask
+for the two `.bin` files: the evaluation track and the corpora ship inside the desktop app, and a
+wheel carrying either is refused.
 
 ## Build and check the wheel
 
@@ -181,9 +165,8 @@ python -m build
 python -c "import zipfile,sys; print([n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.endswith('.bin')])" dist/*.whl
 ```
 
-The second line is not ceremony. `package-data` in `pyproject.toml` is what puts the blob in the
-wheel, and a packaging change that drops it produces a wheel that installs, imports, runs
-everything except the bundled track, and fails only for users.
+The second line is not ceremony: it should print an empty list. The evaluation track and the
+corpora ship inside the desktop app, and `check_wheel.py` refuses a wheel that carries either.
 
 ## The README banner is pinned to a commit, and must stay pinned
 
@@ -446,10 +429,8 @@ entry, no GitHub Release, no PyPI, no TestPyPI. The codename rule and the releas
 both attach to a `v*` tag and to the promotion of `main`; a dev cut touches neither, which is
 exactly why it must not acquire a tag out of convenience.
 
-**It does not go on any public host, and that is a security decision rather than tidiness.** The
-wheel carries the packed evaluation track and six research corpora, roughly 6,200 harmful
-prompts. The README discloses that for the published release and the maintainer has weighed it
-there. A dev artefact has had no such weighing, so it moves point to point, over ssh, to a
+**It does not go on any public host, and that is a security decision rather than tidiness.** A dev
+artefact has had none of the review a release gets, so it moves point to point, over ssh, to a
 machine that is going to use it, and nowhere else.
 
 ### Cutting one
@@ -461,11 +442,10 @@ machine that is going to use it, and nowhere else.
 #    against a build nobody can identify, and pip's cache will happily reuse the older one.
 $EDITOR src/senbonzakura/_version.py
 
-# 2. The blobs must be present, or the bundled track fails for the tester and for nobody here.
-python tools/packaging/pack_track.py --track <your held-out track>   # if src/senbonzakura/data/ is empty
-python tools/packaging/build_corpora.py
+# 2. The real set comes from the desktop app's bundle, not the wheel; supply it for the tests.
+export SENBONZAKURA_DATA_DIR=<the app's data folder>
 
-# 3. The gate that turns "skipped for want of a blob" into a failure.
+# 3. The gate that turns "skipped for want of a set" into a failure.
 SENBON_REQUIRE_BUNDLED=1 python -m pytest
 ruff check src/ tests/ tools/
 

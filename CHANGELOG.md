@@ -16,6 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Removed
 
+- The evaluation track and the six packed corpora are no longer in this repository or in any wheel built from it. They ship inside the desktop app, which supplies them to the engine through `SENBONZAKURA_DATA_DIR`. Without them the engine says so and names the two ways on: supply that folder, or pass `--track` with a track of your own, which `python -m senbonzakura track build` rebuilds from the public sources. Published figures were measured with the app's set.
 - The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
 - The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
 - The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, and it has a [waiting list](https://senbon.dev/#waitlist).
@@ -395,7 +396,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - `senbonzakura Qwen/Qwen3-1.7B` is the whole command; the output directory and track are defaulted
 - `senbonzakura quantise ./abliterated` works on a checkpoint, not only on a GGUF
 - `--help` shows the flags a run needs and `--help-all` shows all 69 (the default was 470 lines)
-- Two build steps became commands: `senbonzakura corpora` and `senbonzakura track build`
+- Two build steps became commands: `python -m senbonzakura corpora` and `python -m senbonzakura track build`
 - Four commands stopped demanding arguments they could work out
 - `harm-recognition` is a second name for `compass`, and `bench` is now `head-to-head`
 - Real subcommands for `abliterate`, `kageyoshi`, `compass`, `score`, `coherence` and `track`
@@ -416,7 +417,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - It refuses if an upstream licence has moved. **No prompt rows ship in this repository**
 - The dataset card traces every source to what it declares
 - It records that the exact corpus behind the published numbers cannot be rebuilt by anyone
-- `senbonzakura track build` balances the two sides, because the sources return four times as many
+- `python -m senbonzakura track build` balances the two sides, because the sources return four times as many
   harmless prompts as harmful ones
 - A format for contributing a behavioural probe, with gates that refuse a corpus posing as a
   benchmark

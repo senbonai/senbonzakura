@@ -1,6 +1,8 @@
 # Where the evaluation corpus came from
 
-For every prompt in the bundled evaluation track, this page says where it came from and what is known about it.
+For every prompt in the evaluation track, this page says where it came from and what is known about it.
+
+**Where the track is.** It ships inside the Senbonzakura desktop app, not in this repository, and every published figure was measured with the app's set. You can rebuild a set of the same shape from the public sources below with the track builder, `python -m senbonzakura track build`. It won't be the same rows, for the reason under "What is not recorded".
 
 **This page is about origins. The [evaluation track card](./evaluation-track-card.md) is about limitations.** The card lists every known defect. This page says where each row came from. Neither repeats the other, so the corpus cannot end up with two official stories.
 
@@ -52,7 +54,7 @@ Measured 2026-09-11: the harmless `fit + search` partitions hold **385** rows an
 
 **Part of the harmless side cannot be reproduced.** Rows were added to the harmless side after the first build, and the addition was not recorded: not the source, the count, or the revision. So the track builder reproduces a corpus of the same shape from the same upstreams, but not these rows.
 
-**The gap was measured on 2026-10-01, and it is large.** Of the 4,982 rows in the shipped `good_ds`, **2,036 (40.87%) have no request present in `mlabonne/harmless_alpaca`**, the only harmless upstream this track declares. They are spread through all three partitions, not appended as a tail:
+**The gap was measured on 2026-10-01, and it is large.** Of the 4,982 rows in the app's `good_ds`, **2,036 (40.87%) have no request present in `mlabonne/harmless_alpaca`**, the only harmless upstream this track declares. They are spread through all three partitions, not appended as a tail:
 
 | Partition | Rows with no recorded source | Of |
 |---|---|---|
