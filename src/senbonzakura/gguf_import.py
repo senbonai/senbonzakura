@@ -225,8 +225,8 @@ def _arch_enum(architecture):
             return enum
     raise GGUFImportError(
         f"the installed gguf package doesn't know the {architecture} design, so its tensor names can't be "
-        f"read back. Install llama.cpp's own gguf-py (pip install 'gguf @ git+https://github.com/ggml-org/"
-        f"llama.cpp#subdirectory=gguf-py'), then try again."
+        f"read back. Install llama.cpp's own gguf-py, the gguf-py folder of github.com/ggml-org/llama.cpp, "
+        f"into this environment, then try again."
     )
 
 
