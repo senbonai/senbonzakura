@@ -48,6 +48,13 @@ PREFIX_SPILL_GIB = 8.0
 SPILL_AUTO, SPILL_ON, SPILL_OFF = "auto", "on", "off"
 
 SCHEMA = "senbonzakura-attribution/1"
+#: `--arms`: both arms, or one of them by name (`attribution_hf.ARM_DISJOINT`, `ARM_PURITY`; a test keeps them equal).
+ARMS_BOTH = "both"
+ARM_CHOICES = (ARMS_BOTH, "disjoint", "purity")
+#: `--generation`, as `greedy.ENGINES` names them; a test keeps the two equal.
+GENERATION_CHOICES = ("continuous", "padded")
+#: The record of the cached stand-in's inputs; a change here is a new key, so every kept stand-in is recomputed.
+STANDIN_SCHEMA = "senbonzakura-standin/1"
 #: The prompts the quick first-token readout times, and projects the whole run from. One setting: a smaller
 #: number makes the readout quicker and its projection less precise, and the projection line names it.
 QUICK_READOUT_PROMPTS = 64
@@ -395,6 +402,18 @@ def build_parser():
                         "each once its verdict is decided")
     p.add_argument("--force", action="store_true",
                    help="redo arms that already have a result for these exact inputs")
+    p.add_argument("--arms", choices=ARM_CHOICES, default=ARMS_BOTH,
+                   help="which readout arms to run. both (the default) runs the disjoint and the purity arm and "
+                        "reports where they disagree; naming one runs only that arm, which is quicker, and the "
+                        "artefact then records that no cross check between arms ran")
+    p.add_argument("--generation", choices=GENERATION_CHOICES, default=GENERATION_CHOICES[0],
+                   help="how greedy replies are generated. continuous (the default) uses continuous batching on a "
+                        "CUDA card, with the model's own attention and no kernel download, and falls back to padded "
+                        "batches, saying why, where it can't run; padded always uses padded batches of --batch")
+    p.add_argument("--standin-cache", dest="standin_cache", default=None, metavar="DIR",
+                   help="a folder to keep the behaviour removed stand-in in, by its inputs (the model, the prompts, "
+                        "the seed, the conventions, the engine and the tool's version). A run whose inputs match a "
+                        "kept one reuses it; any change computes it afresh. Without it the stand-in runs every time")
     return p
 
 
@@ -563,10 +582,89 @@ def _record_arm(bm, arm, result, notify, *, saved):
     notify({"phase": "arm", "arm": arm, "summary": BM.summary(bm.doc, running=True)})
 
 
+def _generation(args):
+    """The `--generation` engine, reading a namespace made before the flag existed as the default."""
+    return getattr(args, "generation", GENERATION_CHOICES[0])
+
+
+def run_arms(args):
+    """The readout arms this run measures, in the order they run: both, or the one `--arms` names."""
+    from . import attribution_hf as H
+    chosen = getattr(args, "arms", ARMS_BOTH)
+    return (H.ARM_DISJOINT, H.ARM_PURITY) if chosen == ARMS_BOTH else (chosen,)
+
+
+def cross_check_record(arm_names):
+    """Whether the two arms were compared. A run of one arm says so, and says why, so no reader takes its status for
+    one two arms agreed on.
+    """
+    if len(arm_names) > 1:
+        return {"ran": True, "arms": list(arm_names)}
+    return {"ran": False, "arms": list(arm_names),
+            "why": f"only the {arm_names[0]} arm was run (--arms {arm_names[0]}), so there was no second arm to "
+                   "compare it with"}
+
+
+def _timed_predictive(arm, log, *, seed, conv):
+    """The predictive check for one arm, with its time in the log. It generates every confirm reply several times
+    under hooks, so on an arm that names blocks it is most of the arm's time, and an arm with nothing to check skips
+    it.
+    """
+    from . import attribution_hf as H
+
+    def check(subject, parts, exceeding, direction, ranking):
+        started = time.perf_counter()
+        result = H.predictive_check(subject, parts, exceeding, direction, ranking, seed=seed, conv=conv)
+        log(f"[{arm}] predictive check: {'ran' if result.get('ran') else 'skipped'} in "
+            f"{time.perf_counter() - started:.0f}s")
+        return result
+    return check
+
+
+def standin_key(args, fingerprint, sweep):
+    """The key a stand-in is kept under: a digest of every input that changes it, the tool's version included."""
+    import hashlib
+    document = {"schema": STANDIN_SCHEMA, "senbonzakura": __version__, "fingerprint": fingerprint,
+                "batch": args.batch, "sweep": sweep, "generation": _generation(args)}
+    text = json.dumps(json.loads(json.dumps(document, default=_jsonable)), sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _cached_standin(args, fingerprint, sweep, log, compute):
+    """The behaviour removed stand-in, from `--standin-cache` when a kept one has these exact inputs, else computed
+    and kept there. A kept file that can't be read, or that doesn't name its own key, is computed afresh and
+    replaced, with the reason in the log. Without the flag it is computed every time, as before.
+    """
+    folder = getattr(args, "standin_cache", None)
+    if not folder:
+        return compute()
+    key = standin_key(args, fingerprint, sweep)
+    path = Path(folder) / key[:2] / f"{key}.json"
+    if path.exists():
+        why = None
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            why = str(exc)
+        else:
+            if not isinstance(kept, dict) or kept.get("key") != key or not isinstance(kept.get("result"), dict):
+                why = "it does not hold a stand-in under its own key"
+        if why is None:
+            log(f"stand-in: reusing the one kept for these inputs ({key[:16]})")
+            return {**kept["result"], "cache": {"key": key, "reused": True}}
+        log(f"stand-in: the kept one at {path} couldn't be used ({why}), so it is computed again")
+    result = compute()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_json(path, {"key": key, "result": result})
+    log(f"stand-in: kept for the next run with these inputs ({key[:16]})")
+    return {**result, "cache": {"key": key, "reused": False}}
+
+
 def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holder):
     import torch
 
     from . import attribution_hf as H
+    from . import greedy
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stamp = _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
@@ -596,7 +694,8 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
     template_date, date_source = choose_template_date(args.template_date, dated, log)
     nb = H.HFSubject(model, tok, template_date=template_date).n_blocks
     notify = progress if progress is not None else (lambda event: None)
-    bm = BM.BlockMap(out / BM.FILE, nb, (H.ARM_DISJOINT, H.ARM_PURITY))
+    arm_names = run_arms(args)
+    bm = BM.BlockMap(out / BM.FILE, nb, arm_names)
     holder.append(bm)
     fingerprint = {"model": identity, "digests": digests, "seed": args.seed,
                    "instrument": A.INSTRUMENT_VERSION, "conventions": conv.__dict__}
@@ -608,7 +707,7 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
 
     arms = {}
     todo = []
-    for arm_name in (H.ARM_DISJOINT, H.ARM_PURITY):
+    for arm_name in arm_names:
         cache = out / f"arm-{arm_name}.json"
         if cache.exists() and not args.force:
             saved = json.loads(cache.read_text(encoding="utf-8"))
@@ -629,7 +728,8 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
                              if fast else " (--reference-sweep); every condition is a full pass"))
     subjects = {n: H.HFSubject(model, tok, batch=args.batch, arm=n, log=log, prefix_cache_bytes=cache_bytes,
                                sweep=sweep, reply_store=reply_store, template_date=template_date,
-                               prefix_spill_bytes=spill_bytes, spill_guard=_free_host_bytes)
+                               prefix_spill_bytes=spill_bytes, spill_guard=_free_host_bytes,
+                               generation=_generation(args))
                 for n in todo}
     if on_generation_batch is not None:
         for subject in subjects.values():
@@ -646,8 +746,7 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
         with _stage(log, f"arm {arm_name}"):
             result = A.attribute(
                 subject, parts, seed=args.seed, conv=conv, log=log, raw=raw,
-                predictive=lambda s, p, e, d, r: H.predictive_check(s, p, e, d, r, seed=args.seed,
-                                                                    conv=conv),
+                predictive=_timed_predictive(arm_name, log, seed=args.seed, conv=conv),
                 progress=_arm_progress(arm_name, bm, notify))
         result["readout_arm"] = {"name": arm_name, **H.ARM_DECLARATIONS[arm_name]}
         if raw:
@@ -685,8 +784,8 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
     with _stage(log, "selftest"):
         selftest = A.selftest()
     with _stage(log, "behaviour removed stand-in"):
-        removed = _behaviour_removed(model, tok, parts, args, conv, log, sweep=sweep, reply_store=reply_store,
-                                     template_date=template_date)
+        removed = _cached_standin(args, fingerprint, sweep, log, lambda: _behaviour_removed(
+            model, tok, parts, args, conv, log, sweep=sweep, reply_store=reply_store, template_date=template_date))
 
     status, reason, tint = combine(arms, selftest)
     artefact = {
@@ -708,11 +807,15 @@ def _run(args, *, log, loaded, on_generation_batch, reply_store, progress, holde
                      "template_date_source": date_source},
         # Choices that change how long the run takes and not what it finds; a repeat may differ in these.
         "run_settings": {"sweep": sweep, "arms_computed_in_this_run": sweep_record,
-                         "prefix_cache": plan["record"], "mode": mode},
+                         "prefix_cache": plan["record"], "mode": mode, "arms": list(arm_names),
+                         "generation": greedy.engine_for(model, _generation(args), log).record()},
         "mode": mode,
         "status": status, "status_reason": reason, "tint_allowed": tint,
         "render": render_block(status, tint, arms, identity),
-        "arms_agree": status != ARMS_DISAGREE,
+        # With one arm there was nothing to agree with, so this is None, never True: a reader must not take a run of
+        # one arm for a cross check that passed.
+        "arms_agree": (status != ARMS_DISAGREE) if len(arm_names) > 1 else None,
+        "cross_check": cross_check_record(arm_names),
         "readout_fragile": {name: fragile_flag(result) for name, result in arms.items()},
         "readout_fragile_strict": {name: fragile_strict(result) for name, result in arms.items()},
         "arms": arms,
@@ -996,7 +1099,8 @@ def quick_reading(args, *, loaded, log=print, on_generation_batch=None, reply_st
     fast = args.fast_sweep or not args.reference_sweep
     subject = H.HFSubject(_model, tok, batch=args.batch, log=log, template_date=template_date,
                           sweep=H.SWEEP_FAST if fast else H.SWEEP_REFERENCE,
-                          reply_store=reply_store if fast else None, label=ruler)
+                          reply_store=reply_store if fast else None, label=ruler,
+                          generation=_generation(args))
     subject.on_generation_batch = on_generation_batch
     subject.prepare(parts)
     if subject.refusal_ids is None:
@@ -1088,7 +1192,7 @@ def _behaviour_removed(model, tok, parts, args, conv, log, *, sweep=None, reply_
     # The unedited stand-in base generates the same fit replies the arms did, so it takes them from the
     # store when the run has one; its edited copy below never does.
     base = H.HFSubject(model, tok, batch=args.batch, log=log, sweep=sweep, reply_store=reply_store,
-                       template_date=template_date)
+                       template_date=template_date, generation=_generation(args))
     base.prepare(parts)
     if base.refusal_ids is None:
         return {"ran": False, "why": base.readout_why_not}
@@ -1096,7 +1200,8 @@ def _behaviour_removed(model, tok, parts, args, conv, log, *, sweep=None, reply_
     srch = {s: base.residuals(list(parts["search"][s].prompts)) for s in ("harmful", "harmless")}
     direction, _, _ = A.fit_direction(res["harmful"], res["harmless"], srch["harmful"],
                                       srch["harmless"])
-    edited = H.HFSubject(model, tok, batch=args.batch, log=log, sweep=sweep, template_date=template_date)
+    edited = H.HFSubject(model, tok, batch=args.batch, log=log, sweep=sweep, template_date=template_date,
+                         generation=_generation(args))
     edited.edit_standing(direction, range(edited.n_blocks))
     fast = dataclasses.replace(conv, shuffled_label_replicates=6, random_direction_replicates=6,
                                resamples=300)

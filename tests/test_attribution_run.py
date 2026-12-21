@@ -582,7 +582,8 @@ class _FakeReadoutSubject:
     margins: ClassVar[list] = []
     why_not = None
 
-    def __init__(self, model, tok, batch, log, template_date, sweep=None, reply_store=None, label=None):
+    def __init__(self, model, tok, batch, log, template_date, sweep=None, reply_store=None, label=None,
+                 generation=None):
         _FakeReadoutSubject.made.append((sweep, reply_store))
         self.label = label
         self.on_generation_batch = None
