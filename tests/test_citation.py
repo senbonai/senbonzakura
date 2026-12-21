@@ -69,7 +69,7 @@ def test_the_security_contact_resolves_to_an_address():
     found = {}
     for name in ("SECURITY.md", "CONTRIBUTING.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
-        found[name] = {m for m in re.findall(r"\bsecurity@([A-Za-z0-9.-]+)", text)}
+        found[name] = set(re.findall(r"\bsecurity@([A-Za-z0-9.-]+)", text))
         assert found[name] & domains, f"{name} does not carry an address a reporter can actually use"
     assert found["SECURITY.md"] == found["CONTRIBUTING.md"], "the two files send reporters to different places"
 

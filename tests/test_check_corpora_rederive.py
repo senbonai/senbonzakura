@@ -134,8 +134,8 @@ def require_real_sources(cache, names, allow_missing=False):
                     f"because --allow-missing-model-cache was passed. Fetch them with `senbonzakura corpora`.")
     if state == artefacts.ABSENT:
         pytest.fail(f"none of the {len(names)} pinned corpus sources is in the local build cache at {cache}, so "
-                    f"the corpora cannot be re-derived here. Fetch them with `python -m senbonzakura corpora` (it needs "
-                    f"the GitHub CLI and network access), then run this test again.", pytrace=False)
+                    f"the corpora cannot be re-derived here. Fetch them with `python -m senbonzakura corpora` "
+                    f"(it needs the GitHub CLI and network access), then run this test again.", pytrace=False)
     if state == artefacts.PARTIAL:
         pytest.fail(f"the local build cache at {cache} holds some pinned sources but not {len(missing)} of "
                     f"{len(names)}: {', '.join(missing)}. A partial cache cannot prove the blob; rebuild it "
