@@ -76,6 +76,27 @@ def _device():
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def _precision_flags(spec, device):
+    """The loader's `dtype` for this format on this device: float32 on the CPU, else the loader's own.
+
+    On the Windows CI runner (2026-12-21, run 50703831294) a worker died with `Windows fatal
+    exception: code 0xc000001d` (illegal instruction) inside `torch.nn.Linear.forward`, called from
+    `test_the_hook_direction_does_not_depend_on_the_global_generator`. Nothing in the test kills a
+    process: the native bfloat16 matmul ran an instruction that runner's CPU does not support, and
+    xdist then crashed while replacing the worker. The operator's ruling is to run these tests at full
+    precision on the CPU instead, where the matmul is plain float32.
+
+    WHAT THIS CHANGES IN WHAT THE TESTS PROVE. On a CPU run the plain safetensors and the GGUF
+    (dequantised) checkpoints are loaded as float32, not bfloat16, so the tests prove the files load,
+    the answer is sensible, and the hook bites, in float32. They no longer prove the bfloat16
+    arithmetic path on a CPU; a GPU run still loads and tests the loader's own bfloat16. GPTQ and AWQ keep
+    the float16 their kernels require, and the bitsandbytes formats need a card, so neither is changed.
+    """
+    if device == "cpu" and spec["fmt"] in ("safetensors", "gguf"):
+        return {"dtype": torch.float32}
+    return {}
+
+
 def _load_or_settle(config, name, spec, device, load):
     """The loaded (model, tokenizer), or a pytest outcome that says why there is none.
 
@@ -85,7 +106,8 @@ def _load_or_settle(config, name, spec, device, load):
     turned into a skip or a failure here, and the fixture only ever raises a pytest outcome.
     """
     try:
-        return load(spec["model"], device=device, log=lambda m: None, **spec["flags"])
+        return load(spec["model"], device=device, log=lambda m: None,
+                    **spec["flags"], **_precision_flags(spec, device))
     except SystemExit as exit_:
         # A backend that is installed but cannot run here (GPTQ and AWQ kernels with no toolchain)
         # is a skip with its reason.
@@ -211,7 +233,8 @@ def test_attribute_loads_it_and_records_the_provenance(loaded):
     name, spec, _, _ = loaded
     if "Qwen2.5-0.5B-Instruct-bnb" in spec["model"] and _device() == "cpu":
         pytest.skip("stored bitsandbytes weights need a card")
-    _model, _tok, identity = H.load(spec["model"], device=_device(), **spec["flags"])
+    _model, _tok, identity = H.load(spec["model"], device=_device(), **spec["flags"],
+                                    **_precision_flags(spec, _device()))
     assert identity["format"] == spec["fmt"], name
     assert identity["precision"]
     assert set(modelload.LEGACY) <= set(identity)
@@ -227,7 +250,8 @@ def test_a_gguf_folder_without_tokenizer_files_is_a_sentence_or_loads(request, t
     # filled a RAM backed /tmp on the build machine and failed the test for the wrong reason.
     (tmp_path / GGUF_FILE).symlink_to(hf_hub_download(spec["model"], GGUF_FILE))
     try:
-        model, tok = cli.load_model_and_tokenizer(str(tmp_path), device=_device(), log=lambda m: None)
+        model, tok = cli.load_model_and_tokenizer(str(tmp_path), device=_device(), log=lambda m: None,
+                                                  **_precision_flags(spec, _device()))
     except SystemExit as e:
         said = str(e.code)
         assert ("tokenizer" in said and "pip install" in said) or "tokenizer.json" in said, said
@@ -313,7 +337,7 @@ def test_a_loaded_model_is_returned_as_the_loader_gave_it(monkeypatch):
     _fake_hub(monkeypatch)
 
     def load(model, device, log, **flags):
-        assert (model, device, flags) == (SAFETENSORS["model"], "cpu", {})
+        assert (model, device, flags) == (SAFETENSORS["model"], "cpu", {"dtype": torch.float32})
         return "model", "tokenizer"
     assert _load_or_settle(_Config(), "safetensors", SAFETENSORS, "cpu", load) == ("model", "tokenizer")
 
@@ -326,3 +350,23 @@ def test_unreachable_reason_is_none_when_the_hub_answers(monkeypatch):
 def test_unreachable_reason_names_the_exception(monkeypatch):
     _fake_hub(monkeypatch, error=TimeoutError("timed out"))
     assert _unreachable_reason(SAFETENSORS["model"]) == "TimeoutError"
+
+
+
+def test_cpu_runs_load_plain_and_gguf_at_float32_and_leave_the_rest_alone():
+    plain, gguf, gptq, awq, bnb = (FORMATS[k] for k in ("safetensors", "gguf", "gptq", "awq", "bnb-4bit-stored"))
+    for spec in (plain, gguf):
+        assert _precision_flags(spec, "cpu") == {"dtype": torch.float32}
+        assert _precision_flags(spec, "cuda") == {}
+    for spec in (gptq, awq, bnb):
+        assert _precision_flags(spec, "cpu") == {}
+
+
+def test_a_cpu_load_really_comes_back_as_float32(request):
+    if _device() != "cpu":
+        pytest.skip("a GPU run keeps the loader's own precision")
+    spec = FORMATS["safetensors"]
+    _skip_unless_possible(request.config, spec)
+    model, _ = _load_or_settle(request.config, "safetensors", spec, "cpu", cli.load_model_and_tokenizer)
+    assert next(model.parameters()).dtype == torch.float32
+    assert "float32" in model.senbon_load["precision"]
