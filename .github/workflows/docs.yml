@@ -26,9 +26,11 @@
 #
 # This guide was written for the command line tool, which is no longer offered to the public: nobody installs the open
 # engine, and the app is the way in. The pages describe a tool readers can't get, so the Pages site is taken down until
-# the guide is rewritten for the app. Every job below is switched off with `if: ${{ false }}` and nothing else about the
-# file changes, so the triggers stay as the branch tests expect them and the workflow can be switched back on by deleting
-# those three lines. The `docs` job in ci.yml still builds the guide and checks its links on every push; it publishes nothing.
+# the guide is rewritten for the app. Every job below runs only when the repository variable `PUBLISH_DOCS` is
+# set to `true`, and it isn't, so nothing publishes. A constant `false` was refused by actionlint, which is why the switch
+# is a variable. Nothing else about the file changes, so the triggers stay as the branch tests expect them, and the
+# workflow is switched back on by setting that variable (or by replacing those three conditions).
+# The `docs` job in ci.yml still builds the guide and checks its links on every push; it publishes nothing.
 name: Documentation site
 
 on:
@@ -72,8 +74,8 @@ concurrency:
 jobs:
   action-pins:
     name: action-pins
-    # PUBLISHING IS OFF. See the note at the top of this file.
-    if: ${{ false }}
+    # PUBLISHING IS OFF unless the PUBLISH_DOCS variable is `true`. See the note at the top of this file.
+    if: ${{ vars.PUBLISH_DOCS == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -84,8 +86,8 @@ jobs:
 
   build:
     name: Build the site
-    # PUBLISHING IS OFF. See the note at the top of this file.
-    if: ${{ false }}
+    # PUBLISHING IS OFF unless the PUBLISH_DOCS variable is `true`. See the note at the top of this file.
+    if: ${{ vars.PUBLISH_DOCS == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -118,8 +120,8 @@ jobs:
 
   deploy:
     name: Publish to Pages
-    # PUBLISHING IS OFF. See the note at the top of this file.
-    if: ${{ false }}
+    # PUBLISHING IS OFF unless the PUBLISH_DOCS variable is `true`. See the note at the top of this file.
+    if: ${{ vars.PUBLISH_DOCS == 'true' }}
     needs: build
     runs-on: ubuntu-latest
     # Scoped to this job alone. `pages: write` and `id-token: write` are what the deployment
