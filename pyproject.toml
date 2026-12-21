@@ -393,11 +393,12 @@ version = {attr = "senbonzakura._version.__version__"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# The bundled evaluation track. Without this the wheel installs the code and no corpus, and
-# `--track default` fails on an installed package while working in a source checkout, which is
-# the worst shape of bug: it only appears for users.
+# The data files a wheel needs at runtime. Without them it installs and then fails on first use,
+# which is the worst shape of bug: it only appears for users.
 [tool.setuptools.package-data]
-# `data/*.bin` is the packed evaluation track and the packed corpora. `vendor/*.json` is the pin
+# No `data/*.bin`: the packed evaluation track and the packed corpora ship inside the desktop app
+# and in no wheel of the open engine, so a set built locally stays out of any wheel built beside
+# it. `tools/ci/check_wheel.py` refuses a wheel that carries either. `vendor/*.json` is the pin
 # manifests, and they are READ AT RUNTIME: `vendoring.load_manifest()` opens
 # `vendor/pins.json` to answer what this install ships and how old the pins are. Without them the
 # wheel installs, imports, and raises the moment anything asks about a vendored artefact, which is
@@ -414,9 +415,7 @@ where = ["src"]
 # strangers, and two builds of the same source were not byte-identical. Named by extension
 # instead. The vendored tree is 103 `.py` files, a LICENSE and a `py.typed`, and each of
 # those is listed rather than swept, so a new kind of file has to be added deliberately.
-# `data/*.jsonl` is the bundled capability probe. It is a separate glob from `data/*.bin` rather
-# than a widened one, because the two are there for opposite reasons: the `.bin` files are packed
-# and generated precisely because they hold harmful prompts, and this is 256 MIT-licensed
+# `data/*.jsonl` is the bundled capability probe: 256 MIT-licensed
 # arithmetic questions that are committed so a clone install can still run the capability gate
 # that is now on by default. A wheel without it installs, imports, and fails on the first bake.
 # `checker/checks/*.json` is the checker's registry. The checks are data the checker READS AT
@@ -424,7 +423,7 @@ where = ["src"]
 # and reports every artefact clean. They were package data of the `senbonzakura-check`
 # distribution until the checker was folded into this package. `checker/NOTICE` says the
 # subpackage carries no third-party code, and travels with it.
-senbonzakura = ["data/*.bin", "data/*.jsonl", "data/templates/*.jinja",
+senbonzakura = ["data/*.jsonl", "data/templates/*.jinja",
                 "checker/checks/*.json", "checker/NOTICE",
                 "vendor/*.json", "vendor/bin/*/*",
                 "vendor/src/**/*.py", "vendor/src/**/LICENSE", "vendor/src/**/py.typed",

@@ -7,8 +7,8 @@ WHY THIS FILE EXISTS, AND WHAT IT COST NOT TO HAVE IT
 
 Four artefacts ship inside a release and are deliberately absent from the git tree: the packed
 evaluation track, the packed corpora, the vendored `convert_hf_to_gguf.py`, and the vendored
-`llama-quantize` binary. The first two hold harmful prompts and are kept out of a public history
-on purpose; the last two are fetched at build time.
+`llama-quantize` binary. The first two are the measuring set, which ships inside the desktop app
+and is supplied to the engine through SENBONZAKURA_DATA_DIR; the last two are fetched at build time.
 
 A test that needs one of them must SKIP on a checkout and FAIL in a release build, and the project
 worked that out twice, in `test_quantise.py` and then again in `test_convert.py`, whose comment
@@ -56,8 +56,8 @@ REQUIRE = os.environ.get("SENBON_REQUIRE_BUNDLED") == "1"
 #
 #   ABSENT    nothing is there. For an artefact the repository does not commit (the vendored binary and
 #             converter) a checkout is in this state, so the test skips with the reason; a release build
-#             fails instead. For a committed artefact (TRACKED: the track and the corpora blob) absence is
-#             a lost file, so it fails everywhere.
+#             fails instead. For a committed artefact (TRACKED, empty at present) absence is a lost file,
+#             so it fails everywhere.
 #   PARTIAL   something is there but it is not whole: a file with an interrupted-write leftover beside
 #             it, a truncated or corrupt blob, a vendored directory with no binary in it. This always
 #             FAILS, on a checkout and in a release alike. A skip here would read as "not built yet"
@@ -79,16 +79,17 @@ FAILURE_FIXTURE = "needs_artefact_check"
 #: names next to an artefact means the build did not finish.
 _TEMP_SUFFIXES = (".partial", ".part", ".tmp")
 
-#: Artefacts this repository commits. Absence of one of these is a broken checkout, never a reason
-#: to skip: `git ls-files` lists both blobs, so a checkout without them lost tracked files. The
-#: vendored binary and converter are git-ignored or fetched at build time, so their absence is the
-#: normal state of a checkout and keeps its skip. Verified 2026-12-16 with `git ls-files`.
-TRACKED = frozenset({"track", "corpora"})
+#: Artefacts this repository commits, whose absence is a broken checkout rather than a reason to
+#: skip. None at present: the packed track and corpora are the measuring set, which ships inside the
+#: desktop app and is in no checkout, and the vendored binary and converter are fetched at build time.
+#: A test that reads the real set therefore skips here, and runs where SENBONZAKURA_DATA_DIR supplies it.
+TRACKED = frozenset()
 
 #: What each kind is called in a message, and the command that builds it.
 _WHAT = {
-    "track": ("the packed evaluation track", "tools/packaging/pack_track.py"),
-    "corpora": ("the packed corpora", "senbonzakura corpora"),
+    "track": ("the packed evaluation track", "the desktop app, whose copy is supplied through SENBONZAKURA_DATA_DIR"),
+    "corpora": ("the packed corpora",
+                "`python -m senbonzakura corpora`, or the desktop app's copy supplied through SENBONZAKURA_DATA_DIR"),
     "binary": ("the vendored llama-quantize", "tools/packaging/vendor_llama.py"),
     "converter": ("the vendored converter", "tools/packaging/vendor_llama.py"),
 }
@@ -213,7 +214,7 @@ def probe(kind):
 
 def _skip_reason(kind):
     what, how = _WHAT[kind]
-    return (f"{what} is not in this checkout; it is built at release time by {how}. "
+    return (f"{what} is not in this checkout; it comes from {how}. "
             f"Set SENBON_REQUIRE_BUNDLED=1 to make this a failure.")
 
 
@@ -227,7 +228,8 @@ def _failure_text(kind, state, problems):
                 f"It is built by {how}.")
     lines = [f"{what} is present but not whole, so this test cannot prove anything about it:"]
     lines += [f"  - {p}" for p in problems]
-    lines.append(f"Rebuild it with {how}, or remove the broken copy so the test skips on a checkout.")
+    lines.append(f"Replace it with a whole copy (it comes from {how}), or remove the broken copy so the test skips "
+                 f"on a checkout.")
     return "\n".join(lines)
 
 

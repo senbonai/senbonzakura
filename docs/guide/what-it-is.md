@@ -87,14 +87,15 @@ So it bites an uncensoring-as-a-service business, and it does not bite an intern
 AGPL because the code embeds a keyword metric copied from [Heretic](https://github.com/p-e-w/heretic),
 which is AGPL.
 
-### The bundled evaluation track: CC BY-NC 4.0
+### The evaluation track: CC BY-NC 4.0
 
-The prompt sets under `senbonzakura/data/` are a separate work aggregated into the same package, and they
-are non-commercial. The package metadata carries one licence expression, and that expression describes
-the code. You build the track from a clone with `tools/packaging/pack_track.py`, or you fetch the gated dataset.
+The evaluation track ships inside the desktop app, not in this repository. It's a separate work from the
+code, and it's noncommercial. The package metadata carries one licence expression, and that expression
+describes the code. Without the app, the track builder rebuilds a set of the same shape from the public
+sources.
 
-**If you are using this commercially, supply your own corpus in place of the bundled
-default.** Full attribution is in `THIRD-PARTY-NOTICES.md`, installed beside the package, and the
+**If you are using this commercially, supply your own corpus in place of the app's
+track.** Full attribution is in `THIRD-PARTY-NOTICES.md`, installed beside the package, and the
 provenance is in the [evaluation track card](/evaluation-track-card).
 
 ### A model you uncensor: whatever the base model says

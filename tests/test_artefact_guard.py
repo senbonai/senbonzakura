@@ -263,20 +263,36 @@ def test_an_untracked_artefact_absent_fails_the_test_in_a_release_build(monkeypa
 
 
 def test_a_tracked_artefact_absent_fails_even_on_a_checkout(monkeypatch):
+    """The rule for a committed artefact, shown on a stand in: nothing is committed at present."""
+    monkeypatch.setattr(artefacts, "REQUIRE", False)
+    monkeypatch.setattr(artefacts, "TRACKED", frozenset({"track"}))
+    artefacts.probe.cache_clear()
+    _state(monkeypatch, "track", artefacts.ABSENT)
+    item = _Item(artefacts.needs_track)
+    artefacts.enforce([item])
+    assert item.added == [], "a tracked artefact's absence must not skip"
+    assert artefacts.FAILURE_FIXTURE in item.fixturenames
+    with pytest.raises(pytest.fail.Exception, match="lost a committed file"):
+        artefacts.fail_if_unmet(_Item(artefacts.needs_track))
+
+
+def test_the_measuring_set_absent_skips_on_a_checkout(monkeypatch):
+    """The measuring set ships inside the desktop app, so a checkout without it skips, naming where
+    it comes from, rather than failing as a lost file.
+    """
     monkeypatch.setattr(artefacts, "REQUIRE", False)
     for kind, marker in (("track", artefacts.needs_track), ("corpora", artefacts.needs_corpora)):
         artefacts.probe.cache_clear()
         _state(monkeypatch, kind, artefacts.ABSENT)
         item = _Item(marker)
         artefacts.enforce([item])
-        assert item.added == [], f"{kind} is tracked, so its absence must not skip"
-        assert artefacts.FAILURE_FIXTURE in item.fixturenames
-        with pytest.raises(pytest.fail.Exception, match="lost a committed file"):
-            artefacts.fail_if_unmet(_Item(marker))
+        assert item.added, f"{kind} is not committed, so its absence must skip"
+        assert artefacts.FAILURE_FIXTURE not in item.fixturenames
+        assert "SENBONZAKURA_DATA_DIR" in str(item.added[0].kwargs.get("reason", item.added[0]))
 
 
-def test_the_tracked_set_is_exactly_the_two_blobs_git_lists():
-    assert frozenset({"track", "corpora"}) == artefacts.TRACKED
+def test_nothing_is_tracked_now_the_measuring_set_is_out_of_git():
+    assert frozenset() == artefacts.TRACKED
 
 
 def test_a_partial_artefact_fails_the_test_even_on_a_checkout(monkeypatch):

@@ -60,7 +60,7 @@ reassurance, and the weights are the one thing a reader most wants an honest sen
 
 **It said:** abliterate Qwen3-1.7B, on every page that shows a first command.
 
-**It says:** abliterate Qwen2.5-0.5B-Instruct. Qwen3-0.6B measures 4.7% refusal on the bundled evaluation set, which is
+**It says:** abliterate Qwen2.5-0.5B-Instruct. Qwen3-0.6B measures 4.7% refusal on the app's evaluation set, which is
 below the floor the tool now refuses to edit below. The earlier demo model would have given a reader nothing to watch.
 
 ## A three-minute CPU demo was not measured

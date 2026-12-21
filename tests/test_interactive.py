@@ -352,11 +352,10 @@ def test_choosing_the_bundled_track_without_one_says_how_to_get_it(monkeypatch):
     anyway is now a decision rather than the only outcome, which is the second answer here.
     """
     monkeypatch.setattr(it.bundled, "is_available", lambda: False)
-    monkeypatch.setattr(it.bundled, "running_from_a_checkout", lambda: True)
     said = []
     spec, _licence, _build = it.pick_track(ask_fn=_answers("1", "y"), log=said.append)
     assert spec == "default"
-    assert any("pack_track.py" in s for s in said)
+    assert any("desktop app" in s for s in said)
 
 
 def test_scoring_asks_for_one_prompt_set_rather_than_a_three_way_split():
@@ -1055,17 +1054,24 @@ def test_cuda_is_still_choosable_when_torch_cannot_be_asked(monkeypatch):
 
 # ── the two dead ends ────────────────────────────────────────────────────────────
 
-def test_an_installed_copy_is_not_told_to_run_a_tool_it_does_not_have(monkeypatch):
-    """`pack_track.py` ships in no wheel. Naming it to somebody on an installed copy sends them
-    looking for a file that was never shipped, and their actual problem is a packaging fault.
+def test_a_missing_measuring_set_is_explained_with_how_to_supply_one(monkeypatch):
+    """The set ships inside the desktop app, so its absence is normal: the note says how to supply
+    one, names no packer nobody has, and does not ask for a bug report.
     """
     monkeypatch.setattr(it.bundled, "is_available", lambda: False)
-    monkeypatch.setattr(it.bundled, "running_from_a_checkout", lambda: False)
     said = []
     assert it.warn_if_unbundled(log=said.append) is True
     text = "\n".join(said)
     assert "pack_track.py" not in text
-    assert "packaging fault" in text
+    assert "desktop app" in text
+    assert it.bundled.DATA_ENV in text
+
+
+def test_a_supplied_measuring_set_needs_no_note(monkeypatch):
+    monkeypatch.setattr(it.bundled, "is_available", lambda: True)
+    said = []
+    assert it.warn_if_unbundled(log=said.append) is False
+    assert said == []
 
 
 def test_the_track_menu_offers_the_way_out_its_note_names(monkeypatch):

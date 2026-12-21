@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Does the committed corpora blob still hold the payload the pins say it does?
+"""Does the packed corpora blob hold the payload the pins say it does?
 
 WHY IT EXISTS
 
-`src/senbonzakura/data/corpora.bin` is a committed binary. Nothing else checks it. The source
-CSVs are pinned by hash, but the blob is only ever checked on the machine that packed it, and a
-blob replaced by hand, or packed from a different registry, would ship with a green suite. This
-unpacks the committed blob through the same `bundled.unpack` the loader uses, and compares what
-comes out with the payload hash recorded at build time.
+`corpora.bin` is built by `senbonzakura corpora` and is not in this repository (the desktop app
+carries a packed copy); its pins are. The source CSVs are pinned by hash, but a blob replaced by
+hand, or packed from a different registry, would otherwise pass unnoticed. This unpacks the blob
+in the folder the engine reads through the same `bundled.unpack` the loader uses, and compares
+what comes out with the payload hash recorded at build time. CI runs it right after building.
 
 WHAT IT CHECKS, IN ORDER
 
@@ -52,7 +52,7 @@ def problems(blob, pins):
     try:
         raw = blob.read_bytes()
     except FileNotFoundError:
-        return [f"the corpora blob is not at {blob}. Restore it from git, or run {REBUILD}."]
+        return [f"the corpora blob is not at {blob}. Build it with {REBUILD}."]
     except OSError as e:
         return [f"the corpora blob at {blob} could not be read: {e}"]
     try:
@@ -106,7 +106,7 @@ def problems(blob, pins):
 
 
 def main(argv=None):
-    """`check_corpora_blob.py [BLOB [PINS]]`: the committed pair when no paths are given."""
+    """`check_corpora_blob.py [BLOB [PINS]]`: the engine's blob and the committed pins when no paths are given."""
     argv = list(argv or [])
     blob = Path(argv[0]) if argv else blob_path()
     pins = Path(argv[1]) if len(argv) > 1 else PINS

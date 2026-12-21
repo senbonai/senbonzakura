@@ -131,7 +131,7 @@ def test_the_abliterator_still_owes_every_one_of_its_four_licences(tmp_path, cap
     out = capsys.readouterr().out
     for owed in ("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-CORPORA.md", "APACHE-2.0.txt"):
         assert owed in out, f"{owed} stopped being required"
-    assert "corpora.bin" in out and "default-track.bin" in out
+    assert "capability-gsm8k.jsonl" in out
 
 
 def test_an_unrecognised_wheel_under_release_gets_the_strict_table(tmp_path, capsys):
@@ -142,7 +142,7 @@ def test_an_unrecognised_wheel_under_release_gets_the_strict_table(tmp_path, cap
     its own distribution name.
     """
     assert cw.main([str(_wheel(tmp_path, "mystery-1.0-py3-none-any.whl")), "--release"]) == 1
-    assert "corpora.bin" in capsys.readouterr().out
+    assert "capability-gsm8k.jsonl" in capsys.readouterr().out
 
 
 def test_a_hollow_release_wheel_is_refused_with_no_flag_at_all(tmp_path, capsys):
@@ -151,8 +151,27 @@ def test_a_hollow_release_wheel_is_refused_with_no_flag_at_all(tmp_path, capsys)
     assert cw.main([str(w)]) == 1
     out = capsys.readouterr().out
     assert "release checks  ON" in out, "the reader must be told why it was stricter than asked"
-    assert "default-track.bin" in out
-    assert "corpora.bin" in out
+    assert "capability-gsm8k.jsonl" in out
+
+
+@pytest.mark.parametrize("blob", ["default-track.bin", "corpora.bin"])
+@pytest.mark.parametrize("name", ["senbonzakura-0.4.0.dev0-py3-none-any.whl",
+                                  "senbonzakura-0.4.0-py3-none-any.whl"])
+def test_a_wheel_carrying_the_measuring_set_is_refused_at_any_version(tmp_path, capsys, blob, name):
+    """The measuring set ships inside the desktop app. A wheel of the open engine carrying it would
+    publish it, and a development wheel handed to somebody publishes it just as well.
+    """
+    w = _wheel(tmp_path, name, entries=(f"senbonzakura/data/{blob}",))
+    assert cw.main([str(w)]) == 1
+    out = capsys.readouterr().out
+    assert f"senbonzakura/data/{blob} is the measuring set" in out
+
+
+def test_the_platform_wheel_layout_is_refused_too(tmp_path, capsys):
+    w = _wheel(tmp_path, "senbonzakura-0.4.0.dev0-py3-none-any.whl",
+               entries=("senbonzakura-0.4.0.dev0.data/purelib/senbonzakura/data/default-track.bin",))
+    assert cw.main([str(w)]) == 1
+    assert "is the measuring set" in capsys.readouterr().out
 
 
 def test_the_same_wheel_at_a_dev_version_passes(tmp_path):
@@ -162,35 +181,23 @@ def test_the_same_wheel_at_a_dev_version_passes(tmp_path):
 
 # ── the message an install with no track gives ───────────────────────────────────────
 
-def test_a_checkout_is_told_to_build_the_blob(monkeypatch, tmp_path):
-    monkeypatch.setattr(bundled, "is_available", lambda: False)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda t: False)
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: True)
-    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
-    with pytest.raises(bundled.BundledTrackError) as e:
-        bundled.ensure(log=lambda *a, **k: None)
-    assert "tools/packaging/pack_track.py" in str(e.value)
-    assert "report" not in str(e.value).lower(), "a checkout is not a bug report"
-
-
-def test_an_install_is_told_it_is_a_packaging_fault_and_where_to_say_so(monkeypatch, tmp_path):
-    """THE ONE THAT MATTERED. The old sentence sent a wheel user to a file they never had.
-
-    They cannot run `tools/packaging/pack_track.py`, because it is not in their install, and they cannot
-    build their own track, because that needs a corpus of harmful prompts they have no way to get.
-    Being told to do either is worse than being told nothing: it reads as their mistake.
+def test_with_no_set_supplied_the_reader_is_told_where_it_comes_from(monkeypatch, tmp_path):
+    """No checkout and no plain install carries the measuring set, so neither is a fault: the
+    message names the desktop app, the folder to supply and the way to build a track instead, and
+    sends nobody to a packer or a bug tracker.
     """
+    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
     monkeypatch.setattr(bundled, "is_available", lambda: False)
     monkeypatch.setattr(bundled, "_cache_is_current", lambda t: False)
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: False)
     monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
     with pytest.raises(bundled.BundledTrackError) as e:
         bundled.ensure(log=lambda *a, **k: None)
     msg = str(e.value)
-    assert "tools/packaging/pack_track.py" not in msg, "that file is not in their install"
-    assert "fault in the package rather than anything you did" in msg
-    assert bundled.ISSUES in msg, "told it is a bug and given nowhere to report it is still stuck"
-    assert bundled._installed_version() in msg, "a report without a version cannot be acted on"
+    assert "desktop app" in msg
+    assert bundled.DATA_ENV in msg
+    assert "track build" in msg
+    assert "pack_track.py" not in msg
+    assert bundled.ISSUES not in msg, "a missing set is not a bug report"
 
 
 def test_the_checkout_test_asks_for_the_packer_rather_than_for_git():

@@ -19,7 +19,7 @@ uv run python -m pytest
 
 Some tests read real models from the local Hugging Face cache, and the commands above do not fetch them. Without them the run ends with errors. Fetch them once with `uv run python tests/fetch_fixture_models.py`, which needs about 3.2 GiB free (add `--dry-run` to list what it would fetch first). For a quick check without them, run `uv run python -m pytest --allow-missing-model-cache`, which skips those tests and says so in the summary. See [`tests/README.md`](tests/README.md) for the full list.
 
-One test needs an output that a fresh checkout does not contain. It fails when that output is missing, and does not skip, on purpose: a skipped check passes a gate without proving anything. `test_the_real_pinned_sources_reproduce_the_committed_blob` in `tests/test_check_corpora_rederive.py` re-derives the bundled refusal corpus from its pinned sources. Fetch and pack those sources once with `uv run python -m senbonzakura corpora`, which needs the GitHub CLI (`gh`) and network access, then run the tests again.
+One test needs an output that a fresh checkout does not contain. It fails when that output is missing, and does not skip, on purpose: a skipped check passes a gate without proving anything. `test_the_real_pinned_sources_reproduce_the_pinned_payload_and_the_supplied_blob` in `tests/test_check_corpora_rederive.py` re-derives the refusal corpora from their pinned sources and checks them against the committed pins, and against the packed copy when `SENBONZAKURA_DATA_DIR` supplies one. Fetch and pack those sources once with `uv run python -m senbonzakura corpora`, which needs the GitHub CLI (`gh`) and network access, then run the tests again.
 
 ## What a pull request needs
 
@@ -64,7 +64,7 @@ Questions about the method, or what a number means, go to [Discussions](https://
 
 ## Reporting a security issue
 
-Do not open a public issue. Email info@senbon.dev, and see [SECURITY.md](SECURITY.md) for what to include and what to expect.
+Do not open a public issue. Email security@senbon.dev, and see [SECURITY.md](SECURITY.md) for what to include and what to expect.
 
 ## Never paste prompts or generations
 

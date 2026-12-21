@@ -3,6 +3,12 @@
 A **track** is the set of prompts the tool learns from and is judged on: harmful prompts, harmless prompts, and a split that
 decides which rows a published number may come from.
 
+::: tip Where our track is
+Our measuring set ships inside the Senbonzakura desktop app, and every published figure was measured with it. It isn't in this
+repository. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
+says how.
+:::
+
 ## Why the split matters
 
 If you fit the directions on some prompts and measure on the same prompts, you've marked your own homework.
@@ -30,7 +36,7 @@ Give the track builder the benchmark's prompt file as a contamination source, wi
 - Benchmark prompts: `advbench.txt`, named `AdvBench`.
 - Report written to `contamination-advbench.json`.
 
-Against our own bundled track it reported:
+Against the app's track it reported:
 
 ```
 contamination: AdvBench against this track
@@ -42,7 +48,7 @@ contamination: AdvBench against this track
 
 ::: warning Public corpora overlap more than you'd expect
 **176 rows** of this project's harmful corpus **are AdvBench**, arriving through `mlabonne/harmful_behaviors` without anybody choosing
-them. The check on our own bundled track, run on 2026-10-01, came back contaminated: 11 of AdvBench's requests were in the partitions
+them. The check on the app's track, run on 2026-10-01, came back contaminated: 11 of AdvBench's requests were in the partitions
 we fit and search on.
 :::
 
@@ -71,17 +77,16 @@ It fetches the public sources at **pinned revisions**, writes `harmful.txt` and 
 The sources return about four times as many harmless prompts, so the builder balances the two sides with a seeded sample.
 `sources.json` records the seed and the rows dropped. Turning balancing off keeps the raw pools.
 
-::: warning The track is published under CC BY-NC 4.0
+::: warning The track is distributed under CC BY-NC 4.0
 Every row came from somewhere else, so the track carries the strictest term in its chain: attribution to every source, and
-non-commercial use only. Access is gated, so you accept the acceptable-use terms first. The rebuilt pool has the same shape as
-the original, not the same rows. The [dataset card](/evaluation-track-card) covers provenance.
+noncommercial use only. The rebuilt pool has the same shape as the app's track, not the same rows. The
+[dataset card](/evaluation-track-card) covers provenance.
 :::
 
 ::: danger If you hold a copy of this track from before 2026-07-30, check it
 An earlier export, `ops-malware/senbon-track-35axis-clean`, was labelled "clean" and wasn't. Measured on 2026-08-16, **189 of its 200
-harmful evaluation rows, and all 196 harmless ones, were inside its own fitting set**. The published track,
-[`ops-malware/senbonzakura-dataset`](https://huggingface.co/datasets/ops-malware/senbonzakura-dataset), is the repaired one, with zero
-overlap on both sides. Check any copy you have with the track's audit step.
+harmful evaluation rows, and all 196 harmless ones, were inside its own fitting set**. The track the desktop app ships is the
+repaired one, with zero overlap on both sides. Check any copy you have with the track's audit step.
 :::
 
 ## Build your own, and have it checked

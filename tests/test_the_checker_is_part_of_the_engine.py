@@ -145,9 +145,10 @@ def test_the_checker_ships_a_notice_saying_it_carries_no_third_party_code():
 #: them and absent on every fresh clone. A table keyed on the source path therefore asks the git
 #: tree a question only the distribution can answer, which is how the first version of this check
 #: passed here and failed on all seven CI jobs.
-DATA_UNDER_ITS_OWN_TERMS = {
-    "senbonzakura/data/default-track.bin": "CC-BY-NC-4.0",
-}
+#: EMPTY since the evaluation track moved into the desktop app: no wheel of the open engine carries data
+#: under terms of its own any more. The declared expression still names CC-BY-NC-4.0, which is the
+#: stricter reading and costs nobody anything; narrowing it is a licensing decision for the owner.
+DATA_UNDER_ITS_OWN_TERMS: dict[str, str] = {}
 
 
 def _declared_expression():

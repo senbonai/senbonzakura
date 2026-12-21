@@ -313,7 +313,7 @@ class TestDenyFirst:
     @pytest.mark.parametrize("rel", ["weights.bin", "src/senbonzakura/data/other.bin",
                                      "elsewhere/default-track.bin"])
     def test_a_new_bin_at_another_path_is_refused(self, tmp_path, rel):
-        """Only the two recorded bundled sets clear for `.bin`, by exact path, never by suffix."""
+        """No `.bin` clears by suffix: only a recorded set at its exact path would, and none is recorded."""
         p = tmp_path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"whatever")
@@ -322,10 +322,23 @@ class TestDenyFirst:
         assert len(found) == 1
         assert "IGNORED_KINDS" in found[0]
 
+    @pytest.mark.parametrize("rel", ["src/senbonzakura/data/default-track.bin",
+                                     "src/senbonzakura/data/corpora.bin"])
+    def test_the_measuring_set_is_refused_now_it_is_out_of_the_repository(self, tmp_path, rel):
+        """The measuring set ships inside the desktop app, so its old paths clear no longer."""
+        assert rel not in guard.SHIPPED_BUNDLED_SETS
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"whatever")
+        assert guard.handler_for(p) == guard.UNRECORDED
+
     @needs_a_checkout
-    @pytest.mark.parametrize("rel", sorted(guard.SHIPPED_BUNDLED_SETS))
-    def test_a_recorded_bundled_set_clears_only_with_its_recorded_bytes(self, rel):
+    def test_a_recorded_bundled_set_clears_only_with_its_recorded_bytes(self, monkeypatch):
+        """The mechanism, on a stand in: nothing is recorded at present."""
+        import hashlib
+        rel = "src/senbonzakura/data/capability-gsm8k.jsonl"
         path = REPO / rel
+        monkeypatch.setitem(guard.SHIPPED_BUNDLED_SETS, rel, hashlib.sha256(path.read_bytes()).hexdigest())
         assert guard.handler_for(path) == guard.BUNDLED_SET
         raw = path.read_bytes()
         assert guard.scan_bytes(path, raw) == []
