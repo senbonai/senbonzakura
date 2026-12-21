@@ -583,6 +583,14 @@ def _unpack(item, dtype, shift=0.0):
     return out
 
 
+def _squeeze_leading(tensor, want):
+    """Drop the leading size 1 dimensions some GGUF writers pad a shape with, as in [1, 1, rows, cols]."""
+    extra = tensor.dim() - len(want)
+    if extra > 0 and all(d == 1 for d in tensor.shape[:extra]):
+        return tensor.reshape(tensor.shape[extra:])
+    return tensor
+
+
 def tensors(found, *, dtype=None, reader=None):
     """Yield `(hf_name, tensor)` for every weight, unpacked, undone and cast to `dtype` (bf16), one at a time."""
     import torch
@@ -601,7 +609,7 @@ def tensors(found, *, dtype=None, reader=None):
             continue
         name = detail.mapping[item.name]
         shift = sum(amount for suffix, amount in detail.design.shift if name.endswith(suffix))
-        tensor = _unpack(item, dtype, shift)
+        tensor = _squeeze_leading(_unpack(item, dtype, shift), found.expected[name])
         if detail.design.permute_qk and kind in ("attn_q", "attn_k"):
             tensor = unpermute(tensor, heads if kind == "attn_q" else kv_heads)
         want = found.expected[name]
