@@ -226,6 +226,10 @@ def build_parser():
                          f"rate. Use --length-sweep to find the budget your model needs")
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16,
                     help="prompts per generation batch (default: 16). Lower it if the card runs out of memory")
+    ap.add_argument("--generation", choices=("continuous", "padded"), default="continuous",
+                    help="how greedy replies are generated. continuous (the default) uses continuous batching on a "
+                         "CUDA card, with the model's own attention and no kernel download, and falls back to "
+                         "padded batches, saying why, where it can't run; padded always uses batches of --batch")
     ap.add_argument("--save-generations", dest="save_generations", default="",
                     help="write every prompt and its raw generation to this JSONL path. Keep them, "
                          "and any metric you think of later is a local computation rather than the "
@@ -300,7 +304,30 @@ JUDGE_TEMPLATE = (
 )
 
 
-def generate(model, tok, prompts, device, batch=16, max_new=64):
+def generate(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print):
+    """Each prompt's greedy reply. `generation` is `greedy`'s engine: continuous batching where the card allows it,
+    padded batches of `batch` otherwise, with the reason logged once.
+    """
+    from . import greedy
+    from .cli import render_chat
+
+    engine = greedy.engine_for(model, generation, log)
+
+    def unpadded():
+        return [tok(render_chat(tok, p), truncation=True, max_length=2048)["input_ids"] for p in prompts]
+
+    def padded():
+        return _padded_generate(model, tok, prompts, device, batch, max_new)
+
+    if not engine.continuous:
+        return padded()
+    rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log)
+    if rows is None:
+        return padded()
+    return [tok.decode(row, skip_special_tokens=True) for row in rows]
+
+
+def _padded_generate(model, tok, prompts, device, batch, max_new):
     import torch  # local: this module is import-light, see the note at the top
 
     from .cli import render_chat
@@ -993,9 +1020,13 @@ def main(argv=None, *, loaded=None):
         # that stopped too early, and re-running costs the GPU again.
         return 0 if res["converged_at"] is not None else 1
 
-    gens = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new)
+    gens = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, generation=a.generation)
     save_generations(a.save_generations, prompts, gens, "refusal", a.model, a.label)
     res = score(gens, label=a.label, model=a.model, eval_path=a.eval)
+    from . import greedy
+    # How the replies were written. Continuous batching and padded batches give the same verdicts on the models
+    # checked, but not the same texts, so a reader comparing two results needs to see which each used.
+    res["generation"] = greedy.engine_for(model, a.generation, print).record()
     warning = None
     if not a.harm_recognition:
         from . import lengthsweep

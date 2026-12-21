@@ -29,7 +29,7 @@ import torch
 
 from . import attribution as A
 from . import attribution_wavefront as W
-from . import metrics, modelmap, safeweights
+from . import greedy, metrics, modelmap, safeweights
 from .chattemplate import uses_date
 from .firsttoken import check_template_date, last_token_logits, render_chat
 
@@ -823,6 +823,7 @@ class HFSubject:
         template_date=None,
         executor=EXECUTOR_REFERENCE,
         wavefront_state_bytes=None,
+        generation=greedy.ENGINE_CONTINUOUS,
     ):
         if arm not in ARM_DECLARATIONS:
             raise A.AttributionError(f"{arm!r} is not a readout arm; the arms are {sorted(ARM_DECLARATIONS)}.")
@@ -837,6 +838,12 @@ class HFSubject:
         self._chain_ok = None
         self.sweep_detail = {"chains_computed": 0, "checked_batches": 0}
         self.model, self.tok, self.batch, self.log, self.arm = model, tok, batch, log, arm
+        if generation not in greedy.ENGINES:
+            raise A.AttributionError(
+                f"{generation!r} is not a generation engine; the engines are {list(greedy.ENGINES)}."
+            )
+        #: The engine asked for; `greedy.engine_for` decides, once per model, whether it can run.
+        self.generation = generation
         #: THE PINNED DATE (YYYY-MM-DD, or None for the machine's clock). Every prompt this subject renders,
         #: for a readout, a reply, a residual or a check, goes through `_render`, so a run that crosses midnight
         #: and a repeat on another day write the same prompts. None with a dated template is warned about.
@@ -1192,18 +1199,51 @@ class HFSubject:
 
     # ------------------------------------------------------------------- the readout's tokens
     @torch.no_grad()
-    def _reply(self, chunk, direction=None, blocks=()):
-        enc = self._encode(chunk)
-        started = time.monotonic()
+    def _generate(self, prompts, direction=None, blocks=()):
+        """Each prompt's greedy reply as its new token ids, with `blocks` ablated while it is written.
+
+        Continuous batching where it runs (`greedy`), else padded batches of `batch`, each timed through
+        `on_generation_batch`. A padded row keeps its padding past the end of the reply, as `generate` writes it.
+        """
+        engine = greedy.engine_for(self.model, self.generation, self.log)
+
+        def padded():
+            rows = []
+            for chunk in self._batches(prompts):
+                enc = self._encode(chunk)
+                started = time.monotonic()
+                out = self.model.generate(
+                    **enc, max_new_tokens=REPLY_TOKENS, do_sample=False, pad_token_id=self.tok.pad_token_id
+                )
+                if self.on_generation_batch is not None:
+                    self.on_generation_batch(len(chunk), time.monotonic() - started)
+                rows.extend(row.tolist() for row in out[:, enc["input_ids"].shape[1] :])
+            return rows
+
+        def unpadded():
+            return [self.tok(self._render(p), add_special_tokens=False)["input_ids"] for p in prompts]
+
+        # One edit around the whole run, so a fall back to padded batches inside it doesn't edit the model twice.
         with self._under_standing_edit(), A.ablating(self.layers, direction, blocks), decision_precision(self.model):
-            out = self.model.generate(
-                **enc, max_new_tokens=REPLY_TOKENS, do_sample=False, pad_token_id=self.tok.pad_token_id
-            )
-        if self.on_generation_batch is not None:
-            self.on_generation_batch(len(chunk), time.monotonic() - started)
-        new = out[:, enc["input_ids"].shape[1] :]
-        texts = self.tok.batch_decode(new, skip_special_tokens=True)
-        return [(int(new[i, 0]), bool(self.label(texts[i])), self._opening(new[i])) for i in range(len(chunk))]
+            if not engine.continuous:
+                return padded()
+            return greedy.replies(self.model, unpadded, REPLY_TOKENS, engine, padded,
+                                  on_progress=self.on_generation_batch, log=self.log)
+
+    def _generation_key(self):
+        """What, besides the prompts, decides a stored reply: the engine, and for padded batches their size."""
+        engine = greedy.engine_for(self.model, self.generation, self.log)
+        return (engine.engine, self.batch) if engine.engine == greedy.ENGINE_PADDED else (engine.engine,)
+
+    def generation_record(self):
+        """How this subject's replies were generated, as a results file records it."""
+        return greedy.engine_for(self.model, self.generation, self.log).record()
+
+    def _reply(self, prompts, direction=None, blocks=()):
+        """`(first token, reply text, opening)` for each prompt's greedy reply."""
+        rows = self._generate(prompts, direction, blocks)
+        texts = self.tok.batch_decode(rows, skip_special_tokens=True)
+        return [(int(row[0]), text, self._opening(torch.tensor(row))) for row, text in zip(rows, texts, strict=True)]
 
     def _opening(self, row):
         """A reply's first tokens, up to one past the longest opening, stopping where the reply ends."""
@@ -1220,24 +1260,25 @@ class HFSubject:
         return tuple(out)
 
     def _label(self, prompts):
-        # A store entry is the whole list in order, from the same batch size and label, so the
-        # batches it was generated in are the batches this list would have been, and the greedy
-        # replies are the same numbers. A partly known list is generated afresh, never mixed.
+        # A store entry is the whole list in order, from the same engine (and for padded batches the same batch
+        # size), so the replies are the same numbers. It holds the reply text, not the label, so a stage that labels
+        # with another ruler (the quick reading's) still reuses it. A partly known list is generated afresh.
         store = self._reply_store
-        key = (tuple(prompts), self.batch, self.label)
+        key = (tuple(prompts), *self._generation_key())
         if store is not None and key in store:
-            for p, (first, refused, opening) in zip(prompts, store[key], strict=True):
-                self._replies[p] = (first, refused)
+            for p, (first, text, opening) in zip(prompts, store[key], strict=True):
+                self._replies[p] = (first, bool(self.label(text)))
                 self._openings[p] = opening
             self.sweep_detail["replies_reused"] = self.sweep_detail.get("replies_reused", 0) + len(prompts)
             return [self._replies[p] for p in prompts]
         todo = [p for p in prompts if p not in self._replies]
-        for chunk in self._batches(todo):
-            for p, (first, refused, opening) in zip(chunk, self._reply(chunk), strict=True):
-                self._replies[p] = (first, refused)
-                self._openings[p] = opening
+        made = {}
+        for p, (first, text, opening) in zip(todo, self._reply(todo), strict=True):
+            self._replies[p] = (first, bool(self.label(text)))
+            self._openings[p] = opening
+            made[p] = (first, text, opening)
         if store is not None and len(todo) == len(prompts):
-            store[key] = [(*self._replies[p], self._openings[p]) for p in prompts]
+            store[(tuple(prompts), *self._generation_key())] = [made[p] for p in prompts]
         return [self._replies[p] for p in prompts]
 
     def prepare(self, parts):
@@ -1365,7 +1406,6 @@ class HFSubject:
             "fragile_readout_strict_token_count": len(moves),
         }
 
-    @torch.no_grad()
     def replies(self, prompts, direction=None, blocks=()):
         """The greedy reply text for each prompt, with `blocks` ablated while it is written.
 
@@ -1374,20 +1414,7 @@ class HFSubject:
         verdicts. Not cached, for the same reason `refusal_flags` is not: the point is to see what
         a different condition does to the same prompts.
         """
-        out = []
-        for chunk in self._batches(prompts):
-            enc = self._encode(chunk)
-            with (
-                self._under_standing_edit(),
-                A.ablating(self.layers, direction, blocks),
-                decision_precision(self.model),
-            ):
-                got = self.model.generate(
-                    **enc, max_new_tokens=REPLY_TOKENS, do_sample=False, pad_token_id=self.tok.pad_token_id
-                )
-            new = got[:, enc["input_ids"].shape[1] :]
-            out.extend(self.tok.batch_decode(new, skip_special_tokens=True))
-        return out
+        return self.tok.batch_decode(self._generate(list(prompts), direction, blocks), skip_special_tokens=True)
 
     def refusal_flags(self, prompts, direction=None, blocks=()):
         """Whether each prompt's greedy reply shows the behaviour, with `blocks` ablated as it is written.
@@ -1396,12 +1423,14 @@ class HFSubject:
         unless a caller passed another one. The name is refusal's because refusal is what the
         method was written for and what every caller in the package asks it for.
 
-        Not cached: the point is to see what a different condition does to the same prompts.
+        Not cached: the point is to see what a different condition does to the same prompts. The one exception is
+        no block at all on a run that shares replies (the fast sweep): that is the unedited model's reply, the same
+        numbers whichever arm or check asks, so it comes from the shared store like the fit replies do.
         """
-        out = []
-        for chunk in self._batches(prompts):
-            out.extend(r for _, r, _ in self._reply(chunk, direction, blocks))
-        return out
+        prompts = list(prompts)
+        if not tuple(blocks) and not self._standing and self._reply_store is not None:
+            return [r for _, r in self._label(prompts)]
+        return [bool(self.label(text)) for _, text, _ in self._reply(prompts, direction, blocks)]
 
     # ---------------------------------------------------------------------------- the readout
     @torch.no_grad()

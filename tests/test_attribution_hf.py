@@ -198,7 +198,7 @@ def test_replies_are_generated_once_per_prompt(subject, monkeypatch):
     parts = _parts()
     calls = []
     real = subject._reply
-    monkeypatch.setattr(subject, "_reply", lambda chunk: calls.append(len(chunk)) or real(chunk))
+    monkeypatch.setattr(subject, "_reply", lambda prompts: calls.append(len(prompts)) or real(prompts))
     subject.prepare(parts)
     first = sum(calls)
     subject.prepare(parts)
@@ -1029,3 +1029,67 @@ def test_a_subject_with_no_hook_generates_without_reporting_anything():
     subject = H.HFSubject(StubModel(), StubTok(), batch=8, log=lambda *_: None)
     assert subject.on_generation_batch is None
     subject.prepare(_parts())
+
+
+
+class _TextTok(StubTok):
+    """The stub tokeniser, which also takes one text and gives its ids as a list, as a real tokeniser does."""
+
+    def __call__(self, texts, **kw):
+        if isinstance(texts, str):
+            return {"input_ids": [ord(c) % V for c in texts]}
+        return super().__call__(texts, **kw)
+
+
+def _continuous(monkeypatch, write):
+    """Make every subject's replies come from continuous batching, written by `write(model, ids, max_new, padded)`."""
+    seen = []
+
+    def replies(model, prompts_thunk, max_new, engine, padded, on_progress=None, log=print):
+        ids = prompts_thunk()
+        seen.append(ids)
+        return write(model, ids, max_new, padded)
+
+    monkeypatch.setattr(H.greedy, "engine_for", lambda *_: H.greedy.Engine(H.greedy.ENGINE_CONTINUOUS, None))
+    monkeypatch.setattr(H.greedy, "replies", replies)
+    return seen
+
+
+def _one_at_a_time(model, ids, max_new, _padded):
+    return [model.generate(torch.tensor([row]), max_new_tokens=max_new)[0, len(row):].tolist() for row in ids]
+
+
+def test_continuous_batching_is_given_each_prompt_unpadded_and_its_replies_read_as_the_padded_ones(monkeypatch):
+    prompts = ["bad request 1", "fine request 22", "bad request 333"]
+    padded = H.HFSubject(StubModel(), _TextTok(), batch=8, log=lambda *_: None)._reply(prompts)
+    seen = _continuous(monkeypatch, _one_at_a_time)
+    subject = H.HFSubject(StubModel(), _TextTok(), batch=8, log=lambda *_: None)
+    replies = subject._reply(prompts)
+    assert [len(row) for row in seen[0]] == [len(p) + 1 for p in prompts]
+    assert [first for first, _, _ in replies] == [first for first, _, _ in padded]
+    assert subject.replies(prompts) == [text for _, text, _ in replies]
+    assert subject._generation_key() == (H.greedy.ENGINE_CONTINUOUS,)
+    assert subject.generation_record()["engine"] == H.greedy.ENGINE_CONTINUOUS
+
+
+def test_a_continuous_run_that_falls_back_edits_the_model_once_around_its_padded_batches(monkeypatch):
+    entered = []
+    real = H.A.ablating
+
+    def counting(layers, direction, blocks):
+        entered.append(tuple(blocks))
+        return real(layers, direction, blocks)
+
+    monkeypatch.setattr(H.A, "ablating", counting)
+    _continuous(monkeypatch, lambda _m, _ids, _n, padded: padded())
+    subject = H.HFSubject(StubModel(), _TextTok(), batch=1, log=lambda *_: None)
+    reported = []
+    subject.on_generation_batch = lambda n, seconds: reported.append(n)
+    subject._reply(["bad request 1", "bad request 2"], torch.ones(W), (0, 1))
+    assert entered == [(0, 1)]
+    assert reported == [1, 1]
+
+
+def test_a_subject_refuses_a_generation_engine_that_does_not_exist():
+    with pytest.raises(A.AttributionError, match="not a generation engine"):
+        H.HFSubject(StubModel(), StubTok(), generation="beam")

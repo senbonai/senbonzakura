@@ -17,3 +17,11 @@ decision = "Q-514"
 # transformers enables its kernels by default from 5.25. Every model load passes use_kernels=False
 # (see open/src/senbonzakura/safeweights.py), and the provenance records it.
 use_kernels = false
+
+# How measuring writes its greedy replies. Continuous batching gives the same verdicts as padded batches on the
+# models checked but not the same reply texts, so it is a rebaseline: open/tests/test_greedy.py fails when the engine
+# here, the code's default, or the kernel setting disagree, so a change needs a new decision entry and a new value here.
+generation = "continuous"
+generation_decision = "Q-736"
+# Continuous batching would switch to a flash attention kernel fetched from the Hub; that switch stays off.
+generation_kernel_from_hub = false

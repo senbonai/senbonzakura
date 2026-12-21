@@ -242,7 +242,7 @@ def test_a_list_that_only_overlaps_a_stored_one_is_generated_afresh(monkeypatch,
     assert len(store) == 2
 
 
-def test_a_different_batch_size_or_label_does_not_reuse_the_store(monkeypatch, short_replies):
+def test_a_different_batch_size_does_not_reuse_the_store(monkeypatch, short_replies):
     calls = _count_replies(monkeypatch)
     model = _tiny_llama()
     store = {}
@@ -252,10 +252,36 @@ def test_a_different_batch_size_or_label_does_not_reuse_the_store(monkeypatch, s
     before = sum(calls)
     other_batch._label(PROMPTS)
     assert sum(calls) > before
-    other_label = H.HFSubject(model, CharTok(), batch=3, log=lambda *_: None, sweep=H.SWEEP_FAST,
-                              reply_store=store, label=lambda text: "x" in text)
+
+
+def test_a_different_ruler_reuses_the_stored_replies_and_labels_them_itself(monkeypatch, short_replies):
+    """The store holds reply text, so the quick reading's ruler and the full run's share one generation."""
+    calls = _count_replies(monkeypatch)
+    model = _tiny_llama()
+    store = {}
+    _subject(model, H.SWEEP_FAST, reply_store=store)._label(PROMPTS)
     before = sum(calls)
-    other_label._label(PROMPTS)
+    everything = H.HFSubject(model, CharTok(), batch=3, log=lambda *_: None, sweep=H.SWEEP_FAST,
+                             reply_store=store, label=lambda text: True)
+    nothing = H.HFSubject(model, CharTok(), batch=3, log=lambda *_: None, sweep=H.SWEEP_FAST,
+                          reply_store=store, label=lambda text: False)
+    assert [r for _, r in everything._label(PROMPTS)] == [True] * len(PROMPTS)
+    assert [r for _, r in nothing._label(PROMPTS)] == [False] * len(PROMPTS)
+    assert sum(calls) == before
+    assert everything.sweep_detail["replies_reused"] == len(PROMPTS)
+
+
+def test_the_unedited_reply_a_check_asks_for_comes_from_the_store(monkeypatch, short_replies):
+    calls = _count_replies(monkeypatch)
+    model = _tiny_llama()
+    store = {}
+    first = _subject(model, H.SWEEP_FAST, reply_store=store)
+    flags = first.refusal_flags(PROMPTS, _direction(), ())
+    before = sum(calls)
+    second = _subject(model, H.SWEEP_FAST, reply_store=store)
+    assert second.refusal_flags(PROMPTS, _direction(), ()) == flags
+    assert sum(calls) == before
+    second.refusal_flags(PROMPTS, _direction(), (1,))
     assert sum(calls) > before
 
 

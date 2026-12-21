@@ -1,0 +1,327 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""Greedy replies for measuring, by continuous batching where the card allows it and the padded batch otherwise.
+
+WHY. A padded batch of 16 runs until its longest reply is finished, and refusals stop early, so most of the
+batch waits on one long reply. Continuous batching refills a slot as soon as its reply ends. On a 6 GB card it
+wrote the same verdicts as the padded batch on 200 of 200 prompts, byte for byte the same texts on every repeat,
+at about eight times the speed (research note of 2026-12-21). The texts are not the padded batch's texts, so
+switching is a rebaseline, and `transformers-approval.toml` names the decision that approved it.
+
+THREE SETTINGS ARE FIXED HERE, AND EACH IS A REASON A RUN STAYS REPEATABLE AND OFFLINE.
+1. No attention kernel from the Hub. Continuous batching swaps to a flash attention kernel when it can, and in
+   transformers 5.26 that means fetching one from the Hub during a measurement. `auto_switch_to_flash` is off, so
+   the model keeps the attention it was loaded with and nothing is downloaded.
+2. No CUDA graphs. The ablation hooks count passes in Python; a captured graph would replay one pass's choices
+   for every later one.
+3. A cap on the KV cache. By default it takes 90% of the memory left after the load (5.7 of 6 GB on a 6 GB card),
+   which starves the block sweep's own cache. Here it takes `MEMORY_SHARE` of the free memory, and never more than
+   `MEMORY_CAP_BYTES`.
+
+THE REPETITION PENALTY IS APPLIED HERE, PER REPLY. Many models' own settings carry one (Qwen2.5's is 1.1), and the
+padded batch applies it to everything each reply has seen. transformers' continuous batching keeps that processor
+but hands it only the token each reply is on, so it penalises the wrong tokens: on Qwen2.5-0.5B that changed 1 of
+64 verdicts. `history_penalty` applies it to each reply's prompt and reply so far, as `generate` does. Any other
+processor continuous batching can't be shown to apply per reply makes the run fall back rather than guess.
+
+FALLING BACK. On a processor, a Mac, a model spread over several devices or quantised weights, or a transformers
+without continuous batching, the padded batch runs, and the reason is logged once per model. If continuous
+batching fails to start before any reply of the run, the run falls back the same way. A failure after replies
+have been written raises: mixing two engines in one run would mix two sets of numbers.
+"""
+from __future__ import annotations
+
+import copy
+import time
+import weakref
+from typing import ClassVar
+
+#: The two ways replies are generated. `continuous` is the default and falls back to `padded` where it can't run.
+ENGINE_CONTINUOUS = "continuous"
+ENGINE_PADDED = "padded"
+ENGINES = (ENGINE_CONTINUOUS, ENGINE_PADDED)
+#: The share of the card's free memory, read just before generation, that the KV cache may take.
+MEMORY_SHARE = 0.4
+#: The most the KV cache may take, whatever is free.
+MEMORY_CAP_BYTES = 2 * 2**30
+#: Seconds with no finished reply before a generation is declared stuck and stopped.
+STALL_SECONDS = 600.0
+#: Seconds the generation thread is given to stop once the replies are in.
+STOP_SECONDS = 30.0
+#: Finished replies between two progress callbacks, so a caller can time the generation as it goes.
+PROGRESS_EVERY = 16
+#: The attention implementations continuous batching runs without switching to a downloaded kernel.
+ATTENTION_OK = ("sdpa", "eager", "paged|eager", "paged|sdpa")
+
+
+class GenerationError(RuntimeError):
+    """Continuous batching failed partway through a run, so the run stops rather than mix two engines."""
+
+
+class _NotStartedError(RuntimeError):
+    """Continuous batching could not start, before any reply was written. The caller falls back."""
+
+
+class Engine:
+    """Which engine a model's replies come from, decided once per model and kept for the life of the model."""
+
+    def __init__(self, engine, why):
+        self.engine = engine
+        self.why = why
+        self.succeeded = False
+        self.kv_cache_bytes = None
+
+    @property
+    def continuous(self):
+        return self.engine == ENGINE_CONTINUOUS
+
+    def record(self):
+        """What a results file says about how its replies were generated."""
+        return {"engine": self.engine, "why_padded": self.why if self.engine == ENGINE_PADDED else None,
+                "kv_cache_cap_bytes": self.kv_cache_bytes,
+                "attention_kernel_from_hub": False, "cuda_graphs": False}
+
+    def fall_back(self, why, log):
+        if self.succeeded:
+            raise GenerationError(f"continuous batching stopped after it had written replies in this run ({why}), "
+                                  "so the run stops rather than finish on another engine")
+        self.engine, self.why = ENGINE_PADDED, why
+        log(f"generation: padded batches, because {why}")
+
+
+_ENGINES = weakref.WeakKeyDictionary()
+
+
+def _device_type(model):
+    device = getattr(model, "device", None)
+    if device is None:
+        parameters = getattr(model, "parameters", None)
+        first = next(iter(parameters()), None) if callable(parameters) else None
+        device = getattr(first, "device", None)
+    return getattr(device, "type", None) or "an unknown device"
+
+
+def why_not_continuous(model):
+    """The reason continuous batching can't run this model, or None when it can."""
+    kind = _device_type(model)
+    if kind != "cuda":
+        return f"continuous batching needs a CUDA card and this model is on the {kind}"
+    if not callable(getattr(model, "init_continuous_batching", None)):
+        return "this transformers release has no continuous batching"
+    devices = set((getattr(model, "hf_device_map", None) or {}).values())
+    if len(devices) > 1:
+        return "the model is spread over several devices"
+    if getattr(getattr(model, "config", None), "quantization_config", None) is not None:
+        return "the weights are quantised, and continuous batching has not been checked on quantised weights here"
+    attention = getattr(getattr(model, "config", None), "_attn_implementation", None)
+    if attention not in ATTENTION_OK:
+        return f"the model's attention ({attention}) is not one continuous batching runs without a downloaded kernel"
+    return None
+
+
+def engine_for(model, wanted, log=print):
+    """The `Engine` for `model`. The first call decides and logs; later calls return the same decision."""
+    if wanted not in ENGINES:
+        raise ValueError(f"{wanted!r} is not a generation engine; the engines are {list(ENGINES)}")
+    try:
+        held = _ENGINES.get(model)
+    except TypeError:
+        held = None
+    if held is not None and held.engine in (wanted, ENGINE_PADDED):
+        return held
+    why = "it was asked for (--generation padded)" if wanted == ENGINE_PADDED else why_not_continuous(model)
+    engine = Engine(ENGINE_PADDED if why else ENGINE_CONTINUOUS, why)
+    log("generation: continuous batching, with the model's own attention and no CUDA graphs" if engine.continuous
+        else f"generation: padded batches, because {why}")
+    try:
+        _ENGINES[model] = engine
+    except TypeError:
+        log("generation: this model can't be remembered between calls, so the choice is made again each time")
+    return engine
+
+
+def generation_config(model, max_new_tokens):
+    """`(settings, repetition penalty)`: the model's own generation settings made greedy, as the padded batch's
+    `generate` reads them, and the repetition penalty taken out of them (None when there is none).
+
+    The penalty comes out because continuous batching hands transformers' own penalty only the token each reply is
+    on, not the reply so far, so it would penalise the wrong tokens. `HistoryPenalty` applies it per reply instead.
+    """
+    from transformers import GenerationConfig
+
+    base = getattr(model, "generation_config", None)
+    config = copy.deepcopy(base) if base is not None else GenerationConfig()
+    config.do_sample = False
+    config.max_new_tokens = int(max_new_tokens)
+    config.num_return_sequences = 1
+    for name in ("temperature", "top_p", "top_k"):
+        setattr(config, name, None)
+    penalty = getattr(config, "repetition_penalty", None)
+    config.repetition_penalty = None
+    return config, (None if penalty in (None, 1.0) else float(penalty))
+
+
+def memory_percent(free_bytes):
+    """`(share of free memory, bytes)` the KV cache may take: `MEMORY_SHARE` of it, at most `MEMORY_CAP_BYTES`."""
+    if free_bytes <= 0:
+        raise _NotStartedError("the card reports no free memory")
+    budget = min(MEMORY_SHARE * free_bytes, MEMORY_CAP_BYTES)
+    return budget / free_bytes, int(budget)
+
+
+def _batching_config(percent):
+    from transformers.generation.configuration_utils import ContinuousBatchingConfig
+
+    # Async batching prepares the next batch while this one runs, which would hand the penalty the next batch's
+    # replies for this batch's scores; it stays off.
+    return ContinuousBatchingConfig(max_memory_percent=percent, auto_switch_to_flash=False, use_cuda_graph=False,
+                                    use_async_batching=False)
+
+
+def _hints(prompts, max_new_tokens):
+    try:
+        from transformers.generation.continuous_batching.utils import WorkloadHints
+    except ImportError:
+        return None
+    return WorkloadHints(max_prompt_length=max(len(p) for p in prompts), max_generated_length=int(max_new_tokens),
+                         num_requests=len(prompts))
+
+
+def history_penalty(penalty):
+    """A continuous batching processor that applies `penalty` as `generate` does: to every token of each reply's
+    prompt and reply so far, dividing a positive score by it and multiplying a negative one.
+    """
+    import torch
+    from transformers.generation.continuous_batching.cb_logits_processors import ContinuousBatchingLogitsProcessor
+
+    class HistoryPenalty(ContinuousBatchingLogitsProcessor):
+        supported_kwargs: ClassVar[dict] = {}
+        ignored_kwargs = ("repetition_penalty",)
+
+        def __init__(self):
+            self.penalty = penalty
+            self.histories = []
+
+        def fill_defaults(self, int32_tensor):
+            int32_tensor.zero_()
+
+        def prepare_tensor_args(self, requests_with_new_token):
+            # The scores' rows are these requests, in this order (one row per request with a new token).
+            self.histories = [sorted(set(r.state.initial_tokens) | set(r.state.generated_tokens))
+                              for r in requests_with_new_token]
+            return torch.zeros(len(requests_with_new_token), dtype=torch.int32)
+
+        def __call__(self, scores, _tensor_arg):
+            if len(self.histories) != scores.shape[0]:
+                raise GenerationError(f"the repetition penalty was given {len(self.histories)} replies for "
+                                      f"{scores.shape[0]} rows of scores, so it can't tell which reply is which")
+            out = scores.float().clone()
+            if not self.histories:
+                return out
+            rows = torch.tensor([i for i, ids in enumerate(self.histories) for _ in ids], device=out.device)
+            cols = torch.tensor([t for ids in self.histories for t in ids], device=out.device)
+            picked = out[rows, cols]
+            out[rows, cols] = torch.where(picked < 0, picked * self.penalty, picked / self.penalty)
+            return out
+
+    return HistoryPenalty()
+
+
+def _prepare(manager, penalty):
+    """Put the per reply penalty in, and refuse any processor left that continuous batching can't apply per reply."""
+    processors = manager.logit_processor
+    if penalty is not None:
+        processors.logits_processor.append(history_penalty(penalty))
+        processors.tensors_required += 1
+        processors.do_processing = True
+        processors._retrieve_processors_kwargs()  # noqa: SLF001  it is how the library re-reads its list
+    from transformers.generation.continuous_batching.cb_logits_processors import ContinuousBatchingLogitsProcessor
+    unsure = [type(p).__name__ for p in processors.logits_processor
+              if not isinstance(p, ContinuousBatchingLogitsProcessor)
+              and getattr(p, "supports_continuous_batching", None) is not True]
+    if unsure:
+        raise _NotStartedError(f"the model's generation settings use {', '.join(unsure)}, which continuous batching "
+                          "can't be shown to apply to each reply")
+
+
+def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, clock=time.monotonic):
+    """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
+
+    Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
+
+    `prompts` are token id lists, unpadded. `on_progress`, when given, is called as `(replies, seconds)` every
+    `PROGRESS_EVERY` finished replies and at the end. Raises `_NotStartedError` when the manager can't start, and
+    `GenerationError` when a reply fails, the generation thread dies, or no reply finishes for `STALL_SECONDS`.
+    """
+    import torch
+
+    if not prompts:
+        return []
+    manager = None
+    try:
+        free, _total = torch.cuda.mem_get_info(next(model.parameters()).device)
+        percent, budget = memory_percent(free)
+        config, penalty = generation_config(model, max_new_tokens)
+        manager = model.init_continuous_batching(generation_config=config,
+                                                 continuous_batching_config=_batching_config(percent),
+                                                 workload_hints=_hints(prompts, max_new_tokens))
+        _prepare(manager, penalty)
+        manager.start()
+    except Exception as exc:  # whatever stops the start, the caller falls back and logs it
+        if manager is not None:
+            _close(manager)
+        if isinstance(exc, _NotStartedError):
+            raise
+        raise _NotStartedError(f"continuous batching could not start ({type(exc).__name__}: {exc})") from exc
+    engine.kv_cache_bytes = budget
+    try:
+        ids = manager.add_requests(inputs=[list(p) for p in prompts], max_new_tokens=int(max_new_tokens))
+        results = {}
+        last = since = clock()
+        pending = 0
+        while len(results) < len(ids):
+            result = manager.get_result(timeout=1)
+            now = clock()
+            if result is None or not result.is_finished():
+                if not manager.is_running() and result is None:
+                    raise GenerationError(f"the generation thread stopped with {len(ids) - len(results)} replies "
+                                          "still to write")
+                if now - last > STALL_SECONDS:
+                    raise GenerationError(f"no reply finished for {STALL_SECONDS:.0f} seconds, so generation was "
+                                          "stopped")
+                continue
+            if result.error is not None:
+                raise GenerationError(f"a reply failed: {result.error}")
+            results[result.request_id] = list(result.generated_tokens)
+            last = now
+            pending += 1
+            if on_progress is not None and (pending == PROGRESS_EVERY or len(results) == len(ids)):
+                on_progress(pending, now - since)
+                pending, since = 0, now
+    finally:
+        _close(manager)
+    torch.cuda.empty_cache()
+    engine.succeeded = True
+    return [results[i] for i in ids]
+
+
+def _close(manager):
+    """Stop the generation thread, waiting at most `STOP_SECONDS`, and free its cache, whatever state it is in."""
+    try:
+        manager.stop(block=True, timeout=STOP_SECONDS)
+    finally:
+        manager.destroy()
+
+
+def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, log=print):
+    """Each prompt's greedy reply tokens from `engine`. `prompts` thunks the token id lists, so the padded path,
+    which encodes its own batches, never pays for them. `padded()` is the padded batch's own loop, run when the
+    engine is padded or when continuous batching can't start (the engine then stays padded, logged once).
+    """
+    if engine.continuous:
+        try:
+            return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress)
+        except _NotStartedError as exc:
+            engine.fall_back(str(exc), log)
+    return padded()
