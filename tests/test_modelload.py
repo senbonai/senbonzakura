@@ -903,6 +903,7 @@ def test_the_unpack_folder_follows_the_environment_then_the_cache_then_the_home_
     assert modelload.unpack_dir() == tmp_path / "cache" / "senbonzakura" / "unpacked"
     monkeypatch.delenv("XDG_CACHE_HOME")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Windows reads its home from here, not HOME
     assert modelload.unpack_dir() == tmp_path / "home" / ".cache" / "senbonzakura" / "unpacked"
 
 
