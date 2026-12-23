@@ -87,6 +87,15 @@ class Design:
     synthesised: GGUF tensor kinds llama.cpp made up from a setting; checked, then dropped.
     absent: Hugging Face module prefixes a text GGUF never holds (a vision tower).
     text_config: the key the text settings sit under in a multimodal config, or None.
+    rotary: the key, in the Hugging Face `rope_parameters`, that holds the fraction of each head the rotary embedding
+      turns, which llama.cpp records as a dimension count (`rope.dimension_count`); None when the model turns it all.
+    qkv_per_head: the Hugging Face model keeps query, key and value in one tensor interleaved head by head, and
+      llama.cpp's converter writes them as all the queries, then all the keys, then all the values; the order is
+      put back.
+    variants: (metadata key suffix, model type) pairs for designs llama.cpp writes under one name but Hugging Face
+      splits in two; the first key the file records picks that model type instead of `model_type`.
+    fused_gate_up: the Hugging Face model keeps every expert's gate and up weights in one `gate_up_proj` tensor,
+      and llama.cpp stores them as two stacked tensors (`ffn_gate_exps`, `ffn_up_exps`); they are joined again.
     """
 
     model_type: str
@@ -96,6 +105,10 @@ class Design:
     synthesised: tuple = ()
     absent: tuple = ()
     text_config: str | None = None
+    rotary: str | None = None
+    qkv_per_head: bool = False
+    variants: tuple = ()
+    fused_gate_up: bool = False
 
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
@@ -116,6 +129,43 @@ DESIGNS = {
         absent=("model.vision_tower.", "model.vision_adapter.", "model.vision_projection."),
         text_config="text_config",
     ),
+    # The designs below are the ones transformers has a model class for and llama.cpp has a name for, and whose
+    # GGUF transformers can't read itself. Each recipe is what conversion/<design>.py does to the Hugging Face
+    # tensors, read from llama.cpp's converter and checked against it (`test_gguf_designs.py`), not inferred.
+    #
+    # conversion/olmo.py: q and k reordered as llama's are. Its norms have no weights, so there is nothing to shift.
+    "olmo": Design("olmo", permute_qk=True),
+    # conversion/olmo.py: no reorder; q and k are normalised over the whole projection. llama.cpp writes OLMo 2 and
+    # OLMo 3 under one name, and only OLMo 3 records a sliding window.
+    "olmo2": Design("olmo2", variants=(("attention.sliding_window", "olmo3"),)),
+    # conversion/granite.py is llama's converter with four scales in the metadata: q and k reordered.
+    "granite": Design("granite", permute_qk=True),
+    # conversion/llama.py: ArceeModel and SmolLM3Model are llama's converter, so q and k are reordered.
+    "arcee": Design("arcee", permute_qk=True),
+    "smollm3": Design("smollm3", permute_qk=True),
+    # conversion/mistral3.py: Ministral3Model is llama's converter, so q and k are reordered. The vision tower of a
+    # Mistral Small 3.1 goes to a separate mmproj file, so the text model alone is rebuilt, as Ministral 3.
+    "mistral3": Design("ministral3", permute_qk=True),
+    # conversion/command_r.py: tensors copied as they are; the logit scale and norm epsilon are in the metadata.
+    "command-r": Design("cohere"),
+    "cohere2": Design("cohere2"),
+    # conversion/gemma.py: 1 added to every norm weight, which the unpack takes off again.
+    "gemma": Design("gemma", shift=(("norm.weight", 1.0),)),
+    # conversion/phi.py: tensors copied as they are; the rotary dimension count is in the metadata.
+    "phi2": Design("phi", rotary="partial_rotary_factor"),
+    # conversion/gptneox.py: the fused query, key and value tensor is rewritten from head by head to q, k, v.
+    "gptneox": Design("gpt_neox", rotary="partial_rotary_factor", qkv_per_head=True),
+    # conversion/starcoder.py: tensors copied as they are (the fused attention tensor keeps its layout).
+    "starcoder": Design("gpt_bigcode"),
+    # conversion/olmo.py (SeedOssModel), exaone.py, ernie.py, hunyuan.py, jais.py: tensors copied as they are.
+    "seed_oss": Design("seed_oss"),
+    "exaone4": Design("exaone4"),
+    "ernie4_5": Design("ernie4_5"),
+    "hunyuan-dense": Design("hunyuan_v1_dense"),
+    "jais2": Design("jais2"),
+    # conversion/glm.py and chatglm.py: tensors copied as they are; half of each head is turned by the rotary.
+    "glm4": Design("glm4", rotary="partial_rotary_factor"),
+    "chatglm": Design("glm", rotary="partial_rotary_factor"),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -127,6 +177,9 @@ _COMMON_SETTINGS = {
     "attention.layer_norm_rms_epsilon": "rms_norm_eps",
 }
 
+_LAYER_NORM_EPS = {"attention.layer_norm_epsilon": "layer_norm_eps"}
+_SLIDING = {"attention.sliding_window": "sliding_window"}
+
 #: Settings particular to one design, by llama.cpp's architecture name.
 _DESIGN_SETTINGS = {
     "muse-glimmer": {
@@ -134,6 +187,21 @@ _DESIGN_SETTINGS = {
         "logit_scale": "output_multiplier",
         "attention.sliding_window": "sliding_window",
     },
+    "olmo": {"attention.clamp_kqv": "clip_qkv"},
+    "olmo2": _SLIDING,
+    "granite": {
+        "attention.scale": "attention_multiplier",
+        "embedding_scale": "embedding_multiplier",
+        "residual_scale": "residual_multiplier",
+        "logit_scale": "logits_scaling",
+    },
+    "command-r": {"logit_scale": "logit_scale", **_LAYER_NORM_EPS},
+    "cohere2": {"logit_scale": "logit_scale", **_LAYER_NORM_EPS, **_SLIDING},
+    "phi2": _LAYER_NORM_EPS,
+    "gptneox": {"use_parallel_residual": "use_parallel_residual", **_LAYER_NORM_EPS},
+    "starcoder": {"attention.layer_norm_epsilon": "layer_norm_epsilon"},
+    "exaone4": _SLIDING,
+    "jais2": _LAYER_NORM_EPS,
 }
 
 
@@ -270,13 +338,41 @@ def _kind(gguf_base):
     return ".".join(parts[2:]) if parts[0] == "blk" and len(parts) > 2 else gguf_base
 
 
+#: Marks the up half of a fused gate and up pair in the mapping, so the two GGUF tensors don't share one name.
+UP_HALF = "#up"
+_FUSED_KINDS = ("ffn_gate_exps", "ffn_up_exps")
+
+
+def _fused_name(gguf_name, base, kind, inverse, design, expected):
+    """The Hugging Face `gate_up_proj` a stacked gate or up tensor goes into, found from its sibling `down_proj`.
+
+    llama.cpp's name table knows the stacked down tensor's Hugging Face name and not the fused one, so the fused name
+    is the down tensor's with `down_proj` swapped for `gate_up_proj`, and it must be a tensor the model holds.
+    """
+    down = hf_name(base[: -len(kind)] + "ffn_down_exps" + gguf_name[len(base) :], inverse, design, expected)
+    fused = down[: -len("down_proj")] + "gate_up_proj" if down.endswith("down_proj") else None
+    if fused not in expected:
+        raise GGUFImportError(
+            f"the GGUF tensor {gguf_name} has no place in the Hugging Face model, so the file isn't the design it "
+            f"says it is"
+        )
+    return fused + (UP_HALF if kind == "ffn_up_exps" else "")
+
+
 def hf_name(gguf_name, inverse, design, expected):
     """The Hugging Face name for one GGUF tensor, or a `GGUFImportError` when there is none or more than one."""
     base, suffix = _split(gguf_name)
+    kind = _kind(base)
+    if design.fused_gate_up and kind in _FUSED_KINDS:
+        return _fused_name(gguf_name, base, kind, inverse, design, expected)
     found = set()
     for candidate in inverse.get(base, ()):
         placed = design.text_prefix + candidate[len("model.") :] if candidate.startswith("model.") else candidate
-        for name in (placed + suffix, candidate + suffix):
+        tries = (placed + suffix, candidate + suffix)
+        if design.fused_gate_up:
+            # A stacked expert tensor is a bare parameter in the Hugging Face model: `experts.down_proj`, no `.weight`.
+            tries += (placed, candidate)
+        for name in tries:
             if name in expected:
                 found.add(name)
                 break
@@ -316,7 +412,49 @@ def fetch_base_config(repo):
         return json.load(fh)
 
 
-def _settings(reader, architecture):
+#: What a YaRN rope scaling records beside its factor, and the Hugging Face `rope_parameters` key each one is.
+_YARN_EXTRAS = {
+    "rope.scaling.yarn_beta_fast": "beta_fast",
+    "rope.scaling.yarn_beta_slow": "beta_slow",
+    "rope.scaling.yarn_log_multiplier": "mscale_all_dim",
+    "rope.scaling.yarn_attn_factor": "attention_factor",
+    "attention.temperature_scale": "llama_4_scaling_beta",
+}
+
+
+def _rope_scaling(reader, architecture):
+    """The rope scaling settings the GGUF records, as Hugging Face spells them; {} for none or a kind not read back."""
+    kind = field(reader, f"{architecture}.rope.scaling.type")
+    factor = field(reader, f"{architecture}.rope.scaling.factor")
+    if kind not in ("linear", "yarn") or factor is None:
+        return {}
+    out = {"rope_type": kind, "factor": float(factor)}
+    original = field(reader, f"{architecture}.rope.scaling.original_context_length")
+    if original is not None:
+        out["original_max_position_embeddings"] = int(original)
+    if kind == "yarn":
+        for suffix, key in _YARN_EXTRAS.items():
+            value = field(reader, f"{architecture}.{suffix}")
+            if value is not None:
+                out[key] = float(value)
+        if "mscale_all_dim" in out:
+            # llama.cpp keeps one number for the pair, so the other is the 1.0 such models are trained with.
+            out.setdefault("mscale", 1.0)
+    return out
+
+
+def _rotary_fraction(text, reader, architecture):
+    """The fraction of a head the rotary embedding turns: `rope.dimension_count` over the head size, or None."""
+    turned = field(reader, f"{architecture}.rope.dimension_count")
+    head = text.get("head_dim")
+    if not head and text.get("hidden_size") and text.get("num_attention_heads"):
+        head = int(text["hidden_size"]) // int(text["num_attention_heads"])
+    if not turned or not head:
+        return None
+    return int(turned) / int(head)
+
+
+def _settings(reader, architecture, design=None):
     """The Hugging Face settings the GGUF records, for the text model."""
     out = {}
     for key, name in {**_COMMON_SETTINGS, **_DESIGN_SETTINGS.get(architecture, {})}.items():
@@ -326,9 +464,19 @@ def _settings(reader, architecture):
     theta = field(reader, f"{architecture}.rope.freq_base")
     if theta is not None:
         out["rope_parameters"] = {"rope_theta": float(theta), "rope_type": "default"}
+    scaling = _rope_scaling(reader, architecture)
+    if scaling:
+        out.setdefault("rope_parameters", {}).update(scaling)
+    if design is not None and design.rotary:
+        fraction = _rotary_fraction(out, reader, architecture)
+        if fraction is not None:
+            out.setdefault("rope_parameters", {})[design.rotary] = fraction
     pattern = field(reader, f"{architecture}.attention.sliding_window_pattern")
     if isinstance(pattern, list) and pattern:
         out["layer_types"] = ["sliding_attention" if bool(p) else "full_attention" for p in pattern]
+    rope_pattern = field(reader, f"{architecture}.attention.rope_pattern")
+    if isinstance(rope_pattern, list) and rope_pattern:
+        out["no_rope_layers"] = [int(bool(p)) for p in rope_pattern]
     tensors = {t.name: t for t in reader.tensors}
     embed = tensors.get("token_embd.weight")
     if embed is not None:
@@ -364,6 +512,37 @@ def _synthesised_settings(reader, design, architecture):
     return {"qk_scale_factor": round(float(values.mean()), 6)}
 
 
+def _variant(reader, architecture, design):
+    """`design`, with the model type its `variants` pick for this file: the first metadata key the file records."""
+    for suffix, model_type in design.variants:
+        if field(reader, f"{architecture}.{suffix}") is not None:
+            return dataclasses.replace(design, model_type=model_type)
+    return design
+
+
+#: Settings a config only needs when its tensors say so: the setting, and the tensor whose presence turns it on.
+_PRESENCE = (
+    ("attention_bias", ("blk.0.attn_q.bias", "blk.0.attn_qkv.bias")),
+    ("mlp_bias", ("blk.0.ffn_up.bias",)),
+    ("use_qk_norm", ("blk.0.attn_q_norm.weight",)),
+)
+
+
+def _presence_settings(reader, config_class, design):
+    """Booleans the tensors answer: whether the model has attention or MLP biases, or normalises queries and keys.
+
+    Only settings the config class has are set, so a design that has no such switch is never given one. The default
+    each class carries is for one model of the family, so the file's own tensors decide.
+    """
+    try:
+        probe = config_class()
+        probe = probe.get_text_config() if design.text_config else probe
+    except (TypeError, ValueError):
+        return {}
+    names = {t.name for t in reader.tensors}
+    return {setting: any(t in names for t in tensors) for setting, tensors in _PRESENCE if hasattr(probe, setting)}
+
+
 def build_config(reader, architecture, design, base=None):
     """`(config, notes)`: the transformers config for the rebuilt model.
 
@@ -373,8 +552,14 @@ def build_config(reader, architecture, design, base=None):
     import transformers
 
     notes = []
-    text = _settings(reader, architecture)
+    design = _variant(reader, architecture, design)
+    try:
+        config_class = transformers.CONFIG_MAPPING[design.model_type]
+    except KeyError as exc:
+        raise GGUFImportError(f"this transformers has no {design.model_type} model; update transformers") from exc
+    text = _settings(reader, architecture, design)
     text.update(_synthesised_settings(reader, design, architecture))
+    text.update(_presence_settings(reader, config_class, design))
     if base is not None and base.get("model_type") != design.model_type:
         notes.append(
             f"the base model's config is for {base.get('model_type')!r}, not {design.model_type!r}, so it wasn't used"
@@ -390,10 +575,6 @@ def build_config(reader, architecture, design, base=None):
         target.setdefault("model_type", f"{design.model_type}_text")
     whole.pop("architectures", None)
     whole.pop("quantization_config", None)
-    try:
-        config_class = transformers.CONFIG_MAPPING[design.model_type]
-    except KeyError as exc:
-        raise GGUFImportError(f"this transformers has no {design.model_type} model; update transformers") from exc
     try:
         config = config_class.from_dict(whole)
     except (TypeError, ValueError) as exc:
@@ -609,6 +790,19 @@ def _squeeze_leading(tensor, want):
     return tensor
 
 
+def _per_head_qkv(tensor, heads):
+    """Put a fused query, key and value tensor back in the interleaved order Hugging Face keeps it in.
+
+    llama.cpp's converter turns `[head, (q, k, v), size]` into all the queries, then all the keys, then all the
+    values; this is the way back, for a weight or a bias.
+    """
+    rows = tensor.shape[0]
+    if heads <= 0 or rows % (heads * 3):
+        raise GGUFImportError(f"a fused query, key and value tensor of {rows} rows can't be split over {heads} heads")
+    rest = tuple(tensor.shape[1:])
+    return tensor.reshape(3, heads, rows // heads // 3, *rest).transpose(0, 1).reshape(rows, *rest)
+
+
 def tensors(found, *, dtype=None, reader=None):
     """Yield `(hf_name, tensor)` for every weight, unpacked, undone and cast to `dtype` (bf16), one at a time."""
     import torch
@@ -616,24 +810,41 @@ def tensors(found, *, dtype=None, reader=None):
     dtype = dtype or torch.bfloat16
     reader = reader or _reader(found.path)
     detail = found.detail
+    design = detail.design
     heads, kv_heads = _heads(found.config)
+    halves = {}
     for item in reader.tensors:
         base, _suffix = _split(item.name)
         kind = _kind(base)
         if kind in DERIVED:
             continue
-        if kind in detail.design.synthesised:
+        if kind in design.synthesised:
             _check_synthesised(kind, _unpack(item, torch.float32), found.config)
             continue
         name = detail.mapping[item.name]
-        shift = sum(amount for suffix, amount in detail.design.shift if name.endswith(suffix))
-        tensor = _squeeze_leading(_unpack(item, dtype, shift), found.expected[name])
-        if detail.design.permute_qk and kind in ("attn_q", "attn_k"):
+        shift = sum(amount for suffix, amount in design.shift if name.endswith(suffix))
+        tensor = _squeeze_leading(_unpack(item, dtype, shift), found.expected[name.removesuffix(UP_HALF)])
+        if design.fused_gate_up and kind in _FUSED_KINDS:
+            target = name.removesuffix(UP_HALF)
+            pair = halves.setdefault(target, {})
+            pair["up" if name.endswith(UP_HALF) else "gate"] = tensor
+            if len(pair) < 2:
+                continue
+            tensor, name = torch.cat([pair["gate"], pair["up"]], dim=1), target
+            del halves[target]
+        if design.permute_qk and kind in ("attn_q", "attn_k"):
             tensor = unpermute(tensor, heads if kind == "attn_q" else kv_heads)
+        if design.qkv_per_head and kind == "attn_qkv":
+            tensor = _per_head_qkv(tensor, heads)
         want = found.expected[name]
         if tuple(tensor.shape) != want:
             raise GGUFImportError(f"{name} came out as {list(tensor.shape)}, and the model needs {list(want)}")
         yield name, tensor
+    if halves:
+        raise GGUFImportError(
+            f"the GGUF holds only half of the gate and up weights for {', '.join(sorted(halves))}, so it isn't "
+            f"one model"
+        )
 
 
 # ----------------------------------------------------------------------------- the folder
