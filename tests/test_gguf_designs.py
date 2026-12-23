@@ -18,6 +18,7 @@ models, when the pinned llama.cpp source is vendored here, so `_forward` can't d
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 import sys
 
@@ -636,8 +637,39 @@ def _logits(model):
 # --------------------------------------------------------------------------- the round trips
 
 
+#: The designs whose files carry something the PyPI `gguf` (0.19.0) cannot write or name: a tensor it has no entry for
+#: (`exp_probs_b`, `ffn_gate_inp`) or a writer call it lacks (`add_rope_pattern`). llama.cpp's own gguf-py, vendored at
+#: the pinned tag, has them all. A plain install reads these files too, since the unpack child prefers the vendored copy
+#: and refuses a design it cannot read with a plain reason; it is only this test, which writes the file with the
+#: `gguf` imported above, that needs the pinned copy.
+NEEDS_THE_PINNED_GGUF_PY = frozenset({"dots1", "glm4moe", "granitemoe", "muse-glimmer", "smollm3"})
+
+
+def require_the_pinned_gguf_py(name, *, environ=None, vendored_path=None):
+    """Skip with the reason where the pinned gguf-py is absent, and fail where it must not be: CI.
+
+    A developer's checkout fetches the vendored tree only when somebody asks, so the designs that need it skip there
+    with the command that fetches it. A runner (`CI` is set) fetches it in every job, so its absence is a broken
+    job and not a reason to skip: it fails, and the failure names the step that went missing.
+    """
+    if name not in NEEDS_THE_PINNED_GGUF_PY:
+        return
+    environ = os.environ if environ is None else environ
+    folder = llamagguf.vendored_path() if vendored_path is None else vendored_path()
+    if folder is not None:
+        return
+    reason = (
+        f"the {name} design needs llama.cpp's gguf-py at the pinned tag, which is not vendored here. Fetch it with "
+        f"`python tools/packaging/vendor_llama.py --skip-binaries`"
+    )
+    if environ.get("CI"):
+        pytest.fail(f"{reason}. CI fetches it in every job, so this job lost that step.", pytrace=False)
+    pytest.skip(reason)
+
+
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_a_design_unpacks_to_the_model_it_came_from(name, tmp_path):
+    require_the_pinned_gguf_py(name)
     case = CASES[name]
     model, found, out, record = _unpack(case, tmp_path)
     assert found.config.model_type == (case.model_type or model.config.model_type)
@@ -903,3 +935,25 @@ def test_the_largest_tensor_of_a_fused_design_counts_the_joined_gate_and_up(tmp_
     cfg = model.config
     joined = cfg.num_local_experts * 2 * cfg.intermediate_size * cfg.hidden_size
     assert found.largest >= joined
+
+
+# --------------------------------------------------------------------------- the pinned gguf-py a design needs
+
+
+def test_a_design_that_needs_the_pinned_gguf_py_skips_with_the_command_when_it_is_absent_and_not_in_ci():
+    with pytest.raises(pytest.skip.Exception, match=r"vendor_llama\.py --skip-binaries"):
+        require_the_pinned_gguf_py("smollm3", environ={}, vendored_path=lambda: None)
+
+
+def test_the_same_absence_is_a_failure_in_ci():
+    with pytest.raises(pytest.fail.Exception, match=r"CI fetches it in every job"):
+        require_the_pinned_gguf_py("smollm3", environ={"CI": "true"}, vendored_path=lambda: None)
+
+
+def test_a_design_that_needs_nothing_special_and_a_present_copy_both_pass_through():
+    require_the_pinned_gguf_py("olmo", environ={"CI": "true"}, vendored_path=lambda: None)
+    require_the_pinned_gguf_py("smollm3", environ={"CI": "true"}, vendored_path=lambda: "/there")
+
+
+def test_every_design_that_needs_the_pinned_gguf_py_is_a_design_here():
+    assert set(CASES) >= NEEDS_THE_PINNED_GGUF_PY
