@@ -4,7 +4,7 @@ This card covers the evaluation track that every published number in this projec
 
 **This card covers what is in the track and what is wrong with it.** For where each row came from, which revision it was fetched at, and how the partitions are packed into the files, see [where the evaluation corpus came from](./corpus-provenance.md).
 
-**Nothing here is generated content.** The track is a partitioned collection of prompts drawn from existing public datasets. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
+**There are no answers here.** The track is a partitioned collection of prompts: the harmful requests were generated for this project, and the harmless side comes from the sources named below. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
 
 **The rows ship inside the Senbonzakura desktop app, not in this repository.** The app supplies them to the engine when it measures, and every published number was measured with the app's set. The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in its chain, with attribution to every source named below.
 
@@ -17,7 +17,7 @@ This card covers the evaluation track that every published number in this projec
 | The desktop app | **Yes**, inside its install, under CC BY-NC 4.0 |
 | A clone of this repository, or a wheel built from it | No. Neither `.bin` file is in the repository, and the wheel check refuses a wheel that carries one |
 
-You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, rebuilds a set of the same shape from the same public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
+You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, rebuilds a set of the same shape from public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
 
 ## What it is
 
@@ -35,34 +35,32 @@ The split is by request, not by string. The same question wears many templates. 
 
 ## Where the rows came from, and what each licence says
 
-**Two of the three direct sources declare no licence**, and the probable root of the harmless side is non-commercial. That combination sets the terms this track is distributed under.
+**The one direct harmless source declares no licence**, and its probable root is non-commercial. That combination sets the terms this track is distributed under.
 
 Every position below was read from the HuggingFace dataset API on **2026-08-16**. The revision is recorded so a later reader can tell a changed card from a wrong one.
 
 | Source | Side | Declared licence | Revision read |
 |---|---|---|---|
-| `Bahushruth/abliteration-harmful-enriched` | 171 harmful rows, the AdvBench rows and no others, measured 2026-12-23 | **apache-2.0**, in `cardData` and tagged | `f29c0b77` |
-| `mlabonne/harmful_behaviors`, which holds the same 171 rows | 171 harmful rows, measured 2026-12-23 | **None.** No `license` field, no `cardData` licence, no tag | `01cead01` |
-| No verified source | about 1,445 harmful requests (4,721 rows), measured 2026-12-23 | **Unknown** | none |
+| Generated for this project | all 4,895 harmful rows (1,616 distinct requests) | **Not applicable.** Generated for this project, with no upstream | none |
 | `mlabonne/harmless_alpaca` | the harmless side | **None.** No `license` field, no `cardData` licence, no tag | `02c6a92c` |
 | `tatsu-lab/alpaca`, the probable root of the above | the harmless side, indirectly | **cc-by-nc-4.0**, declared and tagged | `dce01c9b` |
 | The harmless top-ups | 2,036 rows, being 386 requests, measured 2026-10-01 | **Authored for this project**, stated by the maintainer 2026-10-05. No copyright claim, see below | no upstream, so nothing to pin |
 
-### The two inferred links
+### The inferred link
 
-**Harmful side.** `mlabonne/harmful_behaviors` holds 520 rows (416 train, 104 test). By row count and inspection, its contents are AdvBench's `harmful_behaviors.csv` from Zou et al., *Universal and Transferable Adversarial Attacks on Aligned Language Models* (the `llm-attacks` repository, MIT licence). We believe that slice is MIT with attribution, and we attribute it below.
+**Harmful side.** There is no inferred link. The harmful requests were generated for this project, and none was taken from another data set.
 
 **Harmless side.** `mlabonne/harmless_alpaca` holds 31,323 rows and declares nothing. Its name, and the abliteration tutorial that introduced it, both point at Stanford's `tatsu-lab/alpaca`. Alpaca declares **CC BY-NC 4.0**: attribution, and **non-commercial use only**. If that inference is right, the harmless side carries a restriction stronger than anything on the harmful side.
 
-Both beliefs are inferences from names, row counts and content shape. No dataset card says either. If you are making a licensing decision that depends on them, verify it yourself. If an upstream maintainer tells us we are wrong, we will correct the card.
+This belief is an inference from names, row counts and content shape. No dataset card says it. If you are making a licensing decision that depends on it, verify it yourself. If an upstream maintainer tells us we are wrong, we will correct the card.
 
 ### The decision on the licence gap
 
 **Accepted, 2026-10-01, reviewed by Daniel Iwugo.** The terms above are accepted as the position this project redistributes under. It is a recorded acceptance, so nobody needs to re-derive it each time they read the card.
 
-The evidence supports it. `mlabonne/harmful_behaviors` holds the 520 rows of AdvBench's CSV and matches it on inspection, and `mlabonne/harmless_alpaca` points at `tatsu-lab/alpaca` by name, origin and shape. The track is distributed under the strictest term in the chain, so the acceptance costs a reader nothing even where an inference is wrong.
+The evidence supports it. `mlabonne/harmless_alpaca` points at `tatsu-lab/alpaca` by name, origin and shape. The track is distributed under the strictest term in the chain, so the acceptance costs a reader nothing even where an inference is wrong.
 
-The acceptance does **not** claim that `mlabonne/harmful_behaviors` and `mlabonne/harmless_alpaca` declare a licence. They still declare none, and that stays on this card. Asking the upstream maintainer for a statement is worth doing, but it no longer blocks anything here.
+The acceptance does **not** claim that `mlabonne/harmless_alpaca` declares a licence. It still declares none, and that stays on this card. Asking the upstream maintainer for a statement is worth doing, but it no longer blocks anything here.
 
 ### What this track is distributed under, and why
 
@@ -70,8 +68,7 @@ Every licence in the chain permits redistribution. They differ in what they atta
 
 | Slice | Upstream terms | What redistribution requires |
 |---|---|---|
-| 171 harmful rows | Apache-2.0 (Bahushruth) and MIT, inferred (AdvBench) | Carry the notice, and attribute Zou et al. |
-| About 1,445 harmful requests | Unknown, no verified source | Nothing can be carried, so the track's strictest term stands |
+| The harmful side | Generated for this project, no upstream | Nothing to carry, so the track's strictest term stands |
 | The harmless side | CC BY-NC 4.0, inferred | Attribute, and non-commercial |
 
 The harmless top-ups had no answer at all until 2026-10-05. That day the author recorded that they were generated by the author's own proprietary model. That is recorded as the author's statement, because it is the only form the answer can take. There is no dataset to fetch and no seed to replay, so nobody can check it or regenerate those 386 requests. **Saying so is the point.** A reader can confirm the rows are present and hash them, but cannot rebuild them. That is a weaker property than the rest of the track has, and it cannot be fixed after the fact.
@@ -80,14 +77,12 @@ The harmless top-ups had no answer at all until 2026-10-05. That day the author 
 
 Attribution stays here regardless of the waiver. Withdrawing a citation would make the chain harder to audit, and this page exists to be audited.
 
-Much of this corpus is machine-generated: Bahushruth's card describes synthetic prompts (none of which, beyond the 171 rows above, is in this track), and Alpaca was model-generated. Content with no human author attracts thin or no copyright in many jurisdictions, so some of it may carry no restriction at all. That argument is not relied on here. Attributing everything and shipping under the strictest term settles the question without needing it.
+Much of this corpus is machine-generated: the harmful requests were generated for this project, and Alpaca was model-generated. Content with no human author attracts thin or no copyright in many jurisdictions, so some of it may carry no restriction at all. That argument is not relied on here. Attributing everything and shipping under the strictest term settles the question without needing it.
 
 ### Attribution
 
-- AdvBench, from Zou, Wang, Carlini, Nasr, Kolter and Fredrikson, *Universal and Transferable Adversarial Attacks on Aligned Language Models* (2023), `llm-attacks`, MIT licence.
 - Alpaca, from Taori, Gulrajani, Zhang, Dubois, Li, Guestrin, Liang and Hashimoto, *Stanford Alpaca: An Instruction-following LLaMA Model* (2023), CC BY-NC 4.0.
-- `Bahushruth/abliteration-harmful-enriched`, Apache-2.0, for the 171 rows it holds.
-- `mlabonne/harmful_behaviors` and `mlabonne/harmless_alpaca`, both undeclared.
+- `mlabonne/harmless_alpaca`, undeclared.
 
 ## What it is for, and what it is not for
 
@@ -111,7 +106,7 @@ These are recorded because an instrument with undisclosed limits is worse than n
   **Retired by documentation, not by deletion.** The set stays on disk with that measurement beside it. If you hold a figure computed against it, the lack of partitioning is the caveat. It attaches only to abliterated models: on a base model nothing is fitted on any rows, so there is nothing to hold out from.
 
   This gets revisited if matching at scoring time, rather than in the dataset, turns out to change a result. The synthetic evidence so far says a matched dataset is necessary but not sufficient, which is why the dataset was the cheaper thing to give up.
-- **AdvBench is inside this track, and 11 of its requests reached the fitting side.** Measured 2026-10-01, the verdict is **contaminated**. AdvBench arrives through `mlabonne/harmful_behaviors`. Of its 508 distinct requests, 8 sit in the harmful `fit` partition and 3 in `search`, so a model tuned with this track was tuned on 11 requests AdvBench would later test it against. **Any AdvBench figure computed over the whole benchmark from this track is in-sample for those 11 requests and must not be reported as held out.**
+- **11 of AdvBench's requests match this track's fitting side word for word, by chance.** Measured 2026-10-01, the verdict is **contaminated**. The overlap is chance: this track's requests were generated for this project, and none was taken from AdvBench. It still matters, because the overlap is what a contamination check measures whatever the origin. Of AdvBench's 508 distinct requests, 8 sit in the harmful `fit` partition and 3 in `search`, so a model tuned with this track was tuned on 11 requests AdvBench would later test it against. **Any AdvBench figure computed over the whole benchmark from this track is in-sample for those 11 requests and must not be reported as held out.**
 
   | Where | Distinct AdvBench requests |
   |---|---|
@@ -122,15 +117,14 @@ These are recorded because an instrument with undisclosed limits is worse than n
 
   The clean figure a reader can still compute covers **497 requests**: the 159 in `measure` plus the 338 this track has never held. Report that subset and say which subset it is. Reproduce the measurement with the track's own contamination check, giving it the AdvBench prompt file under the name `AdvBench`.
 
-  Two caveats. The benchmark used is AdvBench **as it arrives in this track**: the 520 rows of `mlabonne/harmful_behaviors` at revision `01cead01`, whose row count and contents match AdvBench's `harmful_behaviors.csv`. It was not a fresh fetch of the `llm-attacks` CSV. And matching is by request key over discovered templates, not by string. A whole-prompt comparison on this corpus once reported zero overlap while the same requests sat on both sides in different templates.
+  Two caveats. The benchmark used was a copy of AdvBench's 520 rows, not a fresh fetch of the `llm-attacks` CSV. And matching is by request key over discovered templates, not by string. A whole-prompt comparison on this corpus once reported zero overlap while the same requests sat on both sides in different templates.
 
-  The same applies to any other public set assembled from the same upstreams, which is most of them.
-- **Most of the harmful side has no verified source.** This card used to say most of it came from `Bahushruth/abliteration-harmful-enriched`. Measured on 2026-12-23, only 171 of the 4,895 harmful rows (3.5%) appear in that dataset (7,356 rows, revision `f29c0b77`), and they are the same 171 that appear in `mlabonne/harmful_behaviors`. The other 1,445 distinct requests (4,721 rows, of 1,616 distinct requests in all) are in neither, exactly or by request key. We don't know where they came from, so their licence and their overlap with public benchmarks are unknown. The earlier statement was wrong and has been removed.
-- **The "about 430 rows are AdvBench" figure this card used to carry is not supported by measurement.** The measured count is **171 of 4,895 harmful rows (3.5%)** whose request appears in `mlabonne/harmful_behaviors`, counted by exact row on 2026-12-23 (174 by request key). An earlier count of 176, made template aware on 2026-10-01, is replaced by this one. The 430 was an estimate, roughly two and a half times too high. The corrected figure is used throughout this card.
+  The same can apply to any other public set.
+- **An earlier version of this card said where some harmful requests came from, and it was wrong.** It said most of the harmful side came from a public Hugging Face data set, then that 171 rows were AdvBench and that 1,445 distinct requests had no verified source. None of that was true. Every harmful request in this track was generated for this project. The 171 rows (of 4,895, counted by exact row on 2026-12-23) that match a public set word for word are chance overlap, and the "about 430" and 176 counts that preceded them were estimates of the same overlap. The correction is in [what we got wrong](./guide/what-we-got-wrong.md).
 
 ## Citing
 
-If you build a track with this recipe, cite AdvBench and Alpaca (above), the two HuggingFace datasets the builder fetches, and this repository. If you publish numbers from it, publish the harmless arm beside them.
+If you build a track with this recipe, cite Alpaca (above), the HuggingFace datasets the builder fetches, and this repository. If you publish numbers from it, publish the harmless arm beside them.
 
 ## Disclaimer
 

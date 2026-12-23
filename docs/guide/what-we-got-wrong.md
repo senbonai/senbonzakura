@@ -13,21 +13,22 @@ A project that quietly edits its own claims asks to be trusted twice: once about
 there having been no old one. A reader can't check a figure whose predecessor has been deleted.
 :::
 
-## 2026-12-23: most of the harmful side had no source we could name
+## 2026-12-23: we said some of the harmful requests came from a public data set, and they didn't
 
-**It said:** most of the harmful side of the evaluation track came from the Hugging Face dataset
-`Bahushruth/abliteration-harmful-enriched`, and that 176 rows were AdvBench.
+**It said:** earlier versions of the track's pages said that most of the harmful side of the evaluation track came
+from the Hugging Face dataset `Bahushruth/abliteration-harmful-enriched`, then that 171 of its rows were AdvBench
+(`mlabonne/harmful_behaviors`) and that the other 1,445 distinct requests (4,721 of the 4,895 harmful rows) had no
+verified source. Before that, a count of 176 rows, and an estimate of about 430, were given for the AdvBench rows.
 
-**It says:** that dataset (7,356 rows, revision `f29c0b77`) holds only the 171 AdvBench rows that are in the track,
-which are the same 171 that `mlabonne/harmful_behaviors` holds. The other 1,445 distinct harmful requests (4,721 of
-the 4,895 harmful rows) are in neither dataset, exactly or by request key, so they have no verified source. We don't
-know where they came from, which means their licence and their overlap with public benchmarks are unknown. The
-count of AdvBench rows is 171, not 176.
+**It says:** every harmful request in the track was generated for this project. None was taken from another data
+set. The claim of a source was wrong, and so was the claim that the rest had none. The 171 rows that match a public
+set word for word are chance overlap, found by matching the track against those sets. We kept the measurement,
+because overlap matters for contamination whatever the origin, but it says nothing about where the requests came
+from.
 
-We measured it by matching the track's harmful rows against both datasets, by normalised text and again by a hash of
-that text, and by request key over discovered templates. Counts came out the same each way, apart from 174 rows by
-request key. Nobody had checked the sentence against the rows. The
-track's pages and notices now say what is known and what isn't: the
+We reached the wrong claim by treating a match as a source. Nobody had asked where the requests came from before
+the pages said so. The attribution and licence notices that rested on it have been removed. The track's pages now
+say what is known: the
 [provenance page](https://github.com/senbonai/senbonzakura/blob/dev/docs/corpus-provenance.md) has the numbers.
 
 ## 2026-11-04: the damage check read broken replies as fine

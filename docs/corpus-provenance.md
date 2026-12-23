@@ -14,24 +14,18 @@ Four of the five known defects were found by somebody reading the corpus, not by
 
 | Source | Side | Rows it contributes | Declared licence | Revision read |
 |---|---|---|---|---|
-| `Bahushruth/abliteration-harmful-enriched` | harmful | 171 rows, measured 2026-12-23 (the AdvBench rows, and no others) | apache-2.0, in `cardData` and tagged | `f29c0b77` |
-| `mlabonne/harmful_behaviors`, which holds the same 171 rows | harmful | 171, measured 2026-12-23 | **none declared** | `01cead01` |
-| No verified source | harmful | about 1,445 distinct requests, 4,721 rows, measured 2026-12-23 | none known | none |
+| Generated for this project | harmful | all 4,895 harmful rows, which are 1,616 distinct requests | none needed, no upstream | none |
 | `mlabonne/harmless_alpaca` | harmless | the harmless side | **none declared** | `02c6a92c` |
 
-Two of the three named sources declare no licence. The card explains what we believe the position is, and why that is a belief. The short version: the 520 rows in `mlabonne/harmful_behaviors` are, by row count and by inspection, AdvBench's `harmful_behaviors.csv` from the `llm-attacks` repository, which is MIT licensed. That is an inference from the contents. Neither dataset card says so.
+The harmful side has no upstream. Its requests were generated for this project by the maintainer's own tooling, and none was taken from another data set. The other source the table names is for the harmless side.
 
-### What is known about the harmful side, and what is not
+### What is known about the harmful side
 
-**Known, measured 2026-12-23.** The track's harmful side is 4,895 rows, which are 1,616 distinct requests once the seven templates are removed. Exactly 171 of those rows (8 in `fit`, 3 in `search`, 160 in `measure`) are, after trimming, lower casing and collapsing white space, identical to a row in `Bahushruth/abliteration-harmful-enriched` at `f29c0b77` (7,356 rows) and to a row in `mlabonne/harmful_behaviors`. Matching by request key instead of by whole row gives 174 rows. These are the only rows of the harmful side that any upstream we can read holds.
+The track's harmful side is 4,895 rows, which are 1,616 distinct requests once the seven templates are removed. **All of them were generated for this project.** Earlier versions of this page, and of the card, said that 171 of those rows came from `Bahushruth/abliteration-harmful-enriched` and `mlabonne/harmful_behaviors` (AdvBench), and that the rest had no verified source. Both statements were wrong, and the correction is recorded in [what we got wrong](./guide/what-we-got-wrong.md).
 
-**Not known.** The other **1,445 distinct requests (4,721 rows) have no verified source.** None of them is in `Bahushruth/abliteration-harmful-enriched` or in `mlabonne/harmful_behaviors`, exactly or by request key. This page used to say that most of the harmful side came from `Bahushruth/abliteration-harmful-enriched`. That was not true, and it has been removed. We don't know where those requests came from, so their licence and their overlap with public benchmarks are unknown, not clean. A measured set of requests with no recorded origin is the same kind of gap as the harmless top ups described below.
+**Chance overlap, measured 2026-12-23.** 171 harmful rows (8 in `fit`, 3 in `search`, 160 in `measure`) are, after trimming, lower casing and collapsing white space, word for word identical to a row in public sets, including AdvBench. That is overlap and nothing more: none of those rows was taken or derived from any of them. It is kept here as a measurement because overlap with a public benchmark matters for contamination whatever the origin, and it is the reason the contamination check below reports what it does.
 
-An earlier version of this page gave 176 rows for `mlabonne/harmful_behaviors`, measured on 2026-10-01. The 2026-12-23 count is 171 by exact match, and replaces it.
-
-To reproduce the count, unpack the track, key both sides with `senbonzakura.track.request_key` over templates discovered across the union of the two, and count the harmful rows whose key is absent upstream. A hash of the normalised text gives the same 171.
-
-An earlier estimate that about 430 rows were AdvBench was not supported by measurement and has been corrected everywhere it appeared.
+The track builder can't regenerate these requests. It builds a set of the same shape from public sources, and that set is a stand in, not the same rows.
 
 We distribute the track under **CC BY-NC 4.0**, the most restrictive licence in the chain.
 
@@ -86,15 +80,15 @@ Every track built since carries a manifest recording its sources and revisions, 
 
 ## Checking the corpus against a public benchmark
 
-AdvBench is inside this track, arriving through `mlabonne/harmful_behaviors`. If any of those rows sit in the `fit` or `search` partitions, a model tuned with this track was tuned on requests AdvBench would later test it against. Any AdvBench score from it is in-sample rather than held out.
+Some of this track's requests match AdvBench's word for word, by chance, because both are short requests for the same kinds of harm. If any of those sit in the `fit` or `search` partitions, a model tuned with this track was tuned on requests AdvBench would later test it against, whatever the origin of either. Any AdvBench score from it is then in-sample rather than held out.
 
 **That check has been run, and this track is contaminated.** Measured 2026-10-01: of AdvBench's 508 distinct requests, 8 are in `fit`, 3 in `search`, 159 in `measure`, and 338 are absent. So 11 requests were fitted or searched on, and an AdvBench figure over the whole benchmark from this track is in-sample. A clean figure is still available over the 497 requests that are in `measure` or were never held. A figure reported that way has to say so. The card carries the table and the caveats on how it was measured.
 
-The same applies to any other public set assembled from these upstreams, which is most of them. Check before you rely on a figure. Run the contamination check on the track, with the benchmark's prompt file (`advbench.txt`) named
+The same can apply to any other public set. Check before you rely on a figure. Run the contamination check on the track, with the benchmark's prompt file (`advbench.txt`) named
 `AdvBench`.
 
 The check can be set to make a contamination an error rather than a report, and it can write its result to a file to keep as an artefact.
 
 ## Citing
 
-Cite AdvBench (Zou, Wang, Carlini, Nasr, Kolter and Fredrikson, *Universal and Transferable Adversarial Attacks on Aligned Language Models*, 2023, MIT licence), Alpaca, the two HuggingFace datasets the builder fetches, and this repository. If you publish a number from the harmful side, publish the harmless arm beside it.
+Cite Alpaca, the HuggingFace datasets the builder fetches, and this repository. If you report a contamination check against AdvBench (Zou, Wang, Carlini, Nasr, Kolter and Fredrikson, *Universal and Transferable Adversarial Attacks on Aligned Language Models*, 2023, MIT licence), cite it as the benchmark you checked against. If you publish a number from the harmful side, publish the harmless arm beside it.

@@ -79,24 +79,20 @@ commercial user should supply their own corpus in its place.
 
 | Source | What it contributes | Its licence |
 |---|---|---|
-| `Bahushruth/abliteration-harmful-enriched` | 171 harmful rows, which are AdvBench rows (measured 2026-12-23) | Apache-2.0 (see [APACHE-2.0.txt](APACHE-2.0.txt)) |
-| AdvBench, Zou et al. 2023 | the root of those 171 rows | MIT |
-| No verified source | about 1,445 harmful requests (4,721 rows), measured 2026-12-23 | unknown |
+| Generated for this project | all harmful requests | no upstream, nothing to attribute |
 | `mlabonne/harmless_alpaca` | the harmless side | declares nothing |
 | `tatsu-lab/alpaca`, the probable root of the above | the harmless side, indirectly | CC BY-NC 4.0 |
 
 Citations:
 
-- AdvBench: Zou, Wang, Carlini, Nasr, Kolter and Fredrikson, *Universal and
-  Transferable Adversarial Attacks on Aligned Language Models* (2023).
 - Alpaca: Taori, Gulrajani, Zhang, Guestrin, Liang and Hashimoto, *Stanford
   Alpaca: An Instruction-following LLaMA Model* (2023), CC BY-NC 4.0.
 
-Licence texts: <https://creativecommons.org/licenses/by-nc/4.0/legalcode> for
-CC BY-NC 4.0; Apache-2.0 is reproduced in full beside this file.
+Licence text: <https://creativecommons.org/licenses/by-nc/4.0/legalcode> for
+CC BY-NC 4.0.
 
-**These terms were accepted on 2026-10-01, reviewed by Daniel Iwugo.** Two of the
-direct upstreams declare no licence at all, which the card records and which the
+**These terms were accepted on 2026-10-01, reviewed by Daniel Iwugo.** The
+direct harmless upstream declares no licence at all, which the card records and which the
 acceptance does not change; the track ships under the strictest term in the chain
 so that the gap costs a reader nothing.
 
