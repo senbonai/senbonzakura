@@ -220,6 +220,9 @@ jobs:
           # property they are here to prove.
           - {os: ubuntu-latest, python: "3.11", floor: "94"}
           - {os: ubuntu-latest, python: "3.12", floor: "95"}
+          # 3.13 sits between 3.12 and 3.14 so that every version from 3.11 to 3.14 runs on Linux.
+          # It does not fetch the artefacts, so it takes the same measured 94 as 3.11 and 3.14.
+          - {os: ubuntu-latest, python: "3.13", floor: "94"}
           - {os: ubuntu-latest, python: "3.14", floor: "94"}
           # 94, from the measured figure rather than nudged: the 2026-09-11 run reported 94% on
           # this row against a floor of 94.4 and failed. coverage.py prints the total to whole
@@ -227,11 +230,16 @@ jobs:
           # number from; 94 is the floor the measurement actually supports. Raise it when a run
           # reports a figure with decimals to raise it to.
           - {os: windows-latest, python: "3.12", floor: "94"}
+          # The desktop app bundles 3.14 on Windows, so the engine is proven on it there too.
+          # Same floor as the 3.12 row, because it fetches nothing extra either.
+          - {os: windows-latest, python: "3.14", floor: "94"}
           # 94, for the same reason and from the same audit: this row reported 94.53% against a
           # floor of 95 on the last green run and concluded success on the rounding. It does not
           # fetch the artefacts either. Three of these five floors were unreachable and silent;
           # Windows was the only one already telling the truth, which is why it is unchanged.
           - {os: macos-latest, python: "3.12", floor: "94"}
+          # The desktop app bundles 3.14 on macOS as well, so it gets its own row here.
+          - {os: macos-latest, python: "3.14", floor: "94"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0

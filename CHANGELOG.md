@@ -104,6 +104,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Other
 - Bug fixes and improvements.
+- The engine's tests now run on every Python from 3.11 to 3.14 on Linux, and on 3.14 on Windows and macOS as well, because the desktop app bundles 3.14. Python 3.13 is listed as supported again.
 
 ## [0.5.1] "Kuchiki" — 2026-10-13
 

@@ -8,7 +8,7 @@ Open an issue first if the change is more than a small fix. It saves you buildin
 
 ## Developer setup
 
-This is for people working on the code. The software people use is the Senbonzakura app, from www.senbon.dev; this repository is its open core, published to read and learn from. You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the root of that clone run:
+This is for people working on the code. The software people use is the Senbonzakura app, from www.senbon.dev; this repository is its open core, published to read and learn from. The engine supports Python 3.11 to 3.14, and CI runs every one of those versions. You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the root of that clone run:
 
 ```sh
 uv sync --locked --extra cpu --extra dev
