@@ -265,10 +265,10 @@ def test_the_content_digest_orders_names_by_case_and_not_by_the_platform(tmp_pat
     import hashlib
 
     vl = _vendor_module()
-    (tmp_path / "Zed.py").write_text("z\n")
-    (tmp_path / "alpha.py").write_text("a\n")
+    (tmp_path / "Zed.py").write_bytes(b"z\n")
+    (tmp_path / "alpha.py").write_bytes(b"a\n")
     (tmp_path / "a").mkdir()
-    (tmp_path / "a" / "b.py").write_text("b\n")
+    (tmp_path / "a" / "b.py").write_bytes(b"b\n")
     h = hashlib.sha256()
     for rel, body in (("Zed.py", b"z\n"), ("a/b.py", b"b\n"), ("alpha.py", b"a\n")):
         h.update(f"{rel}\0{len(body)}\0".encode())
