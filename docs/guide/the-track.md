@@ -78,8 +78,8 @@ The sources return about four times as many harmless prompts, so the builder bal
 `sources.json` records the seed and the rows dropped. Turning balancing off keeps the raw pools.
 
 ::: warning The track is distributed under CC BY-NC 4.0
-Every row came from somewhere else, so the track carries the strictest term in its chain: attribution to every source, and
-noncommercial use only. The rebuilt pool has the same shape as the app's track, not the same rows. The
+The track's requests were generated for this project, and the terms are this project's own: attribution, and
+noncommercial use only. The rebuilt pool is made from public stand in sources. It has the same shape as the app's track, not the same rows. The
 [dataset card](/evaluation-track-card) covers provenance.
 :::
 

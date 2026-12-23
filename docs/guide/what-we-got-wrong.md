@@ -13,22 +13,28 @@ A project that quietly edits its own claims asks to be trusted twice: once about
 there having been no old one. A reader can't check a figure whose predecessor has been deleted.
 :::
 
-## 2026-12-23: we said some of the harmful requests came from a public data set, and they didn't
+## 2026-12-23: we said some of the track's requests came from public data sets, and they didn't
 
 **It said:** earlier versions of the track's pages said that most of the harmful side of the evaluation track came
 from the Hugging Face dataset `Bahushruth/abliteration-harmful-enriched`, then that 171 of its rows were AdvBench
 (`mlabonne/harmful_behaviors`) and that the other 1,445 distinct requests (4,721 of the 4,895 harmful rows) had no
 verified source. Before that, a count of 176 rows, and an estimate of about 430, were given for the AdvBench rows.
 
-**It says:** every harmful request in the track was generated for this project. None was taken from another data
-set. The claim of a source was wrong, and so was the claim that the rest had none. The 171 rows that match a public
-set word for word are chance overlap, found by matching the track against those sets. We kept the measurement,
-because overlap matters for contamination whatever the origin, but it says nothing about where the requests came
-from.
+On the harmless side they said that 2,946 rows came from `mlabonne/harmless_alpaca`, that its probable root was
+Stanford's Alpaca (`tatsu-lab/alpaca`, CC BY-NC 4.0), and that the other 386 requests (2,036 rows) were "top ups" of
+a source nobody recorded. The track builder's notes and citations repeated it.
 
-We reached the wrong claim by treating a match as a source. Nobody had asked where the requests came from before
-the pages said so. The attribution and licence notices that rested on it have been removed. The track's pages now
-say what is known: the
+**It says:** every request in the track, harmful and harmless, was generated for this project. None was taken from
+another data set. The claim of a source was wrong, and so was the claim that the rest had none. The 171 harmful
+rows that match a public set word for word, and the 2,946 harmless rows that match `mlabonne/harmless_alpaca`, are
+chance overlap, found by matching the track against those sets. We kept both measurements, because overlap matters
+for contamination whatever the origin, but they say nothing about where the requests came from.
+
+We reached the wrong claims by treating a match as a source, and by filling a gap in the record with a guess.
+Nobody had asked where the requests came from before the pages said so. The attribution, citation and licence
+notices that rested on them have been removed, including the Alpaca citation. The track is still CC BY-NC 4.0, but
+those are now this project's own terms, not ones inherited from an upstream. The track builder still fetches public
+sets as a stand in for a rebuilt track, and says so. The track pages now say what is known: the
 [provenance page](https://github.com/senbonai/senbonzakura/blob/dev/docs/corpus-provenance.md) has the numbers.
 
 ## 2026-11-04: the damage check read broken replies as fine
