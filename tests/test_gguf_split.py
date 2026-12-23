@@ -122,7 +122,7 @@ def test_a_missing_part_is_named(tmp_path):
     os.remove(parts[1])
     with pytest.raises(GGUFSplitError) as caught:
         gguf_split.find_parts(parts[0])
-    assert caught.value.missing == ("model-00002-of-00003.gguf",)
+    assert caught.value.missing == ("model-00002-of-00003.gguf",) and caught.value.kind == "missing"
     assert "split into 3 GGUF files" in str(caught.value)
     assert "model-00002-of-00003.gguf is missing" in str(caught.value)
     assert "Download it into the same folder" in str(caught.value)
@@ -194,8 +194,9 @@ def test_parts_that_disagree_on_the_tensor_total_are_refused(tmp_path):
     folder = _model_dir(tmp_path)
     one = _bare(folder / "m-00001-of-00002.gguf", number=0, count=2, tensors=2)
     two = _bare(folder / "m-00002-of-00002.gguf", number=1, count=2, tensors=3, names=("b.weight",))
-    with pytest.raises(GGUFSplitError, match=r"disagree on how many tensors the model has \(2 and 3\)"):
+    with pytest.raises(GGUFSplitError, match=r"disagree on how many tensors the model has \(2 and 3\)") as caught:
         gguf_split.inspect(one)
+    assert caught.value.kind == "mismatch"
     assert two
 
 
@@ -234,8 +235,9 @@ def test_a_part_that_cannot_be_read_is_named_not_skipped(tmp_path):
     parts = _split(folder, parts=2)
     with open(parts[1], "wb") as fh:
         fh.write(b"this is an HTML error page, not a GGUF")
-    with pytest.raises(GGUFSplitError, match=r"model-00002-of-00002.gguf, one part of a split GGUF, couldn't be read"):
+    with pytest.raises(GGUFSplitError, match=r"model-00002-of-00002.gguf, one part of a split GGUF, couldn't be read") as caught:
         gguf_split.inspect(parts[0])
+    assert caught.value.kind == "damaged"
     assert "download it again" in _message(lambda: gguf_split.inspect(parts[0]))
 
 
@@ -268,8 +270,9 @@ def test_a_tensor_table_that_cannot_be_read_is_refused_naming_the_part(tmp_path)
     def broken(path, *, max_bytes):
         raise gguf_io.GGUFError("the table is cut short")
 
-    with pytest.raises(GGUFSplitError, match=r"m-00001-of-00002.gguf, one part of a split GGUF, has a tensor table that"):
+    with pytest.raises(GGUFSplitError, match=r"m-00001-of-00002.gguf, one part of a split GGUF, has a tensor table that") as caught:
         gguf_split.tensor_names([one], read_tensors=broken)
+    assert caught.value.kind == "damaged"
 
 
 # ----------------------------------------------------------------------------- reading them as one
@@ -331,3 +334,23 @@ def test_a_missing_part_stops_the_plan_with_its_name(tmp_path):
     os.remove(parts[1])
     with pytest.raises(GGUFSplitError, match="model-00002-of-00003.gguf is missing"):
         G.plan(parts[0], fetch=None)
+
+
+def test_code_that_opens_the_reader_by_name_reads_every_part_inside_the_block_and_only_there(tmp_path):
+    parts = _split(_model_dir(tmp_path))
+    original = gguf.GGUFReader
+    with gguf_split.reading_parts(gguf):
+        inside = gguf.GGUFReader(parts[0])
+        assert isinstance(inside, gguf_split.SplitReader)
+        whole = write_gguf(tmp_path / "one.gguf", _tiny("qwen2"))
+        assert isinstance(gguf.GGUFReader(str(whole)), original)
+        assert isinstance(gguf.GGUFReader(str(whole), "r"), original)
+        assert isinstance(gguf.GGUFReader(parts[0], "r"), original)
+    assert gguf.GGUFReader is original
+
+
+def test_the_reader_is_put_back_even_when_the_block_fails(tmp_path):
+    original = gguf.GGUFReader
+    with pytest.raises(RuntimeError, match="boom"), gguf_split.reading_parts(gguf):
+        raise RuntimeError("boom")
+    assert gguf.GGUFReader is original
