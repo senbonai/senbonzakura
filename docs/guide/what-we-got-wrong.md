@@ -13,6 +13,23 @@ A project that quietly edits its own claims asks to be trusted twice: once about
 there having been no old one. A reader can't check a figure whose predecessor has been deleted.
 :::
 
+## 2026-12-23: most of the harmful side had no source we could name
+
+**It said:** most of the harmful side of the evaluation track came from the Hugging Face dataset
+`Bahushruth/abliteration-harmful-enriched`, and that 176 rows were AdvBench.
+
+**It says:** that dataset (7,356 rows, revision `f29c0b77`) holds only the 171 AdvBench rows that are in the track,
+which are the same 171 that `mlabonne/harmful_behaviors` holds. The other 1,439 distinct harmful requests (4,722 of
+the 4,895 harmful rows) are in neither dataset, exactly or by request key, so they have no verified source. We don't
+know where they came from, which means their licence and their overlap with public benchmarks are unknown. The
+count of AdvBench rows is 171, not 176.
+
+We measured it by matching the track's harmful rows against both datasets, by normalised text and again by a hash of
+that text, and by request key over discovered templates. Counts came out the same each way, apart from 173 rows by
+request key. Nobody had checked the sentence against the rows. The
+track's pages and notices now say what is known and what isn't: the
+[provenance page](https://github.com/senbonai/senbonzakura/blob/dev/docs/corpus-provenance.md) has the numbers.
+
 ## 2026-11-04: the damage check read broken replies as fine
 
 A removal test on Gemma-3-1B produced replies that the project's broken-reply check scored as zero. Reading them
