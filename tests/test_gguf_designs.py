@@ -84,6 +84,9 @@ class Case:
     made_up: object = None  # (config) -> {gguf name: array} the converter makes up from settings
     loader: object = transformers.AutoModelForCausalLM  # how the unpacked folder is loaded back
     experts: str | None = None  # where each expert's weights sit on disk (`mlp.experts`); None for a dense design
+    expert_weights: tuple = ("gate_proj", "up_proj", "down_proj")  # what the checkpoint calls each expert's weights
+    expert_count: str = "num_experts"  # the config's name for how many experts there are
+    variant: bool = False  # the design shares llama.cpp's architecture name with a dense one (llama, for Mixtral)
 
 
 def _theta(cfg):
@@ -268,7 +271,25 @@ def _olmoe_meta(w, cfg):
     w.add_expert_used_count(cfg.num_experts_per_tok)
 
 
+def _mixtral_meta(w, cfg):
+    w.add_layer_norm_rms_eps(cfg.rms_norm_eps)
+    w.add_expert_count(cfg.num_local_experts)
+    w.add_expert_used_count(cfg.num_experts_per_tok)
+
+
 CASES = {
+    # conversion/llama.py: Mixtral is a llama file with `expert_count`; w1 is the gate, w3 the up and w2 the down.
+    "mixtral": Case(
+        "llama",
+        _cfg(transformers.MixtralConfig, intermediate_size=16, num_local_experts=4, num_experts_per_tok=2),
+        "MixtralForCausalLM",
+        _mixtral_meta,
+        permute=True,
+        experts="block_sparse_moe.experts",
+        expert_weights=("w1.weight", "w3.weight", "w2.weight"),
+        expert_count="num_local_experts",
+        variant=True,
+    ),
     "olmoe": Case(
         "olmoe",
         _cfg(transformers.OlmoeConfig, intermediate_size=16, num_experts=4, num_experts_per_tok=2),
@@ -462,9 +483,11 @@ def _stack_experts(case, source, cfg):
     out = {}
     for block in range(cfg.num_hidden_layers):
         for kind, tensor in kinds.items():
+            leaf = case.expert_weights[("gate", "up", "down").index(kind)]
+            leaf = leaf if leaf.endswith(".weight") else f"{leaf}.weight"
             parts = [
-                source[f"model.layers.{block}.{case.experts}.{e}.{kind}_proj.weight"].float().numpy()
-                for e in range(cfg.num_experts)
+                source[f"model.layers.{block}.{case.experts}.{e}.{leaf}"].float().numpy()
+                for e in range(getattr(cfg, case.expert_count))
             ]
             out[gguf.TENSOR_NAMES[tensor].format(bid=block) + ".weight"] = np.stack(parts)
     return out
@@ -632,8 +655,9 @@ def _fake(fields=None, tensors=()):
 
 def test_every_recipe_here_is_a_design_the_import_knows():
     for case in CASES.values():
-        assert case.arch in G.DESIGNS and G.supported(case.arch)
-        assert not G.native(case.arch), f"{case.arch} is read by transformers' own table, so it needs no entry"
+        header = {f"{case.arch}.expert_count": 4} if case.variant else None
+        assert case.arch in G.DESIGNS and G.supported(case.arch, header)
+        assert not G.native(case.arch, header), f"{case.arch} is read by transformers' own table, so it needs no entry"
 
 
 def test_the_per_head_attention_layout_is_undone_for_a_weight_and_for_a_bias():
@@ -758,3 +782,34 @@ def test_a_gguf_holding_only_half_of_a_gate_and_up_pair_is_refused(tmp_path):
     found = G.plan(str(path), fetch=None)
     with pytest.raises(G.GGUFImportError, match="only half"):
         list(G.tensors(found))
+
+
+# --------------------------------------------------------------------------- Mixtral shares llama's name
+
+
+def test_a_llama_file_is_mixtral_only_when_it_records_experts(tmp_path):
+    case = CASES["mixtral"]
+    model, found, out, record = _unpack(case, tmp_path)
+    assert found.config.model_type == "mixtral" and found.config.num_local_experts == 4
+    assert found.detail.design.fused_gate_up and found.detail.design.model_type == "mixtral"
+    # the dense design is untouched, so a dense llama file isn't read as a mixture of experts
+    assert not G.DESIGNS["llama"].fused_gate_up and G.DESIGNS["llama"].model_type == "llama"
+    assert G._variant(_fake({"llama.block_count": 2}), "llama", G.DESIGNS["llama"]) is G.DESIGNS["llama"]
+
+
+def test_transformers_reads_a_dense_llama_but_not_one_with_experts():
+    assert G.native("llama") is True
+    assert G.native("llama", {"llama.block_count": 2}) is True
+    assert G.native("llama", {"llama.expert_count": 0}) is True
+    assert G.native("llama", {"llama.expert_count": 8}) is False
+    assert G.native("llama", {"llama.expert_count": "eight"}) is True
+    assert G.native("qwen2", {"qwen2.expert_count": 8}) is True
+    assert G.supported("llama", {"llama.expert_count": 8}) is True
+    assert G.native("olmo2", {"olmo2.expert_count": 8}) is False  # a variant that is not about experts
+
+
+def test_the_largest_tensor_of_a_fused_design_counts_the_joined_gate_and_up(tmp_path):
+    model, found, _out, _record = _unpack(CASES["mixtral"], tmp_path)
+    cfg = model.config
+    joined = cfg.num_local_experts * 2 * cfg.intermediate_size * cfg.hidden_size
+    assert found.largest >= joined
