@@ -339,7 +339,7 @@ def test_a_vision_tower_file_is_refused_because_text_measuring_does_not_read_it(
     path = _model_dir(tmp_path) / "mmproj.gguf"
     write_gguf(path, _tiny("qwen2"))
     _rewrite_type(path, "general.type", "mmproj")
-    with pytest.raises(GGUFImportError, match="holds only a vision tower"):
+    with pytest.raises(GGUFImportError, match="holds only the vision add on"):
         G.plan(str(path), fetch=None)
 
 
@@ -398,7 +398,7 @@ def test_a_gguf_of_an_unknown_design_is_refused_naming_the_design(tmp_path):
     writer.write_kv_data_to_file()
     writer.write_tensors_to_file()
     writer.close()
-    with pytest.raises(GGUFImportError, match="GGUF models of the not-a-design design can't be read yet"):
+    with pytest.raises(GGUFImportError, match="holds a model of the not-a-design design"):
         G.plan(str(path), fetch=None)
 
 
@@ -586,7 +586,7 @@ def test_a_file_is_a_model_an_adapter_or_a_vision_tower_from_its_metadata(fields
 def test_the_refusal_sentence_is_only_for_a_file_that_is_not_a_whole_model():
     assert G.refusal_for_kind("m.gguf", "model") is None
     assert "LoRA adapter" in G.refusal_for_kind("m.gguf", "adapter")
-    assert "vision tower" in G.refusal_for_kind("m.gguf", "mmproj")
+    assert "vision add on" in G.refusal_for_kind("m.gguf", "mmproj")
 
 
 def test_the_base_model_is_read_from_its_url_or_from_its_organisation_and_name():
