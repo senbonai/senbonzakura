@@ -33,6 +33,7 @@ CAPS. A part count past `MAX_PARTS` is refused before any file is opened, and a 
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import re
@@ -59,12 +60,16 @@ KEY_TENSORS = "split.tensors.count"
 class GGUFSplitError(UnpackError):
     """A set of GGUF parts this module won't read as one model, with the reason in plain words.
 
-    `missing` lists the part file names that are absent, when that is the reason, so a caller can name them.
+    `missing` lists the part file names that are absent, when that is the reason, so a caller can name them. `kind` says
+    which sort of refusal it is, so a front end can treat them differently: `"missing"` (a part isn't there),
+    `"damaged"` (a part's header or tensor table can't be read, which is a damaged or partial download) and `"mismatch"`
+    (every part is there and readable, but they aren't one model).
     """
 
-    def __init__(self, message, *, missing=()):
+    def __init__(self, message, *, missing=(), kind="mismatch"):
         super().__init__(message)
         self.missing = tuple(missing)
+        self.kind = kind
 
 
 @dataclasses.dataclass(frozen=True)
@@ -153,6 +158,7 @@ def find_parts(path):
             f"this model is split into {len(wanted)} GGUF files, and {_words(missing)} {noun} missing from the folder. "
             f"Download {'it' if len(missing) == 1 else 'them'} into the same folder as the other parts, then try again.",
             missing=missing,
+            kind="missing",
         )
     return found
 
@@ -163,7 +169,8 @@ def _head(path, read):
     except (gguf_io.GGUFError, OSError, ValueError) as exc:
         raise GGUFSplitError(
             f"{os.path.basename(path)}, one part of a split GGUF, couldn't be read ({exc}). The file may be damaged or "
-            f"only partly downloaded: download it again."
+            f"only partly downloaded: download it again.",
+            kind="damaged",
         ) from exc
     return header
 
@@ -251,7 +258,8 @@ def tensor_names(paths, *, read_tensors=gguf_io.read_tensor_info):
         except (gguf_io.GGUFError, OSError, ValueError) as exc:
             raise GGUFSplitError(
                 f"{os.path.basename(part)}, one part of a split GGUF, has a tensor table that couldn't be read ({exc}). "
-                f"Download it again."
+                f"Download it again.",
+                kind="damaged",
             ) from exc
         for info in infos:
             name = info["name"]
@@ -289,3 +297,26 @@ def open_reader(path, reader_class):
     group = inspect(path)
     tensor_names(group.paths)
     return SplitReader([reader_class(p) for p in group.paths], group.paths)
+
+
+@contextlib.contextmanager
+def reading_parts(gguf_module):
+    """For the length of the block, `gguf_module.GGUFReader(path)` reads every part when `path` is one part of a split model.
+
+    This is for code that opens the reader by name and can't be handed one, such as transformers' own GGUF loader, which
+    reads the settings and decides whether the embedding is tied from every tensor's name. Given only the first part it
+    would miss an output head held in the last. A call with any other argument, or for a file that isn't split, goes to the
+    real reader unchanged. Not safe to use from two threads at once.
+    """
+    original = gguf_module.GGUFReader
+
+    def opener(path, *args, **kwargs):
+        if args or kwargs or not is_split(path):
+            return original(path, *args, **kwargs)
+        return open_reader(path, original)
+
+    gguf_module.GGUFReader = opener
+    try:
+        yield
+    finally:
+        gguf_module.GGUFReader = original
