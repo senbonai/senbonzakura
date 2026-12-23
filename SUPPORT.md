@@ -4,8 +4,8 @@ Three places, depending on what you need.
 
 | You want to | Go to |
 |---|---|
-| Ask about the method, or what a number means | [Discussions](https://github.com/elementmerc/senbonzakura/discussions) |
-| Report something broken | [Issues](https://github.com/elementmerc/senbonzakura/issues) |
+| Ask about the method, or what a number means | [Discussions](https://github.com/senbonai/senbonzakura/discussions) |
+| Report something broken | [Issues](https://github.com/senbonai/senbonzakura/issues) |
 | Report a security problem | security@senbon.dev, and see [SECURITY.md](SECURITY.md) |
 
 ## Before you ask

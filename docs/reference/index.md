@@ -14,4 +14,4 @@ The settings the engine reads are authoritative. These pages are a map of them.
 
 **What the core is for, and what it makes**: [What it is](/guide/what-it-is), and [The core](/guide/the-core) for how to read the code.
 
-**Whether to believe a number**: [What is and is not established](/guide/what-we-know), and [reproducing the published numbers](https://github.com/elementmerc/senbonzakura/blob/main/REPRODUCING.md).
+**Whether to believe a number**: [What is and is not established](/guide/what-we-know), and [reproducing the published numbers](https://github.com/senbonai/senbonzakura/blob/main/REPRODUCING.md).

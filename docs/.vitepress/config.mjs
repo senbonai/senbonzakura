@@ -75,7 +75,7 @@ export default {
     nav: [
       { text: 'Guide', link: '/guide/what-it-is', activeMatch: '/guide/' },
       { text: 'Reference', link: '/reference/', activeMatch: '/reference/' },
-      { text: 'Contribute', link: 'https://github.com/elementmerc/senbonzakura/blob/main/CONTRIBUTING.md' },
+      { text: 'Contribute', link: 'https://github.com/senbonai/senbonzakura/blob/main/CONTRIBUTING.md' },
       {
         // NOT a version number. The site went live in this range, and the project keeps
         // unreleased versions out of public artefacts: naming one in the nav of a published site
@@ -83,9 +83,9 @@ export default {
         // is released and what is not.
         text: 'Project',
         items: [
-          { text: 'Changelog', link: 'https://github.com/elementmerc/senbonzakura/blob/main/CHANGELOG.md' },
-          { text: 'Licence (PolyForm Noncommercial 1.0.0)', link: 'https://github.com/elementmerc/senbonzakura/blob/main/LICENSE' },
-          { text: 'Source on GitHub', link: 'https://github.com/elementmerc/senbonzakura' },
+          { text: 'Changelog', link: 'https://github.com/senbonai/senbonzakura/blob/main/CHANGELOG.md' },
+          { text: 'Licence (PolyForm Noncommercial 1.0.0)', link: 'https://github.com/senbonai/senbonzakura/blob/main/LICENSE' },
+          { text: 'Source on GitHub', link: 'https://github.com/senbonai/senbonzakura' },
         ],
       },
     ],
@@ -149,11 +149,11 @@ export default {
     },
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/elementmerc/senbonzakura' },
+      { icon: 'github', link: 'https://github.com/senbonai/senbonzakura' },
     ],
 
     editLink: {
-      pattern: 'https://github.com/elementmerc/senbonzakura/edit/main/docs/:path',
+      pattern: 'https://github.com/senbonai/senbonzakura/edit/main/docs/:path',
       text: 'Suggest a change to this page',
     },
 
