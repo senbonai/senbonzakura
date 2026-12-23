@@ -34,6 +34,18 @@ A quantised GGUF's numbers were rounded when it was quantised, and unpacking can
 result is the quantised model at bf16, not the original, and `unpackers.SIDECAR` says which quant type it came
 from so every reading can say so.
 
+SPLIT FILES
+
+A model published as `name-00001-of-00003.gguf` and so on is read as one: `gguf_split` finds every part, checks that they
+belong together (each part's own place keys, the architecture, the tensor total) and gives this module a reader over all of
+them, so a tensor is read from whichever part holds it and no part is ever held whole.
+
+WHICH GGUF-PY
+
+The numbers and names come from llama.cpp's own gguf-py, pinned by commit and checksum in `vendor/pins.json` and put ahead
+of the PyPI `gguf` package by `llamagguf` before the first read, so quant types and designs newer than the PyPI release
+read back. Where this install doesn't carry it, the PyPI package is used and the refusals below say so.
+
 WHAT IS REFUSED, WITH A REASON
 
 A file that isn't a GGUF; a LoRA adapter (it is an edit, not a model); a vision tower on its own (an
@@ -49,7 +61,7 @@ import json
 import os
 import shutil
 
-from . import unpackers
+from . import gguf_split, unpackers
 from .modelmap import GGUF_METADATA_SPELLINGS
 from .unpackers import Plan, UnpackError
 
@@ -227,8 +239,9 @@ def _gguf():
 def _reader(path):
     GGUFReader = _gguf().GGUFReader
 
+    """gguf-py's reader over the GGUF at `path`, or over every part of it when it is one part of a split model."""
     try:
-        return GGUFReader(path)
+        return gguf_split.open_reader(path, GGUFReader)
     except (ValueError, OSError, IndexError) as exc:
         raise GGUFImportError(f"{os.path.basename(path)} isn't a GGUF file this can read ({exc})") from exc
 
@@ -661,6 +674,9 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
             with open(local_config, encoding="utf-8") as fh:
                 base_config = json.load(fh)
         except (OSError, ValueError) as exc:
+    parts = getattr(reader, "paths", None)
+    if parts:
+        notes.append(f"read across {len(parts)} parts, {os.path.basename(parts[0])} to {os.path.basename(parts[-1])}")
             notes.append(f"the config.json beside the GGUF couldn't be read ({exc})")
     if base_config is None and repo and fetch is not None:
         try:
