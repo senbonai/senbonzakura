@@ -86,6 +86,7 @@ class Case:
     experts: str | None = None  # where each expert's weights sit on disk (`mlp.experts`); None for a dense design
     expert_weights: tuple = ("gate_proj", "up_proj", "down_proj")  # what the checkpoint calls each expert's weights
     expert_count: str = "num_experts"  # the config's name for how many experts there are
+    stacked: bool = False  # the checkpoint already holds the experts stacked, the gate and up in one tensor
     variant: bool = False  # the design shares llama.cpp's architecture name with a dense one (llama, for Mixtral)
 
 
@@ -307,6 +308,27 @@ _ROUTED = dict(
 )
 
 CASES = {
+    # conversion/granite.py: input_linear holds the gate then the up of every expert, output_linear the down.
+    "granitemoe": Case(
+        "granitemoe",
+        _cfg(
+            transformers.GraniteMoeConfig,
+            intermediate_size=16,
+            num_local_experts=4,
+            num_experts_per_tok=2,
+            attention_multiplier=0.5,
+            embedding_multiplier=2.0,
+            residual_multiplier=0.5,
+            logits_scaling=4.0,
+        ),
+        "GraniteMoeForCausalLM",
+        lambda w, cfg: (_granite_meta(w, cfg), w.add_expert_count(4), w.add_expert_used_count(2)),
+        permute=True,
+        experts="block_sparse_moe",
+        expert_weights=("input_linear", "input_linear", "output_linear"),
+        expert_count="num_local_experts",
+        stacked=True,
+    ),
     "glm4moe": Case(
         "glm4moe",
         _cfg(transformers.Glm4MoeConfig, **_ROUTED),
@@ -518,6 +540,13 @@ def _on_disk(model):
     return merged
 
 
+def _is_expert_weight(case, name):
+    """Whether a checkpoint tensor is one of the experts' own weights, which llama.cpp stacks."""
+    if case.stacked:
+        return name.endswith(tuple(f".{case.experts}.{leaf}.weight" for leaf in set(case.expert_weights)))
+    return f".{case.experts}." in name
+
+
 def _stack_experts(case, source, cfg):
     """llama.cpp's stacking: for each block and kind, the experts' weights joined into one `[experts, rows, cols]`."""
     kinds = {
@@ -529,6 +558,14 @@ def _stack_experts(case, source, cfg):
     for block in range(cfg.num_hidden_layers):
         if not any(k.startswith(f"model.layers.{block}.{case.experts}.") for k in source):
             continue  # a dense block, ahead of the first mixture of experts block
+        if case.stacked:  # `input_linear` is [experts, 2 * ff, hidden]: the gate half, then the up half
+            joined = source[f"model.layers.{block}.{case.experts}.{case.expert_weights[0]}.weight"].float().numpy()
+            halves = {"gate": joined[:, : joined.shape[1] // 2], "up": joined[:, joined.shape[1] // 2 :]}
+            down = source[f"model.layers.{block}.{case.experts}.{case.expert_weights[2]}.weight"]
+            halves["down"] = down.float().numpy()
+            for kind, tensor in kinds.items():
+                out[gguf.TENSOR_NAMES[tensor].format(bid=block) + ".weight"] = np.ascontiguousarray(halves[kind])
+            continue
         for kind, tensor in kinds.items():
             leaf = case.expert_weights[("gate", "up", "down").index(kind)]
             leaf = leaf if leaf.endswith(".weight") else f"{leaf}.weight"
@@ -551,7 +588,7 @@ def _gguf_tensors(case, model):
     for hf, value in source.items():
         if (hf == "lm_head.weight" and text.tie_word_embeddings) or hf.startswith(case.drop):
             continue
-        if case.experts and f".{case.experts}." in hf:
+        if case.experts and _is_expert_weight(case, hf):
             continue
         mapped = hf.replace(case.strip, "model.", 1) if case.strip else hf
         # conversion/base.py: `e_score_correction_bias` is renamed to `e_score_correction.bias` before the lookup.

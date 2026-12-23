@@ -109,6 +109,8 @@ class Design:
     variants: (metadata key suffix, model type) pairs, or (suffix, model type, fields) triples, for designs llama.cpp
       writes under one name but Hugging Face splits in two; the first key the file records picks that model type
       instead of `model_type`, and a triple's fields replace the design's own (a mixture of experts is fused).
+    renames: (text llama.cpp's name table has, text the Hugging Face model has) pairs, applied to the Hugging Face
+      names the table gives, for a model whose parameters the table spells differently (granitemoe's `output_linear`).
     fused_gate_up: the Hugging Face model keeps every expert's gate and up weights in one `gate_up_proj` tensor,
       and llama.cpp stores them as two stacked tensors (`ffn_gate_exps`, `ffn_up_exps`); they are joined again.
     """
@@ -124,6 +126,7 @@ class Design:
     qkv_per_head: bool = False
     variants: tuple = ()
     fused_gate_up: bool = False
+    renames: tuple = ()
 
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
@@ -190,6 +193,14 @@ DESIGNS = {
     "glm4moe": Design("glm4_moe", fused_gate_up=True, rotary="partial_rotary_factor"),
     # conversion/dots1.py, over conversion/qwen.py's Qwen2MoeModel: q and k are written as they are.
     "dots1": Design("dots1", fused_gate_up=True),
+    # conversion/granite.py (GraniteMoeModel): input_linear is split in two at the middle, gate then up, which is
+    # the order the fused tensor keeps; output_linear is the down tensor. Both are written stacked.
+    "granitemoe": Design(
+        "granitemoe",
+        permute_qk=True,
+        fused_gate_up=True,
+        renames=(("block_sparse_moe.output_linear", "block_sparse_moe.experts.down_proj"),),
+    ),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -215,6 +226,14 @@ _ROUTED_EXPERTS = {
     "expert_weights_norm": "norm_topk_prob",
 }
 
+_GRANITE = {
+    "attention.scale": "attention_multiplier",
+    "embedding_scale": "embedding_multiplier",
+    "residual_scale": "residual_multiplier",
+    "logit_scale": "logits_scaling",
+}
+_EXPERTS_LOCAL = {"expert_count": "num_local_experts", "expert_used_count": "num_experts_per_tok"}
+
 #: Settings particular to one design, by llama.cpp's architecture name.
 _DESIGN_SETTINGS = {
     "muse-glimmer": {
@@ -224,12 +243,8 @@ _DESIGN_SETTINGS = {
     },
     "olmo": {"attention.clamp_kqv": "clip_qkv"},
     "olmo2": _SLIDING,
-    "granite": {
-        "attention.scale": "attention_multiplier",
-        "embedding_scale": "embedding_multiplier",
-        "residual_scale": "residual_multiplier",
-        "logit_scale": "logits_scaling",
-    },
+    "granitemoe": {**_GRANITE, **_EXPERTS_LOCAL},
+    "granite": _GRANITE,
     "command-r": {"logit_scale": "logit_scale", **_LAYER_NORM_EPS},
     "cohere2": {"logit_scale": "logit_scale", **_LAYER_NORM_EPS, **_SLIDING},
     "phi2": _LAYER_NORM_EPS,
@@ -240,7 +255,7 @@ _DESIGN_SETTINGS = {
     "olmoe": _EXPERTS,
     "glm4moe": _ROUTED_EXPERTS,
     "dots1": _ROUTED_EXPERTS,
-    "llama": {"expert_count": "num_local_experts", "expert_used_count": "num_experts_per_tok"},
+    "llama": _EXPERTS_LOCAL,
 }
 
 
@@ -431,6 +446,8 @@ def hf_name(gguf_name, inverse, design, expected):
         return _fused_name(gguf_name, base, kind, inverse, design, expected)
     found = set()
     for candidate in inverse.get(base, ()):
+        for old, new in design.renames:
+            candidate = candidate.replace(old, new)
         placed = design.text_prefix + candidate[len("model.") :] if candidate.startswith("model.") else candidate
         tries = (placed + suffix, candidate + suffix)
         if design.fused_gate_up:
