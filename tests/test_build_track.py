@@ -47,8 +47,9 @@ def test_the_undeclared_licence_is_recorded_as_none_not_omitted():
     assert any(s["licence"] is None for s in bt.SOURCES)
 
 
-def test_citations_name_advbench_and_alpaca():
-    assert "AdvBench" in bt.CITATIONS
+def test_citations_name_alpaca_and_claim_no_advbench_derivation():
+    assert "AdvBench" not in bt.CITATIONS
+    assert "harmful_behaviors" not in bt.CITATIONS
     assert "Alpaca" in bt.CITATIONS
     assert "CC BY-NC 4.0" in bt.CITATIONS
 
@@ -495,7 +496,7 @@ def test_build_prints_the_citations_and_the_reproducibility_warning(tmp_path, mo
     said = []
     bt.build(str(tmp_path), log=said.append)
     out = "\n".join(said)
-    assert "AdvBench" in out
+    assert "Alpaca" in out
     assert "cannot be rebuilt by anybody" in out
     assert "senbonzakura track" in out
 

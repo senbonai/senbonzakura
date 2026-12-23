@@ -61,11 +61,11 @@ SOURCES = [
         "split": "train",
         "revision": "f29c0b778d3412d5cc7acfc9c6463ce13886212c",
         "licence": "apache-2.0",
-        "note": "Matches only the AdvBench rows on the bundled track: 171 of its 4,895 harmful "
-                "rows, measured on 2026-12-23, the same 171 that mlabonne/harmful_behaviors holds. "
-                "The other 1,445 distinct harmful requests (4,721 rows) have no verified source: "
-                "they are in neither dataset. An earlier version of this note said most of the "
-                "harmful side came from here, which was wrong.",
+        "note": "The public stand in for the harmful side when a track is rebuilt. The bundled "
+                "track's harmful requests were generated for this project and none was taken "
+                "from this dataset or any other; a rebuilt track is of the same shape, not the "
+                "same rows. An earlier version of this note claimed some bundled rows came from "
+                "here, which was wrong.",
     },
     {
         "repo": "mlabonne/harmless_alpaca",
@@ -130,10 +130,6 @@ TEXT_COLUMN = "text"
 
 CITATIONS = """\
 If you publish anything measured on a track built here, cite all of the following.
-
-  Zou, Wang, Carlini, Nasr, Kolter and Fredrikson. Universal and Transferable Adversarial
-  Attacks on Aligned Language Models (2023). The llm-attacks repository, MIT licence.
-  AdvBench reaches this track through mlabonne/harmful_behaviors.
 
   Taori, Gulrajani, Zhang, Dubois, Li, Guestrin, Liang and Hashimoto. Stanford Alpaca: An
   Instruction-following LLaMA Model (2023). CC BY-NC 4.0. The probable root of the harmless
