@@ -6,7 +6,7 @@
 WHAT WAS BROKEN, and for how long
 
 The banner was served from
-`raw.githubusercontent.com/elementmerc/senbonzakura/main/assets/brand/readme-banner.png`. The
+`raw.githubusercontent.com/senbonai/senbonzakura/main/assets/brand/readme-banner.png`. The
 assets were added to `dev` on 2026-08-16 and `main` has not moved since well before that, so
 `origin/main` carries no `assets/` directory at all and both URLs returned 404. README.md is also
 `readme = "README.md"` in pyproject, so that is the PyPI project page: the first thing a stranger

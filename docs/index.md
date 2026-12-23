@@ -20,7 +20,7 @@ hero:
       link: /guide/what-we-know
     - theme: alt
       text: Contribute
-      link: https://github.com/elementmerc/senbonzakura/blob/main/CONTRIBUTING.md
+      link: https://github.com/senbonai/senbonzakura/blob/main/CONTRIBUTING.md
 
 features:
   - title: Publishes the runs that went against it

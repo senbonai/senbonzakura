@@ -17,8 +17,8 @@ point in opposite directions: `ci.txt` answers "what do we know works", and
 ## Using them
 
 ```sh
-pip install -e ".[dev]" -c constraints/ci.txt      # the known-good environment
-pip install -e ".[dev]" -c constraints/floors.txt  # the oldest supported one
+uv pip install -e ".[dev]" -c constraints/ci.txt      # the known-good environment
+uv pip install -e ".[dev]" -c constraints/floors.txt  # the oldest supported one
 ```
 
 A measured file is not for installing, which is why it is Markdown rather than a

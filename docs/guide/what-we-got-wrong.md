@@ -126,4 +126,4 @@ revision, which is a real answer to "is your grader any good", even though it is
 
 - [What is and is not established](/guide/what-we-know) for the research claims, which matter more than this page.
 - [Limits and known defects](/guide/limits) for what is still true and still wrong.
-- [REPRODUCING.md](https://github.com/elementmerc/senbonzakura/blob/dev/REPRODUCING.md) maps every published figure to the file it came from, and the settings that make it.
+- [REPRODUCING.md](https://github.com/senbonai/senbonzakura/blob/dev/REPRODUCING.md) maps every published figure to the file it came from, and the settings that make it.

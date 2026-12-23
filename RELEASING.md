@@ -281,7 +281,7 @@ project that does not exist yet):
 | Field | Value |
 |---|---|
 | PyPI project name | `senbonzakura` |
-| Owner | `elementmerc` |
+| Owner | `senbonai` |
 | Repository name | `senbonzakura` |
 | Workflow name | `publish.yml` |
 | Environment name | `pypi` |
@@ -368,7 +368,7 @@ under a minute and it is the moment it matters, so it is step 8 rather than a su
 
 **1. The Docker image on GHCR: retired (2026-11-09).** The public image was removed with the
 archive of the public repository, so no release publishes it and there is nothing to verify. The
-check it covered was `gh attestation verify` against `ghcr.io/elementmerc/senbonzakura`. Do not
+check it covered was `gh attestation verify` against `ghcr.io/senbonai/senbonzakura`. Do not
 reinstate it without a new decision in the decision log. The guard test
 in `tests/` for the current release's tag names now fails if any public surface names the
 image again.

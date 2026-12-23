@@ -11,10 +11,10 @@ Every figure this project quotes falls into one of three groups.
 ```sh
 git clone --branch dev https://github.com/senbonai/senbonzakura
 cd senbonzakura
-pip install .
+uv sync --frozen --extra cpu          # needs uv, at the version pyproject.toml names
 ```
 
-This setup is for checking the published figures from source. The engine isn't distributed as a tool to install, and the app is the way to use Senbonzakura: the waiting list is at https://senbon.dev/#waitlist.
+This setup is for checking the published figures from source. The engine isn't distributed as a tool to install, and the app is the way to use Senbonzakura: the waiting list is at https://www.senbon.dev/#waitlist.
 
 You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. The published figures were measured with the evaluation track that ships inside the desktop app, which isn't in this repository. To retake one with that exact set, point the engine at the app's copy by setting `SENBONZAKURA_DATA_DIR` to the folder holding it. Without the app, `python -m senbonzakura track build` rebuilds a set of the same shape from the public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets; a figure retaken on a rebuilt set is a new measurement, not a check of the published one, because the rows differ. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
 

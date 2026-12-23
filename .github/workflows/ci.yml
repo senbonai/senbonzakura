@@ -579,7 +579,7 @@ jobs:
     # line, so the worst a red run can hand it is a number it then checks.
     if: >-
       always() && !cancelled()
-      && github.event_name == 'push' && github.repository == 'elementmerc/senbonzakura'
+      && github.event_name == 'push' && github.repository == 'senbonai/senbonzakura'
       && github.ref_name == 'dev'
     permissions:
       contents: write
