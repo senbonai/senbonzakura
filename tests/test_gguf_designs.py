@@ -83,6 +83,7 @@ class Case:
     drop: tuple = ()  # Hugging Face name prefixes the text GGUF never holds (a vision tower)
     made_up: object = None  # (config) -> {gguf name: array} the converter makes up from settings
     loader: object = transformers.AutoModelForCausalLM  # how the unpacked folder is loaded back
+    experts: str | None = None  # where each expert's weights sit on disk (`mlp.experts`); None for a dense design
 
 
 def _theta(cfg):
@@ -261,7 +262,20 @@ def _muse_made_up(cfg):
     return out
 
 
+def _olmoe_meta(w, cfg):
+    w.add_layer_norm_rms_eps(cfg.rms_norm_eps)
+    w.add_expert_count(cfg.num_experts)
+    w.add_expert_used_count(cfg.num_experts_per_tok)
+
+
 CASES = {
+    "olmoe": Case(
+        "olmoe",
+        _cfg(transformers.OlmoeConfig, intermediate_size=16, num_experts=4, num_experts_per_tok=2),
+        "OlmoeForCausalLM",
+        _olmoe_meta,
+        experts="mlp.experts",
+    ),
     "muse-glimmer": Case(
         "muse-glimmer",
         _muse_config,
@@ -420,6 +434,42 @@ def _forward(case, cfg, hf_name, gguf_name, array):
     return array
 
 
+def _on_disk(model):
+    """The model's tensors as `save_pretrained` writes them: the format a checkpoint on the Hub has, and the one
+    llama.cpp's converter reads. For a mixture of experts that is one tensor per expert and weight, where the
+    model in memory keeps every expert's weights in one fused tensor. transformers does the unfusing, so the layout
+    of the fused tensors is its word and not this test's.
+    """
+    import tempfile
+
+    from safetensors.torch import load_file as load
+
+    with tempfile.TemporaryDirectory(prefix="gguf-designs-") as folder:
+        model.save_pretrained(folder)
+        merged = {}
+        for shard in sorted(__import__("pathlib").Path(folder).glob("*.safetensors")):
+            merged.update(load(str(shard)))
+    return merged
+
+
+def _stack_experts(case, source, cfg):
+    """llama.cpp's stacking: for each block and kind, the experts' weights joined into one `[experts, rows, cols]`."""
+    kinds = {
+        "gate": gguf.MODEL_TENSOR.FFN_GATE_EXP,
+        "up": gguf.MODEL_TENSOR.FFN_UP_EXP,
+        "down": gguf.MODEL_TENSOR.FFN_DOWN_EXP,
+    }
+    out = {}
+    for block in range(cfg.num_hidden_layers):
+        for kind, tensor in kinds.items():
+            parts = [
+                source[f"model.layers.{block}.{case.experts}.{e}.{kind}_proj.weight"].float().numpy()
+                for e in range(cfg.num_experts)
+            ]
+            out[gguf.TENSOR_NAMES[tensor].format(bid=block) + ".weight"] = np.stack(parts)
+    return out
+
+
 def _gguf_tensors(case, model):
     """`{gguf name: array}` for the model, by gguf's own name table and this design's recipe."""
     cfg = model.config
@@ -427,8 +477,11 @@ def _gguf_tensors(case, model):
     arch = next(a for a, n in gguf.MODEL_ARCH_NAMES.items() if n == case.arch)
     table = gguf.get_tensor_name_map(arch, text.num_hidden_layers)
     out = {}
-    for hf, value in model.state_dict().items():
+    source = _on_disk(model) if case.experts else model.state_dict()
+    for hf, value in source.items():
         if (hf == "lm_head.weight" and text.tie_word_embeddings) or hf.startswith(case.drop):
+            continue
+        if case.experts and f".{case.experts}." in hf:
             continue
         mapped = hf.replace(case.strip, "model.", 1) if case.strip else hf
         name = table.get_name(mapped, try_suffixes=(".weight", ".bias"))
@@ -436,6 +489,8 @@ def _gguf_tensors(case, model):
         out[name] = _forward(case, cfg, hf, name, value.float().numpy().copy())
     if case.made_up:
         out.update(case.made_up(text))
+    if case.experts:
+        out.update(_stack_experts(case, source, text))
     return out
 
 
@@ -537,7 +592,7 @@ def _converter_output(case, model):
     me._experts = None
     me._unfusable_gate_up_layers = set()
     out = {}
-    for name, value in model.state_dict().items():
+    for name, value in (_on_disk(model) if case.experts else model.state_dict()).items():
         if (name == "lm_head.weight" and text.tie_word_embeddings) or name.startswith(case.drop):
             continue
         kept = cls.filter_tensors((name, lambda value=value: value))
@@ -681,3 +736,25 @@ def test_linear_rope_scaling_reaches_the_rebuilt_config(tmp_path):
     found = G.plan(str(path), fetch=None)
     assert found.config.rope_parameters["rope_type"] == "linear"
     assert found.config.rope_parameters["factor"] == 4.0
+
+
+# --------------------------------------------------------------------------- fused experts
+
+
+def test_a_fused_name_that_the_model_does_not_hold_is_refused():
+    down = "model.layers.0.mlp.experts.down_proj.weight"
+    inverse = {"blk.0.ffn_down_exps": [down.removesuffix(".weight")]}
+    with pytest.raises(G.GGUFImportError, match="no place"):
+        G._fused_name(
+            "blk.0.ffn_gate_exps.weight", "blk.0.ffn_gate_exps", "ffn_gate_exps", inverse, G.DESIGNS["olmoe"], {down}
+        )
+
+
+def test_a_gguf_holding_only_half_of_a_gate_and_up_pair_is_refused(tmp_path):
+    case = CASES["olmoe"]
+    model = _tiny_model(case.config(), 0, case.loader)
+    kept = {k: v for k, v in _gguf_tensors(case, model).items() if k != "blk.1.ffn_up_exps.weight"}
+    path = _write(tmp_path / "half.gguf", case, model, kept)
+    found = G.plan(str(path), fetch=None)
+    with pytest.raises(G.GGUFImportError, match="only half"):
+        list(G.tensors(found))
