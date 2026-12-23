@@ -36,24 +36,24 @@ from so every reading can say so.
 
 SPLIT FILES
 
-A model published as `name-00001-of-00003.gguf` and so on is read as one: `gguf_split` finds every part, checks that they
-belong together (each part's own place keys, the architecture, the tensor total) and gives this module a reader over all of
-them, so a tensor is read from whichever part holds it and no part is ever held whole.
+A model published as `name-00001-of-00003.gguf` and so on is read as one: `gguf_split` finds every part,
+checks that they belong together (each part's own place keys, the architecture, the tensor total) and gives
+this module a reader over all of them, so a tensor is read from whichever part holds it and no part is ever held whole.
 
 WHICH GGUF-PY
 
-The numbers and names come from llama.cpp's own gguf-py, pinned by commit and checksum in `vendor/pins.json` and put ahead
-of the PyPI `gguf` package by `llamagguf` before the first read, so quant types and designs newer than the PyPI release
-read back. Where this install doesn't carry it, the PyPI package is used and the refusals below say so.
+The numbers and names come from llama.cpp's own gguf-py, pinned by commit and checksum in `vendor/pins.json` and put
+ahead of the PyPI `gguf` package by `llamagguf` before the first read, so quant types and designs newer than the PyPI
+release read back. Where this install doesn't carry it, the PyPI package is used and the refusals below say so.
 
 WHAT IS REFUSED, WITH A REASON
 
-Three refusals are honest ones, where nothing is wrong with what the person did, and a front end should not present as a fault: a design with
-no Hugging Face way to rebuild it (not in `DESIGNS` and not in transformers' table); a LoRA adapter or a vision add on on its
-own (an mmproj file), which is not a whole model; and a header that can't be read (a file that isn't a GGUF, or is damaged or
-only partly downloaded). The rest are about the files or this machine: a split model with a part missing, or parts that don't
-belong together; a design the gguf-py in use doesn't know; a quant type it can't unpack; and too little disk or memory,
-checked before the first byte is written.
+Three refusals are honest ones, where nothing is wrong with what the person did, and a front end should not present them
+as a fault: a design with no Hugging Face way to rebuild it (not in `DESIGNS` and not in transformers' table); a LoRA
+adapter or a vision add on on its own (an mmproj file), which is not a whole model; and a header that can't be read (a
+file that isn't a GGUF, or is damaged or only partly downloaded). The rest are about the files or this machine: a split
+model with a part missing, or parts that don't belong together; a design the gguf-py in use doesn't know; a quant type
+it can't unpack; and too little disk or memory, checked before the first byte is written.
 """
 
 from __future__ import annotations
@@ -445,7 +445,8 @@ def hf_name(gguf_name, inverse, design, expected):
     if design.fused_gate_up and kind in _FUSED_KINDS:
         return _fused_name(gguf_name, base, kind, inverse, design, expected)
     found = set()
-    for candidate in inverse.get(base, ()):
+    for table_name in inverse.get(base, ()):
+        candidate = table_name
         for old, new in design.renames:
             candidate = candidate.replace(old, new)
         placed = design.text_prefix + candidate[len("model.") :] if candidate.startswith("model.") else candidate
@@ -777,7 +778,7 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     # A fused design holds a gate half until its up half arrives and joins them, so the joined tensor is the largest.
     joined = [
         c * 2 if design.fused_gate_up and _kind(_split(t.name)[0]) in _FUSED_KINDS else c
-        for c, t in zip(counts, reader.tensors)
+        for c, t in zip(counts, reader.tensors, strict=True)
     ]
     largest = max(joined or [0])
     squeezed = sorted({t for t in types if t not in FULL_TYPES})

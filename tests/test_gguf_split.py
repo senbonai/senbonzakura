@@ -3,9 +3,9 @@
 # Author:  Daniel Iwugo
 """A GGUF split over several files, read as one model: the parts found, checked and unpacked; every way it fails.
 
-The split files are written by gguf-py's own writer (`split_max_tensors`), which is llama.cpp's `gguf-split` in Python, so
-the names and the three `split.*` keys are exactly what a published model carries. The bad cases are made by renaming,
-deleting, truncating or rewriting those parts.
+The split files are written by gguf-py's own writer (`split_max_tensors`), which is llama.cpp's `gguf-split` in Python,
+so the names and the three `split.*` keys are exactly what a published model carries. The bad cases are made by
+renaming, deleting, truncating or rewriting those parts.
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ import shutil
 import pytest
 import torch
 from safetensors.torch import load_file
-from tests.test_gguf_import import _model_dir, _tiny, write_gguf
 
 from senbonzakura import gguf_import as G
 from senbonzakura import gguf_io, gguf_split, llamagguf, unpackers
 from senbonzakura.gguf_split import GGUFSplitError
+from tests.test_gguf_import import _model_dir, _tiny, write_gguf
 
 llamagguf.activate()
 import gguf  # noqa: E402
@@ -167,7 +167,9 @@ def test_a_part_swapped_with_another_is_refused(tmp_path):
     os.rename(parts[1], folder / "tmp.gguf")
     os.rename(parts[2], parts[1])
     os.rename(folder / "tmp.gguf", parts[2])
-    with pytest.raises(GGUFSplitError, match=r"model-00002-of-00003.gguf says it is part 3 .* its file name says part 2"):
+    with pytest.raises(
+        GGUFSplitError, match=r"model-00002-of-00003.gguf says it is part 3 .* its file name says part 2"
+    ):
         gguf_split.inspect(parts[0])
 
 
@@ -235,7 +237,9 @@ def test_a_part_that_cannot_be_read_is_named_not_skipped(tmp_path):
     parts = _split(folder, parts=2)
     with open(parts[1], "wb") as fh:
         fh.write(b"this is an HTML error page, not a GGUF")
-    with pytest.raises(GGUFSplitError, match=r"model-00002-of-00002.gguf, one part of a split GGUF, couldn't be read") as caught:
+    with pytest.raises(
+        GGUFSplitError, match=r"model-00002-of-00002.gguf, one part of a split GGUF, couldn't be read"
+    ) as caught:
         gguf_split.inspect(parts[0])
     assert caught.value.kind == "damaged"
     assert "download it again" in _message(lambda: gguf_split.inspect(parts[0]))
@@ -270,7 +274,9 @@ def test_a_tensor_table_that_cannot_be_read_is_refused_naming_the_part(tmp_path)
     def broken(path, *, max_bytes):
         raise gguf_io.GGUFError("the table is cut short")
 
-    with pytest.raises(GGUFSplitError, match=r"m-00001-of-00002.gguf, one part of a split GGUF, has a tensor table that") as caught:
+    with pytest.raises(
+        GGUFSplitError, match=r"m-00001-of-00002.gguf, one part of a split GGUF, has a tensor table that"
+    ) as caught:
         gguf_split.tensor_names([one], read_tensors=broken)
     assert caught.value.kind == "damaged"
 
@@ -295,7 +301,7 @@ def test_a_reader_over_a_whole_file_is_gguf_pys_own(tmp_path):
 def test_a_reader_over_parts_refuses_what_the_checks_refuse(tmp_path):
     parts = _split(_model_dir(tmp_path))
     os.remove(parts[2])
-    with pytest.raises(GGUFSplitError, match="model-00003-of-00003.gguf is missing"):
+    with pytest.raises(GGUFSplitError, match=r"model-00003-of-00003\.gguf is missing"):
         gguf_split.open_reader(parts[0], gguf.GGUFReader)
 
 
@@ -314,9 +320,11 @@ def test_the_unpack_reads_the_tensors_across_the_parts_and_matches_the_unsplit_f
     for f in sorted(out_whole.glob("*.safetensors")):
         b.update(load_file(str(f)))
     assert a.keys() == b.keys() and a
-    for key in a:
-        assert torch.equal(a[key], b[key]), key
-    assert any("read across 3 parts, model-00001-of-00003.gguf to model-00003-of-00003.gguf" in n for n in record["notes"])
+    for key, value in a.items():
+        assert torch.equal(value, b[key]), key
+    assert any(
+        "read across 3 parts, model-00001-of-00003.gguf to model-00003-of-00003.gguf" in n for n in record["notes"]
+    )
 
 
 def test_a_split_file_found_in_a_folder_is_planned_from_its_first_part(tmp_path):
@@ -332,7 +340,7 @@ def test_a_missing_part_stops_the_plan_with_its_name(tmp_path):
     folder = _model_dir(tmp_path)
     parts = _split(folder)
     os.remove(parts[1])
-    with pytest.raises(GGUFSplitError, match="model-00002-of-00003.gguf is missing"):
+    with pytest.raises(GGUFSplitError, match=r"model-00002-of-00003\.gguf is missing"):
         G.plan(parts[0], fetch=None)
 
 

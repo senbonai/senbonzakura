@@ -7,6 +7,7 @@ The pin is `vendor/pins.json` (`llama_conversion`): a tag, the commit it points 
 checksums. The tree it describes is fetched at build time, so the tests that need it skip where it is absent, as the
 vendoring tests do; the ones about the manifest and the path logic always run.
 """
+
 from __future__ import annotations
 
 import datetime as dt
@@ -25,7 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _pin():
-    return json.loads((ROOT / "src/senbonzakura/vendor/pins.json").read_text(encoding="utf-8"))["pins"]["llama_conversion"]
+    return json.loads((ROOT / "src/senbonzakura/vendor/pins.json").read_text(encoding="utf-8"))["pins"][
+        "llama_conversion"
+    ]
 
 
 # ----------------------------------------------------------------------------- the pin
@@ -42,9 +45,10 @@ def test_the_conversion_pin_names_a_tag_a_commit_and_both_checksums():
 
 def test_the_conversion_pin_was_a_release_at_least_seven_days_old_when_it_was_chosen():
     """The day it was refreshed is not recorded, so this holds the weaker truth that is checkable for ever: the pin is
-    older than the cooldown today, and it names a publication time at all."""
+    older than the cooldown today, and it names a publication time at all.
+    """
     pin = _pin()
-    published = dt.datetime.fromisoformat(pin["published"].replace("Z", "+00:00"))
+    published = dt.datetime.fromisoformat(pin["published"])
     assert dt.datetime.now(dt.UTC) - published >= dt.timedelta(days=vendoring.COOLDOWN_DAYS)
 
 
@@ -88,12 +92,31 @@ def test_every_quant_type_the_vendored_gguf_py_knows_dequantises_through_gguf_de
     """The newest types (the IQ family, TQ, MXFP4 and the newer K variants) are the ones PyPI's gguf lacked."""
     if llamagguf.vendored_path() is None:
         pytest.skip("the vendored gguf-py is fetched at build time and is not in this checkout")
-    done = subprocess.run([sys.executable, "-c", _DEQUANTISE_ALL], capture_output=True, text=True, timeout=300, check=False)
+    done = subprocess.run(
+        [sys.executable, "-c", _DEQUANTISE_ALL], capture_output=True, text=True, timeout=300, check=False
+    )
     assert done.returncode == 0, done.stderr[-2000:]
     got = json.loads(done.stdout.strip().splitlines()[-1])
     assert got["where"] == "vendored"
-    for name in ("IQ1_S", "IQ1_M", "IQ2_XXS", "IQ2_XS", "IQ2_S", "IQ3_XXS", "IQ3_S", "IQ4_NL", "IQ4_XS", "Q2_K", "Q3_K",
-                 "Q4_K", "Q5_K", "Q6_K", "TQ1_0", "TQ2_0", "MXFP4"):
+    for name in (
+        "IQ1_S",
+        "IQ1_M",
+        "IQ2_XXS",
+        "IQ2_XS",
+        "IQ2_S",
+        "IQ3_XXS",
+        "IQ3_S",
+        "IQ4_NL",
+        "IQ4_XS",
+        "Q2_K",
+        "Q3_K",
+        "Q4_K",
+        "Q5_K",
+        "Q6_K",
+        "TQ1_0",
+        "TQ2_0",
+        "MXFP4",
+    ):
         assert name in got["types"], f"{name} is not dequantisable by the pinned gguf-py"
     for name, (rows, cols, block) in got["types"].items():
         assert (rows, cols) == (3, 2 * block), f"{name} came out the wrong shape"

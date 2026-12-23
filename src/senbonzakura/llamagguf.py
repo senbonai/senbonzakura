@@ -15,15 +15,18 @@ HOW IT IS PINNED
 
 `vendor/pins.json` (`llama_conversion`) names the tag, its commit and the archive and content checksums, and
 `tools/packaging/vendor_llama.py` fetches and verifies `gguf-py/gguf/` into `vendor/src/gguf-py/`, which the wheel
-ships. The PyPI package stays a declared dependency as the fallback for a checkout that hasn't fetched the vendored tree.
+ships. The PyPI package stays a declared dependency as the fallback for a checkout that hasn't
+fetched the vendored tree.
 
 WHAT `activate` DOES
 
 It puts `vendor/src/gguf-py` first on `sys.path` and imports `gguf` from there. If a `gguf` from somewhere else was
-imported already it is dropped from `sys.modules` first, so the next import is the vendored one. Call it before the first
-`import gguf` of a program (the unpack child does), and every later import in that process gets the pinned code.
+imported already it is dropped from `sys.modules` first, so the next import is the vendored one. Call it before
+the first `import gguf` of a program (the unpack child does), and every later import in that process gets the
+pinned code.
 It returns where `gguf` came from, `"vendored"` or `"installed"`, so a caller can say so in a refusal.
 """
+
 from __future__ import annotations
 
 import sys

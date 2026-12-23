@@ -96,6 +96,9 @@ surface it changed, and will carry a version heading when it ships.
   and reply shapes, the limits on each, and how to install one so the tool finds it
 
 ### Engine
+- A GGUF split over several files (`name-00001-of-00003.gguf` and so on) is read as one model: every part is found and checked, a missing part is named, and the tensors are read across the parts without ever holding a whole file in memory.
+- Unpacking a GGUF now reads it through llama.cpp's own `gguf-py`, pinned to a release that has cleared the seven day cooldown (b13368), ahead of the PyPI `gguf` package. Quant types and designs newer than the PyPI release read back.
+- More designs unpack from a GGUF: OLMo, OLMo 2 and 3, OLMoE, Granite and Granite MoE, Arcee, SmolLM3, Ministral, Command R and Cohere 2, Gemma, Phi 2, GPT NeoX, StarCoder, Seed OSS, EXAONE 4, ERNIE 4.5, Hunyuan dense, Jais 2, GLM 4 and ChatGLM, GLM 4 MoE, dots.llm1 and Mixtral, as well as Muse Glimmer. A design with no Hugging Face equivalent is still refused, and the refusal now says what to do.
 - Replies that mix scripts without forming sentences are now counted as damaged. Every damage figure
   records which check produced it. Figures from earlier versions keep their old label.
 
