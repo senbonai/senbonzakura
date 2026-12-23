@@ -329,6 +329,15 @@ jobs:
         # Cheap enough to run on every matrix row: it reads file heads and touches no dependency.
         run: python tools/packaging/add_license_headers.py --check
 
+      - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
+        # The PyPI `gguf` shares a version number with llama.cpp's own gguf-py and differs in contents, so five designs
+        # (dots1, glm4moe, granitemoe, muse-glimmer, smollm3) cannot be written or read with it. The app is built with
+        # the pinned copy, and so is every job that runs the suite: fetched here from the tag and commit in
+        # `vendor/pins.json`, and refused unless the extracted files match the recorded content hash. It is the
+        # source package only, with no binary, so these jobs keep running without the llama.cpp downloads. The row
+        # that fetches everything below already has it.
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.12') }}
+        run: python tools/packaging/vendor_llama.py --skip-binaries
       - name: Fetch the artefacts this row's tests need
         # ONE row, and the reason is not coverage. 61 tests skip on every runner because the
         # corpora blob and the vendored llama.cpp binaries are built at release time and are
@@ -715,6 +724,10 @@ jobs:
         run: ruff check src/ tests/ tools/
       - name: Every shipped source file carries its licence header
         run: python tools/packaging/add_license_headers.py --check
+      - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
+        # The source package at the pinned tag and commit, hash checked, with no binary: see the test job's step of
+        # the same name. This job still runs without the llama.cpp downloads.
+        run: python tools/packaging/vendor_llama.py --skip-binaries
       - name: Test, with the coverage gate
         # THE FLOOR IS EXPLICIT HERE FOR THE SAME REASON IT IS IN THE MATRIX ROWS.
         #
@@ -823,6 +836,10 @@ jobs:
         run: |
           python -c "import senbonzakura, torch; print(senbonzakura.__version__, torch.__version__)"
           python -m senbonzakura --help > /dev/null
+      - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
+        # The source package at the pinned tag and commit, hash checked, with no binary: see the test job's step of
+        # the same name. This job still runs without the llama.cpp downloads.
+        run: python tools/packaging/vendor_llama.py --skip-binaries
       - name: Test
         # THE ONE JOB WITH ITS OWN FLOOR, and the number is measured rather than chosen.
         #
@@ -901,6 +918,11 @@ jobs:
         working-directory: /tmp/archive
         run: |
           uv pip install --system -e ".[cpu,dev]"
+      - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
+        # The source package at the pinned tag and commit, hash checked, with no binary: see the test job's step of
+        # the same name. This job still runs without the llama.cpp downloads.
+        working-directory: /tmp/archive
+        run: python tools/packaging/vendor_llama.py --skip-binaries
       - name: Fetch the models the real-model proofs read
         # This job proves WHERE the tree is, not that the suite runs offline, so it has the
         # network and fetches the models: nothing in it is skipped.
