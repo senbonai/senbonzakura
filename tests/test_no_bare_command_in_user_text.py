@@ -314,7 +314,6 @@ PIP_RUN_QUOTED = {
     # it no longer works.
     "CHANGELOG.md": 6,
     "RELEASING.md": 2,
-    "constraints/README.md": 2,
     "constraints/floors.txt": 1,
     "constraints/loaders.lock": 1,
     "constraints.txt": 1,
