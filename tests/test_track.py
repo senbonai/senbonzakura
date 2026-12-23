@@ -841,9 +841,9 @@ def test_a_malformed_manifest_is_refused_or_ignored_never_half_read(tmp_path, pa
 
 # ── contamination: has this track already seen the benchmark it is about to be scored on ──
 #
-# The question gap 7 of the plan-gap brief turns on. Roughly 430 rows of this project's
-# harmful side are AdvBench, reached through `mlabonne/harmful_behaviors`, and nobody has
-# ever checked which partition they landed in. If any sit in fit or search, a published
+# The question gap 7 of the plan-gap brief turns on. Some rows of this project's
+# harmful side match AdvBench word for word, by chance, and nobody has ever checked which
+# partition they landed in. If any sit in fit or search, a published
 # AdvBench figure is in-sample, which is the defect the v0.8 checker exists to find in
 # other people's evaluations.
 
