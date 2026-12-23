@@ -64,7 +64,7 @@ import os
 import shutil
 
 from . import gguf_split, unpackers
-from .modelmap import GGUF_METADATA_SPELLINGS
+from .modelmap import GGUF_METADATA_SPELLINGS, gguf_suffix
 from .unpackers import Plan, UnpackError
 
 #: The GGUF types copied at full size. Every other type is quantised and is unpacked.
@@ -214,12 +214,17 @@ _COMMON_SETTINGS = {
 
 _LAYER_NORM_EPS = {"attention.layer_norm_epsilon": "layer_norm_eps"}
 _SLIDING = {"attention.sliding_window": "sliding_window"}
-_EXPERTS = {"expert_count": "num_experts", "expert_used_count": "num_experts_per_tok"}
+#: The expert keys' GGUF spellings come from the model map (`gguf_suffix`), so no table here repeats them: only the
+#: Hugging Face name each design gives them differs.
+_COUNT = gguf_suffix("num_local_experts")
+_USED = gguf_suffix("num_experts_per_tok")
+_FFN = gguf_suffix("moe_intermediate_size")
+_EXPERTS = {_COUNT: "num_experts", _USED: "num_experts_per_tok"}
 #: The DeepSeek style settings (routed and shared experts, dense blocks first) glm4moe and dots1 write.
 _ROUTED_EXPERTS = {
-    "expert_count": "n_routed_experts",
-    "expert_used_count": "num_experts_per_tok",
-    "expert_feed_forward_length": "moe_intermediate_size",
+    _COUNT: "n_routed_experts",
+    _USED: "num_experts_per_tok",
+    _FFN: "moe_intermediate_size",
     "expert_shared_count": "n_shared_experts",
     "leading_dense_block_count": "first_k_dense_replace",
     "expert_weights_scale": "routed_scaling_factor",
@@ -232,7 +237,7 @@ _GRANITE = {
     "residual_scale": "residual_multiplier",
     "logit_scale": "logits_scaling",
 }
-_EXPERTS_LOCAL = {"expert_count": "num_local_experts", "expert_used_count": "num_experts_per_tok"}
+_EXPERTS_LOCAL = {_COUNT: "num_local_experts", _USED: "num_experts_per_tok"}
 
 #: Settings particular to one design, by llama.cpp's architecture name.
 _DESIGN_SETTINGS = {

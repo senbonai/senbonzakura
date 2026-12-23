@@ -278,3 +278,15 @@ def test_the_canonical_map_reads_the_hybrid_config_into_its_block_kinds():
     assert kinds.count("attention") == 6
     assert kinds.count("mixer") == 10
     assert described.experts.is_mixture is False
+
+
+def test_gguf_suffix_is_the_map_spelling_read_backwards():
+    assert modelmap.gguf_suffix("num_local_experts") == "expert_count"
+    assert modelmap.gguf_suffix("num_experts_per_tok") == "expert_used_count"
+    for suffix, key in modelmap.GGUF_METADATA_SPELLINGS.items():
+        assert modelmap.gguf_suffix(key) == suffix
+
+
+def test_gguf_suffix_refuses_a_key_the_map_has_no_spelling_for():
+    with pytest.raises(KeyError, match="no GGUF spelling"):
+        modelmap.gguf_suffix("not_a_setting")

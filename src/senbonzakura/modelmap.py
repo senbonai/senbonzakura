@@ -821,6 +821,18 @@ def observed_experts(tensor_shapes):
     return ObservedExperts(storage=None, count=None, why="no expert tensor is named in this checkpoint")
 
 
+def gguf_suffix(config_key):
+    """The GGUF metadata suffix the map spells `config_key` as, so a table elsewhere is built from the map.
+
+    `gguf_suffix("num_local_experts")` is `"expert_count"`. A key the map has no spelling for is an error, not a
+    guess: a caller that needs one asks for it to be added to `GGUF_METADATA_SPELLINGS`.
+    """
+    for suffix, key in GGUF_METADATA_SPELLINGS.items():
+        if key == config_key:
+            return suffix
+    raise KeyError(f"{config_key!r} has no GGUF spelling in GGUF_METADATA_SPELLINGS")
+
+
 def gguf_config(metadata):
     """A config-shaped dict from GGUF metadata, spelled the way `GGUF_METADATA_SPELLINGS` says.
 
