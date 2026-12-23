@@ -3697,8 +3697,15 @@ class Abliterator:
         def _write(shard_size):
             # 4 GB rather than the 5 GB default even on the first attempt: a failed write loses
             # less, and nothing downstream cares how many shards there are.
-            self.model.save_pretrained(args.out, safe_serialization=True, max_shard_size=shard_size)
+            from . import unpackers
+            # A model unpacked from a source that lacked some modules (a GGUF's vision tower) saves without them,
+            # and keeps the record of where it came from, so the copy says it was quantised.
+            kept = unpackers.saveable_state_dict(self.model)
+            self.model.save_pretrained(args.out, safe_serialization=True, max_shard_size=shard_size,
+                                       **({"state_dict": kept} if kept is not None else {}))
             self.tok.save_pretrained(args.out)
+            # The folder the weights were loaded from: an unpacked GGUF's own folder, not the GGUF's source.
+            unpackers.carry_sidecar(getattr(getattr(self.model, "config", None), "_name_or_path", None), args.out)
             if head_staged:
                 streambake.index_prediction_head(args.out, log=log)
 
