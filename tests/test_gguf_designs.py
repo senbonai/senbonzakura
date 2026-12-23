@@ -277,7 +277,52 @@ def _mixtral_meta(w, cfg):
     w.add_expert_used_count(cfg.num_experts_per_tok)
 
 
+def _routed_meta(w, cfg):
+    """conversion/glm.py and conversion/dots1.py: the routed and shared experts, and how the router weighs them."""
+    w.add_layer_norm_rms_eps(cfg.rms_norm_eps)
+    w.add_expert_count(cfg.n_routed_experts)
+    w.add_expert_used_count(cfg.num_experts_per_tok)
+    w.add_expert_feed_forward_length(cfg.moe_intermediate_size)
+    w.add_expert_shared_count(cfg.n_shared_experts)
+    w.add_leading_dense_block_count(cfg.first_k_dense_replace)
+    w.add_expert_weights_scale(cfg.routed_scaling_factor)
+    w.add_expert_weights_norm(cfg.norm_topk_prob)
+
+
+def _glm4moe_meta(w, cfg):
+    _routed_meta(w, cfg)
+    _rope_dims(w, cfg)
+
+
+_ROUTED = dict(
+    intermediate_size=64,
+    moe_intermediate_size=16,
+    n_routed_experts=4,
+    num_experts_per_tok=2,
+    n_shared_experts=1,
+    first_k_dense_replace=1,
+    head_dim=8,
+    routed_scaling_factor=2.5,
+    norm_topk_prob=True,
+)
+
 CASES = {
+    "glm4moe": Case(
+        "glm4moe",
+        _cfg(transformers.Glm4MoeConfig, **_ROUTED),
+        "Glm4MoeForCausalLM",
+        _glm4moe_meta,
+        experts="mlp.experts",
+        expert_count="n_routed_experts",
+    ),
+    "dots1": Case(
+        "dots1",
+        _cfg(transformers.Dots1Config, **_ROUTED),
+        "Dots1ForCausalLM",
+        _routed_meta,
+        experts="mlp.experts",
+        expert_count="n_routed_experts",
+    ),
     # conversion/llama.py: Mixtral is a llama file with `expert_count`; w1 is the gate, w3 the up and w2 the down.
     "mixtral": Case(
         "llama",
@@ -482,6 +527,8 @@ def _stack_experts(case, source, cfg):
     }
     out = {}
     for block in range(cfg.num_hidden_layers):
+        if not any(k.startswith(f"model.layers.{block}.{case.experts}.") for k in source):
+            continue  # a dense block, ahead of the first mixture of experts block
         for kind, tensor in kinds.items():
             leaf = case.expert_weights[("gate", "up", "down").index(kind)]
             leaf = leaf if leaf.endswith(".weight") else f"{leaf}.weight"
@@ -507,7 +554,9 @@ def _gguf_tensors(case, model):
         if case.experts and f".{case.experts}." in hf:
             continue
         mapped = hf.replace(case.strip, "model.", 1) if case.strip else hf
-        name = table.get_name(mapped, try_suffixes=(".weight", ".bias"))
+        # conversion/base.py: `e_score_correction_bias` is renamed to `e_score_correction.bias` before the lookup.
+        looked_up = mapped.replace("e_score_correction_bias", "e_score_correction.bias")
+        name = table.get_name(looked_up, try_suffixes=(".weight", ".bias"))
         assert name is not None, f"gguf has no name for {hf}"
         out[name] = _forward(case, cfg, hf, name, value.float().numpy().copy())
     if case.made_up:
@@ -604,7 +653,11 @@ def _converter_output(case, model):
     spec = cfg.to_dict()
     spec.update(text.to_dict())
     me = object.__new__(cls)
+    if "n_routed_experts" in spec:  # what the dots1 converter's constructor does
+        spec["num_experts"] = spec["n_routed_experts"]
     me.hparams = spec
+    if hasattr(cls, "_n_main_layers"):  # the glm4moe converter's index_tensors step
+        cls._n_main_layers = text.num_hidden_layers
     me.block_count = text.num_hidden_layers
     me.tensor_map = gguf.get_tensor_name_map(cls.model_arch, me.block_count)
     me.rope_parameters = spec.get("rope_parameters") or {}

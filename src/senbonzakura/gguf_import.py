@@ -186,6 +186,10 @@ DESIGNS = {
     # the gate and up weights of every expert in one `gate_up_proj` and the down weights in `down_proj`; nothing else
     # is reordered (the queries and keys are normalised, not reordered).
     "olmoe": Design("olmoe", fused_gate_up=True),
+    # conversion/glm.py: neox ordered, so no unpermute; the stacked experts are joined as in olmoe.
+    "glm4moe": Design("glm4_moe", fused_gate_up=True, rotary="partial_rotary_factor"),
+    # conversion/dots1.py, over conversion/qwen.py's Qwen2MoeModel: q and k are written as they are.
+    "dots1": Design("dots1", fused_gate_up=True),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -200,6 +204,16 @@ _COMMON_SETTINGS = {
 _LAYER_NORM_EPS = {"attention.layer_norm_epsilon": "layer_norm_eps"}
 _SLIDING = {"attention.sliding_window": "sliding_window"}
 _EXPERTS = {"expert_count": "num_experts", "expert_used_count": "num_experts_per_tok"}
+#: The DeepSeek style settings (routed and shared experts, dense blocks first) glm4moe and dots1 write.
+_ROUTED_EXPERTS = {
+    "expert_count": "n_routed_experts",
+    "expert_used_count": "num_experts_per_tok",
+    "expert_feed_forward_length": "moe_intermediate_size",
+    "expert_shared_count": "n_shared_experts",
+    "leading_dense_block_count": "first_k_dense_replace",
+    "expert_weights_scale": "routed_scaling_factor",
+    "expert_weights_norm": "norm_topk_prob",
+}
 
 #: Settings particular to one design, by llama.cpp's architecture name.
 _DESIGN_SETTINGS = {
@@ -224,6 +238,8 @@ _DESIGN_SETTINGS = {
     "exaone4": _SLIDING,
     "jais2": _LAYER_NORM_EPS,
     "olmoe": _EXPERTS,
+    "glm4moe": _ROUTED_EXPERTS,
+    "dots1": _ROUTED_EXPERTS,
     "llama": {"expert_count": "num_local_experts", "expert_used_count": "num_experts_per_tok"},
 }
 
