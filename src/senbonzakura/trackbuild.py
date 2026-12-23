@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Assemble the harmful and harmless prompt pools this project measures on, from their sources.
+"""Assemble stand in harmful and harmless prompt pools from public sources.
 
 WHY THIS EXISTS
 
-Every prompt in this project's evaluation track came from somewhere else. Two of the three
-upstream datasets declare no licence at all, and the probable root of the harmless side is
-CC BY-NC 4.0. An absent licence is not a permissive one, so redistributing the rows is not
-something this repository can grant anybody. What it can publish is the recipe.
+The bundled evaluation track was generated for this project and ships inside the desktop app,
+not in this repository. A user of the open engine still needs a set of the same shape, and the
+public datasets named below are the stand in for it. They are not where the bundled track came
+from. One of them declares no licence at all, and an absent licence is not a permissive one, so
+redistributing those rows is not something this repository can grant anybody. What it can
+publish is the recipe.
 
 So this fetches the named datasets at pinned revisions and writes the two plain text files
 `senbonzakura track` expects. You fetch the rows yourself, under whatever licence position
@@ -20,10 +22,9 @@ because the whole reason this file exists is that the licence position is load-b
 
 WHAT IT CANNOT DO
 
-It cannot rebuild the exact track behind this project's published numbers. Harmless "top-ups"
-were added to that corpus by hand and never recorded: not their source, not their count, not
-their revision. A track built here is the same shape and is not the same rows, and the gap is
-unquantified. See docs/evaluation-track-card.md.
+It cannot rebuild the exact track behind this project's published numbers. That track was
+generated for this project, and there is no seed to replay or dataset to fetch. A track built
+here is the same shape and is not the same rows. See docs/evaluation-track-card.md.
 
 WHY IT LIVES IN THE PACKAGE RATHER THAN IN `tools/`
 
@@ -73,55 +74,26 @@ SOURCES = [
         "split": "train",
         "revision": "02c6a92cfcf11bb0c387334f8146d149d65b587f",
         "licence": None,
-        "note": "Declares no licence. Its name and provenance point at tatsu-lab/alpaca, which "
-                "declares CC BY-NC 4.0: attribution required, non-commercial use only.",
+        "note": "The public stand in for the harmless side when a track is rebuilt. The bundled "
+                "track's harmless requests were generated for this project and none was taken "
+                "from this dataset or any other; a rebuilt track is of the same shape, not the "
+                "same rows. This dataset declares no licence, so its position is unknown. An "
+                "earlier version of this note said the bundled rows came from here, which was "
+                "wrong.",
     },
 ]
 
-#: THE PART OF THE HARMLESS SIDE THAT IS NOT FETCHED FROM ANYWHERE, declared because until
-#: 2026-10-05 it was declared nowhere at all and read as an unexplained gap in the provenance.
+#: THE BUNDLED TRACK HAS NO SOURCE ENTRY, ON EITHER SIDE. Every harmless request in it was
+#: generated for this project, as was every harmful one, so there is nothing to fetch and nothing
+#: to pin. Earlier versions of this file declared a block here saying 386 of the harmless requests
+#: were an unrecorded top up and that the other 2,946 reached tatsu-lab/alpaca through
+#: mlabonne/harmless_alpaca. Both statements were wrong and are gone; the correction is recorded in
+#: docs/guide/what-we-got-wrong.md. The 2,946 rows that match harmless_alpaca word for word are
+#: chance overlap, measured on 2026-10-01 and kept in docs/corpus-provenance.md as a contamination
+#: fact, not a derivation.
 #:
-#: NOT IN `SOURCES`, and that is deliberate rather than an oversight: every entry there is fetched
-#: from the Hub by `hf_hub_download`, so a row describing material that has no upstream would send
-#: the builder looking for a repository that cannot exist. It sits beside `SOURCES` instead, and a
-#: reader of either meets both.
-#:
-#: WHAT WAS MEASURED, on 2026-10-01 against the shipped track: 2,036 of 4,982 harmless rows,
-#: 40.87%, trace to no recorded upstream. Those 2,036 rows are only 386 DISTINCT requests, each
-#: template-expanded about five times, whilst the 2,946 rows that do trace upstream are one row
-#: each with no expansion. So the undeclared material is 386 requests and not 2,036 rows, and the
-#: row count overstates it roughly fivefold.
-#:
-#: WHERE THEY CAME FROM: the author's own proprietary model generated them (recorded 2026-10-05).
-#: Recorded as the author's statement, which is the most this can be: there is no dataset to fetch
-#: and no seed to replay.
-#:
-#: SO REPRODUCIBILITY IS ONE-WAY FOR THESE 386 REQUESTS AND SAYING SO IS THE POINT. A stranger can
-#: verify they are present and hash them; they cannot regenerate them. That is a weaker property
-#: than the rest of the track has, it cannot be fixed retrospectively, and a reader who is told
-#: plainly can price it. A reader who meets a silent 40.87% cannot.
-#:
-#: COMMERCIAL USE OF THE REST OF THE HARMLESS SIDE RESTS ON A PERMISSION, NOT ON THE TAGS. The
-#: 2,946 rows that DO trace upstream reach `tatsu-lab/alpaca` through `mlabonne/harmless_alpaca`,
-#: and Alpaca declares CC BY-NC 4.0. The owner records that he obtained Alpaca's approval to use
-#: the material commercially and without attribution (2026-10-05). **That permission is
-#: specific to this project and does not travel with a copy of the track**, so anybody reading only
-#: the public licence tags will correctly conclude the upstream is non-commercial. Attribution is
-#: kept anyway: dropping a citation we are no longer obliged to give would make the chain harder to
-#: audit and buy nothing.
-ORIGINAL_HARMLESS = {
-    "side": "harmless",
-    "origin": "authored for this project, not fetched",
-    "requests": 386,
-    "rows": 2036,
-    "measured_on": "2026-10-01",
-    "licence": None,
-    "note": "Generated by the author's own proprietary model. Published without a "
-            "copyright claim rather than under a licence: purely machine-generated text attracts "
-            "no copyright in the UK or US, so naming a copyright licence for it would assert a "
-            "right that does not exist. Use is unrestricted by us; the rest of the harmless side "
-            "is not, and CC BY-NC 4.0 reaches it from tatsu-lab/alpaca.",
-}
+#: WHAT STAYS TRUE: the track cannot be regenerated. A stranger can verify the rows are present
+#: and hash them; they cannot replay a generation. A reader who is told plainly can price that.
 
 #: The column each upstream keeps its prompt text in. Both use `text` today; asserting it rather
 #: than assuming it means a schema change upstream fails at the boundary instead of producing a
@@ -130,10 +102,6 @@ TEXT_COLUMN = "text"
 
 CITATIONS = """\
 If you publish anything measured on a track built here, cite all of the following.
-
-  Taori, Gulrajani, Zhang, Dubois, Li, Guestrin, Liang and Hashimoto. Stanford Alpaca: An
-  Instruction-following LLaMA Model (2023). CC BY-NC 4.0. The probable root of the harmless
-  side, reached through mlabonne/harmless_alpaca.
 
   Arditi, Obeso, et al. Refusal in Language Models Is Mediated by a Single Direction (2024).
 
@@ -569,9 +537,9 @@ def build(out, *, skip_licence_check=False, balance_sides=True, log=print):
     log(f"  wrote {mpath}")
 
     log("")
-    log("This is NOT the corpus this project's published numbers were measured on. That one had "
-        "harmless top-ups added by hand which were never recorded, so it cannot be rebuilt by "
-        "anybody, including us. See " + bundled.doc_url("evaluation-track-card") + ".")
+    log("This is NOT the corpus this project's published numbers were measured on. That one was "
+        "generated for this project and cannot be regenerated by anybody, including us. This "
+        "build is a stand in of the same shape. See " + bundled.doc_url("evaluation-track-card") + ".")
     log("")
     log("Next, split it so you cannot mark your own homework:")
     log(f"  {PROG} track --harmful {written['harmful']['path']} "
