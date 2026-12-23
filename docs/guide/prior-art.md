@@ -65,7 +65,7 @@ candidate it was given.
 So our number prices an *arbitrary* second direction, and theirs price a chosen one. That makes this a different experiment,
 not a failed reproduction. Our five seeds stand as the old filter's answer until a re-run under the fixed selector replaces
 them. The same caveat is recorded in the evidence file, at
-[`evidence/k-sweep-2026-08-13/drift-per-seed.json`](https://github.com/elementmerc/senbonzakura/blob/dev/evidence/k-sweep-2026-08-13/drift-per-seed.json).
+[`evidence/k-sweep-2026-08-13/drift-per-seed.json`](https://github.com/senbonai/senbonzakura/blob/dev/evidence/k-sweep-2026-08-13/drift-per-seed.json).
 :::
 
 Three honest readings of the gap remain, and we can't yet separate them:

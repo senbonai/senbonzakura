@@ -10,8 +10,8 @@ contact_links:
     # long way behind and does not carry CONTRIBUTING.md at all, so this menu entry sent somebody
     # with a security finding to a 404. `tools/ci/readme_links_resolve.py` now resolves this link
     # against the published ref rather than the local one.
-    url: https://github.com/elementmerc/senbonzakura/blob/dev/CONTRIBUTING.md#reporting-a-security-issue
+    url: https://github.com/senbonai/senbonzakura/blob/dev/CONTRIBUTING.md#reporting-a-security-issue
     about: Do NOT open a public issue. CONTRIBUTING.md has the address to email.
   - name: Questions and support
-    url: https://github.com/elementmerc/senbonzakura/discussions
+    url: https://github.com/senbonai/senbonzakura/discussions
     about: Ask about the method, or what a number means. Issues are for defects.

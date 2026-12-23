@@ -147,7 +147,7 @@ reader who landed there first would conclude we had understated our own negative
 
 ::: tip You can recompute this yourself
 The ten per-seed drift values are committed at
-[`evidence/k-sweep-2026-08-13/drift-per-seed.json`](https://github.com/elementmerc/senbonzakura/blob/dev/evidence/k-sweep-2026-08-13/drift-per-seed.json),
+[`evidence/k-sweep-2026-08-13/drift-per-seed.json`](https://github.com/senbonai/senbonzakura/blob/dev/evidence/k-sweep-2026-08-13/drift-per-seed.json),
 along with the ten per-seed hard refusal fractions behind the 0.1% and 0.3% column. `tests/test_published_k_sweep.py`
 recomputes every figure on this page from that file through the project's own estimator.
 :::

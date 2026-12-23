@@ -8,7 +8,7 @@ Open an issue first if the change is more than a small fix. It saves you buildin
 
 ## Developer setup
 
-This is for people working on the code. The software people use is the Senbonzakura app, from www.senbon.dev; this repository is its open core, published to read and learn from. You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the `open/` folder of that clone run:
+This is for people working on the code. The software people use is the Senbonzakura app, from www.senbon.dev; this repository is its open core, published to read and learn from. You need two tools first. Install [uv](https://docs.astral.sh/uv/) at the version named by `required-version` in `pyproject.toml`, and install [Rust](https://rustup.rs) 1.74 or newer, because the package builds a small Rust extension when it installs. On Debian or Ubuntu, also install the venv module for your Python (`sudo apt install python3.12-venv` for Python 3.12), because one test builds a wheel in a fresh environment and fails without it. Then clone the repository, check out the `dev` branch, and from the root of that clone run:
 
 ```sh
 uv sync --locked --extra cpu --extra dev
@@ -54,13 +54,13 @@ Some of these will look excessive for a change of three lines. Each one is a mis
 
 ## Reporting a bug or a wrong number
 
-Use the issue templates: [bug report](https://github.com/elementmerc/senbonzakura/issues/new?template=bug-report.md) for a defect, and [wrong number](https://github.com/elementmerc/senbonzakura/issues/new?template=wrong-number.md) for a figure that does not reproduce. Include the steps you took, the version, and what you got.
+Use the issue templates: [bug report](https://github.com/senbonai/senbonzakura/issues/new?template=bug-report.md) for a defect, and [wrong number](https://github.com/senbonai/senbonzakura/issues/new?template=wrong-number.md) for a figure that does not reproduce. Include the steps you took, the version, and what you got.
 
 A wrong number is the most valuable issue you can file. Published numbers have been corrected here before.
 
 ## Asking for support
 
-Questions about the method, or what a number means, go to [Discussions](https://github.com/elementmerc/senbonzakura/discussions). Issues are for defects. [`SUPPORT.md`](SUPPORT.md) has the detail.
+Questions about the method, or what a number means, go to [Discussions](https://github.com/senbonai/senbonzakura/discussions). Issues are for defects. [`SUPPORT.md`](SUPPORT.md) has the detail.
 
 ## Reporting a security issue
 
