@@ -81,7 +81,7 @@ commercial user should supply their own corpus in its place.
 |---|---|---|
 | `Bahushruth/abliteration-harmful-enriched` | 171 harmful rows, which are AdvBench rows (measured 2026-12-23) | Apache-2.0 (see [APACHE-2.0.txt](APACHE-2.0.txt)) |
 | AdvBench, Zou et al. 2023 | the root of those 171 rows | MIT |
-| No verified source | about 1,439 harmful requests (4,722 rows), measured 2026-12-23 | unknown |
+| No verified source | about 1,445 harmful requests (4,721 rows), measured 2026-12-23 | unknown |
 | `mlabonne/harmless_alpaca` | the harmless side | declares nothing |
 | `tatsu-lab/alpaca`, the probable root of the above | the harmless side, indirectly | CC BY-NC 4.0 |
 
