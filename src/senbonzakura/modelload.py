@@ -32,8 +32,10 @@ replaces the block itself, which is why an unrecognised method is refused for at
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.metadata
 import importlib.util
+import os
 import sys
 import threading
 import time
@@ -44,7 +46,7 @@ from pathlib import Path
 import torch
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
-from . import argresolve, checkpoint, hubmessage, legacyremote, loadreport, safeweights
+from . import argresolve, checkpoint, hubmessage, legacyremote, loadreport, safeweights, unpackers
 from ._prog import PROG
 from .chattemplate import ensure_chat_template
 
@@ -1111,6 +1113,55 @@ def _try_registered_loaders(source, attempt):
     return None
 
 
+#: Where a GGUF unpacked for loading is kept, under the user's cache folder, one folder per source file.
+UNPACK_DIR_ENV = "SENBONZAKURA_UNPACK_DIR"
+
+
+def unpack_dir():
+    base = os.environ.get(UNPACK_DIR_ENV) or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "senbonzakura", "unpacked")
+    return Path(base)
+
+
+def unpack_gguf_if_needed(source, gguf_file, *, revision=None, log=None, fetch=None):
+    """The unpacked folder to load instead of a GGUF transformers can't read itself, or None when it can.
+
+    A design transformers reads natively is left to it. A design `gguf_import` knows is unpacked once and
+    the folder is reused, keyed by the file's name, size and modification time. Anything else is a
+    `SystemExit` with the reason, before any weights are read.
+    """
+    from . import gguf_import, gguf_io
+    _log = log or (lambda m: None)
+    local = Path(source) / gguf_file if Path(source).is_dir() else None
+    if local is None:
+        from huggingface_hub import hf_hub_download
+        local = Path(hf_hub_download(source, gguf_file, **({"revision": revision} if revision else {})))
+    try:
+        architecture = gguf_io.read_header(str(local))["architecture"]
+    except (gguf_io.GGUFError, OSError, ValueError):
+        # Not a header this reader can parse, so the design is unknown here. transformers reads the file
+        # itself and reports its own reason, as it did before unpacking existed.
+        return None
+    if gguf_import.native(architecture):
+        return None
+    if not gguf_import.supported(architecture):
+        raise SystemExit(f"{PROG}: {gguf_import.unsupported_reason(architecture)}")
+    st = local.stat()
+    key = hashlib.sha256(f"{local.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:24]
+    out = unpack_dir() / key
+    if unpackers.read_sidecar(out) is not None:
+        _log(f"  this GGUF was unpacked to bf16 earlier, so that copy is loaded ({out})")
+        return str(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _log(f"  transformers can't read a {architecture} GGUF itself, so it is unpacked to bf16 first, into {out}")
+    try:
+        gguf_import.convert(str(local), str(out), beside=str(local.parent),
+                            **({"fetch": fetch} if fetch is not None else {}))
+    except unpackers.UnpackError as e:
+        raise SystemExit(f"{PROG}: {gguf_file} can't be unpacked: {e}.") from e
+    return str(out)
+
+
 def load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
                              trust_remote_code=False, attn_impl=None, log=None,
                              chat_template=None, needs_chat_template=True,
@@ -1152,6 +1203,13 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
     except LoadRefusedError as e:
         raise SystemExit(str(e)) from e
     source = chosen.source
+    if chosen.kind == "gguf":
+        # A GGUF of a design transformers can't read from a GGUF is unpacked to an ordinary bf16 folder first
+        # (`gguf_import`), and that folder is what loads. Provenance still says GGUF and its quant type.
+        unpacked = unpack_gguf_if_needed(source, chosen.gguf_file, revision=revision, log=_log)
+        if unpacked is not None:
+            source, model_id = unpacked, unpacked
+            chosen = replace(chosen, source=unpacked, gguf_file=None)
     if Path(source).is_dir():
         checkpoint.refuse_unsafe_index(source)
     elif chosen.kind != "gguf":
@@ -1318,9 +1376,14 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
                 raise SystemExit(import_refusal(chosen, e)) from e
             raise
     load_step("after the weights")
-    refusal = loadreport.missing_weights(model_id, info)
+    absent = unpackers.absent_modules(source)
+    refusal = loadreport.missing_weights(model_id, info, absent=absent)
     if refusal:
         raise SystemExit(refusal)
+    if absent:
+        _log(f"  this model's source held no {', '.join(p.rstrip('.') for p in absent)}; those modules are left "
+             f"unloaded in effect (filled at random, never run for text, and never saved)")
+        model.senbon_absent = absent
     refusal = loadreport.meta_refusal(model_id, model)
     if refusal:
         raise SystemExit(refusal)

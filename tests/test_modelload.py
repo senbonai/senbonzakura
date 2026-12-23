@@ -9,6 +9,7 @@ and the Hugging Face classes are replaced the way the rest of the suite replaces
 real-model checks, one per format, are in `test_model_formats_real.py` and skip cleanly.
 """
 import importlib.util
+import os
 import types
 
 import pytest
@@ -421,7 +422,8 @@ def test_a_stored_quantised_model_on_the_processor_is_placed_by_its_quantiser(pl
 def test_a_gguf_passes_its_file_name_to_both_loads_and_says_it_was_dequantised(
         plain_stubs, tmp_path, monkeypatch, backends):
     f = _gguf(tmp_path / "m-Q4_K_M.gguf")
-    monkeypatch.setattr("senbonzakura.gguf_io.read_header", lambda p: {"file_type": "Q4_K_M"})
+    monkeypatch.setattr("senbonzakura.gguf_io.read_header",
+                        lambda p: {"file_type": "Q4_K_M", "architecture": "qwen2"})
     said = []
     model, _ = cli.load_model_and_tokenizer(str(f), device="cpu", log=said.append)
     assert plain_stubs[0].seen["gguf_file"] == "m-Q4_K_M.gguf"
@@ -889,3 +891,127 @@ def test_a_registered_loader_that_raises_surfaces_its_error_and_stops_the_chain(
     with pytest.raises(RuntimeError, match="shard 3 is truncated"):
         cli.load_model_and_tokenizer("m", device="cpu", log=lambda m: None)
     assert later.calls == []
+
+
+# --------------------------------------------------------------------------- unpacking a GGUF to load it
+
+def test_the_unpack_folder_follows_the_environment_then_the_cache_then_the_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "chosen"))
+    assert modelload.unpack_dir() == tmp_path / "chosen"
+    monkeypatch.delenv(modelload.UNPACK_DIR_ENV)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    assert modelload.unpack_dir() == tmp_path / "cache" / "senbonzakura" / "unpacked"
+    monkeypatch.delenv("XDG_CACHE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Windows reads its home from here, not HOME
+    assert modelload.unpack_dir() == tmp_path / "home" / ".cache" / "senbonzakura" / "unpacked"
+
+
+def _header(monkeypatch, value):
+    monkeypatch.setattr("senbonzakura.gguf_io.read_header", lambda p: value)
+
+
+def test_a_gguf_transformers_reads_itself_is_not_unpacked(tmp_path, monkeypatch):
+    _gguf(tmp_path / "m.gguf")
+    _header(monkeypatch, {"architecture": "qwen2"})
+    assert modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf") is None
+
+
+def test_a_gguf_whose_header_cannot_be_parsed_is_left_to_transformers_to_report(tmp_path, monkeypatch):
+    """The design is unknown when the header can't be read, so nothing is unpacked and transformers decides.
+    Refusing here would change the message for files transformers may well read itself.
+    """
+    _gguf(tmp_path / "m.gguf")
+
+    def boom(_p):
+        raise OSError("truncated")
+
+    monkeypatch.setattr("senbonzakura.gguf_io.read_header", boom)
+    assert modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf") is None
+
+
+def test_a_design_nobody_can_rebuild_stops_before_any_weight_is_read(tmp_path, monkeypatch):
+    _gguf(tmp_path / "m.gguf")
+    _header(monkeypatch, {"architecture": "no-such-design"})
+    with pytest.raises(SystemExit, match="no-such-design design can't be read yet"):
+        modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf")
+
+
+def test_an_unpacked_copy_already_made_is_reused_and_not_made_again(tmp_path, monkeypatch):
+    from senbonzakura import gguf_import, unpackers
+    _gguf(tmp_path / "m.gguf")
+    _header(monkeypatch, {"architecture": "muse-glimmer"})
+    monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
+    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    made = []
+
+    def convert(path, folder, **kw):
+        made.append(kw)
+        os.makedirs(folder)
+        unpackers.write_sidecar(folder, {"schema": unpackers.SCHEMA})
+
+    monkeypatch.setattr(gguf_import, "convert", convert)
+    logs = []
+    first = modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf", log=logs.append)
+    second = modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf", log=logs.append)
+    assert first == second and len(made) == 1
+    assert made[0] == {"beside": str(tmp_path)}                     # no fetch is passed when none is given
+    assert any("is unpacked to bf16 first" in line for line in logs)
+    assert any("unpacked to bf16 earlier" in line for line in logs)
+
+
+def test_the_unpack_passes_the_fetch_it_is_given_and_stops_with_the_unpack_error(tmp_path, monkeypatch):
+    from senbonzakura import gguf_import, unpackers
+    _gguf(tmp_path / "m.gguf")
+    _header(monkeypatch, {"architecture": "muse-glimmer"})
+    monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
+    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    seen = {}
+
+    def convert(path, folder, **kw):
+        seen.update(kw)
+        raise unpackers.UnpackError("the disk is full")
+
+    monkeypatch.setattr(gguf_import, "convert", convert)
+    fetch = object()
+    with pytest.raises(SystemExit, match=r"m.gguf can't be unpacked: the disk is full"):
+        modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf", fetch=fetch)
+    assert seen["fetch"] is fetch
+
+
+def test_a_gguf_named_on_the_hub_is_downloaded_for_its_header_and_unpacked(tmp_path, monkeypatch):
+    import huggingface_hub
+
+    from senbonzakura import gguf_import, unpackers
+    f = _gguf(tmp_path / "hub.gguf")
+    downloads = []
+
+    def download(repo, name, revision=None):
+        downloads.append((repo, name, revision))
+        return str(f)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    _header(monkeypatch, {"architecture": "muse-glimmer"})
+    monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
+    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    def convert(path, folder, **kw):
+        os.makedirs(folder)
+        unpackers.write_sidecar(folder, {"schema": unpackers.SCHEMA})
+
+    monkeypatch.setattr(gguf_import, "convert", convert)
+    out = modelload.unpack_gguf_if_needed("org/repo", "hub.gguf", revision="abc")
+    assert downloads == [("org/repo", "hub.gguf", "abc")]
+    assert out.startswith(str(tmp_path / "unpacked"))
+
+
+def test_a_gguf_transformers_cannot_read_is_loaded_from_the_folder_it_was_unpacked_to(plain_stubs, tmp_path,
+                                                                                     monkeypatch, backends):
+    """The loader must hand transformers the unpacked folder and never the GGUF, which it cannot read."""
+    f = _gguf(tmp_path / "m-Q8_0.gguf")
+    monkeypatch.setattr("senbonzakura.gguf_io.read_header",
+                        lambda p: {"file_type": "Q8_0", "architecture": "muse-glimmer"})
+    unpacked = tmp_path / "unpacked"
+    unpacked.mkdir()
+    monkeypatch.setattr(modelload, "unpack_gguf_if_needed", lambda source, gguf_file, **kw: str(unpacked))
+    cli.load_model_and_tokenizer(str(f), device="cpu", log=lambda m: None)
+    assert plain_stubs[1].seen["args"] == (str(unpacked),)

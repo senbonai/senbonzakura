@@ -151,3 +151,58 @@ def test_the_attribution_loader_refuses_missing_weights(models, monkeypatch, nam
     _stub_tokenizer(monkeypatch)
     with pytest.raises(A.AttributionError, match="of its weights missing"):
         H.load(models[name], device="cpu", dtype=torch.float32)
+
+
+# --------------------------------------------------------------------------- declared absent modules
+
+VISION = "model.vision_tower.patch.weight"
+
+
+def test_a_vision_module_the_source_never_held_is_not_counted_as_missing():
+    """An unpacked GGUF's vision tower is declared absent, so its weights missing is what the source said."""
+    info = {"missing_keys": {VISION, "model.vision_tower.norm.bias"}, "unexpected_keys": set()}
+    assert loadreport.missing_weights("m", info, absent=("model.vision_tower.",)) is None
+
+
+def test_a_missing_decoder_weight_stays_refused_even_with_an_absent_vision_module_declared():
+    info = {"missing_keys": {DROPPED, VISION}, "unexpected_keys": set()}
+    said = loadreport.missing_weights("m", info, absent=("model.vision_tower.",))
+    assert "with 1 of its weights missing" in said
+    assert DROPPED in said and VISION not in said
+
+
+def test_the_absent_allowance_is_off_by_default():
+    info = {"missing_keys": {VISION}, "unexpected_keys": set()}
+    assert "with 1 of its weights missing" in loadreport.missing_weights("m", info)
+
+
+def test_the_command_line_loader_reads_the_absent_modules_from_an_unpacked_folder(models, monkeypatch):
+    """A folder unpacked from a source without a vision tower loads, says so once, and remembers the allowance
+    so that a later save leaves the vision tower out.
+    """
+    from senbonzakura import unpackers
+    unpackers.write_sidecar(models["intact"], {"schema": unpackers.SCHEMA, "absent": ["model.vision_tower."]})
+    logs = []
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "_refuse_without_the_checker", lambda: None)
+    model, _ = cli.load_model_and_tokenizer(models["intact"], device="cpu", log=logs.append)
+    assert model.senbon_absent == ("model.vision_tower.",)
+    assert any("held no model.vision_tower" in line and "never saved" in line for line in logs)
+
+
+def test_the_command_line_loader_still_refuses_a_missing_decoder_in_an_unpacked_folder(models, monkeypatch):
+    from senbonzakura import unpackers
+    unpackers.write_sidecar(models["dropped"], {"schema": unpackers.SCHEMA, "absent": ["model.vision_tower."]})
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "_refuse_without_the_checker", lambda: None)
+    with pytest.raises(SystemExit, match="of its weights missing"):
+        cli.load_model_and_tokenizer(models["dropped"], device="cpu", log=lambda m: None)
+
+
+def test_a_sidecar_that_declares_a_decoder_absent_is_refused_at_load(models, monkeypatch):
+    from senbonzakura import unpackers
+    unpackers.write_sidecar(models["intact"], {"schema": unpackers.SCHEMA, "absent": ["model.layers.0."]})
+    monkeypatch.setattr(modelload, "load_tokenizer", lambda *a, **k: object())
+    monkeypatch.setattr(modelload, "_refuse_without_the_checker", lambda: None)
+    with pytest.raises(unpackers.UnpackError, match="can't be declared absent"):
+        cli.load_model_and_tokenizer(models["intact"], device="cpu", log=lambda m: None)
