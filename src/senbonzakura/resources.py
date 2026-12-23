@@ -1079,6 +1079,10 @@ def free_disk(path):
     """
     import pathlib
     import shutil
+    # A NUL can't be in a path on any platform, but Windows' `resolve` doesn't refuse one: it returns the path under
+    # the working folder, and the walk up then answers for the wrong disk.
+    if "\0" in str(path):
+        return None
     try:
         here = pathlib.Path(path).expanduser().resolve()
     except (OSError, RuntimeError, ValueError):
