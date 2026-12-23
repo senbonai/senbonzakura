@@ -33,6 +33,7 @@ from a correct one until the moment it matters.
     python tools/packaging/vendor_llama.py                 # this platform
     python tools/packaging/vendor_llama.py --all           # every platform, for a release build
     python tools/packaging/vendor_llama.py --verify-only   # check what is already here, download nothing
+    python tools/packaging/vendor_llama.py --skip-binaries # the conversion package and gguf-py, no binary
 """
 from __future__ import annotations
 
@@ -448,7 +449,9 @@ def vendor_conversion(manifest, *, dry_run=False, verify_only=False, log=print):
                     continue
                 # Resolved and checked, so a crafted member cannot write outside the directory.
                 target = (dest / rel).resolve()
-                if not str(target).startswith(str(dest.resolve()) + "/"):
+                # `is_relative_to`, not a string prefix ending in "/": the separator on Windows is a backslash,
+                # so the prefix test refused every member there as "outside the destination".
+                if not target.is_relative_to(dest.resolve()):
                     raise VendorFetchError(
                         f"the archive contains a member that resolves outside the destination "
                         f"({m.name}); refusing to extract it")
@@ -568,8 +571,14 @@ def main(argv=None):
                     help="download and check hashes, but extract nothing")
     ap.add_argument("--dry-run", action="store_true", help="print the URLs and stop")
     ap.add_argument("--skip-script", action="store_true", help="binaries only")
+    ap.add_argument("--skip-binaries", action="store_true",
+                    help="the conversion package and the pinned gguf-py only, with no binary downloaded, which is "
+                         "what a test run needs to read GGUF files of the newest designs")
     ap.add_argument("--manifest", default=None)
     a = ap.parse_args(argv)
+    if a.skip_script and a.skip_binaries:
+        print("vendor: --skip-script and --skip-binaries together would fetch nothing", file=sys.stderr)
+        return 2
 
     try:
         manifest = vendoring.load_manifest(a.manifest)
@@ -598,8 +607,8 @@ def main(argv=None):
         # never present on a clean checkout and the binaries shipped bare.
         script_hashes = ({} if a.skip_script else
                          vendor_conversion(manifest, dry_run=a.dry_run, verify_only=a.verify_only))
-        hashes = vendor_binaries(manifest, keys, dry_run=a.dry_run,
-                                 verify_only=a.verify_only)
+        hashes = ({} if a.skip_binaries else
+                  vendor_binaries(manifest, keys, dry_run=a.dry_run, verify_only=a.verify_only))
     except VendorFetchError as e:
         print(f"vendor: {e}", file=sys.stderr)
         return 1
@@ -610,11 +619,15 @@ def main(argv=None):
     # Record what was actually received, into the committed manifest, so the next run verifies.
     path = Path(a.manifest or vendoring.MANIFEST)
     doc = json.loads(path.read_text(encoding="utf-8"))
-    doc["pins"]["llama.cpp"]["sha256"] = dict(sorted(hashes.items()))
+    if not a.skip_binaries:
+        doc["pins"]["llama.cpp"]["sha256"] = dict(sorted(hashes.items()))
     if script_hashes:
         doc["pins"]["llama_conversion"]["sha256"] = dict(sorted(script_hashes.items()))
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    print(f"recorded {len(hashes)} binary hash(es) in {path.relative_to(ROOT)}")
+    if a.skip_binaries:
+        print(f"recorded the conversion package hashes in {path.relative_to(ROOT)}, and left the binary ones alone")
+    else:
+        print(f"recorded {len(hashes)} binary hash(es) in {path.relative_to(ROOT)}")
     return 0
 
 
