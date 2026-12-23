@@ -123,15 +123,18 @@ def write_gguf(
     base_repo=None,
     chat_template=None,
     file_type=None,
+    split=0,
 ):
     """`model`'s weights as a GGUF in llama.cpp's names, the way its converter writes them.
+
+    split N writes the tensors N to a file, as `gguf-split` does: `name-00001-of-0000M.gguf` and so on, and no `name.gguf`.
 
     quant "Q8_0" quantises every tensor whose last axis is a multiple of 32 and keeps the rest at 32 bit,
     which is what llama.cpp does. norm_shift adds a constant to every norm, as a converter that adds one
     does. drop omits Hugging Face names, to make a file that is short of a tensor.
     """
     cfg = model.config
-    writer = gguf.GGUFWriter(str(path), arch)
+    writer = gguf.GGUFWriter(str(path), arch, split_max_tensors=split)
     writer.add_block_count(cfg.num_hidden_layers)
     writer.add_context_length(cfg.max_position_embeddings)
     writer.add_embedding_length(cfg.hidden_size)
