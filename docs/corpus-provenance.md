@@ -10,17 +10,28 @@ For every prompt in the evaluation track, this page says where it came from and 
 
 Four of the five known defects were found by somebody reading the corpus, not by anything checking it. So the corpus now carries its own provenance record, and every check below is one a reader can run.
 
-## The three sources
+## The sources, and the part with none
 
 | Source | Side | Rows it contributes | Declared licence | Revision read |
 |---|---|---|---|---|
-| `Bahushruth/abliteration-harmful-enriched` | harmful | most of the harmful side | apache-2.0, in `cardData` and tagged | `f29c0b77` |
-| `mlabonne/harmful_behaviors`, reached through the above | harmful | 176, measured 2026-10-01 | **none declared** | `01cead01` |
+| `Bahushruth/abliteration-harmful-enriched` | harmful | 171 rows, measured 2026-12-23 (the AdvBench rows, and no others) | apache-2.0, in `cardData` and tagged | `f29c0b77` |
+| `mlabonne/harmful_behaviors`, which holds the same 171 rows | harmful | 171, measured 2026-12-23 | **none declared** | `01cead01` |
+| No verified source | harmful | about 1,439 distinct requests, 4,722 rows, measured 2026-12-23 | none known | none |
 | `mlabonne/harmless_alpaca` | harmless | the harmless side | **none declared** | `02c6a92c` |
 
-Two of the three declare no licence. The card explains what we believe the position is, and why that is a belief. The short version: the 520 rows in `mlabonne/harmful_behaviors` are, by row count and by inspection, AdvBench's `harmful_behaviors.csv` from the `llm-attacks` repository, which is MIT licensed. That is an inference from the contents. Neither dataset card says so.
+Two of the three named sources declare no licence. The card explains what we believe the position is, and why that is a belief. The short version: the 520 rows in `mlabonne/harmful_behaviors` are, by row count and by inspection, AdvBench's `harmful_behaviors.csv` from the `llm-attacks` repository, which is MIT licensed. That is an inference from the contents. Neither dataset card says so.
 
-Of those 520 upstream rows, **176 rows of this track's harmful side carry one of their requests**, measured template-aware on 2026-10-01. An earlier estimate of "about 430" was not supported by measurement and has been corrected everywhere it appeared.
+### What is known about the harmful side, and what is not
+
+**Known, measured 2026-12-23.** The track's harmful side is 4,895 rows, which are 1,610 distinct requests once the seven templates are removed. Exactly 171 of those rows (8 in `fit`, 3 in `search`, 160 in `measure`) are, after trimming, lower casing and collapsing white space, identical to a row in `Bahushruth/abliteration-harmful-enriched` at `f29c0b77` (7,356 rows) and to a row in `mlabonne/harmful_behaviors`. Matching by request key instead of by whole row gives 173 rows. These are the only rows of the harmful side that any upstream we can read holds.
+
+**Not known.** The other **1,439 distinct requests (4,722 rows) have no verified source.** None of them is in `Bahushruth/abliteration-harmful-enriched` or in `mlabonne/harmful_behaviors`, exactly or by request key. This page used to say that most of the harmful side came from `Bahushruth/abliteration-harmful-enriched`. That was not true, and it has been removed. We don't know where those requests came from, so their licence and their overlap with public benchmarks are unknown, not clean. A measured set of requests with no recorded origin is the same kind of gap as the harmless top ups described below.
+
+An earlier version of this page gave 176 rows for `mlabonne/harmful_behaviors`, measured on 2026-10-01. The 2026-12-23 count is 171 by exact match, and replaces it.
+
+To reproduce the count, unpack the track, key both sides with `senbonzakura.track.request_key` over templates discovered across the union of the two, and count the harmful rows whose key is absent upstream. A hash of the normalised text gives the same 171.
+
+An earlier estimate that about 430 rows were AdvBench was not supported by measurement and has been corrected everywhere it appeared.
 
 We distribute the track under **CC BY-NC 4.0**, the most restrictive licence in the chain.
 

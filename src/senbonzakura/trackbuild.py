@@ -61,10 +61,11 @@ SOURCES = [
         "split": "train",
         "revision": "f29c0b778d3412d5cc7acfc9c6463ce13886212c",
         "licence": "apache-2.0",
-        "note": "Synthetic harmful prompts across 33 categories, plus rows that trace to "
-                "mlabonne/harmful_behaviors and from there to AdvBench. On the bundled track "
-                "that overlap measured 176 rows of 4,895 on 2026-10-01, counted by request key "
-                "rather than by string; an earlier estimate of about 430 was not supported.",
+        "note": "Matches only the AdvBench rows on the bundled track: 171 of its 4,895 harmful "
+                "rows, measured on 2026-12-23, the same 171 that mlabonne/harmful_behaviors holds. "
+                "The other 1,439 distinct harmful requests (4,722 rows) have no verified source: "
+                "they are in neither dataset. An earlier version of this note said most of the "
+                "harmful side came from here, which was wrong.",
     },
     {
         "repo": "mlabonne/harmless_alpaca",
