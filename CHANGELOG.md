@@ -19,7 +19,7 @@ surface it changed, and will carry a version heading when it ships.
 - The evaluation track and the six packed corpora are no longer in this repository or in any wheel built from it. They ship inside the desktop app, which supplies them to the engine through `SENBONZAKURA_DATA_DIR`. Without them the engine says so and names the two ways on: supply that folder, or pass `--track` with a track of your own, which `python -m senbonzakura track build` rebuilds from the public sources. Published figures were measured with the app's set.
 - The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
 - The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
-- The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, and it has a [waiting list](https://senbon.dev/#waitlist).
+- The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, and it has a [waiting list](https://www.senbon.dev/#waitlist).
 
 ### Budget
 - Says what else would fit, not only whether this run does: for each resource it names the largest
