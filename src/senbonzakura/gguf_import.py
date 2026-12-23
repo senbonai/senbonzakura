@@ -140,8 +140,18 @@ _DESIGN_SETTINGS = {
 # ----------------------------------------------------------------------------- what kind of file
 
 
+def _gguf():
+    """The `gguf` package, llama.cpp's own vendored one when this install carries it (see `llamagguf`)."""
+    from . import llamagguf
+
+    llamagguf.activate()
+    import gguf
+
+    return gguf
+
+
 def _reader(path):
-    from gguf import GGUFReader
+    GGUFReader = _gguf().GGUFReader
 
     try:
         return GGUFReader(path)
@@ -218,21 +228,27 @@ def unsupported_reason(architecture):
 
 
 def _arch_enum(architecture):
-    import gguf
-
+    gguf = _gguf()
     for enum, name in gguf.MODEL_ARCH_NAMES.items():
         if name == architecture:
             return enum
+    from . import llamagguf
+
+    if llamagguf.source() == "vendored":
+        raise GGUFImportError(
+            f"llama.cpp, at the version this tool carries, doesn't know the {architecture} design, so its tensor "
+            f"names can't be read back. A newer release of this tool may, so check for an update."
+        )
     raise GGUFImportError(
-        f"the installed gguf package doesn't know the {architecture} design, so its tensor names can't be "
-        f"read back. Install llama.cpp's own gguf-py, the gguf-py folder of github.com/ggml-org/llama.cpp, "
-        f"into this environment, then try again."
+        f"this install doesn't carry llama.cpp's gguf-py, and the gguf package that came with it doesn't know the "
+        f"{architecture} design, so its tensor names can't be read back. Reinstall this tool from a release, which "
+        f"carries gguf-py, then try again."
     )
 
 
 def inverse_names(architecture, blocks):
     """GGUF base name -> the Hugging Face names llama.cpp maps to it, for this design."""
-    import gguf
+    gguf = _gguf()
 
     table = gguf.get_tensor_name_map(_arch_enum(architecture), blocks)
     out = {}
@@ -335,7 +351,7 @@ def _synthesised_settings(reader, design, architecture):
     """Settings llama.cpp stored as made-up tensors, read back from them (muse-glimmer's qk_scale_factor)."""
     if architecture != "muse-glimmer":
         return {}
-    from gguf import dequantize
+    dequantize = _gguf().dequantize
 
     tensors = {t.name: t for t in reader.tensors}
     q = tensors.get("blk.0.attn_q_norm.weight")
@@ -417,7 +433,7 @@ def _expected(model):
 
 
 def _unpackable(type_names):
-    from gguf import quants
+    quants = _gguf().quants
 
     traits = getattr(quants, "_type_traits", None)
     if traits is None:
@@ -447,8 +463,9 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     missing = _unpackable(types)
     if missing:
         raise GGUFImportError(
-            f"the installed gguf package can't unpack the {', '.join(missing)} quant type, so "
-            f"this file can't be read. Update gguf, or use a GGUF at another quant type."
+            f"the gguf reader this tool carries can't unpack the {', '.join(missing)} quant type, so "
+            f"this file can't be read. Use a GGUF of the same model at another quant type, or check for a newer "
+            f"release of this tool."
         )
     notes = []
     repo = base_repo(reader)
@@ -555,8 +572,9 @@ def _unpack(item, dtype, shift=0.0):
     """One GGUF tensor as a `dtype` torch tensor, unpacked a slice of rows at a time; `shift` is taken off in 32 bit."""
     import numpy as np
     import torch
-    from gguf import dequantize
-    from gguf.quants import quant_shape_from_byte_shape
+
+    gguf = _gguf()
+    dequantize, quant_shape_from_byte_shape = gguf.dequantize, gguf.quants.quant_shape_from_byte_shape
 
     raw = item.data
     qtype = item.tensor_type
@@ -574,7 +592,7 @@ def _unpack(item, dtype, shift=0.0):
             values = dequantize(rows[start : start + step], qtype)
         except NotImplementedError as exc:
             raise GGUFImportError(
-                f"{item.name} is stored as {qtype.name}, which the installed gguf package can't unpack"
+                f"{item.name} is stored as {qtype.name}, which the gguf reader this tool carries can't unpack"
             ) from exc
         chunk = torch.from_numpy(np.array(values, dtype=np.float32, copy=True)).reshape(-1, cols)
         if shift:

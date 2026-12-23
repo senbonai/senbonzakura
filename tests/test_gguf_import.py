@@ -470,7 +470,18 @@ def test_a_design_this_tool_rebuilds_is_supported_and_an_unknown_one_is_not():
 
 
 def test_an_unknown_architecture_is_refused_by_the_gguf_package_with_a_way_out():
-    with pytest.raises(GGUFImportError, match=r"doesn't know the no-such-design design.*gguf-py"):
+    with pytest.raises(GGUFImportError, match=r"doesn't know the no-such-design design"):
+        G._arch_enum("no-such-design")
+
+
+def test_an_unknown_design_says_whether_the_pinned_gguf_py_or_a_plain_install_was_asked(monkeypatch):
+    from senbonzakura import llamagguf
+
+    monkeypatch.setattr(llamagguf, "source", lambda: "vendored")
+    with pytest.raises(GGUFImportError, match=r"llama.cpp, at the version this tool carries, doesn't know"):
+        G._arch_enum("no-such-design")
+    monkeypatch.setattr(llamagguf, "source", lambda: "installed")
+    with pytest.raises(GGUFImportError, match=r"doesn't carry llama.cpp's gguf-py.*Reinstall"):
         G._arch_enum("no-such-design")
 
 
@@ -862,7 +873,7 @@ def test_a_tensor_the_gguf_package_cannot_read_is_refused_naming_it(tmp_path, mo
         raise NotImplementedError("no unpacker")
 
     monkeypatch.setattr(gguf, "dequantize", boom)
-    with pytest.raises(GGUFImportError, match="is stored as F32, which the installed gguf package can't unpack"):
+    with pytest.raises(GGUFImportError, match="is stored as F32, which the gguf reader this tool carries can't unpack"):
         list(G.tensors(found))
 
 
