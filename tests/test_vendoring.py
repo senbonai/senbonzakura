@@ -256,6 +256,26 @@ def _tiny_tree(root):
     (root / "convert.py").write_text("print('hi')\n")
 
 
+def test_the_content_digest_orders_names_by_case_and_not_by_the_platform(tmp_path):
+    """Windows sorts paths without regard to case, so hashing in the order `sorted` gave moved the digest there.
+
+    The order is written out here: an upper case name before a lower case one, and a file `a.py` before the folder
+    `a`, as the recorded digest was made.
+    """
+    import hashlib
+
+    vl = _vendor_module()
+    (tmp_path / "Zed.py").write_text("z\n")
+    (tmp_path / "alpha.py").write_text("a\n")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "b.py").write_text("b\n")
+    h = hashlib.sha256()
+    for rel, body in (("Zed.py", b"z\n"), ("a/b.py", b"b\n"), ("alpha.py", b"a\n")):
+        h.update(f"{rel}\0{len(body)}\0".encode())
+        h.update(body)
+    assert vl.content_digest(tmp_path) == h.hexdigest()
+
+
 def test_generated_bytecode_does_not_move_the_content_digest(tmp_path):
     vl = _vendor_module()
     _tiny_tree(tmp_path)

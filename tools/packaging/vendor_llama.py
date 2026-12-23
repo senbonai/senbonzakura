@@ -507,7 +507,10 @@ def content_digest(root):
     names it.
     """
     h = hashlib.sha256()
-    for p in sorted(Path(root).rglob("*")):
+    # Sorted on the path's parts, compared as they are written. `sorted` on the paths themselves orders them by the
+    # platform's own rules, and Windows ignores case, so the same files hashed to a different digest there.
+    root = Path(root)
+    for p in sorted(root.rglob("*"), key=lambda q: q.relative_to(root).parts):
         if not p.is_file():
             continue
         if p.suffix in (".pyc", ".pyo") or "__pycache__" in p.parts:
