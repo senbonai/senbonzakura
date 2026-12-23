@@ -19,15 +19,20 @@ import os
 import re
 from types import SimpleNamespace
 
-import gguf
 import numpy as np
 import pytest
 import torch
 import transformers
-from gguf import GGMLQuantizationType, LlamaFileType, quants
 from safetensors.torch import load_file
 
 from senbonzakura import gguf_import as G
+from senbonzakura import llamagguf
+
+# The tests patch the `gguf` module the unpack reads, so they import the one it will read: llama.cpp's vendored
+# gguf-py when this checkout carries it, the PyPI package when it doesn't.
+llamagguf.activate()
+import gguf  # noqa: E402
+from gguf import GGMLQuantizationType, LlamaFileType, quants  # noqa: E402
 from senbonzakura import unpackers as U
 from senbonzakura.gguf_import import DESIGNS, Design, GGUFImportError
 
