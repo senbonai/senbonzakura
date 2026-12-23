@@ -47,9 +47,9 @@ contamination: AdvBench against this track
 ```
 
 ::: warning Public corpora overlap more than you'd expect
-**176 rows** of this project's harmful corpus **are AdvBench**, arriving through `mlabonne/harmful_behaviors` without anybody choosing
-them. The check on the app's track, run on 2026-10-01, came back contaminated: 11 of AdvBench's requests were in the partitions
-we fit and search on.
+This project's harmful requests were generated for this project, and none was taken from AdvBench. Even so, **171 harmful
+rows** match AdvBench or another public set word for word, by chance. The check on the app's track, run on 2026-10-01,
+came back contaminated: 11 of AdvBench's requests were in the partitions we fit and search on.
 :::
 
 - **It matches requests, not strings.** The tool strips the wrappers corpora put around the same request before comparing.
