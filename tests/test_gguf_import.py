@@ -27,14 +27,14 @@ from safetensors.torch import load_file
 
 from senbonzakura import gguf_import as G
 from senbonzakura import llamagguf
+from senbonzakura import unpackers as U
+from senbonzakura.gguf_import import DESIGNS, Design, GGUFImportError
 
 # The tests patch the `gguf` module the unpack reads, so they import the one it will read: llama.cpp's vendored
 # gguf-py when this checkout carries it, the PyPI package when it doesn't.
 llamagguf.activate()
 import gguf  # noqa: E402
 from gguf import GGMLQuantizationType, LlamaFileType, quants  # noqa: E402
-from senbonzakura import unpackers as U
-from senbonzakura.gguf_import import DESIGNS, Design, GGUFImportError
 
 # --------------------------------------------------------------------------- building tiny files
 
@@ -127,7 +127,8 @@ def write_gguf(
 ):
     """`model`'s weights as a GGUF in llama.cpp's names, the way its converter writes them.
 
-    split N writes the tensors N to a file, as `gguf-split` does: `name-00001-of-0000M.gguf` and so on, and no `name.gguf`.
+    split N writes the tensors N to a file, as `gguf-split` does: `name-00001-of-0000M.gguf` and so on,
+    and no `name.gguf`.
 
     quant "Q8_0" quantises every tensor whose last axis is a multiple of 32 and keeps the rest at 32 bit,
     which is what llama.cpp does. norm_shift adds a constant to every norm, as a converter that adds one

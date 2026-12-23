@@ -19,7 +19,8 @@ WHAT IS CHECKED, EACH WITH A PLAIN REFUSAL
 * every part the first part's name promises is in the folder, and any that are missing are named;
 * every part's own `split.no` (counted from 0, as llama.cpp writes it) and `split.count` agree with its file name, and
   the parts agree with each other;
-* a file that says it is one part of a split model but isn't named like one is refused, because its siblings can't be found;
+* a file that says it is one part of a split model but isn't named like one is refused, because its siblings can't be
+  found;
 * the first part carries the settings (an architecture), and no two parts claim one architecture each that differ;
 * the tensor counts add up to `split.tensors.count`, and no tensor name is held in two parts;
 * a part that can't be read as a GGUF is named, not skipped.
@@ -31,6 +32,7 @@ time, as for a file of one part.
 CAPS. A part count past `MAX_PARTS` is refused before any file is opened, and a part's header is read up to
 `MAX_PART_HEADER_BYTES` and no further, so a folder of hostile files can't make the check read gigabytes.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -104,7 +106,10 @@ def is_split(name):
 
 
 def part_names(name):
-    """Every part file name a split model's name promises, in order. Refuses a part count that is zero or past the cap."""
+    """Every part file name a split model's name promises, in order.
+
+    Refuses a part count that is zero or past the cap.
+    """
     part = parse(name)
     if part is None:
         raise GGUFSplitError(f"{os.path.basename(str(name))} isn't one part of a split GGUF")
@@ -125,7 +130,9 @@ def _listing(folder):
     try:
         return {name.lower(): name for name in os.listdir(folder)}
     except OSError as exc:
-        raise GGUFSplitError(f"the folder {folder} couldn't be listed to find the other parts ({exc.strerror or exc})") from exc
+        raise GGUFSplitError(
+            f"the folder {folder} couldn't be listed to find the other parts ({exc.strerror or exc})"
+        ) from exc
 
 
 def _words(names):
@@ -155,8 +162,9 @@ def find_parts(path):
     if missing:
         noun = "is" if len(missing) == 1 else "are"
         raise GGUFSplitError(
-            f"this model is split into {len(wanted)} GGUF files, and {_words(missing)} {noun} missing from the folder. "
-            f"Download {'it' if len(missing) == 1 else 'them'} into the same folder as the other parts, then try again.",
+            f"this model is split into {len(wanted)} GGUF files, and {_words(missing)} {noun} missing from the "
+            f"folder. Download {'it' if len(missing) == 1 else 'them'} into the same folder as the other parts, "
+            f"then try again.",
             missing=missing,
             kind="missing",
         )
@@ -257,16 +265,16 @@ def tensor_names(paths, *, read_tensors=gguf_io.read_tensor_info):
             infos = read_tensors(part, max_bytes=MAX_PART_HEADER_BYTES)
         except (gguf_io.GGUFError, OSError, ValueError) as exc:
             raise GGUFSplitError(
-                f"{os.path.basename(part)}, one part of a split GGUF, has a tensor table that couldn't be read ({exc}). "
-                f"Download it again.",
+                f"{os.path.basename(part)}, one part of a split GGUF, has a tensor table that couldn't be read "
+                f"({exc}). Download it again.",
                 kind="damaged",
             ) from exc
         for info in infos:
             name = info["name"]
             if name in seen:
                 raise GGUFSplitError(
-                    f"the tensor {name} is held in both {os.path.basename(seen[name])} and {os.path.basename(part)}, so "
-                    f"the parts aren't one model"
+                    f"the tensor {name} is held in both {os.path.basename(seen[name])} and "
+                    f"{os.path.basename(part)}, so the parts aren't one model"
                 )
             seen[name] = part
             ordered.append(name)
@@ -301,12 +309,13 @@ def open_reader(path, reader_class):
 
 @contextlib.contextmanager
 def reading_parts(gguf_module):
-    """For the length of the block, `gguf_module.GGUFReader(path)` reads every part when `path` is one part of a split model.
+    """For the length of the block, `gguf_module.GGUFReader(path)` reads every part when `path` is one part of a split
+    model.
 
     This is for code that opens the reader by name and can't be handed one, such as transformers' own GGUF loader, which
     reads the settings and decides whether the embedding is tied from every tensor's name. Given only the first part it
-    would miss an output head held in the last. A call with any other argument, or for a file that isn't split, goes to the
-    real reader unchanged. Not safe to use from two threads at once.
+    would miss an output head held in the last. A call with any other argument, or for a file that isn't split, goes
+    to the real reader unchanged. Not safe to use from two threads at once.
     """
     original = gguf_module.GGUFReader
 
