@@ -48,10 +48,12 @@ read back. Where this install doesn't carry it, the PyPI package is used and the
 
 WHAT IS REFUSED, WITH A REASON
 
-A file that isn't a GGUF; a LoRA adapter (it is an edit, not a model); a vision tower on its own (an
-mmproj file: text measuring doesn't read it); a design not in `DESIGNS` and not in transformers' table;
-a design the installed `gguf` package doesn't know; a quant type the installed `gguf` package can't
-unpack; and too little disk or memory, checked before the first byte is written.
+Three refusals are honest ones, where nothing is wrong with what the person did, and a front end should not present as a fault: a design with
+no Hugging Face way to rebuild it (not in `DESIGNS` and not in transformers' table); a LoRA adapter or a vision add on on its
+own (an mmproj file), which is not a whole model; and a header that can't be read (a file that isn't a GGUF, or is damaged or
+only partly downloaded). The rest are about the files or this machine: a split model with a part missing, or parts that don't
+belong together; a design the gguf-py in use doesn't know; a quant type it can't unpack; and too little disk or memory,
+checked before the first byte is written.
 """
 
 from __future__ import annotations
@@ -237,13 +239,16 @@ def _gguf():
 
 
 def _reader(path):
+    """gguf-py's reader over the GGUF at `path`, or over every part of it when it is one part of a split model."""
     GGUFReader = _gguf().GGUFReader
 
-    """gguf-py's reader over the GGUF at `path`, or over every part of it when it is one part of a split model."""
     try:
         return gguf_split.open_reader(path, GGUFReader)
     except (ValueError, OSError, IndexError) as exc:
-        raise GGUFImportError(f"{os.path.basename(path)} isn't a GGUF file this can read ({exc})") from exc
+        raise GGUFImportError(
+            f"{os.path.basename(path)} isn't a GGUF file this can read ({exc}). It may be damaged or only partly "
+            f"downloaded, so download it again."
+        ) from exc
 
 
 def field(reader, key, default=None):
@@ -277,13 +282,13 @@ def refusal_for_kind(name, kind):
     """The sentence for a GGUF that isn't a whole model, or None when it is one."""
     if kind == "adapter":
         return (
-            f"{name} is a LoRA adapter, an edit to another model, not a model itself. Open the model it "
-            f"was made for; applying an adapter from a GGUF isn't supported."
+            f"{name} is a LoRA adapter: a small set of changes that goes on top of another model, not a whole model, "
+            f"so it can't be measured by itself. Open the model it was made for instead."
         )
     if kind == "mmproj":
         return (
-            f"{name} holds only a vision tower (an mmproj file). Measuring reads text, so it's skipped: "
-            f"open the model's main GGUF instead."
+            f"{name} holds only the vision add on of a model (an mmproj file), not the model itself. Measuring reads "
+            f"text, so open the model's main GGUF file instead."
         )
     return None
 
@@ -306,8 +311,9 @@ def supported(architecture):
 
 def unsupported_reason(architecture):
     return (
-        f"GGUF models of the {architecture or 'unnamed'} design can't be read yet: neither transformers "
-        f"nor this tool knows how llama.cpp stored it. Open the original model instead."
+        f"This GGUF holds a model of the {architecture or 'unnamed'} design, and neither transformers nor this tool "
+        f"knows how to rebuild that design as a Hugging Face model, so it can't be measured. Open the model's "
+        f"original Hugging Face copy instead, if its publisher shares one."
     )
 
 
@@ -668,15 +674,15 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
             f"release of this tool."
         )
     notes = []
+    parts = getattr(reader, "paths", None)
+    if parts:
+        notes.append(f"read across {len(parts)} parts, {os.path.basename(parts[0])} to {os.path.basename(parts[-1])}")
     repo = base_repo(reader)
     if base_config is None and local_config is not None and os.path.isfile(local_config):
         try:
             with open(local_config, encoding="utf-8") as fh:
                 base_config = json.load(fh)
         except (OSError, ValueError) as exc:
-    parts = getattr(reader, "paths", None)
-    if parts:
-        notes.append(f"read across {len(parts)} parts, {os.path.basename(parts[0])} to {os.path.basename(parts[-1])}")
             notes.append(f"the config.json beside the GGUF couldn't be read ({exc})")
     if base_config is None and repo and fetch is not None:
         try:

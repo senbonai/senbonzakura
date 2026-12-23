@@ -933,7 +933,7 @@ def test_a_gguf_whose_header_cannot_be_parsed_is_left_to_transformers_to_report(
 def test_a_design_nobody_can_rebuild_stops_before_any_weight_is_read(tmp_path, monkeypatch):
     _gguf(tmp_path / "m.gguf")
     _header(monkeypatch, {"architecture": "no-such-design"})
-    with pytest.raises(SystemExit, match="no-such-design design can't be read yet"):
+    with pytest.raises(SystemExit, match="holds a model of the no-such-design design"):
         modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf")
 
 
