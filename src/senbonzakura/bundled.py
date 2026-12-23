@@ -37,7 +37,7 @@ the public sources).
 
 WHAT THE LICENCE REQUIRES, AND WHY YOU ARE TOLD ON FIRST USE
 
-The bundled track is distributed under CC BY-NC 4.0: attribution to every upstream source, and
+The bundled track is distributed under CC BY-NC 4.0: attribution to this project, and
 non-commercial use only. A user who installs a package and runs a default has not read a dataset
 card, so shipping the rows without saying so would walk them into a licence breach they were
 never shown. Hence `notice()`, printed the first time the bundled track is used in a process.

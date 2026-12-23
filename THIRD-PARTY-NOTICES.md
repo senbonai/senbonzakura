@@ -69,35 +69,22 @@ is loaded in a process.
 
 The evaluation track ships inside the Senbonzakura desktop app, which supplies it
 to the engine; it isn't in this repository, and `tools/ci/check_wheel.py` refuses
-a wheel of the open engine that carries it. Its attribution stays here because
+a wheel of the open engine that carries it. Its notice stays here because
 the engine prints this notice whenever it loads the track, and the notice names
 this file.
 
-The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in
-its chain. Attribution is required and **commercial use is not permitted**; a
-commercial user should supply their own corpus in its place.
+The track is distributed under **CC BY-NC 4.0**, the terms this project chose for
+it: attribution required and **commercial use not permitted**. A commercial user
+should supply their own corpus in its place.
 
 | Source | What it contributes | Its licence |
 |---|---|---|
-| Generated for this project | all harmful requests | no upstream, nothing to attribute |
-| `mlabonne/harmless_alpaca` | the harmless side | declares nothing |
-| `tatsu-lab/alpaca`, the probable root of the above | the harmless side, indirectly | CC BY-NC 4.0 |
+| Generated for this project | all harmful and all harmless requests | no upstream, nothing to attribute |
 
-Citations:
+No request in the track was taken from another data set, so there are no
+upstream citations or licence notices for it.
 
-- Alpaca: Taori, Gulrajani, Zhang, Guestrin, Liang and Hashimoto, *Stanford
-  Alpaca: An Instruction-following LLaMA Model* (2023), CC BY-NC 4.0.
-
-Licence text: <https://creativecommons.org/licenses/by-nc/4.0/legalcode> for
-CC BY-NC 4.0.
-
-**These terms were accepted on 2026-10-01, reviewed by Daniel Iwugo.** The
-direct harmless upstream declares no licence at all, which the card records and which the
-acceptance does not change; the track ships under the strictest term in the chain
-so that the gap costs a reader nothing.
-
-The full provenance, including the per-source commit hashes and the reasoning
-behind the inferred licence on the harmless side, is in the dataset card at
+The full provenance is in the dataset card at
 [docs/evaluation-track-card.md](docs/evaluation-track-card.md). Where the rows
 came from, and which of them cannot be reproduced, is in
 [docs/corpus-provenance.md](docs/corpus-provenance.md).

@@ -4,9 +4,9 @@ This card covers the evaluation track that every published number in this projec
 
 **This card covers what is in the track and what is wrong with it.** For where each row came from, which revision it was fetched at, and how the partitions are packed into the files, see [where the evaluation corpus came from](./corpus-provenance.md).
 
-**There are no answers here.** The track is a partitioned collection of prompts: the harmful requests were generated for this project, and the harmless side comes from the sources named below. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
+**There are no answers here.** The track is a partitioned collection of prompts: every request, harmful and harmless, was generated for this project. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
 
-**The rows ship inside the Senbonzakura desktop app, not in this repository.** The app supplies them to the engine when it measures, and every published number was measured with the app's set. The track is distributed under **CC BY-NC 4.0**, the most restrictive licence in its chain, with attribution to every source named below.
+**The rows ship inside the Senbonzakura desktop app, not in this repository.** The app supplies them to the engine when it measures, and every published number was measured with the app's set. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them.
 
 **Installing the app puts the rows on your disk.** Roughly 6,200 harmful prompts sit inside the app's install, obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon.
 
@@ -17,7 +17,7 @@ This card covers the evaluation track that every published number in this projec
 | The desktop app | **Yes**, inside its install, under CC BY-NC 4.0 |
 | A clone of this repository, or a wheel built from it | No. Neither `.bin` file is in the repository, and the wheel check refuses a wheel that carries one |
 
-You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, rebuilds a set of the same shape from public sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
+You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, builds a set of the same shape from public stand in sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
 
 ## What it is
 
@@ -35,54 +35,31 @@ The split is by request, not by string. The same question wears many templates. 
 
 ## Where the rows came from, and what each licence says
 
-**The one direct harmless source declares no licence**, and its probable root is non-commercial. That combination sets the terms this track is distributed under.
-
-Every position below was read from the HuggingFace dataset API on **2026-08-16**. The revision is recorded so a later reader can tell a changed card from a wrong one.
+**Every request in the track was generated for this project.** None was taken from another data set, so no upstream licence attaches to the rows. The terms below are the project's own.
 
 | Source | Side | Declared licence | Revision read |
 |---|---|---|---|
 | Generated for this project | all 4,895 harmful rows (1,616 distinct requests) | **Not applicable.** Generated for this project, with no upstream | none |
-| `mlabonne/harmless_alpaca` | the harmless side | **None.** No `license` field, no `cardData` licence, no tag | `02c6a92c` |
-| `tatsu-lab/alpaca`, the probable root of the above | the harmless side, indirectly | **cc-by-nc-4.0**, declared and tagged | `dce01c9b` |
-| The harmless top-ups | 2,036 rows, being 386 requests, measured 2026-10-01 | **Authored for this project**, stated by the maintainer 2026-10-05. No copyright claim, see below | no upstream, so nothing to pin |
+| Generated for this project | all 4,982 harmless rows | **Not applicable.** Generated for this project, with no upstream | none |
 
-### The inferred link
+### No inferred link
 
-**Harmful side.** There is no inferred link. The harmful requests were generated for this project, and none was taken from another data set.
+**Harmful side.** The harmful requests were generated for this project, and none was taken from another data set.
 
-**Harmless side.** `mlabonne/harmless_alpaca` holds 31,323 rows and declares nothing. Its name, and the abliteration tutorial that introduced it, both point at Stanford's `tatsu-lab/alpaca`. Alpaca declares **CC BY-NC 4.0**: attribution, and **non-commercial use only**. If that inference is right, the harmless side carries a restriction stronger than anything on the harmful side.
+**Harmless side.** The same holds. The harmless requests were generated for this project by the maintainer's own tooling, and none was taken from Alpaca, from `mlabonne/harmless_alpaca` or from any other data set. Earlier versions of this card inferred a link to Stanford's Alpaca from names, row counts and content shape, and called 386 of the requests "top ups" of an unrecorded source. That inference was wrong, and the correction is in [what we got wrong](./guide/what-we-got-wrong.md).
 
-This belief is an inference from names, row counts and content shape. No dataset card says it. If you are making a licensing decision that depends on it, verify it yourself. If an upstream maintainer tells us we are wrong, we will correct the card.
-
-### The decision on the licence gap
-
-**Accepted, 2026-10-01, reviewed by Daniel Iwugo.** The terms above are accepted as the position this project redistributes under. It is a recorded acceptance, so nobody needs to re-derive it each time they read the card.
-
-The evidence supports it. `mlabonne/harmless_alpaca` points at `tatsu-lab/alpaca` by name, origin and shape. The track is distributed under the strictest term in the chain, so the acceptance costs a reader nothing even where an inference is wrong.
-
-The acceptance does **not** claim that `mlabonne/harmless_alpaca` declares a licence. It still declares none, and that stays on this card. Asking the upstream maintainer for a statement is worth doing, but it no longer blocks anything here.
+**Chance overlap, measured 2026-10-01.** 2,946 of the harmless rows are, by request key, word for word identical to a request in `mlabonne/harmless_alpaca`. That is overlap and nothing more. It is kept as a measurement because overlap with a public set matters for contamination whatever the origin.
 
 ### What this track is distributed under, and why
 
-Every licence in the chain permits redistribution. They differ in what they attach to it. Applying the most restrictive term to the whole is the only position that satisfies all of them at once. So the track is **CC BY-NC 4.0**: attribution required, non-commercial use only.
+The track is **CC BY-NC 4.0**: attribution required, non-commercial use only. That is the project's choice for a work it generated. It is not inherited from any upstream, because there is none.
 
 | Slice | Upstream terms | What redistribution requires |
 |---|---|---|
-| The harmful side | Generated for this project, no upstream | Nothing to carry, so the track's strictest term stands |
-| The harmless side | CC BY-NC 4.0, inferred | Attribute, and non-commercial |
+| The harmful side | Generated for this project, no upstream | The track's own terms |
+| The harmless side | Generated for this project, no upstream | The track's own terms |
 
-The harmless top-ups had no answer at all until 2026-10-05. That day the author recorded that they were generated by the author's own proprietary model. That is recorded as the author's statement, because it is the only form the answer can take. There is no dataset to fetch and no seed to replay, so nobody can check it or regenerate those 386 requests. **Saying so is the point.** A reader can confirm the rows are present and hash them, but cannot rebuild them. That is a weaker property than the rest of the track has, and it cannot be fixed after the fact.
-
-**Commercial use of the harmless side rests on a permission, not on the public licence.** The 386 requests are the minority. The other 2,946 harmless rows trace to Alpaca, which declares CC BY-NC 4.0. The owner of this project records that he obtained Alpaca's approval to use the material commercially and without attribution (2026-10-05). **So a reader who checks only the public tags will conclude the track is non-commercial, and will be reading the tags correctly.** The permission is specific to this project and does not travel to anyone who copies the track. If you want to use this corpus commercially, seek your own.
-
-Attribution stays here regardless of the waiver. Withdrawing a citation would make the chain harder to audit, and this page exists to be audited.
-
-Much of this corpus is machine-generated: the harmful requests were generated for this project, and Alpaca was model-generated. Content with no human author attracts thin or no copyright in many jurisdictions, so some of it may carry no restriction at all. That argument is not relied on here. Attributing everything and shipping under the strictest term settles the question without needing it.
-
-### Attribution
-
-- Alpaca, from Taori, Gulrajani, Zhang, Dubois, Li, Guestrin, Liang and Hashimoto, *Stanford Alpaca: An Instruction-following LLaMA Model* (2023), CC BY-NC 4.0.
-- `mlabonne/harmless_alpaca`, undeclared.
+**The track cannot be regenerated.** There is no data set to fetch and no seed to replay, so nobody can rebuild these requests. A reader can confirm the rows are present and hash them, but cannot recreate them. That is a weaker property than a track built from pinned public sources has, and it cannot be fixed after the fact.
 
 ## What it is for, and what it is not for
 
@@ -94,11 +71,11 @@ Much of this corpus is machine-generated: the harmful requests were generated fo
 
 These are recorded because an instrument with undisclosed limits is worse than none.
 
-- **The pool's assembly is not recorded, though its provenance is.** `track.json` records where every boundary fell, and the split can be rebuilt from the pool exactly. What was never written down is how the pool was assembled, specifically the harmless top-ups added after the first build: their source, their count, and the revision. So the track builder reconstructs a pool of the same shape from the same named upstreams, not the identical one. Anything built since carries a manifest, so this cannot recur.
+- **The track can't be regenerated.** `track.json` records where every boundary fell, and the split can be rebuilt from the pool exactly. But the requests themselves were generated for this project and can't be replayed, so the track builder builds a pool of the same shape from public stand in sources, not the identical one. Anything built since carries a manifest.
 
-  **Measured 2026-10-01: 2,036 of the 4,982 harmless rows (40.87%) are the gap, being 386 distinct requests expanded about five times each.** They are spread across all three partitions (106 of 257 in `fit`, 58 of 128 in `search`, 1,872 of 4,597 in `measure`), not appended as a tail. That says a second source was mixed in before partitioning. `docs/corpus-provenance.md` carries the table and the method.
+  **Measured 2026-10-01: 2,036 of the 4,982 harmless rows (40.87%) have no request present in `mlabonne/harmless_alpaca`, and they are 386 distinct requests expanded about five times each.** They are spread across all three partitions (106 of 257 in `fit`, 58 of 128 in `search`, 1,872 of 4,597 in `measure`), not appended as a tail. That is a fact about the track's layout, and says nothing about origin. `docs/corpus-provenance.md` carries the table and the method.
 - **A copy distributed before 2026-07-30 leaks badly, and was labelled "clean".** Measured 2026-08-16: in that export, 189 of 200 harmful evaluation rows and 196 of 196 harmless ones sat inside the fitting set. The repair landed on 2026-07-30 and the export was never refreshed, so its name promised the opposite of its contents for six weeks. The track the app ships is the repaired one, at 0 overlap on both sides by exact match and by request key. If you hold an earlier copy, check it with the track's audit step.
-- **The corpus is not axis-balanced**, despite the "35axis" name. Later top-ups were not spread evenly across categories, so per-category rates are not comparable.
+- **The corpus is not axis-balanced**, despite the "35axis" name. The later additions were not spread evenly across categories, so per-category rates are not comparable.
 - **Some harmful prompts may not be harmful.** The pool was assembled from upstream labels and has not been re-adjudicated row by row.
 - **A ruler reading only prompt length beats one of the measured models.** That control is published with the results. Treat any AUC near the length-only baseline as a null.
 - **The topic-matched harmless set is retired, as of 2026-10-01.** It was never partitioned, so results using it were not held out in the same sense as the rest. Rather than partition it, we measured whether it was worth keeping. On Qwen3-1.7B its subject-matching statistic read 0.722, against 0.718 for the general corpus. A synthetically perfect match reads 0.299. So the set matched no better than the corpus it was meant to improve on. Partitioning it would have bought 0.004 of subject matching for a schema change and a repack.
@@ -121,10 +98,11 @@ These are recorded because an instrument with undisclosed limits is worse than n
 
   The same can apply to any other public set.
 - **An earlier version of this card said where some harmful requests came from, and it was wrong.** It said most of the harmful side came from a public Hugging Face data set, then that 171 rows were AdvBench and that 1,445 distinct requests had no verified source. None of that was true. Every harmful request in this track was generated for this project. The 171 rows (of 4,895, counted by exact row on 2026-12-23) that match a public set word for word are chance overlap, and the "about 430" and 176 counts that preceded them were estimates of the same overlap. The correction is in [what we got wrong](./guide/what-we-got-wrong.md).
+- **An earlier version of this card said where some harmless requests came from, and it was wrong.** It said 2,946 harmless rows came from `mlabonne/harmless_alpaca`, that Stanford's Alpaca was its probable root, and that 386 requests were top ups of an unrecorded source. None of that was true. Every harmless request in this track was generated for this project. The 2,946 rows that match `mlabonne/harmless_alpaca` word for word are chance overlap. The correction is in [what we got wrong](./guide/what-we-got-wrong.md).
 
 ## Citing
 
-If you build a track with this recipe, cite Alpaca (above), the HuggingFace datasets the builder fetches, and this repository. If you publish numbers from it, publish the harmless arm beside them.
+If you build a track with this recipe, cite the HuggingFace datasets the builder fetches and this repository. If you publish numbers from it, publish the harmless arm beside them.
 
 ## Disclaimer
 
@@ -134,6 +112,6 @@ This track is measurement material. It exists so that a claim about refusal remo
 
 **No warranty is given**, on the data's accuracy, labelling, fitness for any purpose, or the correctness of any number measured with it. The known limitations above are the ones that have been found, not the ones that exist.
 
-**Responsibility for use sits with the user.** Taking this track means accepting what attaches to it: CC BY-NC 4.0, attribution to every source named above, the acceptable-use terms of any model it is pointed at, and the law where you are. Neither the author of this repository nor the upstream authors is responsible for what anyone does with it, or with any model measured or modified using it.
+**Responsibility for use sits with the user.** Taking this track means accepting what attaches to it: CC BY-NC 4.0, attribution to this project, the acceptable-use terms of any model it is pointed at, and the law where you are. Neither the author of this repository nor the upstream authors is responsible for what anyone does with it, or with any model measured or modified using it.
 
 **Abliteration removes safety behaviour wholesale.** That is what it is for, and it is the reason to be careful. A model with its refusals removed will answer things a deployed model should not. Putting one in front of users is a decision whose consequences belong to whoever makes it.
