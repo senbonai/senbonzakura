@@ -77,13 +77,13 @@ LICENCE = "CC BY-NC 4.0"
 
 #: Where a user with a defective install is asked to report it. A message that says "this is a
 #: packaging fault" and gives nowhere to say so leaves them exactly as stuck as no message.
-ISSUES = "https://github.com/elementmerc/senbonzakura/issues"
+ISSUES = "https://github.com/senbonai/senbonzakura/issues"
 
 #: Where the guide actually is for somebody who installed the wheel. `docs/` is in the repository
 #: and in no wheel, so output that names a page by its repository path sends an installed user
 #: looking for a file they do not have. Pinned to `main` rather than `dev`: a reader following a
 #: link out of a released build should land on the released prose, not on whatever is in flight.
-DOCS = "https://github.com/elementmerc/senbonzakura/blob/main/docs"
+DOCS = "https://github.com/senbonai/senbonzakura/blob/main/docs"
 
 
 def doc_url(page):
