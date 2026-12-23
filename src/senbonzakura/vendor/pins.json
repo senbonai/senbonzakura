@@ -72,8 +72,9 @@
     "llama_conversion": {
       "name": "llama.cpp conversion package (convert_hf_to_gguf.py + conversion/)",
       "repo": "ggml-org/llama.cpp",
-      "tag": "b11046",
-      "published": "2026-09-18T23:56:03Z",
+      "tag": "b13368",
+      "commit": "7b923e60af99239b876f33c192b736623ab573cf",
+      "published": "2026-12-16T10:53:23Z",
       "licence": "MIT",
       "why": [
         "Not in the gguf pip package: its scripts/ holds only the dump, hash, endian, metadata and",
@@ -131,8 +132,8 @@
         }
       },
       "sha256": {
-        "any": "69f27f8899677757cf75f825af0d2400771aa0aac23ab22c06d854c5f011e734",
-        "content": "a97bbbb8babdb2bde61ef8ee2bd71864f77eeedee56c12207a0ac7de16e89166"
+        "any": "81e1232e7d10e175aeb1fcde4457c8f560475883c227639f18e7a7d995039f19",
+        "content": "ebd422f35718c49ca7a13c5b9235c7b717e4c493d7c33228340da1db4120728f"
       },
       "_hash_note": [
         "The value that sat here until 2026-08-18 was NEVER MEASURED. It was written on 2026-08-17",
@@ -148,7 +149,8 @@
         "identical; a mismatch there warns. `content` is a hash over the EXTRACTED files, sorted,",
         "with each path and length folded in, and that is the gate: at a pinned tag the contents",
         "cannot legitimately change."
-      ]
+      ],
+      "chosen_by": "Refreshed from b11046 to b13368 on 2026-12-23, to the newest release that had cleared the 7 day cooldown (b13368 was published 2026-12-16T10:53:23Z, commit 7b923e60af99239b876f33c192b736623ab573cf). The point of the refresh is gguf-py, which unpacking a GGUF now puts ahead of the PyPI gguf package (`senbonzakura.llamagguf`), so the newest quant types and designs read back. The counts quoted in `why` above were measured at b11046 and describe that tag; this package is 139 modules in conversion/. The llama.cpp binaries pin was left at b11046 on purpose: nothing about unpacking reads them."
     }
   }
 }
