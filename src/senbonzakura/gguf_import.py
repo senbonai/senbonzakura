@@ -106,8 +106,9 @@ class Design:
     qkv_per_head: the Hugging Face model keeps query, key and value in one tensor interleaved head by head, and
       llama.cpp's converter writes them as all the queries, then all the keys, then all the values; the order is
       put back.
-    variants: (metadata key suffix, model type) pairs for designs llama.cpp writes under one name but Hugging Face
-      splits in two; the first key the file records picks that model type instead of `model_type`.
+    variants: (metadata key suffix, model type) pairs, or (suffix, model type, fields) triples, for designs llama.cpp
+      writes under one name but Hugging Face splits in two; the first key the file records picks that model type
+      instead of `model_type`, and a triple's fields replace the design's own (a mixture of experts is fused).
     fused_gate_up: the Hugging Face model keeps every expert's gate and up weights in one `gate_up_proj` tensor,
       and llama.cpp stores them as two stacked tensors (`ffn_gate_exps`, `ffn_up_exps`); they are joined again.
     """
@@ -128,7 +129,8 @@ class Design:
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
 DESIGNS = {
-    "llama": Design("llama", permute_qk=True),
+    # conversion/llama.py: a llama file that records `expert_count` is Mixtral, whose experts are stacked.
+    "llama": Design("llama", permute_qk=True, variants=(("expert_count", "mixtral", {"fused_gate_up": True}),)),
     "qwen2": Design("qwen2"),
     "qwen3": Design("qwen3"),
     # conversion/muse_glimmer.py: q and k unpermuted for ggml's interleaved rope, 1.0 added to the four
@@ -222,6 +224,7 @@ _DESIGN_SETTINGS = {
     "exaone4": _SLIDING,
     "jais2": _LAYER_NORM_EPS,
     "olmoe": _EXPERTS,
+    "llama": {"expert_count": "num_local_experts", "expert_used_count": "num_experts_per_tok"},
 }
 
 
@@ -293,10 +296,30 @@ def refusal_for_kind(name, kind):
     return None
 
 
-def native(architecture):
-    """True when transformers reads this design from a GGUF itself, which is preferred."""
+def _experts_in(architecture, metadata):
+    """How many experts the header records for a design a variant turns into a mixture of experts, else 0."""
+    design = DESIGNS.get(str(architecture).lower())
+    if design is None or not metadata:
+        return 0
+    for suffix, _model_type, *_changes in design.variants:
+        if suffix == "expert_count":
+            try:
+                return int(metadata.get(f"{architecture}.expert_count") or 0)
+            except (TypeError, ValueError):
+                return 0
+    return 0
+
+
+def native(architecture, metadata=None):
+    """True when transformers reads this design from a GGUF itself, which is preferred.
+
+    `metadata` is the file's header settings. A llama file that records experts is Mixtral, which transformers'
+    own llama reader can't rebuild, so it is this module's to unpack.
+    """
     from transformers.integrations.ggml import GGUF_CONFIG_MAPPING
 
+    if _experts_in(architecture, metadata) > 0:
+        return False
     name = str(architecture).lower()
     spelled = {"qwen2moe": "qwen2_moe", "qwen3moe": "qwen3_moe", "gpt-oss": "gpt_oss", "minimax-m2": "minimax_m2"}.get(
         name, name
@@ -304,9 +327,9 @@ def native(architecture):
     return spelled in GGUF_CONFIG_MAPPING
 
 
-def supported(architecture):
+def supported(architecture, metadata=None):
     """Whether a GGUF of this design can be rebuilt, natively or here."""
-    return native(architecture) or str(architecture).lower() in DESIGNS
+    return native(architecture, metadata) or str(architecture).lower() in DESIGNS
 
 
 def unsupported_reason(architecture):
@@ -539,9 +562,9 @@ def _synthesised_settings(reader, design, architecture):
 
 def _variant(reader, architecture, design):
     """`design`, with the model type its `variants` pick for this file: the first metadata key the file records."""
-    for suffix, model_type in design.variants:
+    for suffix, model_type, *changes in design.variants:
         if field(reader, f"{architecture}.{suffix}") is not None:
-            return dataclasses.replace(design, model_type=model_type)
+            return dataclasses.replace(design, model_type=model_type, **(changes[0] if changes else {}))
     return design
 
 
@@ -665,6 +688,7 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     design = DESIGNS.get(architecture.lower())
     if design is None:
         raise GGUFImportError(unsupported_reason(architecture))
+    design = _variant(reader, architecture, design)
     types = [t.tensor_type.name for t in reader.tensors]
     missing = _unpackable(types)
     if missing:
@@ -717,6 +741,12 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
         more_words = f" and {len(left) - 5} more" if len(left) > 5 else ""
         raise GGUFImportError("the GGUF doesn't hold every tensor the model needs: " + ", ".join(left[:5]) + more_words)
     counts = [_count(tensor.shape) for tensor in reader.tensors]
+    # A fused design holds a gate half until its up half arrives and joins them, so the joined tensor is the largest.
+    joined = [
+        c * 2 if design.fused_gate_up and _kind(_split(t.name)[0]) in _FUSED_KINDS else c
+        for c, t in zip(counts, reader.tensors)
+    ]
+    largest = max(joined or [0])
     squeezed = sorted({t for t in types if t not in FULL_TYPES})
     return Plan(
         path=path,
@@ -728,7 +758,7 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
         expected=expected,
         absent=absent,
         weights=sum(counts),
-        largest=max(counts or [0]),
+        largest=largest,
         notes=notes,
         base_model=repo,
         detail=Detail(architecture=architecture, design=design, mapping=mapping, dropped=sorted(dropped)),

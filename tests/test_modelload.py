@@ -917,6 +917,19 @@ def test_a_gguf_transformers_reads_itself_is_not_unpacked(tmp_path, monkeypatch)
     assert modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf") is None
 
 
+def test_a_llama_gguf_with_experts_is_unpacked_here_and_a_dense_one_is_not(tmp_path, monkeypatch):
+    from senbonzakura import gguf_import
+    _gguf(tmp_path / "m.gguf")
+    monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
+    made = []
+    monkeypatch.setattr(gguf_import, "convert", lambda path, folder, **kw: made.append(path))
+    _header(monkeypatch, {"architecture": "llama", "metadata": {"llama.block_count": 2}})
+    assert modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf") is None and not made
+    _header(monkeypatch, {"architecture": "llama", "metadata": {"llama.expert_count": 8}})
+    modelload.unpack_gguf_if_needed(str(tmp_path), "m.gguf")
+    assert len(made) == 1
+
+
 def test_a_gguf_whose_header_cannot_be_parsed_is_left_to_transformers_to_report(tmp_path, monkeypatch):
     """The design is unknown when the header can't be read, so nothing is unpacked and transformers decides.
     Refusing here would change the message for files transformers may well read itself.
@@ -942,7 +955,7 @@ def test_an_unpacked_copy_already_made_is_reused_and_not_made_again(tmp_path, mo
     _gguf(tmp_path / "m.gguf")
     _header(monkeypatch, {"architecture": "muse-glimmer"})
     monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
-    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    monkeypatch.setattr(gguf_import, "native", lambda arch, metadata=None: False)
     made = []
 
     def convert(path, folder, **kw):
@@ -965,7 +978,7 @@ def test_the_unpack_passes_the_fetch_it_is_given_and_stops_with_the_unpack_error
     _gguf(tmp_path / "m.gguf")
     _header(monkeypatch, {"architecture": "muse-glimmer"})
     monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
-    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    monkeypatch.setattr(gguf_import, "native", lambda arch, metadata=None: False)
     seen = {}
 
     def convert(path, folder, **kw):
@@ -993,7 +1006,7 @@ def test_a_gguf_named_on_the_hub_is_downloaded_for_its_header_and_unpacked(tmp_p
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
     _header(monkeypatch, {"architecture": "muse-glimmer"})
     monkeypatch.setenv(modelload.UNPACK_DIR_ENV, str(tmp_path / "unpacked"))
-    monkeypatch.setattr(gguf_import, "native", lambda arch: False)
+    monkeypatch.setattr(gguf_import, "native", lambda arch, metadata=None: False)
     def convert(path, folder, **kw):
         os.makedirs(folder)
         unpackers.write_sidecar(folder, {"schema": unpackers.SCHEMA})

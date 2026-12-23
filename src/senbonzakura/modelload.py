@@ -1137,14 +1137,15 @@ def unpack_gguf_if_needed(source, gguf_file, *, revision=None, log=None, fetch=N
         from huggingface_hub import hf_hub_download
         local = Path(hf_hub_download(source, gguf_file, **({"revision": revision} if revision else {})))
     try:
-        architecture = gguf_io.read_header(str(local))["architecture"]
+        header = gguf_io.read_header(str(local))
+        architecture, metadata = header["architecture"], header.get("metadata")
     except (gguf_io.GGUFError, OSError, ValueError):
         # Not a header this reader can parse, so the design is unknown here. transformers reads the file
         # itself and reports its own reason, as it did before unpacking existed.
         return None
-    if gguf_import.native(architecture):
+    if gguf_import.native(architecture, metadata):
         return None
-    if not gguf_import.supported(architecture):
+    if not gguf_import.supported(architecture, metadata):
         raise SystemExit(f"{PROG}: {gguf_import.unsupported_reason(architecture)}")
     st = local.stat()
     key = hashlib.sha256(f"{local.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:24]
