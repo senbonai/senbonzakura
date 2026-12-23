@@ -166,6 +166,10 @@ DESIGNS = {
     # conversion/glm.py and chatglm.py: tensors copied as they are; half of each head is turned by the rotary.
     "glm4": Design("glm4", rotary="partial_rotary_factor"),
     "chatglm": Design("glm", rotary="partial_rotary_factor"),
+    # conversion/olmo.py (OlmoeModel): each expert's weights are stacked into one tensor per kind. transformers keeps
+    # the gate and up weights of every expert in one `gate_up_proj` and the down weights in `down_proj`; nothing else
+    # is reordered (the queries and keys are normalised, not reordered).
+    "olmoe": Design("olmoe", fused_gate_up=True),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -179,6 +183,7 @@ _COMMON_SETTINGS = {
 
 _LAYER_NORM_EPS = {"attention.layer_norm_epsilon": "layer_norm_eps"}
 _SLIDING = {"attention.sliding_window": "sliding_window"}
+_EXPERTS = {"expert_count": "num_experts", "expert_used_count": "num_experts_per_tok"}
 
 #: Settings particular to one design, by llama.cpp's architecture name.
 _DESIGN_SETTINGS = {
@@ -202,6 +207,7 @@ _DESIGN_SETTINGS = {
     "starcoder": {"attention.layer_norm_epsilon": "layer_norm_epsilon"},
     "exaone4": _SLIDING,
     "jais2": _LAYER_NORM_EPS,
+    "olmoe": _EXPERTS,
 }
 
 
