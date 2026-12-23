@@ -378,9 +378,9 @@ cpu = ["torch==2.15.0"]
 cuda = ["torch==2.15.0"]
 
 [project.urls]
-Homepage = "https://github.com/elementmerc/senbonzakura"
-Repository = "https://github.com/elementmerc/senbonzakura"
-Issues = "https://github.com/elementmerc/senbonzakura/issues"
+Homepage = "https://github.com/senbonai/senbonzakura"
+Repository = "https://github.com/senbonai/senbonzakura"
+Issues = "https://github.com/senbonai/senbonzakura/issues"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

@@ -13,7 +13,7 @@ const BASE = process.env.DOCS_BASE || '/senbonzakura/'
 // og:image has to be an absolute URL: a social card served from a relative path is fetched by a
 // crawler that has no page context and simply does not resolve, so the preview falls back to
 // nothing and the failure is invisible from inside the site.
-const SITE = process.env.DOCS_SITE || 'https://elementmerc.github.io'
+const SITE = process.env.DOCS_SITE || 'https://senbonai.github.io'
 
 export default {
   title: 'Senbonzakura',

@@ -217,7 +217,7 @@ def _plain(version):
     deliberately the shape of nmap's opening line rather than a picture.
     """
     return [[("text", f"Starting senbonzakura {version} "),
-             ("dim", "( https://github.com/elementmerc/senbonzakura )")]]
+             ("dim", "( https://github.com/senbonai/senbonzakura )")]]
 
 
 #: Standing rule: every release adds at least this many NEW designs, and removes none.

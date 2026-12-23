@@ -26,7 +26,7 @@ hold would tell a reader something untrue about it.
 The project's full third-party notices, covering Heretic, llama.cpp and ggml,
 the bundled corpora and the bundled evaluation track, are at:
 
-  https://github.com/elementmerc/senbonzakura/blob/main/THIRD-PARTY-NOTICES.md
+  https://github.com/senbonai/senbonzakura/blob/main/THIRD-PARTY-NOTICES.md
 
 If this subpackage ever gains third-party code, this file is wrong and the
 notice belongs here. Importing another module of the engine does not copy that

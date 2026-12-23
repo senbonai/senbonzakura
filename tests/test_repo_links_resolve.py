@@ -6,7 +6,7 @@
 WHY THIS FILE EXISTS
 
 A claim in this project is supposed to trace to a committed artefact, and the public route to an
-artefact is a `github.com/elementmerc/senbonzakura/blob/<ref>/<path>` link. On 2026-09-25 every
+artefact is a `github.com/senbonai/senbonzakura/blob/<ref>/<path>` link. On 2026-09-25 every
 one of those links named `main`, and the published `main` was 611 commits behind `dev` and
 carried none of the artefacts that carry weight. Seven links, all 404, on the docs site and in the
 issue-template menu.

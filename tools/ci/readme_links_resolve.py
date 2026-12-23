@@ -30,7 +30,7 @@ THE SECOND HALF: LINKS INTO THE REPOSITORY
 
 The same failure, one directory over. The whole reproducibility argument this project makes is
 that a claim traces to a committed artefact, and the public route to an artefact is a
-`github.com/elementmerc/senbonzakura/blob/<ref>/<path>` link. Those links named `main`, and on
+`github.com/senbonai/senbonzakura/blob/<ref>/<path>` link. Those links named `main`, and on
 2026-09-25 the published `main` was 611 commits behind `dev` and carried none of the artefacts
 that matter: the head-to-head results, `CONTRACT.md`, the k-sweep drift file, `CONTRIBUTING.md`,
 `ACCEPTABLE-USE.md`, `METHOD.md` and `REPRODUCING.md` itself. Every one of those links returned
@@ -51,7 +51,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-SITE = "https://elementmerc.github.io/senbonzakura"
+SITE = "https://senbonai.github.io/senbonzakura"
 # Anything that is not a URL character ends the match. The README carries these inside HTML
 # `href="..."` attributes and inside Markdown `[text](...)`, so the closing delimiter varies.
 _URL = re.compile(re.escape(SITE) + r"[^\s\"'<>)\]]*")
@@ -88,7 +88,7 @@ def served_by(url, dist):
     return None
 
 
-REPO = "https://github.com/elementmerc/senbonzakura"
+REPO = "https://github.com/senbonai/senbonzakura"
 # `blob` for a file, `tree` for a directory, `raw` for the bytes. All three take the same
 # `<ref>/<path>` tail, and all three 404 identically when the ref does not carry the path.
 _REPO_URL = re.compile(re.escape(REPO) + r"/(blob|tree|raw)/([^/\s\"'<>)\]]+)/([^\s\"'<>)\]]*)")
