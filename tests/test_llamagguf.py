@@ -134,6 +134,12 @@ def test_a_vendored_tree_is_put_first_and_imported(fake_tree):
     assert llamagguf.source() == "vendored"
 
 
+def test_a_folder_already_on_the_path_is_moved_to_the_front_not_added_twice(fake_tree):
+    sys.path.append(str(fake_tree))
+    llamagguf.activate()
+    assert sys.path[0] == str(fake_tree) and sys.path.count(str(fake_tree)) == 1
+
+
 def test_activating_twice_changes_nothing(fake_tree):
     llamagguf.activate()
     first = list(sys.path)
