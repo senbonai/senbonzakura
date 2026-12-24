@@ -391,8 +391,7 @@ def test_the_saved_checkpoint_reloads_as_the_model_that_was_baked(family, base_a
 
     out = tmp_path / f"saved-{family}"
     abl.model.save_pretrained(str(out), safe_serialization=True)
-    marker.stamp(str(out), marker.fields(version="test", ablate_conv=abl.ablate_conv,
-                                         partial_layers=abl.partial_layers),
+    marker.stamp(str(out), marker.fields(version="test", partial_layers=abl.partial_layers),
                  log=lambda _s: None)
 
     reloaded = type(abl.model).from_pretrained(str(out))
@@ -407,8 +406,7 @@ def test_the_saved_checkpoint_says_what_produced_it(family, base_args, tmp_path)
     abl = _build(FAMILIES[family](), base_args)
     out = tmp_path / f"marked-{family}"
     abl.model.save_pretrained(str(out), safe_serialization=True)
-    marker.stamp(str(out), marker.fields(version="test", ablate_conv=abl.ablate_conv,
-                                         partial_layers=abl.partial_layers, num_directions=1),
+    marker.stamp(str(out), marker.fields(version="test", partial_layers=abl.partial_layers),
                  log=lambda _s: None)
     got = marker.read(str(out))
     assert got["tool"] == "senbonzakura" and got["partial"] == "false"
@@ -424,8 +422,7 @@ def test_a_partial_hybrid_checkpoint_carries_the_warning(base_args, tmp_path):
     abl = _build(_lfm2(), base_args, ablate_conv=False)
     out = tmp_path / "partial"
     abl.model.save_pretrained(str(out), safe_serialization=True)
-    marker.stamp(str(out), marker.fields(version="test", ablate_conv=False,
-                                         partial_layers=abl.partial_layers),
+    marker.stamp(str(out), marker.fields(version="test", partial_layers=abl.partial_layers),
                  required=True, log=lambda _s: None)
     got = marker.read(str(out))
     assert got["partial"] == "true"

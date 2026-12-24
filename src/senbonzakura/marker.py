@@ -53,12 +53,17 @@ NAMESPACE = "senbonzakura"
 ALIGNMENT = 8
 
 
-def fields(*, version, ablate_conv, partial_layers, num_directions=None, dir_mode=None,
-                  seed=None, base_model=None):
+def fields(*, version, partial_layers):
     """The flat string map that goes in both places.
 
     Flat and string-valued because the safetensors header allows nothing else, and the same shape
     is used in `config.json` so the two cannot drift into saying different things.
+
+    NOTHING HERE SAYS HOW THE EDIT WAS MADE. The marker travels inside every published checkpoint,
+    so it names the tool, its version and whether the edit is whole or partial, and nothing about
+    the method: no direction count or mode, no seed, no switches, and no path to the base model
+    (which is the folder on whoever's machine ran it). Those stay in `abliteration.json`, which is
+    a sibling file that is never published.
     """
     fields = {
         "tool": "senbonzakura",
@@ -68,7 +73,6 @@ def fields(*, version, ablate_conv, partial_layers, num_directions=None, dir_mod
         # `partial` is the word, not `complete`, because a missing field then reads as "unknown"
         # rather than as "fine".
         "partial": "true" if partial_layers else "false",
-        "ablate_conv": "true" if ablate_conv else "false",
     }
     if partial_layers:
         fields["unedited_layers"] = ",".join(str(i) for i in sorted(partial_layers))
@@ -76,14 +80,6 @@ def fields(*, version, ablate_conv, partial_layers, num_directions=None, dir_mod
                              "residual stream through a module this run deliberately left alone. "
                              "This model's refusal behaviour is only partly removed. It is a "
                              "control, not a result.")
-    if num_directions is not None:
-        fields["num_directions"] = str(num_directions)
-    if dir_mode is not None:
-        fields["dir_mode"] = str(dir_mode)
-    if seed is not None:
-        fields["seed"] = str(seed)
-    if base_model:
-        fields["base_model"] = str(base_model)
     return fields
 
 
@@ -182,12 +178,27 @@ def stamp_safetensors(directory, fields, log=print):
     return len(shards)
 
 
+def drop_local_path(doc):
+    """Remove `_name_or_path` from a config when it names a folder on this machine.
+
+    The loader records wherever it read the model from, and a published `config.json` must not
+    carry that. A hub id such as `org/model` is not a path and is kept.
+    """
+    value = doc.get("_name_or_path")
+    if isinstance(value, str) and (os.path.isabs(value) or value.startswith(("~", "."))
+                                   or "\\" in value or (len(value) > 1 and value[1] == ":")):
+        del doc["_name_or_path"]
+        return True
+    return False
+
+
 def stamp_config(directory, fields):
     """Add the marker to `config.json`, which every loader reads by construction."""
     path = os.path.join(directory, "config.json")
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     doc[NAMESPACE] = fields
+    drop_local_path(doc)
     tmp = f"{path}.stamping"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(doc, f, indent=2)
