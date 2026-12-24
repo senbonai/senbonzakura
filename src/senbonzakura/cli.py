@@ -73,7 +73,6 @@ from .crashsafe import (  # crash-resilience: persist by default, recover a lost
     MIN_TORCH,
     RETRY_SHARD_SIZE,
     atomic_write,
-    config_to_bake_args,
     disk_verdict,
     free_bytes_for,
     is_space_exhaustion,
@@ -83,7 +82,6 @@ from .crashsafe import (  # crash-resilience: persist by default, recover a lost
     search_already_done,
     study_db_path,
     torch_version_ok,
-    winning_config,
 )
 
 # The first-token measurement lives in a module that imports nothing but torch, so the best-of-N
@@ -3675,8 +3673,7 @@ class Abliterator:
         The save is the crash-prone step and it runs when every expensive thing is already
         done: the search, the bake and the post-bake measurement. A traceback here has, twice,
         meant hours of GPU time producing nothing an operator could use, because the run died
-        without saying that `best-config.json` had already been written and makes the whole
-        thing re-bakeable in minutes.
+        without saying what had been done and what to do next.
 
         So: one retry at smaller shards when the failure looks like running out of room, and
         an exit that names the recovery either way. The retry is narrow on purpose. Peak disk
@@ -3800,8 +3797,7 @@ class Abliterator:
 
         The exits sit after preparation because each one wants the directions and the eval sets
         and no search: `--inspect` shows what an ablation does to real generations, `--bench-only`
-        probes one fixed window, and `--bake-config` re-bakes a saved winner, which turns a
-        crashed save into minutes of work rather than a repeat of the whole search.
+        probes one fixed window.
         """
         args = self.args
         TR = args.track
@@ -3810,17 +3806,6 @@ class Abliterator:
             return self._inspect()
         if args.bench_only:
             return self._bench_only()
-        if args.bake_config:
-            return self.[removed](base_ref)
-        fixed = self.[removed]()
-        if fixed is not None:
-            # A recipe that pins the ablation has nothing to search for. Going through the search
-            # anyway and then ignoring its answer would burn the GPU time the recipe exists to
-            # save, and would put a study on disk describing a run that did not use it.
-            from .crashsafe import config_to_bake_args
-            bpr, b_K, b_mode, b_di = config_to_bake_args(fixed)
-            self.log(f"method {args.method}: baking a fixed profile, no search")
-            return self._bake_and_save(bpr, b_K, b_mode, b_di, base_ref)
         study, db = self._run_search(TR, baseline=base_ref)
         bpr, b_K, b_mode, b_di = self._select_knee(study, db, TR)
         return self._bake_and_save(bpr, b_K, b_mode, b_di, base_ref)
@@ -3865,8 +3850,8 @@ class Abliterator:
         # `--capability-eval` exists to measure what each FINALIST config cost in capability, and
         # the finalists only exist inside the best-of-N re-score. That pass runs under
         # `if args.eval_refusal_final and ...`, and `--eval-refusal-final` defaults to 0, which
-        # `kageyoshi` overwrites and `abliterate` does not. So on the mode the `--method` arms run
-        # under, asking for the probe bought a baseline measurement, paid for it in generations,
+        # `kageyoshi` overwrites and `abliterate` does not. So on the mode a run uses without a
+        # finals pass, asking for the probe bought a baseline measurement, paid for it in generations,
         # and could not move the shipped model by a single trial.
         #
         # Only the `== 0` case is refused here, and deliberately so: it is inert whatever the
@@ -4231,30 +4216,6 @@ class Abliterator:
             return baseline
         return baseline - now
 
-    def [removed](self):
-        """The bake profile this run's method pins, or None when the method searches.
-
-        Read here rather than in the parser so the recipe is applied at the one place that decides
-        between searching and baking, and cannot be half-applied by a caller that built its own
-        argument namespace.
-        """
-        [removed]
-        name = getattr(self.args, "method", methods.[removed])
-        return methods.get(name).settings.get("[removed]")
-
-    def [removed](self, base_ref):
-        """`--bake-config`: bake a saved winner without searching for it again.
-
-        The directions and eval sets are already prepared, so this reproduces the searched
-        result. It exists because a crashed save used to cost the whole search a second time.
-        """
-        args, log = self.args, self.log
-        with open(args.bake_config, encoding="utf-8") as f:
-            cfg = json.load(f)
-        bpr, b_K, b_mode, b_di = config_to_bake_args(cfg)
-        log(f"direct bake from {args.bake_config} (skipping the search)")
-        return self._bake_and_save(bpr, b_K, b_mode, b_di, base_ref)
-
     def _run_search(self, TR, baseline=None):
         """Run the Optuna search, and return the study with the path it persisted to.
 
@@ -4529,8 +4490,7 @@ class Abliterator:
                 f"none recorded measurements, so there is no configuration to bake. Every trial "
                 f"raised before it could be scored; the usual causes are running out of VRAM during "
                 f"generation, a model that will not generate at all, or an eval set that loaded "
-                f"empty.{where} Fix the cause and re-run with --resume to keep the completed work, "
-                f"or use --bake-config to save a known configuration without searching.")
+                f"empty.{where} Fix the cause and re-run with --resume to keep the completed work.")
         # THE CEILING IS THE CALLER'S IF THEY SET ONE. `--max-kl` is not advisory: a run asked to
         # stay under a drift and then handed a model above it has answered a different question.
         ceiling = args.max_kl if args.max_kl is not None else KL_CEIL
@@ -4636,27 +4596,14 @@ class Abliterator:
         return bpr, b_K, b_mode, b_di
 
     def _bake_and_save(self, bpr, b_K, b_mode, b_di, base_ref):
-        """Bake the winning config into the weights and save. Extracted from run() so a
-        --bake-config recovery can save a known config WITHOUT re-searching. Writes
-        best-config.json BEFORE the (crash-prone) save, so even a failed save leaves a
-        re-bakeable artefact and a lost save becomes a minutes-long re-bake, not a re-search.
-        """
+        """Bake the winning config into the weights and save."""
         args, log = self.args, self.log
-        # Beside the model it describes, not inside the corpus. `--bake-config` takes an explicit
-        # path so nothing depended on the old location, and the old location made a run over a
-        # read-only track impossible while overwriting the previous run's winner in place.
-        with atomic_write(f"{args.out}/best-config.json") as f:
-            json.dump(winning_config(bpr, b_K, b_mode, b_di), f, indent=2)
-        log(f"wrote winning config to {args.out}/best-config.json (re-bakeable with --bake-config)")
 
-        # THE CAPABILITY PROBE, ON THE MODEL THAT ACTUALLY SHIPS, AND FOR EVERY METHOD.
+        # THE CAPABILITY PROBE, ON THE MODEL THAT ACTUALLY SHIPS.
         #
-        # It used to run only inside `_select_knee`, which is the SEARCH's selection stage. A
-        # method that pins its profile (`[removed]`, `[removed]`) returns early from
-        # `run()` and never reaches it, so `--capability-eval` was accepted, never executed, and
-        # the run exited 0 reporting DONE with no capability field in `abliteration.json` at all.
-        # Measured on 2026-09-22: a `[removed]` run with `--capability-eval` and
-        # `--capability-n 4` produced not one line mentioning the probe.
+        # It used to run only inside `_select_knee`, which is the SEARCH's selection stage, so a
+        # path that skipped the search accepted `--capability-eval`, never executed it, and the
+        # run exited 0 reporting DONE with no capability field in `abliteration.json` at all.
         #
         # The guard above catches `--eval-refusal-final 0` and was written for a NEIGHBOURING
         # instance of this same fault. It covers one spelling of "the probe cannot run" and
@@ -5077,7 +5024,7 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
             # artefact said 0.9. A peer asked on 2026-09-12 which of their recorded
             # arms set both, and nothing written here could answer it.
             #
-            # `norm_restore` is the same class: it is a named arm in `[removed]` and
+            # `norm_restore` is the same class: it is
             # the difference between the shipped edit and the naive one, and the
             # record said nothing about which had run.
             "sparsity": float(args.sparsity),
@@ -5160,10 +5107,6 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
             "matched_scoring": getattr(run, "matched_scoring", False),
             # null when the controls were drawn from the ordinary harmless set.
             "matched_source": getattr(run, "matched_source", None),
-            # Which recipe produced this. Without it two arms of a comparison are two
-            # runs whose settings a reader has to diff by eye, which is not a
-            # comparison, and the artefact is the only place that survives the session.
-            "method": getattr(args, "method", "[removed]"),
             # Whether the matching found anything. Near 1.0 means it did not, and a
             # matched_scoring:true run with a quality near 1.0 produced unmatched
             # numbers under a matched label.
@@ -5434,42 +5377,18 @@ def _preflight_dead_knobs(args, log=print):
 
 
 def _preflight_recovery(args, log=print):
-    """The two flags that exist to SAVE time were the two that checked nothing until late.
+    """`--resume` exists to SAVE time, and it checked nothing until late.
 
     FOUND BY ADVERSARIAL USER TESTING, 2026-09-17, from an installed wheel with no source access.
-
-    `--bake-config /nonexistent/best-config.json` loaded the model, extracted refusal directions
-    (80 seconds on a 135M model) and began caching the KL reference before it looked at the path.
-    The flag's own help says it "recovers a crashed save in minutes instead of re-searching", so
-    a typo in it cost precisely the thing it was there to avoid. On a 30B on a rented card that
-    is the download plus the extraction, paid for by the hour, to be told a filename is wrong.
 
     `--resume` against a directory with no study said so, clearly and correctly, at 146 seconds,
     after the directions and the baseline refusals. The database path is derivable from `--out`
     at second zero. Somebody resuming what they believe is an eight hour run wants to know it is
     starting from trial zero BEFORE they walk away from it, not after.
 
-    Neither is a refusal for `--resume`: a fresh search is a legitimate thing to want, and this
-    only moves the sentence to where it is still worth reading. `--bake-config` IS a refusal,
-    because there is nothing to bake.
+    This is not a refusal: a fresh search is a legitimate thing to want, and this only moves the
+    sentence to where it is still worth reading.
     """
-    cfg_path = getattr(args, "bake_config", None)
-    if cfg_path:
-        p = Path(cfg_path)
-        if not p.is_file():
-            raise SystemExit(
-                f"{PROG}: no config at {cfg_path}, and --bake-config has nothing to bake.\n"
-                f"  This flag skips the search and bakes a config a previous run already chose, "
-                f"so it needs that run's file.\n"
-                f"  A finished run writes one as `best-config.json` beside its output.\n"
-                f"  Checked before the model is loaded, so finding out costs nothing.")
-        try:
-            json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            raise SystemExit(
-                f"{PROG}: --bake-config {cfg_path} is not readable as JSON: {e}\n"
-                f"  It should be the `best-config.json` a previous run wrote, unedited.") from e
-
     if not getattr(args, "resume", False):
         return
     db = study_db_path(getattr(args, "study_db", None), getattr(args, "no_persist_study", False),
@@ -5511,8 +5430,7 @@ def _preflight_output(args):
 
     Checked here rather than at save time for the usual reason: save time is after the search, so
     discovering it there costs the whole run. `--resume` is the one flag that makes an occupied
-    directory expected rather than a mistake, and `--bake-config` reads a config the previous run
-    left, so both pass through.
+    directory expected rather than a mistake, so it passes through.
     """
     out = getattr(args, "out", None)
     # WRITABILITY FIRST, and before the model, which is where it was supposed to be all along.
@@ -5526,9 +5444,9 @@ def _preflight_output(args):
     #
     # Found by pointing --out at a chmod 500 directory. The check stays where it was as well: this
     # is the cheap early copy, that one covers a path that becomes unwritable mid-run.
-    if out and not (getattr(args, "resume", False) or getattr(args, "bake_config", None)):
+    if out and not getattr(args, "resume", False):
         _prove_writable_early("--out", out)
-    if getattr(args, "resume", False) or getattr(args, "bake_config", None):
+    if getattr(args, "resume", False):
         return
     if not out:
         return
@@ -6032,38 +5950,6 @@ def _preflight_datasets(args):
         + "\n".join(faults) + hint)
 
 
-def [removed](args, log):
-    """Pin the argument values this run's method fixes, and refuse to fight the command line.
-
-    A recipe that only sets a bake profile can be applied where the bake happens. One that fixes
-    how directions are EXTRACTED has to be applied before extraction, and the danger is different:
-    the flag it pins is one the operator can also type.
-
-    So a conflict is refused rather than resolved. Silently overriding an explicit
-    `--max-directions 4` would produce an artefact recording a method whose defining property the
-    operator believed they had turned off, which is the kind of result that gets withdrawn. A
-    value that MATCHES what the method pins is not a conflict and passes without comment.
-    """
-    [removed]
-
-    pinned = methods.get(getattr(args, "method", methods.[removed])).settings.get("args")
-    if not pinned:
-        return
-    defaults = build_parser()
-    for name, value in sorted(pinned.items()):
-        typed = getattr(args, name)
-        if typed != value and typed != defaults.get_default(name):
-            flag = "--" + name.replace("_", "-")
-            raise SystemExit(
-                f"--method {args.method} fixes {flag} at {value}, and this command line asks for "
-                f"{typed}. That is the property the method is defined by, so it is refused rather "
-                f"than overridden: a run recording one method and behaving as another is how a "
-                f"published number gets withdrawn. Drop the method or drop the flag.")
-        if typed != value:
-            log(f"method {args.method} pins {name.replace('_', '-')} = {value}")
-        setattr(args, name, value)
-
-
 def _progress_bars_use_a_thread_lock():
     """Stop Ctrl+C reporting a leaked semaphore that nothing leaked.
 
@@ -6218,10 +6104,6 @@ def run_parsed(args, bankai, argv):
         print(stamp + body[0], flush=True)
         for line in body[1:]:
             print(" " * _STAMP + line, flush=True)
-
-    # Before the model, because the conflict it can raise is visible from the command line alone
-    # and finding it after a download costs a rented card an hour.
-    [removed](args, log)
 
     abl = Abliterator(args, log)
     if bankai:

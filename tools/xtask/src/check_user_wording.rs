@@ -943,7 +943,6 @@ fn roots(root: &Path) -> Vec<Root> {
             false,
         ),
         root_at("examples", root.join("examples"), DATA_EXTS, true, false),
-        root_at("recipes", root.join("recipes"), PYTHON_EXTS, false, false),
         root_at(
             "src/senbonzakura/checker/checks",
             root.join("src")
@@ -1499,7 +1498,6 @@ mod tests {
             ".github/ISSUE_TEMPLATE/config.yml",
             "evidence/README.md",
             "examples/probes/arithmetic-demo/probe.toml",
-            "recipes/apply_recipe.py",
             "docs/.vitepress/config.mjs",
             "docs/.vitepress/theme/index.js",
         ] {

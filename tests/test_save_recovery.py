@@ -68,7 +68,8 @@ def test_errno_is_recognised_without_a_matching_message():
 # ── save_failure_report: the operator must learn the run is recoverable ────────────
 def test_report_names_the_recovery_path():
     msg = save_failure_report(RuntimeError("boom"), "/out", free_bytes=1e9)
-    assert "--bake-config /out/best-config.json" in msg
+    assert "--resume --out /out" in msg
+    assert "--bake-config" not in msg
     assert "NOT LOST" in msg
     assert "boom" in msg
 
@@ -154,7 +155,7 @@ def test_a_non_space_failure_is_not_retried():
     with pytest.raises(SystemExit) as e:
         _abliterator(m)._save_weights()
     assert m.shard_sizes == ["4GB"]                   # no second attempt
-    assert "--bake-config" in str(e.value)
+    assert "--resume" in str(e.value)
 
 
 def test_both_attempts_failing_exits_loudly_and_says_it_retried():
@@ -164,7 +165,7 @@ def test_both_attempts_failing_exits_loudly_and_says_it_retried():
     assert m.shard_sizes == ["4GB", RETRY_SHARD_SIZE]
     msg = str(e.value)
     assert "already retried" in msg
-    assert "--bake-config" in msg
+    assert "--resume" in msg
 
 
 def test_a_successful_retry_saves_the_tokenizer_too():
