@@ -1076,5 +1076,6 @@ def test_the_reproduce_line_keeps_urls_relative_paths_and_a_bare_program():
 
 def test_a_secret_is_still_taken_out_after_the_paths_are():
     from senbonzakura import modelcard
-    shown = modelcard.redact_command("/home/someone/__main__.py x --hf-token hf_abc --out /home/someone/o", secrets=("hf_abc",))
+    command = "/home/someone/__main__.py x --hf-token hf_abc --out /home/someone/o"
+    shown = modelcard.redact_command(command, secrets=("hf_abc",))
     assert "hf_abc" not in shown and "/home" not in shown
