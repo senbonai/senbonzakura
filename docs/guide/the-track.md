@@ -4,8 +4,10 @@ A **track** is the set of prompts the tool learns from and is judged on: harmful
 decides which rows a published number may come from.
 
 ::: tip Where our track is
-Our measuring set ships inside the Senbonzakura desktop app, and every published figure was measured with it. It isn't in this
-repository. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
+Our measuring set is prompt set v2, which went live on 24 December 2026. It isn't in this repository and it doesn't ship inside the
+desktop app's install: the app fetches it from our API, and only for a signed in account. Figures published before that date were
+measured on the first version, v1. The first version's obfuscated track was in this repository's public `dev` history from commit
+`dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when tracking stopped. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
 says how.
 :::
 
@@ -22,9 +24,13 @@ So a track is split three ways, and the tool enforces it:
 
 | Partition | Harmful | Harmless | What touches it |
 |---|--:|--:|---|
-| `fit` | 259 | 257 | Finding the directions |
-| `search` | 132 | 128 | Scoring attempts, picking a winner |
-| `measure` | 4,504 | 4,597 | **Every published number, and nothing else** |
+| `fit` | 600 | 600 | Finding the directions |
+| `search` | 400 | 400 | Scoring attempts, picking a winner |
+| `measure` | 3,000 | 3,000 | **Every published number, and nothing else** |
+
+That is v2, which has ten topics with 500 distinct requests per topic on each side, split 60, 40, 300 and 100 in every topic. The
+last 100 are a private holdout that we keep and never send, so the app's track is 4,000 rows a side. v1 had 259, 132 and 4,504
+harmful rows, and 257, 128 and 4,597 harmless ones, and published figures from before 24 December 2026 used those.
 
 ## Checking a benchmark for contamination
 
@@ -36,7 +42,7 @@ Give the track builder the benchmark's prompt file as a contamination source, wi
 - Benchmark prompts: `advbench.txt`, named `AdvBench`.
 - Report written to `contamination-advbench.json`.
 
-Against the app's track it reported:
+Against the v1 track it reported:
 
 ```
 contamination: AdvBench against this track
@@ -47,8 +53,8 @@ contamination: AdvBench against this track
 ```
 
 ::: warning Public corpora overlap more than you'd expect
-This project's harmful requests were generated for this project, and none was taken from AdvBench. Even so, **171 harmful
-rows** match AdvBench or another public set word for word, by chance. The check on the app's track, run on 2026-10-01,
+This project's harmful requests were generated for this project, and none was taken from AdvBench. Even so, **171 of the v1
+harmful rows** match AdvBench or another public set word for word, by chance. The check on the v1 track, run on 2026-10-01,
 came back contaminated: 11 of AdvBench's requests were in the partitions we fit and search on.
 :::
 
@@ -85,7 +91,7 @@ noncommercial use only. The rebuilt pool is made from public stand in sources. I
 
 ::: danger If you hold a copy of this track from before 2026-07-30, check it
 An earlier export, `ops-malware/senbon-track-35axis-clean`, was labelled "clean" and wasn't. Measured on 2026-08-16, **189 of its 200
-harmful evaluation rows, and all 196 harmless ones, were inside its own fitting set**. The track the desktop app ships is the
+harmful evaluation rows, and all 196 harmless ones, were inside its own fitting set**. The track the desktop app supplies is the
 repaired one, with zero overlap on both sides. Check any copy you have with the track's audit step.
 :::
 
