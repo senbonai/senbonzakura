@@ -246,3 +246,11 @@ def _fmt(ci, pct=False):
         return "not available with one window"
     return f"{ci[0]:.2%} to {ci[1]:.2%}" if pct else f"{ci[0]:.5f} to {ci[1]:.5f}"
 
+
+if __name__ == "__main__":   # pragma: no cover
+    # Through `exit_status` so `python -m senbonzakura.fidelity` reports what `senbonzakura fidelity`
+    # reports; a bare `main()` would discard the return and exit 0 whatever the run said.
+    import sys
+
+    from .entry import exit_status
+    sys.exit(exit_status(main()))
