@@ -70,9 +70,11 @@ def test_the_document_still_offers_a_command_that_needs_nothing():
     The promise made at the top of the file is that every figure in the table can be read with no
     hardware at all. If nothing here is runnable, that promise has lost its evidence.
     """
-    assert len(_runnable_blocks()) >= 2, (
-        "REPRODUCING.md no longer carries at least two `python -c` blocks, and those are the "
-        "commands that back its claim that the committed figures need no hardware to check")
+    # The K sweep block came out with its section on 2026-12-24, so the compass block is the only one
+    # left. The floor is one, not two: the guard exists to catch the document losing every command.
+    assert len(_runnable_blocks()) >= 1, (
+        "REPRODUCING.md no longer carries a `python -c` block, and that is the command that backs its "
+        "claim that the committed figures need no hardware to check")
 
 
 @pytest.mark.parametrize("block", _runnable_blocks(), ids=lambda b: b.split("\n")[0][:40])
