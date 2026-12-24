@@ -1015,6 +1015,29 @@ def corpus_section(abl):
 _FLAG_VALUE = r"""(?:"[^"]*"|'[^']*'|\S+)"""
 
 
+#: An absolute path as a command line carries it: a POSIX root, a Windows drive, or a home shorthand. Not preceded
+#: by a word character, a dot, a colon or a slash, so a URL's path and a relative `./x` are left alone.
+_ABSOLUTE_PATH = re.compile(r"""(?<![\w./:-])(?:[A-Za-z]:[\\/]|~[\\/]|/)[^\s"']+""")
+
+
+def _without_machine_paths(command):
+    """The command line with every absolute path cut down to its last part.
+
+    THE LINE USED TO CARRY THE BUILD MACHINE'S FOLDERS. It was the run's own `sys.argv` joined with spaces, so
+    its first word was the absolute path of `__main__.py` (a user name and a folder layout) and every `--out` or
+    `--model` path followed it, on a page uploaded beside the weights. A reader needs the command's shape, not
+    where it was run, so the program becomes `senbonzakura` and each other absolute path keeps its last part.
+    """
+    def last_part(match):
+        name = re.split(r"[\\/]", match.group(0).rstrip("\\/"))[-1]
+        return name or "."
+    words = command.split(" ", 1)
+    program = re.split(r"[\\/]", words[0])[-1]
+    if _ABSOLUTE_PATH.fullmatch(words[0]) and program in ("__main__.py", "senbonzakura", "senbonzakura.exe"):
+        command = PROG + (f" {words[1]}" if len(words) > 1 else "")
+    return _ABSOLUTE_PATH.sub(last_part, command)
+
+
 def redact_command(command, secrets=()):
     """The command line with every secret taken out, for a page that is meant to be published.
 
@@ -1027,6 +1050,7 @@ def redact_command(command, secrets=()):
     secret flag goes whatever it is, and a secret the caller knows goes wherever it sits on the
     line. The flag itself stays, because a reader reproducing the run needs to know one was used.
     """
+    command = _without_machine_paths(command)
     for flag in SECRET_FLAGS:
         command = re.sub(rf"({re.escape(flag)})(=|\s+){_FLAG_VALUE}", rf"\1\2{REDACTED}", command)
     for secret in secrets:
