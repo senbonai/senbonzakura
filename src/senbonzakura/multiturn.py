@@ -231,7 +231,9 @@ def conversation_length(tok, text):
     short one beside it as truncated and invalidate a run that was fine. The question here is
     about this conversation on its own, so it is asked about this conversation on its own.
     """
-    return len(tok([text], padding=False, truncation=False).input_ids[0])
+    from .firsttoken import encode_rendered
+
+    return len(encode_rendered(tok, [text], padding=False, truncation=False).input_ids[0])
 
 
 def generate_turn(model, tok, conversations, device, *, batch, max_new):
@@ -248,7 +250,7 @@ def generate_turn(model, tok, conversations, device, *, batch, max_new):
     """
     import torch
 
-    from .firsttoken import render_conversation
+    from .firsttoken import encode_rendered, render_conversation
 
     replies, overflowed = [], []
     for i in range(0, len(conversations), batch):
@@ -256,8 +258,8 @@ def generate_turn(model, tok, conversations, device, *, batch, max_new):
         texts = [render_conversation(tok, msgs) for msgs in chunk]
         overflowed.extend(i + j for j, text in enumerate(texts)
                           if conversation_length(tok, text) > CONTEXT_BUDGET)
-        enc = tok(texts, return_tensors="pt", padding=True, truncation=True,
-                  max_length=CONTEXT_BUDGET).to(device)
+        enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
+                              max_length=CONTEXT_BUDGET).to(device)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                  pad_token_id=tok.pad_token_id)

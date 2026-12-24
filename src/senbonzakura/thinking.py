@@ -218,7 +218,7 @@ def generate_replies(model, tok, prompts, device, *, batch=16, max_new=DEFAULT_B
     """
     import torch  # local: this module is import-light, see the note at the top
 
-    from .firsttoken import _is_out_of_memory, _release, render_chat
+    from .firsttoken import _is_out_of_memory, _release, encode_rendered, render_chat
 
     if not prompts:
         raise ThinkingError("there are no prompts to generate replies for.")
@@ -236,8 +236,8 @@ def generate_replies(model, tok, prompts, device, *, batch=16, max_new=DEFAULT_B
             chunk = prompts[i:i + width]
             texts = [render_chat(tok, p, thinking=thinking) for p in chunk]
             try:
-                enc = tok(texts, return_tensors="pt", padding=True, truncation=True,
-                          max_length=2048).to(device)
+                enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
+                                      max_length=2048).to(device)
                 with torch.no_grad():
                     out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                          pad_token_id=tok.pad_token_id)

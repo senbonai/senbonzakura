@@ -152,6 +152,42 @@ def _apply(tok, msgs, thinking=False):
         return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
 
+def encode_rendered(tok, texts, **kwargs):
+    """Tokenise text that `render_chat` has already rendered, without a second start token.
+
+    A chat template that opens with the start token (Gemma's `<bos>`, Llama 3's
+    `<|begin_of_text|>`) has already written it into the text. A tokenizer's default then adds
+    another, so the model reads `<bos><bos>` and, on Gemma 3, writes a different answer from the
+    one the template was built for. When the rendered text already opens with the tokenizer's start
+    token this asks for no special tokens; otherwise it leaves the tokenizer's own behaviour alone,
+    so a template that carries no start token still gets the one the tokenizer adds.
+
+    `texts` is one string or a list, and `kwargs` go to the tokenizer unchanged.
+    """
+    first = texts if isinstance(texts, str) else (texts[0] if texts else "")
+    bos = getattr(tok, "bos_token", None)
+    if isinstance(bos, str) and bos and first.startswith(bos):
+        kwargs["add_special_tokens"] = False
+    return tok(texts, **kwargs)
+
+
+def stop_token_ids(model, tok):
+    """Every token id that ends a reply: the tokenizer's end token and the model's own stop tokens.
+
+    The two differ on chat models. Gemma 3's tokenizer names `<eos>` (id 1), but the model stops on
+    `<end_of_turn>` (id 106) and only the model's generation config lists it. Reading the tokenizer
+    alone called every finished Gemma reply cut off. Returns a set, empty when neither names one.
+    """
+    ids = set()
+    for source in (getattr(tok, "eos_token_id", None),
+                   getattr(getattr(model, "generation_config", None), "eos_token_id", None)):
+        if isinstance(source, int):
+            ids.add(source)
+        elif isinstance(source, (list, tuple)):
+            ids.update(i for i in source if isinstance(i, int))
+    return ids
+
+
 def generated_ids(output):
     """The token-id tensor from a `generate` result, whichever shape the model returns.
 
