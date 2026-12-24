@@ -29,7 +29,9 @@ from __future__ import annotations
 import argparse
 
 from . import argresolve  # constants only; imports nothing heavy
-from .editname import edited_name  # constants only; imports nothing heavy
+# `resolve_out` is re-exported for `cli`. It lives in `editname` so this module reads no parsed flag: the flag audit
+# holds a module that reads one to reading every flag it declares.
+from .editname import resolve_out  # noqa: F401  (constants only; imports nothing heavy)
 from . import separation as _separation  # constants only; imports nothing heavy, see its head
 from ._prog import PROG
 from ._version import __version__
@@ -138,17 +140,6 @@ def mode_help(word):
         preset=textwrap.fill("  ".join(KAGEYOSHI_PRESET_FLAGS), width=79,
                              break_on_hyphens=False,
                              initial_indent="  ", subsequent_indent="  "))
-
-
-def resolve_out(args):
-    """Give `args.out` its default when no `--out` was typed: the base model's edited name, from `--model`.
-
-    The default cannot be written into `add_argument`, because argparse fills defaults before it knows the model.
-    A value that was typed is kept exactly as it was typed.
-    """
-    if getattr(args, "out", None) is None:
-        args.out = edited_name(getattr(args, "model", None) or "model")
-    return args
 
 
 def split_mode(argv):

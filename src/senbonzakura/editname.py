@@ -52,3 +52,14 @@ def edited_name(base):
         stem = ""
     stem = stem[: MAX_LENGTH - len(SUFFIX)].rstrip("-.") or FALLBACK_STEM
     return stem + SUFFIX
+
+
+def resolve_out(args):
+    """Give `args.out` its default when no `--out` was typed: the base model's edited name, from `--model`.
+
+    The default cannot be written into `add_argument`, because argparse fills defaults before it knows the model.
+    A value that was typed is kept exactly as it was typed.
+    """
+    if getattr(args, "out", None) is None:
+        args.out = edited_name(getattr(args, "model", None) or "model")
+    return args
