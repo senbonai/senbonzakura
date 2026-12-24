@@ -77,9 +77,9 @@ abliterate is a derivative. Some of those policies speak directly to removing sa
 Read the licence your base model came with and satisfy it before you publish. The report card names
 it when you supply the licence; naming it is not the same as complying with it, and the card says so.
 
-**The corpora** the engine packs carry their own terms. The evaluation track is CC BY-NC
+**The corpora** the app carries carry their own terms. The evaluation track is CC BY-NC
 4.0: attribution required, non-commercial. The research corpora are variously MIT and CC BY 4.0.
-`THIRD-PARTY-CORPORA.md` lists each one. Attribution travels with any
+The app's own notices list each one. Attribution travels with any
 figure you publish from them.
 
 ## What the app contains that you should know about

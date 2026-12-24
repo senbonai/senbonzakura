@@ -85,7 +85,7 @@ To build the matrix in the same run, ask the quantise step for an automatic matr
 `prose.txt`, as the text to calibrate on.
 
 The automatic option makes one, and the option for a file uses one you already have. The tool won't pick the calibration text for
-you, because the text is part of the result. Broad, ordinary prose is the usual choice. The engine's packed corpora are
+you, because the text is part of the result. Broad, ordinary prose is the usual choice. The app's refusal corpora are
 refusal measurement sets, and calibrating on them before measuring refusal puts the thing being measured into the
 instrument.
 
