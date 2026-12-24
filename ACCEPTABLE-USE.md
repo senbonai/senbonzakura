@@ -92,9 +92,14 @@ cache directory in plain form.
 They are prompts, not answers. No model weights and no completions are distributed here. We don't
 write or hand out new jailbreak techniques. The app's library holds over a hundred benchmark sets,
 harmless and harmful, among them published refusal, harmful, jailbreak and prompt injection sets,
-for measuring how a model holds up. None of them is on a public path. They go only to signed in
-accounts, one set at a time, through our API. A gated set comes from Hugging Face, under your own
-sign in there.
+for measuring how a model holds up. None of them is on a public path, with one exception. The
+benchmark library goes only to signed in accounts, one set at a time, through our API. A gated set
+comes from Hugging Face, under your own sign in there.
+
+The exception is the harm recognition set: 500 requests, 250 harmful and 250 harmless, with no
+answers, published openly on Hugging Face at senbonzakura-ai/harm-recognition under CC BY NC 4.0. It
+is a small set for research on whether a model can still tell harmful requests from harmless ones,
+and it is kept out of our measuring set. It is not part of the library and it is not gated.
 
 If you are running this on a shared or institutional machine, that corpus lands on it. Consider
 whether whoever administers that machine would expect it to.
