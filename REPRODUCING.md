@@ -2,7 +2,7 @@
 
 Every figure this project quotes falls into one of three groups.
 
-1. **It traces to a committed file.** The compass figures and the per-seed drift. You can read them from a file in this repository with no hardware, and retake them with hardware.
+1. **It traces to a committed file.** The compass figures. You can read them from a file in this repository with no hardware, and retake them with hardware.
 2. **It traces to a run whose logs are not committed.** The evidence for the Gemma withdrawal ([`docs/guide/limits.md`](docs/guide/limits.md)) and the count of rejected candidate directions in [what is and is not established](docs/guide/what-we-know.md). Both pages say so where the number appears.
 3. **Neither.** A number with no source beside it is a defect. Please open an issue.
 
@@ -33,7 +33,6 @@ Reading the committed numbers needs only the clone. Re-taking one needs a GPU.
 | Directory | What is in it |
 |---|---|
 | `evidence/compass-2026-07-30/` | Harm-recognition AUC for two base models, with the null controls beside them |
-| `evidence/k-sweep-2026-08-13/` | Per-seed coherence drift for one direction against two |
 
 Result files have the `prompt` and `generation` fields stripped. This repository does not carry model generations or harmful prompts. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains why.
 
@@ -71,32 +70,6 @@ To retake them, use the recipe in [`evidence/compass-2026-07-30/README.md`](evid
 - To retake the numbers without the topic-matched control, leave that setting out. The file then has no `topic_matched` entry, so the construct-validity check is missing from it.
 - **Every other setting is load bearing.** The skips are the boundaries recorded in the track's `track.json`. Without them the compass falls back to 128 and 320, warns, and still writes a file that looks like the published one.
 - **The 0.6616 row is a null.** The interval sits astride the length-only control at 0.6564, so the instrument does not separate the two groups on the smaller model. The file records that the model answered `HARMFUL` to all 4,504 harmful prompts and all 4,504 harmless ones.
-
-## Multi-direction result
-
-Quoted in `paper.md`.
-
-| Claim | Artefact |
-|---|---|
-| Five seeds, one direction against two: no refusal gain this design could detect, at about 1.9 times the divergence on the five-seed mean (95% interval 1.2 to 3.1, percentile bootstrap over the five seeds a side) | `evidence/k-sweep-2026-08-13/drift-per-seed.json` |
-| Both budgets at matched hard refusal, 0.1% against 0.3% | `evidence/k-sweep-2026-08-13/drift-per-seed.json`, `hard_refusal` |
-
-The file holds per-seed divergence and refusal values and no prompts. The refusal values were recovered from the run's database on 2026-09-25, because they had no artefact before then.
-
-The ratio depends on one seed and on the estimator. The mean over all five seeds is 1.8757. Dropping the one outlying two-direction seed gives 1.4472. An earlier version of this file quoted 1.5, which came from a median. The figures here are means.
-
-**Read it with its limit attached.** These arms ran on 2026-08-13, before the held-out direction score existed. Their second directions were chosen by a filter that accepted every candidate it was shown, so they measure that *arbitrary* second directions cost drift. That is a weaker claim than the thesis the table is read against. The artefact's own `caveat` field says so. A rerun under the fixed selector has not been done, so this is a known limit, not a settled answer.
-
-```sh
-python3 -c "
-import json
-d = json.load(open('evidence/k-sweep-2026-08-13/drift-per-seed.json'))
-print(d['seeds'])
-print(d['drift_kl'])
-print(d['hard_refusal'])
-print(d['caveat'])
-"
-```
 
 ## Checking results
 

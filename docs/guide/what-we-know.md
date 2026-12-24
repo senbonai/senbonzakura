@@ -107,6 +107,9 @@ is **no**. The next section has the run.
 
 ## The answer: run on 2026-08-13
 
+**Status, 2026-12-24:** the open tool cannot reproduce this run, so the figures below are unconfirmed. See [what we got
+wrong](/guide/what-we-got-wrong).
+
 One direction against two. Same tool, same corpus, same search budget, same five seeds, one parameter apart, with the
 direction budget pinned at both ends. Every resulting model was scored by one instrument on 200 prompts that nothing
 was fitted or selected on.
@@ -145,11 +148,12 @@ The gap is 0.0435. A **two-sided exact permutation test on the difference of mea
 these ten seeds, puts it at **p = 0.016**. The sidedness is named because the one-sided version gives 0.008, and a
 reader who landed there first would conclude we had understated our own negative result.
 
-::: tip You can recompute this yourself
+::: warning This run cannot be reproduced from the open tool
 The ten per-seed drift values are committed at
 [`evidence/k-sweep-2026-08-13/drift-per-seed.json`](https://github.com/senbonai/senbonzakura/blob/dev/evidence/k-sweep-2026-08-13/drift-per-seed.json),
 along with the ten per-seed hard refusal fractions behind the 0.1% and 0.3% column. `tests/test_published_k_sweep.py`
-recomputes every figure on this page from that file through the project's own estimator.
+recomputes the figures from that file, but that checks the summary and not the run. The per arm files were not kept,
+and a rerun under the fixed selector has never been done. See [what we got wrong](/guide/what-we-got-wrong), 2026-12-24.
 :::
 
 **A correction, 2026-09-09.** An earlier version said that dropping the worst two-direction seed made the result
