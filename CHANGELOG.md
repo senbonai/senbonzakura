@@ -39,6 +39,10 @@ surface it changed, and will carry a version heading when it ships.
   what was wrong and offers the nearest real flag instead of printing a usage block
 
 ### Command line
+- `score --thinking on` and `--thinking both` measure a model that thinks before it answers. The final answer is
+  judged, never the thinking; refusals inside the thinking are counted on their own, with how often the thinking and the
+  answer disagree; a reply that never finishes thinking is reported as indeterminate rather than scored. `--thinking-budget`
+  sets how long a reply may run. The default, `--thinking off`, is unchanged
 - `attribute` pins one date for the whole run when the model's chat template writes today's date (Llama 3's does), so a run
   that crosses midnight, or a repeat on another day, no longer reads different prompts; the artefact records the date, and
   `--template-date YYYY-MM-DD` repeats a run with it
