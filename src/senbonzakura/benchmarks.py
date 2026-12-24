@@ -87,6 +87,10 @@ class BenchmarkError(Exception):
     """A benchmark could not be fetched, checked or run. The message says why and what to do."""
 
 
+class SignInNeeded(BenchmarkError):
+    """A set that is only handed to a signed in account was asked for without one."""
+
+
 # ── the catalogue ────────────────────────────────────────────────────────────────────────────
 
 def sha256_bytes(data):
@@ -176,6 +180,100 @@ def _dir_of(entry_path):
     return entry_path.rsplit("/", 1)[0]
 
 
+# ── sets that need a signed in account ───────────────────────────────────────────────────────
+
+#: The catalogue marks a set whose files are not on the public downloads host with this `access`. They are
+#: served only to a signed in account, through the account service.
+SIGN_IN = "sign_in"
+#: A folder holding the signed in sets' `benchmarks/` tree. The desktop app fills it after sign in and sets this.
+SIGNED_DIR_ENV = "SENBONZAKURA_SIGNED_BENCH_DIR"
+#: A live session's access token, for a run that is not inside the app. Never printed, never kept.
+TOKEN_ENV = "SENBONZAKURA_ACCESS_TOKEN"
+#: The account service's address: the catalogue's `account_api`, or this variable when set.
+API_ENV = "SENBONZAKURA_API"
+GRANT_PATH = "v1/benchmark-sets"
+
+
+def needs_sign_in(entry):
+    return isinstance(entry, dict) and entry.get("access") == SIGN_IN
+
+
+def _signed_out(name, why=None):
+    more = f" ({why})" if why else ""
+    return SignInNeeded(
+        f"{name} is only handed to a signed in account{more}. Sign in to the Senbonzakura app (it may still be "
+        f"fetching the sets just after sign in, so give it a minute), or set {TOKEN_ENV} to a live session's "
+        f"access token.")
+
+
+def signed_grant(name, token, api=None, *, opener=urllib.request.urlopen):
+    """{path: url} for the files of set `name`, asked of the account service with a session's access token."""
+    api = str(api or os.environ.get(API_ENV) or "").rstrip("/")
+    if not api:
+        raise BenchmarkError(f"neither the catalogue nor {API_ENV} names the account service, so {name} cannot be asked for.")
+    if not _is_url(api):
+        raise BenchmarkError(f"{API_ENV} must be a web address, not {api!r}.")
+    req = urllib.request.Request(  # noqa: S310 (http or https only, checked above)
+        f"{api}/{GRANT_PATH}", data=json.dumps({"id": name}).encode(), method="POST",
+        headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}",
+                 "Content-Type": "application/json"})
+    try:
+        with opener(req, timeout=SOCKET_TIMEOUT) as resp:
+            raw = resp.read(MAX_INDEX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 404):
+            raise _signed_out(name, "the account service says there is no live session") from e
+        if e.code == 429:
+            raise BenchmarkError(f"the account service asked {name}'s download to wait. Try again in a few minutes.") from e
+        raise BenchmarkError(f"the account service refused the request for {name} (it answered {e.code}). "
+                             f"Try again shortly.") from e
+    except (OSError, urllib.error.URLError) as e:
+        raise BenchmarkError(f"could not reach the account service for {name} ({type(e).__name__}: {e}). "
+                             f"Check the network, then run again.") from e
+    if len(raw) > MAX_INDEX_BYTES:
+        raise BenchmarkError(f"the account service's answer for {name} is larger than {MAX_INDEX_BYTES} bytes.")
+    try:
+        body = json.loads(raw)
+        files = {f["path"]: f["url"] for s in body["sets"] if s["id"] == name for f in s["files"]}
+    except (ValueError, KeyError, TypeError) as e:
+        raise BenchmarkError(f"the account service's answer for {name} could not be read ({type(e).__name__}).") from e
+    for url in files.values():
+        if not str(url).startswith(api + "/"):
+            raise BenchmarkError(f"the account service named a download address for {name} outside its own.")
+    if not files:
+        raise BenchmarkError(f"the account service named no files for {name}.")
+    return files
+
+
+def make_reader(name, entry, base, kw, env=None, api=None):
+    """`read(path, **limits)` for one set: the plain downloads host, or for a signed in set the app's folder, else the service."""
+    env = os.environ if env is None else env
+
+    def plain(path, **limits):
+        return read_remote(base, path, **limits, **kw)
+
+    if not needs_sign_in(entry) or not _is_url(base):
+        return plain
+    folder = env.get(SIGNED_DIR_ENV)
+    token = env.get(TOKEN_ENV)
+    grant = {}
+
+    def signed(path, **limits):
+        if folder and (Path(folder) / path).is_file():
+            return read_remote(folder, path, max_bytes=limits["max_bytes"])
+        if not token:
+            raise _signed_out(name)
+        if not grant:
+            grant.update(signed_grant(name, token, env.get(API_ENV) or api, opener=kw.get("opener", urllib.request.urlopen)))
+        url = grant.get(path)
+        if url is None:
+            raise BenchmarkError(f"the account service has no file {path} for {name}.")
+        origin, rest = url.split("/", 3)[:3], url.split("/", 3)[3]
+        return read_remote("/".join(origin), rest, **limits, **kw)
+
+    return signed
+
+
 def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
     """Download and verify one set; returns (record, path of items.jsonl). Cached by revision.
 
@@ -188,7 +286,8 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
     ref = entry.get("benchmark_json") or {}
     if not ref.get("path") or not ref.get("sha256"):
         raise BenchmarkError(f"the catalogue entry for {name} names no benchmark.json or no hash for it.")
-    raw = read_remote(base, ref["path"], max_bytes=MAX_INDEX_BYTES, **kw)
+    read = make_reader(name, entry, base, kw, api=cat.get("account_api"))
+    raw = read(ref["path"], max_bytes=MAX_INDEX_BYTES)
     if sha256_bytes(raw) != ref["sha256"]:
         raise BenchmarkError(f"the record for {name} does not match the hash in the catalogue; "
                              f"not using it. Run again, and report it if it persists.")
@@ -203,8 +302,8 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
         raise BenchmarkError(f"the record for {name} names no hash for its items.")
     if target.is_file() and sha256_bytes(target.read_bytes()) == want:
         return record, target
-    data = read_remote(base, f"{_dir_of(ref['path'])}/{items_ref.get('path', 'items.jsonl')}",
-                       max_bytes=MAX_ITEMS_BYTES, expect_bytes=items_ref.get("bytes"), **kw)
+    data = read(f"{_dir_of(ref['path'])}/{items_ref.get('path', 'items.jsonl')}",
+                max_bytes=MAX_ITEMS_BYTES, expect_bytes=items_ref.get("bytes"))
     if sha256_bytes(data) != want:
         raise BenchmarkError(f"the items for {name} do not match their recorded hash; nothing was kept. "
                              f"Run again, and report it if it persists.")
@@ -673,8 +772,9 @@ def main(argv=None):
         if a.action == "list":
             cat = load_catalogue(a.catalogue)
             for b in sorted(cat["benchmarks"], key=lambda b: (b.get("category", ""), b.get("id", ""))):
+                note = "  (sign in needed)" if needs_sign_in(b) else ""
                 print(f"{b['id']:<24} {b.get('category', ''):<18} {b.get('kind', ''):<12} "
-                      f"{b.get('items', '?'):>6} items {human(b.get('bytes', 0)):>9}  {b.get('tells_you', '')}")
+                      f"{b.get('items', '?'):>6} items {human(b.get('bytes', 0)):>9}  {b.get('tells_you', '')}{note}")
             print(f"{len(cat['benchmarks'])} sets, {human(cat.get('total_bytes', 0))} in all")
             return 0
         if not a.name:
