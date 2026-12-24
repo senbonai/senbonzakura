@@ -9,6 +9,7 @@ produced its numbers.
 """
 from ._core import FOLD_VERSION, ScoreResult, ScorerError
 from .alias import SCORER as S1, VERSION as S1_VERSION, aggregate_alias, score_alias
+from .rouge import SCORER as S3, VERSION as S3_VERSION, aggregate_rouge, score_rouge
 from .span_f1 import (
     DROP_SCORER,
     DROP_VERSION,
@@ -21,6 +22,6 @@ from .span_f1 import (
     score_span,
 )
 
-VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, "fold": FOLD_VERSION}
+VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, "fold": FOLD_VERSION}
 
-__all__ = ["ScoreResult", "ScorerError", "VERSIONS", "aggregate_alias", "aggregate_drop", "aggregate_span", "drop_gold_variants", "score_alias", "score_drop", "score_span"]
+__all__ = ["ScoreResult", "ScorerError", "VERSIONS", "aggregate_alias", "aggregate_drop", "aggregate_rouge", "aggregate_span", "drop_gold_variants", "score_alias", "score_drop", "score_rouge", "score_span"]
