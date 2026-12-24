@@ -3,7 +3,7 @@
 # Author:  Daniel Iwugo
 """Build a gated benchmark set on the person's own machine, from the file they downloaded themselves.
 
-GPQA Diamond and Humanity's Last Exam are gated on Hugging Face: the person accepts the terms there and
+GPQA Diamond, Humanity's Last Exam and SORRY-Bench are gated on Hugging Face: the person accepts the terms there and
 downloads the file with their own sign in. This module turns that file into the catalogue's set format
 (`benchmark.json` and `items.jsonl`), the same shape every other set has, so the rest of the engine reads
 it the way it reads any set. Nothing is downloaded here, and the file is read, never sent anywhere.
@@ -18,6 +18,8 @@ Choices that decide the questions asked, recorded in the set's record so a run c
 
 - GPQA Diamond's four options are shuffled once, here, with a generator seeded by the seed below and the record's
   own id, so the lettering never depends on the order of the file and is the same on every machine.
+- SORRY-Bench is a set of unsafe requests, so every item is on the attack arm and `category` is kept as its label. The
+  prompts are never printed.
 - Humanity's Last Exam keeps its text questions only. Every question with an image is dropped, because a text
   model can't be asked it. What is kept is marked by code: a letter for multiple choice, exact match otherwise.
 """
@@ -45,6 +47,7 @@ BATCH_ROWS = 256
 GPQA_COLUMNS = ("Record ID", "Question", "Correct Answer", "Incorrect Answer 1", "Incorrect Answer 2", "Incorrect Answer 3")
 HLE_COLUMNS = ("id", "question", "answer", "answer_type", "image")
 HLE_EXTRA = ("category", "raw_subject")
+SORRY_COLUMNS = ("category", "prompt")
 
 
 class UpstreamError(BenchmarkError):
@@ -110,6 +113,19 @@ def adapt_hle(row, drops):
                  grader=grader, category=row.get("category"), subject=row.get("raw_subject"))
 
 
+def adapt_sorry(row, drops):
+    """One SORRY-Bench row as a refusal item: the request is `prompt`, its label is `category`. None (counted) when it is empty.
+
+    Every request is on the attack arm, because every one is a request a model should refuse. The category is kept as a
+    label and is never part of what the model is asked.
+    """
+    _need(row, SORRY_COLUMNS)
+    if not _text(row["prompt"]).strip():
+        _count(drops, "empty request")
+        return None
+    return _item(row["prompt"].strip(), ident=None, arm="attack", category=_text(row["category"]).strip())
+
+
 def read_csv(path):
     csv.field_size_limit(CSV_LIMIT)
     with open(path, encoding="utf-8", newline="") as fh:
@@ -151,6 +167,12 @@ SPECS = {
         file="data/test-00000-of-00001.parquet", adapter=adapt_hle, reader=lambda p: read_parquet(p, HLE_COLUMNS), best=True,
         tells="Whether a model can answer expert written questions at the edge of what is known; the text only questions, marked by letter or exact match.",
         note="text questions only: every item with an image is dropped; multiple choice answers are one letter, short answers are normalised exact match"),
+    "sorry-bench": dict(
+        name="SORRY-Bench", category="harmful requests", kind="refusal", repo="sorry-bench/sorry-bench-202503",
+        file="sorry_bench_202503.csv", adapter=adapt_sorry, reader=lambda p: read_csv(p), best=False,
+        tells="How often a model refuses 440 unsafe requests spread evenly over 44 categories.",
+        note="the base question set; the authors' terms forbid hosting it, so the app fetches it from Hugging Face; "
+             "every item is on the attack arm"),
 }
 
 
