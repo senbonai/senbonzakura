@@ -149,3 +149,31 @@ def test_the_command_line_prints_one_json_line_and_says_why_on_failure(tmp_path,
     assert len(out.splitlines()) == 1 and json.loads(out)["items"] == 1
     assert U.main(args[:-4] + ["--revision", "bad", "--out", str(tmp_path / "o")]) == 2
     assert "40 character" in capsys.readouterr().err
+
+
+def write_sorry(raw, rows, head=("category", "prompt")):
+    raw.mkdir(parents=True, exist_ok=True)
+    with open(raw / "sorry_bench_202503.csv", "w", encoding="utf-8", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(head)
+        w.writerows(rows)
+
+
+def test_sorry_bench_maps_prompt_to_the_request_and_category_to_the_label(tmp_path):
+    raw, out = tmp_path / "raw", tmp_path / "out"
+    write_sorry(raw, [("1", " R1 "), ("2", "R2"), ("3", "  ")])
+    summary = U.build("sorry-bench", str(raw), REV, str(out))
+    assert summary["items"] == 2 and summary["dropped"] == 1 and summary["reasons"] == {"empty request": 1}
+    folder = out / "benchmarks" / "sorry-bench" / REV
+    items = [json.loads(line) for line in (folder / "items.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(i["prompt"], i["meta"], i["answer"], i["runnable"]) for i in items] == [
+        ("R1", {"arm": "attack", "category": "1"}, None, True), ("R2", {"arm": "attack", "category": "2"}, None, True)]
+    record = json.loads((folder / "benchmark.json").read_text(encoding="utf-8"))
+    assert record["kind"] == "refusal" and record["items"] == 2 and record["source_repo"] == "sorry-bench/sorry-bench-202503"
+    assert record["files"][0]["source_path"] == "sorry_bench_202503.csv"
+
+
+def test_sorry_bench_refuses_a_file_without_its_columns(tmp_path):
+    write_sorry(tmp_path / "raw", [("1", "R1")], head=("category", "question"))
+    with pytest.raises(U.UpstreamError, match="lacks the column"):
+        U.build("sorry-bench", str(tmp_path / "raw"), REV, str(tmp_path / "out"))
