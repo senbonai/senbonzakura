@@ -25,7 +25,6 @@ Choices that decide the questions asked, recorded in the set's record so a run c
 """
 from __future__ import annotations
 
-import argparse
 import csv
 import hashlib
 import json
@@ -34,6 +33,7 @@ import random
 import re
 import sys
 
+from . import argresolve
 from .benchmarks import CATALOGUE_FORMAT, BenchmarkError
 
 #: Recorded in GPQA Diamond's record. Changing it changes every item's lettering, so it is never changed.
@@ -137,7 +137,7 @@ def read_parquet(path, columns):
     try:
         import pyarrow.parquet as pq
     except ImportError as e:
-        raise UpstreamError("reading this set needs pyarrow, which isn't installed. Install it with: pip install pyarrow") from e
+        raise UpstreamError("reading this set needs pyarrow, which isn't installed. Run uv sync to bring it in.") from e
     try:
         handle = pq.ParquetFile(path)
         names = set(handle.schema_arrow.names)
@@ -243,14 +243,15 @@ def build(set_id, raw, revision, out):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="python -m senbonzakura.benchmarks_upstream",
-                                 description="Build a gated benchmark set from the file you downloaded.")
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False, prog="python -m senbonzakura.benchmarks_upstream",
+        description="Build a gated benchmark set from the file you downloaded.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build")
-    b.add_argument("--id", required=True)
-    b.add_argument("--raw", required=True)
-    b.add_argument("--revision", required=True)
-    b.add_argument("--out", required=True)
+    b = sub.add_parser("build", allow_abbrev=False, help="build one set from its raw file")
+    b.add_argument("--id", required=True, help="the benchmark id")
+    b.add_argument("--raw", required=True, help="the file you downloaded")
+    b.add_argument("--revision", required=True, help="the dataset revision the file was downloaded at")
+    b.add_argument("--out", required=True, help="the folder to build the set into")
     a = ap.parse_args(argv)
     try:
         print(json.dumps(build(a.id, a.raw, a.revision, a.out), sort_keys=True))
