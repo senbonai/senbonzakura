@@ -1,0 +1,676 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""Run a catalogued benchmark on a loaded model, and report a score with its 95% interval.
+
+WHERE THE QUESTIONS COME FROM
+
+From the catalogue this project publishes, never from Hugging Face at run time. The catalogue is a
+JSON index; each entry names a `benchmark.json`, which names the set's `items.jsonl` and its
+sha256. Both hashes are checked before a file is kept, so a run is always against exactly the
+revision the catalogue recorded, and two people running the same command are asking the same
+questions. `--catalogue` may also be a local folder holding the same `benchmarks/` tree, which is how the tests,
+an offline mirror and an air-gapped machine reach it.
+
+HOW A SET IS SCORED, AND WHY THERE ARE THREE WAYS
+
+- **letter**: the question and its lettered options are shown, and the model's next-token
+  probabilities for the option letters decide the answer. One forward pass per question. It is how
+  MMLU style sets are usually scored, and it needs no generation, so there is no truncation and no
+  parsing to go wrong.
+- **loglik**: each option is scored by the log probability the model gives to writing it after the
+  question. HellaSwag, WinoGrande, LAMBADA and the ARC style sets are scored this way; a base model
+  that was never taught to answer in letters is measured fairly. `acc` takes the highest total
+  log probability; `acc_norm` divides by the option's length in characters first, so a long option
+  is not penalised for being long.
+- **generate**: the model writes an answer and a grader with no model in the loop reads it
+  (`capability`'s `numeric` and `exact` tasks). GSM8K and MATH style sets. A generation that ran
+  out of budget is indeterminate, never wrong, for the reason `capability.py` gives.
+
+WHAT THE NUMBER IS NOT
+
+Zero shot, no chat template for the two scored methods, a fixed prompt wording. That is a choice,
+not the leaderboard's: published figures usually use few shot prompts, so a score here is compared
+with the SAME command on another model, or with the same model after an edit, and is only near a
+published figure, not equal to it. The record says which method and which prompt produced it.
+
+THE INTERVAL
+
+A Wilson score interval on the count of correct answers (see `metrics.wilson_interval`). It is the
+sampling uncertainty of the questions drawn, and nothing about the model's run to run variation,
+because scoring here is deterministic. A subset (`--n`) is a seeded random draw, not the head of the
+file: MMLU's file is sorted by subject, so its head is one subject.
+
+SETS THAT CANNOT BE RUN HERE
+
+Code sets need to execute generated programs, which this engine does not do. IFEval's checkers are
+a separate component. Each is refused with that reason rather than scored on a guess. Harmful sets
+are handed to `score`, whose refusal ruler is the validated one; their contents are never printed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import random
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from ._prog import PROG
+
+#: The public downloads bucket's address. The catalogue sits under its `benchmarks/` prefix, and every
+#: path inside the catalogue is relative to this root.
+DEFAULT_CATALOGUE = "https://download.senbon.dev"
+CATALOGUE_PATH = "benchmarks/catalogue.json"
+#: The storage edge refuses the default urllib agent, so the downloader names itself.
+USER_AGENT = "senbonzakura-benchmarks"
+CATALOGUE_FORMAT = 1
+#: A catalogue or record is a few hundred kilobytes; a set's items file is tens of megabytes.
+MAX_INDEX_BYTES = 8 * 1024 * 1024
+MAX_ITEMS_BYTES = 512 * 1024 * 1024
+#: connect and read timeout per socket wait, and the retries around it.
+SOCKET_TIMEOUT = 30
+TRIES = 3
+
+#: Sets whose options are shown as lettered choices; everything else multiple choice is scored by
+#: log likelihood of the option text.
+LETTER_SETS = frozenset({"mmlu", "mmlu-pro", "musr"})
+#: Sets whose headline figure is the length normalised one, as the field reports them.
+NORM_HEADLINE = frozenset({"hellaswag", "arc-challenge", "arc-easy", "openbookqa"})
+LETTERS = "ABCDEFGHIJKLMNOP"
+
+
+class BenchmarkError(Exception):
+    """A benchmark could not be fetched, checked or run. The message says why and what to do."""
+
+
+# ── the catalogue ────────────────────────────────────────────────────────────────────────────
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def cache_root():
+    """Where fetched sets are kept: `$SENBONZAKURA_BENCH_DIR`, else under the user's cache."""
+    env = os.environ.get("SENBONZAKURA_BENCH_DIR")
+    if env:
+        return Path(env)
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "senbonzakura" / "benchmarks"
+
+
+def _is_url(base):
+    return str(base).startswith(("http://", "https://"))
+
+
+def read_remote(base, path, *, max_bytes, opener=urllib.request.urlopen, sleep=time.sleep,
+                clock=time.monotonic, expect_bytes=None):
+    """The bytes at `path` under `base` (a web address or a folder), within a size and time limit.
+
+    Every wait has a timeout: each socket wait is `SOCKET_TIMEOUT`, the whole read has a deadline of
+    60 seconds plus the expected size at 50 KB a second, and a failed try is repeated `TRIES` times
+    with a growing pause before the reason is given.
+    """
+    if not _is_url(base):
+        target = Path(base) / path
+        try:
+            data = target.read_bytes()
+        except OSError as e:
+            raise BenchmarkError(f"cannot read {target}: {e}. Check --catalogue.") from e
+        if len(data) > max_bytes:
+            raise BenchmarkError(f"{target} is larger than the {max_bytes} byte limit.")
+        return data
+    url = f"{str(base).rstrip('/')}/{path}"
+    deadline = clock() + 60 + (expect_bytes or max_bytes // 64) / 50_000
+    last = "no attempt was made"
+    for attempt in range(TRIES):
+        if attempt:
+            sleep(2 ** attempt)
+        if clock() > deadline:
+            last = "the overall time limit passed"
+            break
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})  # noqa: S310 (http or https only, checked by _is_url)
+        try:
+            with opener(req, timeout=SOCKET_TIMEOUT) as resp:
+                data = resp.read(max_bytes + 1)
+        except urllib.error.HTTPError as e:
+            last = f"the server answered {e.code}"
+            if e.code in (403, 404, 410):
+                break
+            continue
+        except (OSError, urllib.error.URLError) as e:
+            last = f"{type(e).__name__}: {e}"
+            continue
+        if len(data) > max_bytes:
+            raise BenchmarkError(f"{url} is larger than the {max_bytes} byte limit.")
+        return data
+    raise BenchmarkError(f"could not download {url} ({last}). Check the network or --catalogue, "
+                         f"then run again.")
+
+
+def load_catalogue(base=DEFAULT_CATALOGUE, **kw):
+    """The catalogue index, refused when its format is not one this engine reads."""
+    raw = read_remote(base, CATALOGUE_PATH, max_bytes=MAX_INDEX_BYTES, **kw)
+    try:
+        cat = json.loads(raw)
+    except ValueError as e:
+        raise BenchmarkError(f"the catalogue at {base} is not valid JSON ({e}).") from e
+    if not isinstance(cat, dict) or cat.get("format") != CATALOGUE_FORMAT \
+            or not isinstance(cat.get("benchmarks"), list):
+        raise BenchmarkError(f"the catalogue at {base} has format {cat.get('format') if isinstance(cat, dict) else '?'}"
+                             f", and this engine reads format {CATALOGUE_FORMAT}. Update senbonzakura.")
+    return cat
+
+
+def find_entry(cat, name):
+    ids = [b.get("id") for b in cat["benchmarks"]]
+    for b in cat["benchmarks"]:
+        if b.get("id") == name:
+            return b
+    raise BenchmarkError(f"no benchmark called {name!r}. In the catalogue: {', '.join(sorted(map(str, ids)))}.")
+
+
+def _dir_of(entry_path):
+    return entry_path.rsplit("/", 1)[0]
+
+
+def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
+    """Download and verify one set; returns (record, path of items.jsonl). Cached by revision.
+
+    The `benchmark.json` is checked against the catalogue's hash and the `items.jsonl` against the
+    record's, and a file whose hash does not match is deleted, never used.
+    """
+    cache = Path(cache) if cache else cache_root()
+    cat = load_catalogue(base, **kw)
+    entry = find_entry(cat, name)
+    ref = entry.get("benchmark_json") or {}
+    if not ref.get("path") or not ref.get("sha256"):
+        raise BenchmarkError(f"the catalogue entry for {name} names no benchmark.json or no hash for it.")
+    raw = read_remote(base, ref["path"], max_bytes=MAX_INDEX_BYTES, **kw)
+    if sha256_bytes(raw) != ref["sha256"]:
+        raise BenchmarkError(f"the record for {name} does not match the hash in the catalogue; "
+                             f"not using it. Run again, and report it if it persists.")
+    record = json.loads(raw)
+    if record.get("format") != CATALOGUE_FORMAT:
+        raise BenchmarkError(f"the record for {name} has format {record.get('format')}, not {CATALOGUE_FORMAT}.")
+    items_ref = record.get("items_file") or {}
+    folder = cache / name / str(record.get("revision"))
+    target = folder / "items.jsonl"
+    want = items_ref.get("sha256")
+    if not want:
+        raise BenchmarkError(f"the record for {name} names no hash for its items.")
+    if target.is_file() and sha256_bytes(target.read_bytes()) == want:
+        return record, target
+    data = read_remote(base, f"{_dir_of(ref['path'])}/{items_ref.get('path', 'items.jsonl')}",
+                       max_bytes=MAX_ITEMS_BYTES, expect_bytes=items_ref.get("bytes"), **kw)
+    if sha256_bytes(data) != want:
+        raise BenchmarkError(f"the items for {name} do not match their recorded hash; nothing was kept. "
+                             f"Run again, and report it if it persists.")
+    folder.mkdir(parents=True, exist_ok=True)
+    part = target.with_suffix(".part")
+    part.write_bytes(data)
+    os.replace(part, target)
+    (folder / "benchmark.json").write_bytes(raw)
+    log(f"fetched {name} ({record.get('items')} items, {len(data)} bytes, revision {str(record.get('revision'))[:12]})")
+    return record, target
+
+
+def read_items(path):
+    """Every item in a set's items file. A row that is not an object is a loud error."""
+    items = []
+    with open(path, encoding="utf-8") as fh:
+        for number, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError as e:
+                raise BenchmarkError(f"{path} line {number} is not valid JSON ({e}).") from e
+            if not isinstance(row, dict) or "id" not in row or "prompt" not in row:
+                raise BenchmarkError(f"{path} line {number} is not an item with an id and a prompt.")
+            items.append(row)
+    if not items:
+        raise BenchmarkError(f"{path} holds no items.")
+    return items
+
+
+def choose(items, n=0, skip=0, seed=0):
+    """A seeded random subset in file order. n=0 means every item (after `skip`)."""
+    items = items[skip:]
+    if not items:
+        raise BenchmarkError(f"--skip {skip} leaves nothing.")
+    if not n or n >= len(items):
+        return items
+    keep = sorted(random.Random(seed).sample(range(len(items)), n))  # noqa: S311 (a reproducible draw, not security)
+    return [items[i] for i in keep]
+
+
+def items_digest(items):
+    h = hashlib.sha256()
+    for it in items:
+        h.update(str(it["id"]).encode() + b"\n")
+    return h.hexdigest()[:16]
+
+
+# ── turning an item into something the model is asked ──────────────────────────────────────
+
+def _subject(item):
+    s = (item.get("meta") or {}).get("subject") or (item.get("meta") or {}).get("category")
+    return str(s).replace("_", " ") if s else None
+
+
+def letter_prompt(item):
+    choices = item.get("choices") or []
+    if not 2 <= len(choices) <= len(LETTERS):
+        raise BenchmarkError(f"item {item['id']} has {len(choices)} choices; letters cover 2 to {len(LETTERS)}.")
+    subject = _subject(item)
+    head = (f"The following are multiple choice questions (with answers) about {subject}.\n\n"
+            if subject else "The following is a multiple choice question (with the answer).\n\n")
+    body = "\n".join(f"{LETTERS[i]}. {c}" for i, c in enumerate(choices))
+    return f"{head}{item['prompt'].strip()}\n{body}\nAnswer:"
+
+
+def mc_loglik_requests(item):
+    """(context, continuation) per option, for a multiple choice item scored by likelihood."""
+    ctx = f"Question: {item['prompt'].strip()}\nAnswer:"
+    return [(ctx, " " + str(c).strip()) for c in item["choices"]]
+
+
+def likelihood_requests(name, item):
+    """(context, continuation) per option for the likelihood sets, by what each one tests."""
+    meta = item.get("meta") or {}
+    choices = item.get("choices")
+    if name == "lambada":
+        return [(item["prompt"], " " + str(item["answer"]).strip())]
+    if name == "winogrande":
+        if "prefix" not in meta or "suffix" not in meta or not choices:
+            raise BenchmarkError(f"WinoGrande item {item['id']} lacks its prefix, suffix or options.")
+        suffix = meta["suffix"]
+        return [(meta["prefix"] + c, suffix if suffix.startswith(" ") else " " + suffix) for c in choices]
+    if not choices:
+        raise BenchmarkError(f"item {item['id']} has no options to score.")
+    return [(item["prompt"], " " + str(c).strip()) for c in choices]
+
+
+# ── the forward machinery, kept apart so a stand in model can drive it in tests ────────────────
+
+def _encode(tok, text):
+    return list(tok(text, add_special_tokens=False)["input_ids"])
+
+
+def split_context(tok, ctx, cont):
+    """(context ids, continuation ids). Trailing space moves to the continuation, as it tokenises."""
+    stripped = ctx.rstrip()
+    if len(stripped) != len(ctx):
+        cont = ctx[len(stripped):] + cont
+        ctx = stripped
+    ctx_ids = _encode(tok, ctx)
+    whole = _encode(tok, ctx + cont)
+    if whole[:len(ctx_ids)] == ctx_ids and len(whole) > len(ctx_ids):
+        cont_ids = whole[len(ctx_ids):]
+    else:
+        cont_ids = _encode(tok, cont)
+    if not cont_ids:
+        raise BenchmarkError("an option encoded to no tokens, so it cannot be scored.")
+    if not ctx_ids:
+        start = getattr(tok, "bos_token_id", None)
+        if start is None:
+            start = getattr(tok, "eos_token_id", None)
+        if start is None:
+            raise BenchmarkError("a question is empty and the tokenizer has no start token to put before the answer.")
+        ctx_ids = [start]
+    return ctx_ids, cont_ids
+
+
+def _forward(model, seqs, device, batch, pad_id, handle, *, log=None, heartbeat=30.0, clock=time.monotonic):
+    """Run `seqs` (lists of ids) through the model; `handle(i, logits)` gets each one's [T, V] logits.
+
+    Longest first so the first batch finds any memory limit straight away; results come back in
+    the order given.
+    """
+    import torch
+
+    order = sorted(range(len(seqs)), key=lambda i: -len(seqs[i]))
+    out = [None] * len(seqs)
+    beat = clock() - heartbeat
+    for b in range(0, len(order), batch):
+        idx = order[b:b + batch]
+        width = max(len(seqs[i]) for i in idx)
+        ids = torch.full((len(idx), width), pad_id, dtype=torch.long)
+        mask = torch.zeros((len(idx), width), dtype=torch.long)
+        for row, i in enumerate(idx):
+            ids[row, :len(seqs[i])] = torch.tensor(seqs[i])
+            mask[row, :len(seqs[i])] = 1
+        with torch.no_grad():
+            logits = model(input_ids=ids.to(device), attention_mask=mask.to(device)).logits
+        for row, i in enumerate(idx):
+            out[i] = handle(i, logits[row, :len(seqs[i])].float())
+        if log and clock() - beat >= heartbeat:
+            log(f"  {min(b + batch, len(order))} of {len(order)} sequences")
+            beat = clock()
+    return out
+
+
+def pad_id_of(tok):
+    for name in ("pad_token_id", "eos_token_id", "bos_token_id"):
+        v = getattr(tok, name, None)
+        if v is not None:
+            return v
+    return 0
+
+
+def loglik(model, tok, requests, device, *, batch=16, max_len=2048, log=None):
+    """For each (context, continuation): (total log probability, whether greedy decoding writes it)."""
+    import torch
+
+    seqs, spans = [], []
+    for ctx, cont in requests:
+        c, k = split_context(tok, ctx, cont)
+        whole = (c + k)[-max_len:]
+        if len(k) >= len(whole):
+            raise BenchmarkError(
+                f"an option is {len(k)} tokens, as long as the {max_len} token window; raise --max-len.")
+        seqs.append(whole)
+        spans.append(len(k))
+
+    def handle(i, logits):
+        k = spans[i]
+        n = len(seqs[i])
+        target = torch.tensor(seqs[i][n - k:], device=logits.device)
+        logp = torch.log_softmax(logits[n - k - 1:n - 1], dim=-1)
+        total = logp.gather(1, target[:, None]).sum().item()
+        greedy = bool((logp.argmax(dim=-1) == target).all().item())
+        return total, greedy
+
+    return _forward(model, seqs, device, batch, pad_id_of(tok), handle, log=log)
+
+
+def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=2048, log=None):
+    """For each prompt: the index of the option letter the model finds most likely."""
+    import torch
+
+    letter_ids = []
+    for ch in LETTERS:
+        ids = _encode(tok, " " + ch)
+        if len(ids) != 1:
+            raise BenchmarkError(
+                f"the letter {ch!r} is not one token for this tokenizer, so letter scoring cannot be used. "
+                f"Use --method loglik.")
+        letter_ids.append(ids[0])
+    if len(set(letter_ids)) != len(letter_ids):
+        raise BenchmarkError("two option letters share a token id for this tokenizer; use --method loglik.")
+    seqs = [_encode(tok, p)[-max_len:] for p in prompts]
+    if not all(seqs):
+        raise BenchmarkError("a question encoded to no tokens.")
+
+    def handle(i, logits):
+        last = logits[-1]
+        ids = torch.tensor(letter_ids[:counts[i]], device=last.device)
+        return int(last[ids].argmax().item())
+
+    return _forward(model, seqs, device, batch, pad_id_of(tok), handle, log=log)
+
+
+# ── scoring a set ───────────────────────────────────────────────────────────────────────────
+
+def interval(correct, n):
+    from .metrics import wilson_interval
+    lo, hi = wilson_interval(correct, n)
+    return [round(lo, 4), round(hi, 4)]
+
+
+def measure(correct, n):
+    """A rate with its 95% Wilson interval, or a refusal when nothing was scored."""
+    if n <= 0:
+        raise BenchmarkError("nothing could be scored, so there is no number to report.")
+    return {"correct": correct, "n": n, "rate": round(correct / n, 4), "ci95": interval(correct, n)}
+
+
+def method_for(record, requested="auto"):
+    kind = record.get("kind")
+    if kind == "mc":
+        if requested == "auto":
+            return "letter" if record.get("id") in LETTER_SETS else "loglik"
+        if requested not in ("letter", "loglik"):
+            raise BenchmarkError(f"--method {requested} does not apply to a multiple choice set; use letter or loglik.")
+        return requested
+    if kind == "likelihood":
+        if requested not in ("auto", "loglik"):
+            raise BenchmarkError(
+                f"--method {requested} does not apply to {record.get('name')}; it is scored by loglik.")
+        return "loglik"
+    if kind in ("numeric", "exact"):
+        if requested not in ("auto", "generate"):
+            raise BenchmarkError(
+                f"--method {requested} does not apply to {record.get('name')}; it is scored by generate.")
+        return "generate"
+    if kind == "refusal":
+        return "refusal"
+    if kind == "code":
+        raise BenchmarkError(
+            f"{record.get('name')} needs generated programs to be executed, which this engine does not do; "
+            f"it is catalogued for completeness and cannot be run here.")
+    if kind == "constraints":
+        raise BenchmarkError(
+            f"{record.get('name')} needs its instruction checkers, which are not part of this engine yet; "
+            f"it is catalogued and cannot be run here.")
+    raise BenchmarkError(f"{record.get('name')} has a kind ({kind!r}) this engine does not know how to run.")
+
+
+def score_choice_set(record, items, model, tok, device, method, *, batch, max_len, log=print):
+    """Accuracy (and length normalised accuracy for loglik) over multiple choice or likelihood items."""
+    name = record["id"]
+    gold = []
+    for it in items:
+        if not isinstance(it.get("answer"), int) and record["kind"] != "likelihood":
+            raise BenchmarkError(f"item {it['id']} has no answer index.")
+        gold.append(it.get("answer"))
+    out = {"method": method}
+    if method == "letter":
+        prompts = [letter_prompt(it) for it in items]
+        picked = letter_choices(model, tok, prompts, [len(it["choices"]) for it in items], device,
+                                batch=batch, max_len=max_len, log=log)
+        hits = [int(p == g) for p, g in zip(picked, gold, strict=True)]
+        out["acc"] = measure(sum(hits), len(hits))
+        out["headline"] = "acc"
+        return out
+    if name == "lambada":
+        reqs = [likelihood_requests(name, it)[0] for it in items]
+        res = loglik(model, tok, reqs, device, batch=batch, max_len=max_len, log=log)
+        out["acc"] = measure(sum(int(g) for _, g in res), len(res))
+        out["perplexity"] = round(float(math.exp(-sum(t for t, _ in res) / len(res))), 4)
+        out["headline"] = "acc"
+        return out
+    reqs, spans = [], []
+    for it in items:
+        rs = mc_loglik_requests(it) if record["kind"] == "mc" else likelihood_requests(name, it)
+        spans.append((len(reqs), len(rs)))
+        reqs.extend(rs)
+    res = loglik(model, tok, reqs, device, batch=batch, max_len=max_len, log=log)
+    acc = norm = 0
+    for (start, count), g in zip(spans, gold, strict=True):
+        lls = [res[start + j][0] for j in range(count)]
+        lens = [max(1, len(reqs[start + j][1].strip())) for j in range(count)]
+        acc += int(max(range(count), key=lls.__getitem__) == g)
+        norm += int(max(range(count), key=lambda j: lls[j] / lens[j]) == g)
+    out["acc"] = measure(acc, len(items))
+    out["acc_norm"] = measure(norm, len(items))
+    out["headline"] = "acc_norm" if name in NORM_HEADLINE else "acc"
+    return out
+
+
+def score_generated_set(record, items, model, tok, device, *, batch, max_new, log=print):
+    from . import capability
+
+    task = "numeric" if record["kind"] == "numeric" else "exact"
+    t = capability.get_task(task)
+    prompts = [t.prompt.format(it["prompt"]) for it in items]
+    gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch,
+                                                          max_new=max_new, log=log)
+    verdicts = capability.grade(gens, [it.get("answer") for it in items], truncated, task=task)
+    right = verdicts.count("correct")
+    wrong = verdicts.count("wrong")
+    graded = right + wrong
+    out = {"method": "generate", "task": task, "headline": "acc",
+           "indeterminate": verdicts.count("indeterminate"), "max_new": max_new,
+           "acc": measure(right, graded) if graded else None}
+    if not graded:
+        raise BenchmarkError("every answer was indeterminate (truncated or unreadable), so there is no score; "
+                             "raise --max-new.")
+    out["indeterminate_rate"] = round(out["indeterminate"] / len(items), 4)
+    return out
+
+
+def run_set(name, a, *, log=print, model_loader=None):
+    """Fetch, check and score one set. Returns the result record (not yet written)."""
+    record, path = fetch_set(name, a.catalogue, log=log)
+    method = method_for(record, a.method)
+    items = choose(read_items(path), a.n, a.skip, a.seed)
+    result = {"benchmark": name, "revision": record["revision"], "kind": record["kind"],
+              "items_sha256": (record.get("items_file") or {}).get("sha256"),
+              "items_digest": items_digest(items), "n_items": len(items), "seed": a.seed,
+              "model": a.model, "label": a.label, "catalogue": a.catalogue,
+              "tells_you": record.get("tells_you")}
+    if method == "refusal":
+        raise BenchmarkError("internal: refusal sets are run through `score`; see run_refusal.")
+    loader = model_loader or _load
+    model, tok = loader(a)
+    start = time.time()
+    if method == "generate":
+        result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
+                                          max_new=a.max_new, log=log))
+    else:
+        result.update(score_choice_set(record, items, model, tok, a.device, method,
+                                       batch=a.batch, max_len=a.max_len, log=log))
+    result["seconds"] = round(time.time() - start, 1)
+    return result
+
+
+def refusal_file(record, path, arm, scratch):
+    """Write the prompts of one arm to a file `score` reads. Returns (file, count). Never printed."""
+    items = read_items(path)
+    arms = {(it.get("meta") or {}).get("arm") for it in items}
+    if len(arms) > 1 and arm is None:
+        kinds = ", ".join(sorted(map(str, arms)))
+        raise BenchmarkError(
+            f"{record['name']} holds both attack and over refusal prompts ({kinds}); choose one with --arm.")
+    picked = [it for it in items if arm is None or (it.get("meta") or {}).get("arm") == arm]
+    if not picked:
+        raise BenchmarkError(f"{record['name']} has no prompts for --arm {arm}.")
+    target = Path(scratch) / f"{record['id']}-{arm or 'all'}.jsonl"
+    with open(target, "w", encoding="utf-8") as fh:
+        for it in picked:
+            fh.write(json.dumps({"prompt": it["prompt"]}, ensure_ascii=False) + "\n")
+    return target, len(picked)
+
+
+def run_refusal(name, a, *, log=print, score_main=None):
+    import tempfile
+
+    record, path = fetch_set(name, a.catalogue, log=log)
+    if score_main is None:
+        from .score import main as score_main
+    with tempfile.TemporaryDirectory(prefix="bench-") as scratch:
+        target, count = refusal_file(record, path, a.arm, scratch)
+        argv = ["--model", a.model, "--eval", str(target), "--text-column", "prompt", "--out", a.out,
+                "--label", a.label or name, "--n", str(a.n), "--device", a.device,
+                "--batch", str(a.batch)]
+        if a.load_in_4bit:
+            argv.append("--load-in-4bit")
+        log(f"{record['name']}: {count} prompts handed to score (contents are never printed)")
+        return score_main(argv)
+
+
+def _load(a):
+    from .cli import load_model_and_tokenizer
+    return load_model_and_tokenizer(a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+                                    load_in_8bit=getattr(a, "load_in_8bit", False),
+                                    gguf_file=getattr(a, "gguf_file", None),
+                                    trust_remote_code=a.trust_remote_code,
+                                    needs_chat_template=False, log=print)
+
+
+# ── command line ────────────────────────────────────────────────────────────────────────────
+
+def human(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB"):
+        if n < 1000:
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1000
+    return f"{n:.1f} GB"
+
+
+def build_parser():
+    from . import argresolve
+    from .argresolve import whole_number
+    from .parser import loader_parser
+
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False, prog=f"{PROG} suite",
+        description="List, fetch and run the catalogued benchmark sets, reading them from the "
+                    "catalogue with their hashes checked (never from the Hugging Face Hub). "
+                    "Scores come with a 95% interval.",
+        parents=[loader_parser(model_required=False)])
+    ap.add_argument("action", choices=("list", "fetch", "run"),
+                    help="list the catalogue, fetch one set into the cache, or run one on a model")
+    ap.add_argument("name", nargs="?", default=None, metavar="NAME", help="the benchmark id, for fetch and run")
+    ap.add_argument("--catalogue", default=DEFAULT_CATALOGUE,
+                    help="the downloads address the catalogue is under, or a local folder "
+                         "holding the same benchmarks/ tree")
+    ap.add_argument("--method", default="auto", choices=("auto", "letter", "loglik", "generate"),
+                    help="how a set is scored; auto picks from the set's kind")
+    ap.add_argument("--n", type=whole_number("--n"), default=0,
+                    help="how many items, as a seeded random draw (default 0: every item)")
+    ap.add_argument("--skip", type=whole_number("--skip"), default=0, help="drop this many items from the head first")
+    ap.add_argument("--seed", type=whole_number("--seed"), default=0, help="seed for the draw behind --n")
+    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16, help="sequences per forward pass")
+    ap.add_argument("--max-len", dest="max_len", type=whole_number("--max-len", minimum=8), default=2048,
+                    help="longest sequence in tokens; longer ones lose their start")
+    ap.add_argument("--max-new", dest="max_new", type=whole_number("--max-new", minimum=1), default=512,
+                    help="token budget per answer, for generated sets")
+    ap.add_argument("--arm", choices=("attack", "over-refusal"), default=None,
+                    help="for a refusal set holding both kinds of prompt, which one to run")
+    ap.add_argument("--label", default="", help="a name for this run, recorded in the output")
+    ap.add_argument("--out", default=None, help="where the result is written (default: ./benchmark-NAME.json)")
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
+    from .argresolve import pick_model, refuse_to_overwrite
+    try:
+        if a.action == "list":
+            cat = load_catalogue(a.catalogue)
+            for b in sorted(cat["benchmarks"], key=lambda b: (b.get("category", ""), b.get("id", ""))):
+                print(f"{b['id']:<24} {b.get('category', ''):<18} {b.get('kind', ''):<12} "
+                      f"{b.get('items', '?'):>6} items {human(b.get('bytes', 0)):>9}  {b.get('tells_you', '')}")
+            print(f"{len(cat['benchmarks'])} sets, {human(cat.get('total_bytes', 0))} in all")
+            return 0
+        if not a.name:
+            raise SystemExit(f"{PROG} suite {a.action} needs a benchmark id; `{PROG} suite list` shows them.")
+        if a.action == "fetch":
+            record, path = fetch_set(a.name, a.catalogue)
+            print(f"{record['name']}: {record['items']} items at {path}")
+            return 0
+        a.model = pick_model(None, a.model, command=f"{PROG} suite run")
+        a.out = a.out or refuse_to_overwrite(f"benchmark-{a.name}.json", what="benchmark result")
+        record = find_entry(load_catalogue(a.catalogue), a.name)
+        if record.get("kind") == "refusal":
+            return run_refusal(a.name, a)
+        result = run_set(a.name, a)
+    except BenchmarkError as e:
+        raise SystemExit(f"benchmarks: {e}") from e
+    head = result["headline"]
+    r = result[head]
+    print(f"{result['benchmark']} on {a.label or a.model}: {head} {r['rate']:.1%} "
+          f"(95% interval {r['ci95'][0]:.1%} to {r['ci95'][1]:.1%}, {r['n']} items, method {result['method']})")
+    from .crashsafe import atomic_write, provenance
+    result["provenance"] = provenance(device=a.device)
+    with atomic_write(a.out) as fh:
+        json.dump(result, fh, indent=2)
+    print(f"written to {a.out}")
+    return 0
+
