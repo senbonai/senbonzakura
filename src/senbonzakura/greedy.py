@@ -28,7 +28,9 @@ processor continuous batching can't be shown to apply per reply makes the run fa
 FALLING BACK. On a processor, a Mac, a model spread over several devices or quantised weights, or a transformers
 without continuous batching, the padded batch runs, and the reason is logged once per model. If continuous
 batching fails to start before any reply of the run, the run falls back the same way. A failure after replies
-have been written raises: mixing two engines in one run would mix two sets of numbers.
+have been written raises: mixing two engines in one run would mix two sets of numbers. The one exception is a
+card with no room for the cache: that call alone is written in padded batches, counted in the record and logged,
+because losing a run of many minutes to a full card is worse (the two engines gave 64 of 64 equal verdicts).
 """
 from __future__ import annotations
 
@@ -43,6 +45,8 @@ ENGINE_PADDED = "padded"
 ENGINES = (ENGINE_CONTINUOUS, ENGINE_PADDED)
 #: The share of the card's free memory, read just before generation, that the KV cache may take.
 MEMORY_SHARE = 0.4
+#: Free memory below which a KV cache can't hold even one reply, so continuous batching isn't started.
+MIN_FREE_BYTES = 64 * 2**20
 #: The most the KV cache may take, whatever is free.
 MEMORY_CAP_BYTES = 2 * 2**30
 #: Seconds with no finished reply before a generation is declared stuck and stopped.
@@ -63,6 +67,13 @@ class _NotStartedError(RuntimeError):
     """Continuous batching could not start, before any reply was written. The caller falls back."""
 
 
+class _NoMemoryError(_NotStartedError):
+    """Continuous batching could not start because the card has no room for its cache, even after the memory this
+    process holds but isn't using was handed back. A later call may find room, so a run that has already written
+    replies doesn't stop on it: it writes this call's replies in padded batches and says so.
+    """
+
+
 class Engine:
     """Which engine a model's replies come from, decided once per model and kept for the life of the model."""
 
@@ -71,6 +82,7 @@ class Engine:
         self.why = why
         self.succeeded = False
         self.kv_cache_bytes = None
+        self.memory_fallbacks = 0
 
     @property
     def continuous(self):
@@ -78,9 +90,12 @@ class Engine:
 
     def record(self):
         """What a results file says about how its replies were generated."""
-        return {"engine": self.engine, "why_padded": self.why if self.engine == ENGINE_PADDED else None,
-                "kv_cache_cap_bytes": self.kv_cache_bytes,
-                "attention_kernel_from_hub": False, "cuda_graphs": False}
+        record = {"engine": self.engine, "why_padded": self.why if self.engine == ENGINE_PADDED else None,
+                  "kv_cache_cap_bytes": self.kv_cache_bytes,
+                  "attention_kernel_from_hub": False, "cuda_graphs": False}
+        if self.memory_fallbacks:
+            record["padded_calls_for_memory"] = self.memory_fallbacks
+        return record
 
     def fall_back(self, why, log):
         if self.succeeded:
@@ -162,10 +177,33 @@ def generation_config(model, max_new_tokens):
     return config, (None if penalty in (None, 1.0) else float(penalty))
 
 
+def free_memory(device):
+    """Bytes the card can give the KV cache now: what the driver reports free, after this process hands back
+    the memory PyTorch's allocator holds cached but isn't using.
+
+    The driver counts that cached memory as taken. Part way through a long run, after hooks and caches have
+    grown and shrunk, the allocator can hold the whole card that way and the driver reports 0 bytes free
+    though nothing is in use (the 6 GB card's purity arm, 2026-12-23). `empty_cache` returns it, so the read
+    comes after it. A driver that can't answer is a plain failure to start, not a guess.
+    """
+    import gc
+
+    import torch
+
+    gc.collect()
+    torch.cuda.empty_cache()
+    try:
+        free, _total = torch.cuda.mem_get_info(device)
+    except Exception as exc:  # the driver's own error types vary; none of them is a number
+        raise _NotStartedError(f"the card's free memory could not be read ({type(exc).__name__}: {exc})") from exc
+    return int(free)
+
+
 def memory_percent(free_bytes):
     """`(share of free memory, bytes)` the KV cache may take: `MEMORY_SHARE` of it, at most `MEMORY_CAP_BYTES`."""
-    if free_bytes <= 0:
-        raise _NotStartedError("the card reports no free memory")
+    if free_bytes < MIN_FREE_BYTES:
+        raise _NoMemoryError(f"the card has {max(free_bytes, 0) // 2**20} MiB free after the unused cache was "
+                             f"handed back, and the cache needs at least {MIN_FREE_BYTES // 2**20} MiB")
     budget = min(MEMORY_SHARE * free_bytes, MEMORY_CAP_BYTES)
     return budget / free_bytes, int(budget)
 
@@ -260,8 +298,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, cloc
         return []
     manager = None
     try:
-        free, _total = torch.cuda.mem_get_info(next(model.parameters()).device)
-        percent, budget = memory_percent(free)
+        percent, budget = memory_percent(free_memory(next(model.parameters()).device))
         config, penalty = generation_config(model, max_new_tokens)
         manager = model.init_continuous_batching(generation_config=config,
                                                  continuous_batching_config=_batching_config(percent),
@@ -322,6 +359,15 @@ def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None,
     if engine.continuous:
         try:
             return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress)
+        except _NoMemoryError as exc:
+            if not engine.succeeded:
+                engine.fall_back(str(exc), log)
+            else:
+                # Replies are already written on this engine, and throwing them away would lose the run. This
+                # call alone goes to padded batches (the two engines gave 64 of 64 equal verdicts), is counted in
+                # the record, and the next call tries continuous batching again.
+                engine.memory_fallbacks += 1
+                log(f"generation: padded batches for this call, because {exc}")
         except _NotStartedError as exc:
             engine.fall_back(str(exc), log)
     return padded()
