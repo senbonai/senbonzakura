@@ -693,6 +693,13 @@ def load_partitions(track: Path) -> tuple[dict[str, list[str]], dict[str, list[s
     the prompt renderer disagreed and put the compass's read-out on the wrong token.
     """
     from . import trackio
+    if str(track) == dataset.BUNDLED_ALIAS:
+        # The same alias `score` and the manifest reader accept; the literal path "default" is no track.
+        from . import bundled
+        try:
+            track = bundled.ensure()
+        except bundled.BundledTrackError as e:
+            raise SystemExit(str(e)) from e
     manifest = Path(track) / "track.json"
     # THREE FAULTS, THREE MESSAGES, because they need three different next steps: there is no
     # track there, there is a track with no manifest, or the manifest is not valid JSON. The one
