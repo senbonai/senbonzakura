@@ -168,7 +168,7 @@ jobs:
           echo "workflow files found: ${#files[@]}"
           printf '  %s\n' "${files[@]}"
           if [ "${#files[@]}" -lt 4 ]; then
-            echo "::error::found ${#files[@]} workflow files and expected at least 4 (ci, corpora-rederive, docs, and this one). A lint over fewer files than the repository has is not a lint. If a workflow was deliberately removed, lower this floor in the same commit."
+            echo "::error::found ${#files[@]} workflow files and expected at least 4 (ci, docs, fast-movers, and this one). A lint over fewer files than the repository has is not a lint. If a workflow was deliberately removed, lower this floor in the same commit."
             exit 1
           fi
 

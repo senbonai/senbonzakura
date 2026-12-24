@@ -490,7 +490,7 @@ BUNDLED_TRACK_IS_THERE = "lambda: True"
 def machine_pins(module="it"):
     """Python source pinning every probe, for a subprocess probe no fixture can reach."""
     lines = [f"{module}.{name} = {source}" for name, source in MACHINE_READS.items()]
-    lines.append(f"{module}.bundled.is_available = {BUNDLED_TRACK_IS_THERE}")
+    lines.append(f"{module}.measuringset.is_available = {BUNDLED_TRACK_IS_THERE}")
     return "\n".join(lines)
 
 
@@ -541,7 +541,7 @@ def a_machine_with_nothing_on_it(monkeypatch, request):
         if name not in real:
             monkeypatch.setattr(interactive, name, eval(source))  # noqa: S307 - our own literals
     if "is_available" not in real:
-        monkeypatch.setattr(interactive.bundled, "is_available",
+        monkeypatch.setattr(interactive.measuringset, "is_available",
                             eval(BUNDLED_TRACK_IS_THERE))  # noqa: S307 - our own literal
 
 

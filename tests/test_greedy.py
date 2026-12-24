@@ -470,10 +470,10 @@ def _cached_small_model():
 
 
 def _prompts():
-    from senbonzakura import bundled, track
-    if not bundled.is_available():
+    from senbonzakura import measuringset, track
+    if not measuringset.is_available():
         pytest.skip("the measuring set is not on this machine (SENBONZAKURA_DATA_DIR)")
-    harmful, harmless = track.load_partitions(bundled.ensure())
+    harmful, harmless = track.load_partitions(measuringset.ensure())
     return list(harmful["measure"])[:48] + list(harmless["measure"])[:16]
 
 

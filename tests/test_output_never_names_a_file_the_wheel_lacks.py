@@ -20,7 +20,7 @@ THE RULE
 Prose that reaches a user names a URL, not a repository path, for anything under `docs/`. The
 check reads string literals in the package rather than driving every command, because the defect is
 in what the string says and there are sixty-odd surfaces; the URL helper it should be using is
-`bundled.doc_url`, which is asserted here to produce a link that resolves in shape.
+`_prog.doc_url`, which is asserted here to produce a link that resolves in shape.
 """
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ import ast
 import pathlib
 import re
 
-from senbonzakura import bundled
+from senbonzakura import _prog
 
-PACKAGE = pathlib.Path(bundled.__file__).resolve().parent
+PACKAGE = pathlib.Path(_prog.__file__).resolve().parent
 
 #: A repository path under `docs/`, as it would appear inside a string a user reads. Deliberately
 #: not a bare "docs" match: a tool script's file name and a docstring mentioning the directory are not
@@ -42,7 +42,7 @@ PACKAGE = pathlib.Path(bundled.__file__).resolve().parent
 #: stops a build, and that page is the very one the 2026-09-10 attribution finding was about. So the
 #: guard descended from that finding could not see the file that prompted it.
 #:
-#: The lookbehind is what keeps `bundled.doc_url`'s own output clean: in a link the segment is
+#: The lookbehind is what keeps `_prog.doc_url`'s own output clean: in a link the segment is
 #: preceded by a slash (`.../blob/main/docs/guide/x.md`), and in a repository path it is not.
 A_DOCS_PATH = re.compile(r"(?<![/\w])docs/[a-z0-9][a-z0-9._/-]*")
 
@@ -97,7 +97,7 @@ def test_no_user_facing_string_names_a_documentation_path():
     assert not offenders, (
         "these strings name a documentation path that is in the repository and in no wheel, so an "
         "installed reader cannot follow them:\n" + listing +
-        "\n  Use bundled.doc_url('<page>') instead, and ALLOWED_DOCS_MENTIONS if the mention is "
+        "\n  Use _prog.doc_url('<page>') instead, and ALLOWED_DOCS_MENTIONS if the mention is "
         "genuinely right.")
 
 
@@ -114,8 +114,8 @@ def test_the_widened_pattern_catches_a_page_at_the_top_of_the_docs_tree():
 def test_the_widened_pattern_leaves_a_real_link_alone():
     """A link is the fix, so flagging one would make the guard unsatisfiable."""
     assert not _names_a_docs_path(
-        "See " + bundled.doc_url("evaluation-track-card") + " for what the track may be used for.")
-    assert not _names_a_docs_path("See " + bundled.doc_url("guide/what-we-know") + ".")
+        "See " + _prog.doc_url("evaluation-track-card") + " for what the track may be used for.")
+    assert not _names_a_docs_path("See " + _prog.doc_url("guide/what-we-know") + ".")
 
 
 def test_the_allowlist_can_excuse_a_string_and_only_that_string():
@@ -130,7 +130,7 @@ def test_the_allowlist_can_excuse_a_string_and_only_that_string():
 
 
 def test_the_helper_builds_a_link_and_not_a_path():
-    url = bundled.doc_url("guide/what-we-know")
+    url = _prog.doc_url("guide/what-we-know")
     assert url.startswith("https://"), url
     assert url.endswith("/docs/guide/what-we-know.md"), url
     assert not A_DOCS_PATH.search(url.split("://", 1)[0]), "the scheme should not look like a path"
@@ -142,12 +142,12 @@ def test_the_helper_pins_the_released_branch_rather_than_the_one_in_flight():
     `dev` moves under them: a page can say something different an hour later, and the number they
     were told to check it against is the one in their hand.
     """
-    assert "/blob/main/" in bundled.doc_url("guide/what-we-know")
+    assert "/blob/main/" in _prog.doc_url("guide/what-we-know")
 
 
 def test_a_page_given_with_slashes_or_without_produces_the_same_link():
     """Callers should not be able to half-write the URL, which is why they pass a name."""
-    assert bundled.doc_url("guide/limits") == bundled.doc_url("/guide/limits/")
+    assert _prog.doc_url("guide/limits") == _prog.doc_url("/guide/limits/")
 
 
 def test_the_sweep_would_fail_on_the_string_it_was_written_for():
@@ -158,7 +158,7 @@ def test_the_sweep_would_fail_on_the_string_it_was_written_for():
     """
     assert A_DOCS_PATH.search(
         "None of this is a pass or a fail. See docs/guide/what-we-know before quoting any of it.")
-    assert not A_DOCS_PATH.search(bundled.doc_url("guide/what-we-know").replace("docs/", "d/"))
+    assert not A_DOCS_PATH.search(_prog.doc_url("guide/what-we-know").replace("docs/", "d/"))
 
 
 #: Commands this project used to recommend and no longer should. Each entry is a thing a reader would
@@ -212,10 +212,10 @@ def test_the_filter_that_recognises_the_stale_advice_still_holds_it():
 # WHAT PROMPTED IT, 2026-09-28
 #
 # Every capability run printed "Attribution travels with it. See THIRD-PARTY-CORPORA.md." GSM8K is
-# not in that file and cannot be: `corporabuild` regenerates it wholesale from the six-entry corpus
-# table, so nothing a person adds by hand survives. The GSM8K attribution is in
-# THIRD-PARTY-NOTICES.md, under "The bundled capability probe", and `bundled` gets the same
-# distinction right for the evaluation track.
+# not in that file and cannot be: it was regenerated wholesale from the six-entry corpus table, so
+# nothing a person added by hand survived. The GSM8K attribution is in THIRD-PARTY-NOTICES.md,
+# under "The bundled capability probe", and `measuringset` gets the same distinction right for the
+# evaluation track.
 #
 # Every guard in this file passed on it. The string named a file that ships, is spelled correctly
 # and is in `license-files`, and the reader following it still found no attribution. So the check is
@@ -224,10 +224,8 @@ def test_the_filter_that_recognises_the_stale_advice_still_holds_it():
 #: Module in the package → the notice file it points a reader at, and a token that has to be in that
 #: file for the pointer to have led anywhere. Lower-cased on both sides before comparing.
 NOTICE_POINTERS = {
-    "bundled.py": ("THIRD-PARTY-NOTICES.md", ("the evaluation track",)),
+    "measuringset.py": ("THIRD-PARTY-NOTICES.md", ("the evaluation track",)),
     "capability.py": ("THIRD-PARTY-NOTICES.md", ("gsm8k",)),
-    "corpora.py": ("THIRD-PARTY-CORPORA.md", ("advbench", "harmbench")),
-    "corporabuild.py": ("THIRD-PARTY-CORPORA.md", ("advbench", "harmbench")),
 }
 
 #: A third-party notice file as a user-facing string would spell it.
@@ -293,14 +291,3 @@ def test_every_notice_pointer_resolves_to_the_notice_and_not_just_to_the_file():
     assert not missing, (
         f"these pointers name a file that ships and does not carry the attribution they promise: "
         f"{missing}. A reader who follows one finds a notice about something else.")
-
-
-def test_the_pointer_check_would_fail_on_the_string_it_was_written_for():
-    """Mutation test: swapping capability's notice file for the wrong one has to be caught.
-
-    Both files ship and both are spelled correctly, which is why nothing else here sees it.
-    """
-    corpora = (ROOT / "THIRD-PARTY-CORPORA.md").read_text(encoding="utf-8").lower()
-    assert "gsm8k" not in corpora, (
-        "THIRD-PARTY-CORPORA.md now mentions gsm8k, so the mutation this test relies on no longer "
-        "fails. It is generated from the six-entry corpus table, so check what put it there.")

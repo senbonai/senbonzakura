@@ -58,7 +58,7 @@ def _auto(**over):
 def _no_sources(monkeypatch, tmp_path):
     """A machine with neither a local track nor a bundled one, which is every CI runner."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("senbonzakura.bundled.is_available", lambda: False)
+    monkeypatch.setattr("senbonzakura.measuringset.is_available", lambda: False)
 
 
 def test_an_explicit_track_is_returned_untouched(tmp_path, monkeypatch):
@@ -79,7 +79,7 @@ def test_a_local_track_directory_wins(tmp_path, monkeypatch):
 
 def test_the_bundled_track_is_the_fallback(tmp_path, monkeypatch):
     _no_sources(monkeypatch, tmp_path)
-    monkeypatch.setattr("senbonzakura.bundled.is_available", lambda: True)
+    monkeypatch.setattr("senbonzakura.measuringset.is_available", lambda: True)
     said = []
     args = _auto()
     assert cli.resolve_track(args, log=said.append)

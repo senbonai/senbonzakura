@@ -78,11 +78,6 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "diff": ("modeldiff", "main"),
     "drift": ("drift", "main"),
     "track": ("track", "main"),
-    # Fetches and packs the refusal corpora. A release wheel already carries them, so this is
-    # for an install made straight from the repository, where they are generated rather than
-    # committed. It lived under `tools/`, which ships in no wheel, so exactly the people who
-    # needed it were the people who did not have it.
-    "corpora": ("corporabuild", "main"),
     # Runs the five instruments against one model and prints one table. It measures nothing
     # itself: each stage is the command that already owns that number, given the command line a
     # person would have typed, so there is no second implementation to drift.

@@ -41,9 +41,9 @@ def _pack_is_here():
     2026-10-11 when three tests in this cluster asserted a packed track unconditionally and went
     red on every CI platform at once.
     """
-    from senbonzakura import bundled
+    from senbonzakura import measuringset
 
-    if not bundled.is_available():
+    if not measuringset.is_available():
         return False
     try:
         corpora.load(next(iter(sorted(corpora.CORPORA))), attribute=False, log=lambda _m: None)
@@ -54,7 +54,7 @@ def _pack_is_here():
 
 needs_pack = pytest.mark.skipif(
     not _pack_is_here(),
-    reason="a source checkout has no corpora pack until `senbonzakura corpora` has run")
+    reason="no measuring set was supplied in this run")
 
 
 def _doctor_output(capsys):
@@ -122,8 +122,8 @@ def test_a_run_that_uses_a_corpus_prints_its_full_citation():
     assert c.licence in joined, f"the licence is not named:\n{joined}"
     assert c.upstream in joined and c.commit in joined, (
         f"the upstream and its pin are the attribution the licences ask for:\n{joined}")
-    assert "THIRD-PARTY-CORPORA.md" in joined, (
-        f"the file holding every citation is not named:\n{joined}")
+    assert "Citations and terms:" in joined, (
+        f"the sentence saying where the terms travel is not printed:\n{joined}")
 
 
 @needs_pack
@@ -135,15 +135,15 @@ def test_the_default_is_the_honest_one_so_a_new_caller_attributes_without_thinki
 
 
 @needs_pack
-def test_doctor_still_names_the_file_that_holds_the_citations(capsys):
+def test_doctor_still_says_where_the_citations_travel(capsys):
     """What moving the citations must NOT cost: the pointer to where they went.
 
     The licences ask for the notice to travel with the work. `doctor` lists the corpora, so the
-    sentence naming `THIRD-PARTY-CORPORA.md` was never the part in question, and dropping it along
+    sentence saying where the terms are kept was never the part in question, and dropping it along
     with the citation blocks would have turned a placement decision into a licence one.
     """
     out = _doctor_output(capsys)
-    assert "THIRD-PARTY-CORPORA.md" in out, (
+    assert "kept with the app that supplies them" in out, (
         f"doctor no longer says where the citations are:\n{out}")
     assert "Citations and terms:" in out, (
         "the shared sentence is gone, which is the one line that was never in question")

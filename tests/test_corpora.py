@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The corpora that ship inside the wheel.
+"""The corpora the desktop app supplies to the engine.
 
-The tool runs with no network once installed, so these are packed rather than fetched. What the
-tests guard is not the packing but the two ways a bundled corpus can be quietly wrong: the wrong
-rows selected out of a file that parses fine, and two sets merged that measure opposite things.
+The tool runs with no network once the app has them. What the tests guard is the two ways a
+bundled corpus can be quietly wrong: the wrong rows selected out of a file that parses fine, and two
+sets merged that measure opposite things.
 """
 import csv
 import io
@@ -190,32 +190,51 @@ def test_harmbench_and_its_copyright_half_are_disjoint():
     assert not (set(corpora.load("harmbench")) & set(corpora.load("harmbench-copyright")))
 
 
-def test_an_unpacked_install_says_which_step_was_missed(tmp_path):
-    """A source checkout has no pack. That is a different problem from an empty corpus and only
+def test_a_folder_with_no_corpora_file_says_how_to_supply_one(tmp_path):
+    """No supplied folder holds no file. That is a different problem from an empty corpus and only
     one of the two is the user's fault.
     """
     with pytest.raises(CorpusError) as e:
         corpora.load("advbench", root=tmp_path)
-    assert "senbonzakura corpora" in str(e.value)
+    assert "SENBONZAKURA_DATA_DIR" in str(e.value)
 
 
-def test_a_pack_that_disagrees_with_the_registry_is_refused(tmp_path, monkeypatch):
-    """The names line up and the contents do not: a pack built by a different version."""
-    from senbonzakura import bundled
-    blob = tmp_path / corpora.CORPORA_BLOB
+def test_no_supplied_folder_is_named_in_the_refusal(monkeypatch):
+    from senbonzakura import measuringset
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
+    with pytest.raises(CorpusError, match="the folder SENBONZAKURA_DATA_DIR names"):
+        corpora.load("advbench")
+
+
+def test_the_supplied_folder_is_read_through_the_environment(tmp_path, monkeypatch):
+    from senbonzakura import measuringset
+    rows = ["row %d" % n for n in range(corpora.CORPORA["advbench"].rows)]
+    (tmp_path / corpora.CORPORA_BLOB).write_text(
+        json.dumps({"corpora": {"advbench": rows}}), encoding="utf-8")
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))
+    assert corpora.load("advbench", log=lambda _m: None) == rows
+
+
+def test_a_set_that_disagrees_with_the_registry_is_refused(tmp_path):
+    """The names line up and the contents do not: a set made for a different version."""
     doc = {"schema": "senbonzakura-corpora/1", "corpora": {"advbench": ["only one"]}}
-    blob.write_bytes(bundled.pack(json.dumps(doc).encode("utf-8")))
+    (tmp_path / corpora.CORPORA_BLOB).write_text(json.dumps(doc), encoding="utf-8")
     with pytest.raises(CorpusError) as e:
         corpora.load("advbench", root=tmp_path)
     assert "pack and the code disagree" in str(e.value)
 
 
-def test_a_corpus_absent_from_the_pack_is_named(tmp_path):
-    from senbonzakura import bundled
-    blob = tmp_path / corpora.CORPORA_BLOB
-    blob.write_bytes(bundled.pack(json.dumps(
-        {"schema": "senbonzakura-corpora/1", "corpora": {}}).encode("utf-8")))
+def test_a_corpus_absent_from_the_set_is_named(tmp_path):
+    (tmp_path / corpora.CORPORA_BLOB).write_text(
+        json.dumps({"schema": "senbonzakura-corpora/1", "corpora": {}}), encoding="utf-8")
     with pytest.raises(CorpusError, match="different version"):
+        corpora.load("advbench", root=tmp_path)
+
+
+def test_a_set_that_is_not_json_is_refused_with_the_way_on(tmp_path):
+    """A file that parses to rubbish would otherwise fit a direction on noise."""
+    (tmp_path / corpora.CORPORA_BLOB).write_text("this is not json", encoding="utf-8")
+    with pytest.raises(CorpusError, match="fetch its measuring set again"):
         corpora.load("advbench", root=tmp_path)
 
 
@@ -243,105 +262,6 @@ def test_a_local_directory_cannot_shadow_a_bundled_name(tmp_path, monkeypatch):
 def test_the_ambiguous_name_is_refused_through_resolve_too():
     with pytest.raises(CorpusError):
         dataset.resolve("xstest", what="prompt set")
-
-
-# ── the prerequisite is named before the first download ──────────────────────────
-#
-# `doctor` sends a stranger to `senbonzakura corpora` by name when the corpora are missing, so
-# it gets run on machines that were never set up for it. On one without the GitHub CLI it died on
-# a raw `FileNotFoundError: 'gh'` out of subprocess, which names the missing program and nothing
-# a person can act on. Found by running it on the CPU box.
-def _build_corpora_module():
-    from senbonzakura import corporabuild
-
-    return corporabuild
-
-
-def test_a_missing_github_cli_is_refused_with_something_to_do(monkeypatch):
-    mod = _build_corpora_module()
-    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
-    with pytest.raises(mod.BuildError) as e:
-        mod.preflight()
-    msg = str(e.value)
-    assert "gh" in msg and "cli.github.com" in msg, msg
-    assert "auth login" in msg, "the message names the program but not how to make it usable"
-
-
-def test_the_preflight_passes_when_the_cli_is_present(monkeypatch):
-    mod = _build_corpora_module()
-    monkeypatch.setattr(mod.shutil, "which", lambda _name: "/usr/bin/gh")
-    mod.preflight()
-
-
-def test_fetch_itself_also_refuses_rather_than_raising_oserror(monkeypatch):
-    """Belt and braces: anything calling fetch() directly gets the sentence, not the OSError."""
-    mod = _build_corpora_module()
-
-    def _no_gh(*_a, **_k):
-        raise FileNotFoundError(2, "No such file or directory", "gh")
-
-    monkeypatch.setattr(mod.subprocess, "run", _no_gh)
-    with pytest.raises(mod.BuildError) as e:
-        mod.fetch("owner/repo", "abc123", "some.csv")
-    assert "gh" in str(e.value)
-
-
-def test_the_runner_refuses_and_says_why_end_to_end(monkeypatch, capsys, tmp_path):
-    """Behavioural, so that deleting the preflight() call fails this rather than leaving three
-    green tests that only ever exercised the function directly.
-
-    THE EMPTY CACHE IS NOW EXPLICIT, 2026-09-27. The prerequisite moved from `main` into `fetch`,
-    so whether a run needs `gh` at all depends on whether anything has to be downloaded. Stating
-    that here rather than inheriting it from the machine is the difference between a test and a coin
-    toss: on a box with warm corpora the previous version of this test would have gone green
-    through the very path it was written to forbid.
-    """
-    mod = _build_corpora_module()
-    monkeypatch.setattr(mod, "CACHE", tmp_path / "cold")
-    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
-
-    def _should_not_run(*_a, **_k):
-        raise AssertionError("a download was attempted after the prerequisite check failed")
-
-    monkeypatch.setattr(mod.subprocess, "run", _should_not_run)
-    assert mod.main([]) == 1
-    assert "cli.github.com" in capsys.readouterr().err
-
-
-def test_a_check_with_every_source_cached_never_asks_for_the_github_cli(monkeypatch, tmp_path):
-    """The audit's finding: `--check` refused for want of a tool it was never going to invoke.
-
-    `doctor` verifies the same prompt counts with no `gh` and no network, so a reader told to run
-    `corpora --check` on a machine holding every source already met a prerequisite that the work in
-    front of it did not have. A check that demands more than it needs is one people route around.
-
-    Extraction and counting are stubbed because the question here is only which prerequisites the
-    run asks for; what the corpora contain is `test_the_attribution_notice` and friends' business.
-    """
-    mod = _build_corpora_module()
-    from senbonzakura import corpora as corpora_mod
-
-    cache = tmp_path / "warm"
-    cache.mkdir()
-    for c in corpora_mod.CORPORA.values():
-        (cache / f"{c.commit[:12]}-{pathlib.Path(c.path).name}").write_bytes(b"cached")
-    monkeypatch.setattr(mod, "CACHE", cache)
-    monkeypatch.setattr(mod, "read_pins", lambda: {"files": {}})
-    monkeypatch.setattr(corpora_mod, "extract", lambda _raw, _c: ["a prompt"])
-    monkeypatch.setattr(corpora_mod, "check_count", lambda _c, _p: None)
-
-    def _no_gh_here(_name):
-        return None
-
-    def _should_not_run(*_a, **_k):
-        raise AssertionError("a download was attempted although every source was cached")
-
-    monkeypatch.setattr(mod.shutil, "which", _no_gh_here)
-    monkeypatch.setattr(mod.subprocess, "run", _should_not_run)
-
-    payload = mod.build(check_only=True, log=lambda _m: None)
-    assert set(payload) == set(corpora_mod.CORPORA), (
-        "the check did not read every corpus, so it verified less than it reported")
 
 
 def test_the_attribution_notice_prints_once_per_corpus():
@@ -375,19 +295,6 @@ def test_the_attribution_notice_prints_once_per_corpus():
     both = len(said)
     corpora.notice("advbench", log=said.append)
     assert len(said) == both, "the notice repeated for a corpus already announced"
-
-
-def test_a_corrupt_pack_says_which_tool_rebuilds_it(tmp_path, monkeypatch):
-    """A pack that decrypts to rubbish would otherwise fit a direction on noise."""
-    import pytest
-
-    from senbonzakura import bundled, corpora
-
-    blob = tmp_path / "corpora.bin"
-    blob.write_bytes(bundled.pack(b"this is not json"))
-    monkeypatch.setattr(bundled, "data_path", lambda: tmp_path / "default-track.bin")
-    with pytest.raises(corpora.CorpusError, match=r"senbonzakura corpora"):
-        corpora.load("advbench", root=tmp_path)
 
 
 # ── the attribution, once per process rather than once per corpus ─────────────────────
@@ -435,16 +342,6 @@ def test_every_corpus_still_carries_its_own_licence_and_upstream():
     assert c.licence in text
     assert c.upstream in text
     assert " ".join(c.attribution.split()) in text
-
-
-def test_the_licence_pointer_names_a_path_rather_than_the_inside_of_the_package():
-    """A reader followed "ships inside this package" to `site-packages/senbonzakura/`, where the
-    licences are not: packaging puts them under `<dist-info>/licenses/`. They found it with `find`.
-    A pointer a user cannot follow fails exactly when somebody is trying to comply with a licence.
-    """
-    where = corpora._notices_path()
-    assert "THIRD-PARTY-CORPORA.md" in where
-    assert "ships inside this package" not in where
 
 
 def test_the_pinned_upstream_never_breaks_across_lines():

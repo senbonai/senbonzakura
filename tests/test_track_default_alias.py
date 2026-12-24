@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import pytest
 
-from senbonzakura import bundled, track
+from senbonzakura import measuringset, track
 
 
 def test_the_default_alias_reads_the_bundled_track(monkeypatch, tmp_path):
-    monkeypatch.setattr(bundled, "ensure", lambda: tmp_path)
+    monkeypatch.setattr(measuringset, "ensure", lambda: tmp_path)
     with pytest.raises(SystemExit) as e:  # the folder resolved, so the fault is its empty manifest, not "default"
         track.load_partitions("default")
     assert "there is no track at" not in str(e.value) and str(tmp_path) in str(e.value)
@@ -22,8 +22,8 @@ def test_the_default_alias_reads_the_bundled_track(monkeypatch, tmp_path):
 
 def test_a_missing_bundled_track_says_why(monkeypatch):
     def refuse():
-        raise bundled.BundledTrackError("no measuring set was found")
-    monkeypatch.setattr(bundled, "ensure", refuse)
+        raise measuringset.MeasuringSetError("no measuring set was found")
+    monkeypatch.setattr(measuringset, "ensure", refuse)
     with pytest.raises(SystemExit, match="no measuring set was found"):
         track.load_partitions("default")
 

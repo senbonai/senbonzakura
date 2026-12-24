@@ -128,8 +128,6 @@ RELEASE_LICENCES = {
     "senbonzakura": {
         "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
         "THIRD-PARTY-NOTICES.md": "the AGPL section 5(a) statement of modification",
-        "THIRD-PARTY-CORPORA.md": ("attribution for the bundled corpora, which MIT and CC-BY "
-                                   "require"),
         "APACHE-2.0.txt": ("the Apache-2.0 text, which section 4(a) requires to travel with the "
                            "bundled evaluation track's Apache-2.0 component"),
         "ACCEPTABLE-USE.md": ("the use policy, which states what this tool may not be used for. "
@@ -302,8 +300,7 @@ def leaks_a_build_path(wheel: Path) -> list[str]:
                 out.append(
                     f"{name} carries a path from the machine that built it "
                     f"({m.group(1).decode('utf-8', 'replace')[:80]}). That ships to every user "
-                    f"and unpacks into their cache. Re-pack it with tools/packaging/pack_track.py, which "
-                    f"reduces each source to its basename.")
+                    f"to their machine. Rebuild it so that each source is reduced to its basename.")
                 break
     return out
 

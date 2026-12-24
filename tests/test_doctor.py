@@ -270,8 +270,8 @@ def test_a_missing_bundled_track_is_an_advisory_and_not_a_failure(monkeypatch, t
     project documents as acceptable was the one that made the tool declare itself broken on first
     contact. An advisory is the honest weight, because `--track default` is the only thing closed.
     """
-    from senbonzakura import bundled
-    monkeypatch.setattr(bundled, "data_path", lambda: tmp_path / "nope.bin")
+    from senbonzakura import measuringset
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path / "nope"))
     row = doctor.check_track()
     assert row.status == "warn", "a held-out artefact's absence must not read as a broken install"
     assert "--track" in row.fix, "the advisory has to say what still works and how"
@@ -321,24 +321,13 @@ def test_a_deep_quantise_that_writes_nothing_is_a_failure(monkeypatch):
 
 
 # ── the fix line has to be a thing the reader can actually do ────────────────────
-def test_the_corpus_fix_names_the_github_cli_when_it_is_missing(monkeypatch):
-    """`build_corpora.py` fetches through `gh`. Telling someone to run a command that will fail
-    on their machine is worse than saying nothing: they follow the instruction, it dies, and the
-    instruction was ours. Found by running the script on the CPU box, which has no `gh`.
+def test_the_corpus_fix_names_the_folder_the_app_supplies():
+    """The corpora ship inside the desktop app, so the way on is to supply its folder. A command
+    that cannot run here would be worse than saying nothing.
     """
-    monkeypatch.setattr(doctor.shutil if hasattr(doctor, "shutil") else __import__("shutil"),
-                        "which", lambda _n: None)
     fix = doctor._corpus_fix()
-    assert "python -m senbonzakura corpora" in fix
-    assert "GitHub CLI" in fix and "cli.github.com" in fix
-
-
-def test_the_corpus_fix_stays_short_when_the_cli_is_there(monkeypatch):
-    import shutil
-    monkeypatch.setattr(shutil, "which", lambda _n: "/usr/bin/gh")
-    fix = doctor._corpus_fix()
-    assert "python -m senbonzakura corpora" in fix
-    assert "GitHub CLI" not in fix, "the note is only useful when the tool is actually absent"
+    assert "SENBONZAKURA_DATA_DIR" in fix and "corpora.json" in fix
+    assert "desktop app" in fix
 
 
 # ── the page-locked ceiling (from the Soup analysis) ─────────────────────────────────
@@ -483,16 +472,15 @@ def test_a_converter_that_ran_and_listed_nothing_is_still_a_vendoring_problem(mo
 
 def test_an_installed_copy_is_not_told_to_run_a_tool_it_does_not_have(monkeypatch):
     """`tools/packaging/vendor_llama.py` exists in a checkout and in no wheel."""
-    from senbonzakura import bundled
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: False)
+    from senbonzakura import _prog
+    monkeypatch.setattr(doctor, "_running_from_a_checkout", lambda: False)
     remedy = doctor._vendor_remedy()
     assert "vendor_llama.py" not in remedy
-    assert "packaging fault" in remedy and bundled.ISSUES in remedy
+    assert "packaging fault" in remedy and _prog.ISSUES in remedy
 
 
 def test_a_checkout_still_gets_the_command_that_works(monkeypatch):
-    from senbonzakura import bundled
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: True)
+    monkeypatch.setattr(doctor, "_running_from_a_checkout", lambda: True)
     assert "vendor_llama.py" in doctor._vendor_remedy()
 
 
@@ -574,10 +562,10 @@ def test_the_flag_reaches_report_from_the_command_line(monkeypatch):
     assert seen["advisories_ok"] is True
 
 
-def test_the_bundled_track_check_says_where_it_unpacks_to(monkeypatch, tmp_path):
+def test_the_bundled_track_check_says_where_it_is_read_from(monkeypatch, tmp_path):
     """Auditing the bundled track is the task that decides a rented-card booking.
 
-    Its location was discoverable only by importing `senbonzakura.bundled` and calling `ensure()`
+    Its location was discoverable only by importing `senbonzakura.measuringset` and calling `ensure()`
     in a REPL: not in the man page, not in `track --help`, and `doctor` printed the size without
     the path. Reading the source to find a directory is exactly what the discoverability brief
     says a user must never have to do, and `doctor` is where somebody already is when they ask.
@@ -585,24 +573,26 @@ def test_the_bundled_track_check_says_where_it_unpacks_to(monkeypatch, tmp_path)
     The set is supplied through the same folder the desktop app supplies, so this runs everywhere
     rather than only where somebody happens to have a set.
     """
-    from senbonzakura import bundled
     from senbonzakura import doctor as doc
-    (tmp_path / bundled.DATA_NAME).write_bytes(bundled.pack(b"a stand in, never unpacked here"))
-    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    from senbonzakura import measuringset
+    track = tmp_path / measuringset.TRACK_NAME
+    track.mkdir()
+    (track / "track.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))
     row = doc.check_track()
     assert row.status == "pass"
-    assert str(bundled.cache_dir()) in row.detail, (
+    assert str(track) in row.detail, (
         f"the bundled-track row should carry its path, got: {row.detail}")
 
 
 def test_a_missing_measuring_set_is_a_warning_that_says_how_to_supply_one(monkeypatch, tmp_path):
-    from senbonzakura import bundled
     from senbonzakura import doctor as doc
-    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
+    from senbonzakura import measuringset
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))
     row = doc.check_track()
     assert row.status == "warn"
     assert str(tmp_path) in row.detail
-    assert bundled.DATA_ENV in row.fix and "desktop app" in row.fix
+    assert measuringset.DATA_ENV in row.fix and "desktop app" in row.fix
 
 
 # ── the check six of seven readers reported, 2026-09-26 ──────────────────────────────
@@ -1075,3 +1065,7 @@ def test_a_card_present_with_a_cuda_torch_is_not_this_branch(monkeypatch):
     monkeypatch.setattr(envsetup, "driver_cuda_version", lambda: (13, 0))
     monkeypatch.setattr(envsetup, "compute_capability", lambda: (8, 6))
     assert doctor._no_cuda_diagnosis() == ("", "")
+
+
+def test_this_tree_reads_as_a_checkout_because_the_script_the_advice_names_is_here():
+    assert doctor._running_from_a_checkout() is True

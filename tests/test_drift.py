@@ -88,10 +88,10 @@ def test_the_prompts_can_be_a_track_split_which_is_what_measure_passes(tmp_path)
 
 def test_the_bundled_split_resolves_too_where_a_track_is_installed():
     """The bundled alias, which takes its own path through `dataset`. Guarded, not asserted."""
-    from senbonzakura import bundled
+    from senbonzakura import measuringset
 
-    if not bundled.is_available():
-        pytest.skip("no packed track in this tree; run tools/packaging/pack_track.py to make one")
+    if not measuringset.is_available():
+        pytest.skip("no packed track in this tree; run tools/packaging/the app's measuring set to make one")
     assert len(drift.read_prompts("default/good_ds")) > 100
 
 

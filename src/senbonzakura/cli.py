@@ -2055,15 +2055,15 @@ def _digestible_root(track):
     way a reader can confirm two runs scored the same rows. The paths that got a digest were the
     private local directories nobody else can resolve anyway.
 
-    `cache_dir` rather than `ensure`, because a digest must not unpack anything or reprint the
-    corpus licence notice as a side effect. By the time a run writes its artefact the track has
-    been loaded, so the cache is there; when it is not, this returns None and the caller records
-    no digest, which is the honest answer rather than a fabricated one.
+    `track_path` rather than `ensure`, because a digest must not reprint the corpus licence
+    notice as a side effect. By the time a run writes its artefact the track has been loaded; when
+    no folder was supplied, this returns None and the caller records no digest, which is the
+    honest answer rather than a fabricated one.
     """
     from . import dataset as _dataset
     if track == _dataset.BUNDLED_ALIAS:
-        from .bundled import cache_dir
-        return cache_dir()
+        from .measuringset import track_path
+        return track_path()
     return Path(track)
 
 
@@ -5907,8 +5907,8 @@ def _preflight_datasets(args):
         and not _dataset.looks_like_hub_id(track)
         and not Path(track).is_dir())
     if _is_plain_missing_dir:
-        from . import bundled
-        if bundled.is_available():
+        from . import measuringset
+        if measuringset.is_available():
             remedy = ("  Quickest fix, no network and no download:\n"
                       "    --track default   (the bundled evaluation track)\n"
                       "  Or build your own from prompt files:\n"
@@ -5936,8 +5936,8 @@ def _preflight_datasets(args):
         # wheel published as 0.3.0 carries no bundled track, so it recommended a flag it could not
         # honour and the user's next command failed for a second reason. A hint that has not been
         # verified is a guess with an imperative mood.
-        from . import bundled
-        if bundled.is_available():
+        from . import measuringset
+        if measuringset.is_available():
             hint = ("\n\nIf you have not built a track, the one bundled in this install needs "
                     "neither a network nor a download:\n  --track default")
         else:
@@ -6206,7 +6206,7 @@ def resolve_track(args, *, log=print):
             "--track default to use the one bundled in this install instead.")
         return args.track
 
-    from .bundled import is_available
+    from .measuringset import is_available
     if is_available():
         args.track = _dataset.BUNDLED_ALIAS
         log("track: using the bundled evaluation track.")

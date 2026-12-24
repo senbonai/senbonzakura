@@ -110,33 +110,32 @@ def test_the_measuring_set_is_not_tracked(blob):
 
 
 def test_the_engine_reads_the_measuring_set_from_the_folder_its_caller_supplies(monkeypatch, tmp_path):
-    """The engine's own lookup follows the supplied folder, and falls back to its package data."""
-    from senbonzakura import bundled
+    """The engine's own lookup follows the supplied folder, and looks nowhere else."""
+    from senbonzakura import measuringset
 
-    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
-    expected = Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "data" / "default-track.bin"
-    assert bundled.data_path() == expected, (
-        f"with nothing supplied the engine looks at {bundled.data_path()}, not {expected}")
-    monkeypatch.setenv(bundled.DATA_ENV, str(tmp_path))
-    assert bundled.data_path() == tmp_path / "default-track.bin"
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
+    assert measuringset.data_dir() is None and measuringset.track_path() is None, (
+        "with nothing supplied the engine must not fall back to a folder of its own")
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))
+    assert measuringset.track_path() == tmp_path / "default-track"
+    assert measuringset.corpora_path() == tmp_path / "corpora.json"
 
 
 @pytest.mark.parametrize(("module", "attr", "builder"), [
-    ("bundled", "_read", "SENBONZAKURA_DATA_DIR"),
+    ("measuringset", "ensure", "SENBONZAKURA_DATA_DIR"),
     ("corpora", "load", "SENBONZAKURA_DATA_DIR"),
 ])
-def test_a_missing_blob_is_explained_rather_than_just_failing(module, attr, builder, monkeypatch):
+def test_a_missing_set_is_explained_rather_than_just_failing(module, attr, builder, monkeypatch, tmp_path):
     """Correct absence still has to be legible. A clone genuinely does not have these, so the
-    message is the whole user experience of that fact, and it has to name what to run.
+    message is the whole user experience of that fact, and it has to name what to do.
     """
     import importlib
 
-    from senbonzakura import bundled
+    from senbonzakura import measuringset
     mod = importlib.import_module(f"senbonzakura.{module}")
-    monkeypatch.setattr(bundled, "data_path",
-                        lambda: Path("/nonexistent/senbonzakura/data/default-track.bin"))
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path / "nothing-here"))
     with pytest.raises(Exception) as e:
-        getattr(mod, attr)() if module == "bundled" else mod.load("advbench")
+        getattr(mod, attr)() if module == "measuringset" else mod.load("advbench")
     said = str(e.value)
     assert builder in said, f"the message does not name what to run to fix it: {said}"
-    assert "senbonzakura track" in said, f"the message offers no alternative: {said}"
+    assert "--track" in said, f"the message offers no alternative: {said}"

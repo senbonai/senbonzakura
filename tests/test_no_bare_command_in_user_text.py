@@ -50,7 +50,7 @@ COMMAND_WORDS = (
     "abliterate", "kageyoshi", "harm-recognition", "head-to-head", "bench", "benchmark",
     "margin", "reproduce", "ceiling", "multi-turn", "multiturn", "compass", "score", "jailbreak",
     "tamper", "leak", "attribute", "stream-bake", "stream-extract", "coherence", "diff", "drift",
-    "track", "corpora", "measure", "validate", "capability", "report", "judge", "interactive",
+    "track", "measure", "validate", "capability", "report", "judge", "interactive",
     "quantise", "convert", "doctor", "setup", "imatrix", "fetch", "check", "gate", "baseline",
     "prereg", "budget", "suite", "fidelity",
 )

@@ -190,21 +190,21 @@ def test_the_bundled_alias_resolves_before_the_manifest_is_looked_for(tmp_path, 
     doc = {"counts": {"bad_ds": 3}, "schema": min(track.KNOWN_SCHEMAS)}
     (tmp_path / "track.json").write_text(json.dumps(doc), encoding="utf-8")
 
-    from senbonzakura import bundled
-    monkeypatch.setattr(bundled, "ensure", lambda: tmp_path)
+    from senbonzakura import measuringset
+    monkeypatch.setattr(measuringset, "ensure", lambda: tmp_path)
     assert track.read_manifest(track.dataset.BUNDLED_ALIAS) == doc
 
 
 def test_a_bundled_track_that_cannot_be_unpacked_stops_the_run(monkeypatch):
-    """The error is the packaging one from `bundled.ensure`, passed through rather than reduced
+    """The error is the packaging one from `measuringset.ensure`, passed through rather than reduced
     to "no manifest". Reading it as "boundaries unknown" would carry on and measure the wrong rows.
     """
-    from senbonzakura import bundled
+    from senbonzakura import measuringset
 
     def _boom():
-        raise bundled.BundledTrackError("this installation was built without its track")
+        raise measuringset.MeasuringSetError("this installation was built without its track")
 
-    monkeypatch.setattr(bundled, "ensure", _boom)
+    monkeypatch.setattr(measuringset, "ensure", _boom)
     with pytest.raises(SystemExit, match="built without its track"):
         track.read_manifest(track.dataset.BUNDLED_ALIAS)
 

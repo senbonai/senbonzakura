@@ -22,7 +22,6 @@ recursive-include src/senbonzakura/vendor/bin LICENSE
 
 include LICENSE
 include THIRD-PARTY-NOTICES.md
-include THIRD-PARTY-CORPORA.md
 include README.md
 include CHANGELOG.md
 include constraints.txt

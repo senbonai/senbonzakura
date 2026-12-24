@@ -10,29 +10,10 @@ import re
 
 import pytest
 
-from senbonzakura import bundled, gguf_io, modelload, resources
+from senbonzakura import gguf_io, modelload, resources
 
 MECHANISM = re.compile(r"(?i)sandbox|\bcage|\bjail|isolat|bubblewrap|\bbwrap|seccomp|namespace|appcontainer"
                        r"|seatbelt|landlock|job object|chroot|gvisor|container")
-
-
-def test_a_bundled_track_too_short_to_read_says_it_is_a_bundled_track():
-    with pytest.raises(ValueError) as caught:
-        bundled.unpack(b"SBZ1")
-    text = str(caught.value)
-    assert text.startswith("the bundled track is too short to be a valid bundled track;"), text
-    assert "the package install is incomplete or truncated." in text, text
-    assert not MECHANISM.search(text), text
-
-
-def test_a_bundled_track_with_the_wrong_start_is_named_as_not_ours_and_says_reinstall():
-    blob = bytearray(bundled.pack(b"payload" * 40))
-    blob[0:4] = b"XXXX"
-    with pytest.raises(ValueError) as caught:
-        bundled.unpack(bytes(blob))
-    text = str(caught.value)
-    assert "so it is not a senbonzakura bundled track. Reinstall the package." in text, text
-    assert not MECHANISM.search(text), text
 
 
 def test_a_gguf_file_with_no_weights_is_described_as_a_gguf_file(monkeypatch):

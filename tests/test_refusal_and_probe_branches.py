@@ -9,11 +9,8 @@ installed, a dependency that will not import, a card that cannot be read. Those 
 paths a developer never takes, because a developer's machine has all of it, and precisely the
 paths a stranger meets first.
 
-`bundled.ensure` is the clearest case. It distinguishes a source checkout (build the track
-yourself) from an installed wheel that was packaged without one (a packaging fault you cannot
-repair), and the two messages say opposite things. Before this file, neither had been asserted.
-The single sentence they replaced told an installed user to run a tool their install does not
-carry, to build a corpus of harmful prompts they have no way to obtain.
+`measuringset.ensure` is the clearest case. A missing set is the normal state of a checkout and of a
+plain install, so its message has to say where one comes from rather than blame the install.
 
 CPU only. No card, no corpus, no network. The CUDA probes are driven through a fake torch, which
 is the point: they are the functions that have to behave on a machine without one.
@@ -22,7 +19,7 @@ import builtins
 
 import pytest
 
-from senbonzakura import bundled, doctor, entry, modelcard, resources
+from senbonzakura import _prog, doctor, entry, measuringset, modelcard, resources
 
 # ── modelcard.method_section: every optional field, present and absent ───────────────────────
 
@@ -222,104 +219,21 @@ def test_a_probe_that_raises_reports_zero_rather_than_killing_the_run(fn, monkey
     assert fn("cuda:0") == 0
 
 
-# ── bundled.ensure: the refusal when no measuring set was supplied ───────────────────────────
+# ── measuringset.ensure: the refusal when no measuring set was supplied ──────────────────────
 
-@pytest.mark.parametrize("checkout", [True, False])
-def test_with_no_set_supplied_the_refusal_says_where_one_comes_from(monkeypatch, tmp_path, checkout):
-    """A checkout and an install both lack the set now, deliberately: it ships inside the desktop app.
+def test_with_no_set_supplied_the_refusal_says_where_one_comes_from(monkeypatch):
+    """A checkout and an install both lack the set, deliberately: it ships inside the desktop app.
     So both get the same remedy, which is real and actionable, and neither is sent to a packer it lacks
     or told to file a bug about a normal state.
     """
-    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
-    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
-    monkeypatch.setattr(bundled, "is_available", lambda: False)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: False)
-    monkeypatch.setattr(bundled, "running_from_a_checkout", lambda: checkout)
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
 
-    with pytest.raises(bundled.BundledTrackError) as e:
-        bundled.ensure(log=lambda *_a, **_k: None)
+    with pytest.raises(measuringset.MeasuringSetError) as e:
+        measuringset.ensure(log=lambda *_a, **_k: None)
     msg = str(e.value)
-    assert "desktop app" in msg and bundled.DATA_ENV in msg
+    assert "desktop app" in msg and measuringset.DATA_ENV in msg
     assert "tools/packaging/pack_track.py" not in msg
-    assert bundled.ISSUES not in msg
-
-
-def test_a_current_cache_is_returned_without_unpacking_anything(monkeypatch, tmp_path):
-    """The warm path, and it must print the attribution notice rather than skipping it."""
-    target = tmp_path / "cache"
-    target.mkdir()
-    monkeypatch.setattr(bundled, "cache_dir", lambda: target)
-    monkeypatch.setattr(bundled, "is_available", lambda: True)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: True)
-
-    def _boom(*_a, **_k):
-        raise AssertionError("a current cache must not be extracted again")
-    monkeypatch.setattr(bundled, "extract", _boom)
-
-    said = []
-    monkeypatch.setattr(bundled, "notice", lambda log=print: said.append(True))
-    assert bundled.ensure(log=lambda *_a, **_k: None) == target
-    assert said, "the attribution notice is required by the corpus licences and must not be skipped"
-
-
-def test_the_stamp_is_written_last_so_a_broken_extraction_is_redone(monkeypatch, tmp_path):
-    """ORDERING IS THE WHOLE POINT of the stamp, so it is asserted rather than described.
-
-    Stamped last, after everything else is in place, an interrupted extraction leaves a cache
-    that FAILS the check and gets redone. Stamped first, it would leave one that passes the check
-    and is half a track, which is the worse failure by a distance: every later run would quietly
-    use it.
-    """
-    target = tmp_path / "cache"
-    monkeypatch.setattr(bundled, "cache_dir", lambda: target)
-    monkeypatch.setattr(bundled, "is_available", lambda: True)
-
-    current = {"value": False}
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: current["value"])
-    monkeypatch.setattr(bundled, "packed_digest", lambda: "deadbeef")
-
-    order = []
-
-    def _extract(destination, log=print):
-        order.append("extract")
-        (destination / "track").mkdir(parents=True)
-        (destination / "track" / "rows.arrow").write_bytes(b"x")
-
-    monkeypatch.setattr(bundled, "extract", _extract)
-    got = bundled.ensure(log=lambda *_a, **_k: None)
-
-    assert got == target
-    assert (target / "rows.arrow").is_file(), "the inner track/ directory is what gets promoted"
-    stamp = target / bundled.STAMP_NAME
-    assert stamp.read_text(encoding="utf-8").strip() == "deadbeef"
-    assert order == ["extract"]
-
-
-def test_a_left_over_unpacking_directory_is_cleared_first(monkeypatch, tmp_path):
-    """An interrupted run leaves `.unpacking` behind, and the next run must not build on it."""
-    target = tmp_path / "cache"
-    tmp = target.with_name(target.name + ".unpacking")
-    tmp.mkdir(parents=True)
-    (tmp / "stale.txt").write_text("from a dead run", encoding="utf-8")
-    target.mkdir()
-    (target / "old.txt").write_text("a previous track", encoding="utf-8")
-
-    monkeypatch.setattr(bundled, "cache_dir", lambda: target)
-    monkeypatch.setattr(bundled, "is_available", lambda: True)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda _t: False)
-    monkeypatch.setattr(bundled, "packed_digest", lambda: "cafe")
-
-    def _extract(destination, log=print):
-        assert not (destination / "stale.txt").exists(), "the stale directory was not cleared"
-        destination.mkdir(parents=True, exist_ok=True)
-        (destination / "rows.arrow").write_bytes(b"x")
-
-    monkeypatch.setattr(bundled, "extract", _extract)
-    got = bundled.ensure(log=lambda *_a, **_k: None)
-
-    assert (got / "rows.arrow").is_file()
-    assert not (got / "old.txt").exists(), "the previous cache must be replaced, not merged into"
-    assert not tmp.exists(), "the scratch directory must not be left behind"
+    assert _prog.ISSUES not in msg
 
 
 # ── entry.main: the two refusals that only exist in an install ───────────────────────────────

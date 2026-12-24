@@ -32,7 +32,7 @@ beats a job that hangs in CI until something kills it.
 import sys
 from pathlib import Path
 
-from . import bundled, runrecord, say
+from . import measuringset, runrecord, say
 from ._prog import PROG
 
 #: Datasets offered by name that are FETCHED FROM THE HUB. What ships inside the package is
@@ -314,12 +314,12 @@ def warn_if_unbundled(log=print):
     the only way out of the screen was Ctrl+C at the confirm. The offer is the caller's job now, and
     the return value is what lets it make one.
     """
-    if bundled.is_available():
+    if measuringset.is_available():
         return False
     log("")
     log("  NOTE: no measuring set was supplied here.")
     _say("It ships inside the desktop app. To use the engine on its own, set "
-         f"{bundled.DATA_ENV} to a folder holding it, or choose a track of your own.",
+         f"{measuringset.DATA_ENV} to a folder holding it, or choose a track of your own.",
          log=log, indent="        ")
     return True
 

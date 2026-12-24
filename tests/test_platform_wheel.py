@@ -419,7 +419,7 @@ def test_a_build_machine_path_in_a_shipped_blob_is_refused(tmp_path):
     problems = check_wheel.leaks_a_build_path(w)
     assert problems, "the exact string read out of the published wheel was not flagged"
     assert "/home/builduser" in problems[0]
-    assert "pack_track" in problems[0], "the reader needs the remedy, not just the complaint"
+    assert "Rebuild it" in problems[0], "the reader needs the remedy, not just the complaint"
 
 
 def test_a_scrubbed_manifest_passes(tmp_path):
@@ -438,7 +438,7 @@ def test_source_files_are_not_scanned(tmp_path):
     """Docstrings and comments mention /tmp legitimately, and a gate that flagged those would be
     switched off within a week. Only the shipped data blobs are read.
     """
-    w = _wheel_with(tmp_path, "senbonzakura/bundled.py",
+    w = _wheel_with(tmp_path, "senbonzakura/measuringset.py",
                     'CACHE = "/home/someone/.cache"  # an example in a comment\n')
     assert check_wheel.leaks_a_build_path(w) == []
 
@@ -451,10 +451,10 @@ def test_the_real_shipped_blob_carries_no_build_machine_path():
     import json
     import sys
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-    from senbonzakura import bundled
-    if not bundled.is_available():
+    from senbonzakura import measuringset
+    if not measuringset.is_available():
         pytest.skip("no bundled track in this checkout")
-    track = pathlib.Path(bundled.ensure()) / "track.json"
+    track = pathlib.Path(measuringset.ensure()) / "track.json"
     doc = json.loads(track.read_text(encoding="utf-8"))
     for key, value in (doc.get("sources") or {}).items():
         assert not str(value).startswith(("/home/", "/tmp/", "/root/", "/Users/")), (

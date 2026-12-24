@@ -30,16 +30,10 @@ license = "PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-4.0"
 # wheel. The 0.3.0 release on PyPI shipped LICENSE alone, so the statement existed in the
 # repository and was absent from the artefact anyone actually installs, which is the only place
 # section 5(a) asks for it.
-# THIRD-PARTY-CORPORA.md is here because the corpora it documents SHIP IN THE WHEEL, and
-# MIT and CC-BY both require the attribution to travel with the work. It was generated at
-# build time into the repository and left out of the artefact, so a user installing the
-# package received 520 MIT rows and 250 CC-BY rows with the attribution present nowhere
-# they could see it. `corpora.notice()` now prints it at load and points here.
 # APACHE-2.0.txt is here because Apache-2.0 section 4(a) requires the licence text itself to
 # travel with the work, and the bundled evaluation track carries an Apache-2.0 component.
 # Documenting the obligation in docs/ did not satisfy it: docs/ does not ship.
-license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "THIRD-PARTY-CORPORA.md",
-                 "APACHE-2.0.txt", "ACCEPTABLE-USE.md"]
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "APACHE-2.0.txt", "ACCEPTABLE-USE.md"]
 authors = [{ name = "Daniel Iwugo", email = "info@senbon.dev" }]
 keywords = ["uncensored", "uncensoring", "abliteration", "refusal-direction", "interpretability", "ai-safety", "llm"]
 classifiers = [
@@ -621,10 +615,6 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # S310 is the URL-scheme audit: every URL here is built from the committed pin manifest against
 # a fixed https host, so the scheme cannot be influenced by anything a caller passes.
 "tools/packaging/vendor_llama.py" = ["E402", "S310"]
-
-# Same reason as above: these run from a checkout where the package is not installed, so `src/`
-# has to reach the path before the import.
-"tools/packaging/build_corpora.py" = ["E402"]
 
 # S310 is the URL-scheme audit, and every URL this module opens is built from a literal
 # `http://127.0.0.1:` plus a port the kernel handed us, talking to a subprocess this module

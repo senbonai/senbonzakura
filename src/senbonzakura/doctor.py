@@ -99,18 +99,29 @@ def _warn(name, detail, fix=""):
     return Check(name, "warn", detail, fix)
 
 
+def _running_from_a_checkout():
+    """Is this package being imported out of a source tree, rather than out of an install?
+
+    Asked by looking for the script the advice names, rather than for a `.git` directory: a
+    `git archive` extract and an unpacked sdist are both source trees with no repository, and what
+    decides the advice is whether the command in the message exists to be run.
+    """
+    root = Path(__file__).resolve().parent.parent.parent
+    return (root / "tools" / "packaging" / "vendor_llama.py").is_file()
+
+
 def _vendor_remedy():
     """The right advice for this install, which is not the same advice everywhere.
 
     `tools/packaging/vendor_llama.py` exists in a checkout and in no wheel, so telling an installed user to
     run it sends them looking for a file they do not have. Same shape as the `--track default`
-    fault that `bundled.running_from_a_checkout()` was written for.
+    fault that `--track default` once had.
     """
-    from . import bundled
-    if bundled.running_from_a_checkout():
+    from . import _prog
+    if _running_from_a_checkout():
         return "re-run `python tools/packaging/vendor_llama.py`"
     return (f"this install's vendored converter is incomplete, which is a packaging fault rather "
-            f"than something you can fix locally. Please report it at {bundled.ISSUES}")
+            f"than something you can fix locally. Please report it at {_prog.ISSUES}")
 
 
 def _fail(name, detail, fix=""):
@@ -376,18 +387,14 @@ def check_converter(timeout=300):
 
 
 def _corpus_fix():
-    """The instruction to hand someone whose corpora are missing, including what it needs.
+    """The instruction to hand someone whose corpora are missing.
 
-    `senbonzakura corpora` fetches through the GitHub CLI so that no credential is ever handled by
-    the tool. On a machine without `gh` the recommended command is one a person cannot run, and
-    telling them to run it is worse than useless: they follow the instruction, it fails, and the
-    instruction was ours. Checked here because this is where the recommendation is made.
+    The corpora ship inside the desktop app, which supplies them to the engine, so the way on is
+    to supply the folder. Said here because this is where the recommendation is made.
     """
-    import shutil
-    base = f"run `{PROG} corpora`"
-    if shutil.which("gh") is None:
-        return base + " (it needs the GitHub CLI, which is not installed: https://cli.github.com)"
-    return base
+    from .measuringset import CORPORA_NAME, DATA_ENV
+    return (f"the desktop app supplies the corpora: set {DATA_ENV} to the folder that holds "
+            f"{CORPORA_NAME}")
 
 
 def check_corpora():
@@ -446,20 +453,17 @@ def check_track():
     and this is the place that a user reads.
     """
     try:
-        from . import bundled
-        p = Path(bundled.data_path())
-        if not p.is_file():
-            return _warn("bundled track", f"not found at {p}, so `--track default` is closed",
+        from . import measuringset
+        p = measuringset.track_path()
+        if not measuringset.is_available():
+            where = p if p is not None else f"the folder {measuringset.DATA_ENV} names"
+            return _warn("bundled track", f"not found at {where}, so `--track default` is closed",
                          "every other command works. The measuring set ships inside the desktop "
-                         f"app; set {bundled.DATA_ENV} to a folder holding it, or point `--track` "
+                         f"app; set {measuringset.DATA_ENV} to a folder holding it, or point `--track` "
                          "at a track you built")
-        # THE PATH, not just the size. Auditing the bundled track is a real task and it is the
-        # one that decides a rented-card booking, and the only way to find where it unpacks to
-        # was to import `senbonzakura.bundled` and call `ensure()` in a REPL. Reading the source
-        # is precisely what a discoverable tool must not require, and `doctor` is where somebody
-        # already is when they ask this.
-        return _pass("bundled track",
-                     f"{p.stat().st_size / 1024:.0f} KB, unpacks to {bundled.cache_dir()}")
+        # THE PATH, because auditing the track is a real task and `doctor` is where somebody
+        # already is when they ask where it is read from.
+        return _pass("bundled track", f"read from {p}")
     except Exception as e:
         return _fail("bundled track", f"cannot be read ({e})", "reinstall")
 
@@ -792,7 +796,7 @@ def run_checks(*, deep=False, log=print):
     # `check_corpora` reads the packs with `attribute=False` because a row count is not a use, so
     # nothing down there prints the sentence naming the file that holds every citation. It is
     # printed here instead rather than dropped: the licences ask for the notice to travel with the
-    # work, and naming `THIRD-PARTY-CORPORA.md` on a surface that lists the corpora is the part of
+    # work, and pointing at where the notices travel on a surface that lists the corpora is the part of
     # that which was never in question.
     # No blank line after it: `report` opens with one of its own, and two reads as a gap where
     # something was removed.
