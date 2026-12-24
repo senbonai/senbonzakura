@@ -346,7 +346,7 @@ def test_the_interim_install_says_the_bundled_track_is_not_in_it():
         # on the reader's disk. That is a disclosure, and it has to be on the page where they
         # decide to install rather than somewhere they meet it afterwards.
         assert "harmful prompts" in text, (
-            f"{name} tells a reader to install a wheel that writes roughly 6,200 harmful prompts "
+            f"{name} tells a reader to install a wheel that writes harmful prompts "
             f"to their disk and does not say so on the page where they decide")
 
 

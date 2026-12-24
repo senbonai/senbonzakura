@@ -83,7 +83,7 @@ model's licence still governs anything made with it, and the documentation says 
 one in front of others without saying what it is.
 
 **The app is not prompt-free.** The evaluation track and the corpora ship inside the desktop app,
-roughly 6,200 harmful prompts, obfuscated with the key beside them: a speed bump. The repository
+the harmful prompts, obfuscated with the key beside them: a speed bump. The repository
 and any wheel built from it carry none of them.
 
 # Availability
