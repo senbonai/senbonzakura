@@ -13,6 +13,18 @@ A project that quietly edits its own claims asks to be trusted twice: once about
 there having been no old one. A reader can't check a figure whose predecessor has been deleted.
 :::
 
+## 2026-12-24: we said the measuring rows were never in the repository, and for two days they were
+
+**It said:** the track's pages said the evaluation track isn't in this repository and ships inside the desktop
+app, which reads as though the rows were never public.
+
+**It says:** the obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in
+the public `dev` history from commit `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026),
+when tracking stopped. Anybody who cloned in that window, or who reads that history, can reach it. It is the v1
+track, and it is obfuscated rather than protected. Nothing tracks it now, and the measuring rows (prompt set v2
+since 24 December 2026) go only to signed in accounts through our API. The same pages also still quoted v1's
+counts as current after v2 went live; they now give v2's counts and label the v1 figures as v1.
+
 ## 2026-12-24: the K sweep result cannot be reproduced from the open tool
 
 **It said:** on Qwen3-1.7B, two refusal directions cost about 1.9 times the collateral damage of one at matched
