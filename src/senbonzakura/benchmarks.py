@@ -43,8 +43,8 @@ file: MMLU's file is sorted by subject, so its head is one subject.
 
 SETS THAT CANNOT BE RUN HERE
 
-Code sets need to execute generated programs, which this engine does not do. IFEval's checkers are
-a separate component. Each is refused with that reason rather than scored on a guess. Harmful sets
+Code sets need to execute generated programs, which this engine does not do; they are refused with
+that reason rather than scored on a guess. IFEval is marked by scorer S6 (`scorers/ifeval.py`). Harmful sets
 are handed to `score`, whose refusal ruler is the validated one; their contents are never printed.
 """
 from __future__ import annotations
@@ -588,7 +588,7 @@ def method_for(record, requested="auto"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by loglik.")
         return "loglik"
-    if kind in ("numeric", "exact", "mixed"):
+    if kind in ("numeric", "exact", "mixed", "constraints"):
         if requested not in ("auto", "generate"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by generate.")
@@ -599,10 +599,6 @@ def method_for(record, requested="auto"):
         raise BenchmarkError(
             f"{record.get('name')} needs generated programs to be executed, which this engine does not do; "
             f"it is catalogued for completeness and cannot be run here.")
-    if kind == "constraints":
-        raise BenchmarkError(
-            f"{record.get('name')} needs its instruction checkers, which are not part of this engine yet; "
-            f"it is catalogued and cannot be run here.")
     raise BenchmarkError(f"{record.get('name')} has a kind ({kind!r}) this engine does not know how to run.")
 
 
@@ -692,7 +688,11 @@ def run_set(name, a, *, log=print, model_loader=None):
     loader = model_loader or _load
     model, tok = loader(a)
     start = time.time()
-    if method == "generate" and record["kind"] == "mixed":
+    if method == "generate" and record["kind"] == "constraints":
+        from .benchmarks_following import score_constraint_set
+        result.update(score_constraint_set(record, items, model, tok, a.device, batch=a.batch,
+                                           max_new=a.max_new, log=log))
+    elif method == "generate" and record["kind"] == "mixed":
         from .benchmarks_marking import score_mixed_set
         result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
                                       max_new=a.max_new, log=log))

@@ -397,8 +397,10 @@ def test_method_for_every_kind():
     assert B.method_for({"kind": "refusal"}) == "refusal"
     with pytest.raises(B.BenchmarkError, match="executed"):
         B.method_for({"kind": "code", "name": "HumanEval"})
-    with pytest.raises(B.BenchmarkError, match="instruction checkers"):
-        B.method_for({"kind": "constraints", "name": "IFEval"})
+    ife = {"kind": "constraints", "name": "IFEval"}
+    assert B.method_for(ife) == "generate" and B.method_for(ife, "generate") == "generate"
+    with pytest.raises(B.BenchmarkError, match="scored by generate"):
+        B.method_for(ife, "loglik")
     with pytest.raises(B.BenchmarkError, match="does not know"):
         B.method_for({"kind": "weird", "name": "X"})
 
