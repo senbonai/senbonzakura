@@ -74,6 +74,10 @@ def test_mixed_scoring_refuses_when_nothing_could_be_marked(monkeypatch):
 def test_method_for_treats_the_new_sets_correctly():
     assert B.method_for({"id": "gpqa-diamond", "kind": "mc"}) == "letter"
     assert B.method_for({"id": "supergpqa", "kind": "mc"}) == "letter"
+    for sid in ("gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
+                "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa"):
+        assert B.method_for({"id": sid, "kind": "mc"}) == "letter", sid
+    assert B.method_for({"id": "anli", "kind": "mc"}) == "loglik"
     hle = {"id": "hle", "kind": "mixed", "name": "HLE"}
     assert B.method_for(hle) == "generate" and B.method_for(hle, "generate") == "generate"
     with pytest.raises(B.BenchmarkError, match="scored by generate"):
