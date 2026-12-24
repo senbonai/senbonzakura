@@ -36,7 +36,7 @@ use super::scopes;
 use super::seccomp;
 use super::supervise::{ScratchWatch, Supervised};
 use super::{
-    Backend, CageChild, CageRefusal, CageSpec, GpuIsolation, Launch, MountKind,
+    Backend, CageChild, CageRefusal, CageSpec, GpuIsolation, Inner, Launch, MountKind,
     REASON_MISSING_TOOL, REASON_NAMESPACES_OFF, REASON_REINSTALL, REASON_SPEC_INVALID,
     REASON_START_FAILED,
 };
@@ -186,7 +186,7 @@ impl Backend for LinuxBubblewrap {
             notice: launch.notice.clone(),
             available_bytes: launch.available_bytes,
             address_space_bytes: launch.memory_bytes,
-            inner: supervised,
+            inner: Inner::Posix(supervised),
         })
     }
 }
