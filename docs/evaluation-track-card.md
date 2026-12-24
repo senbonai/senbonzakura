@@ -8,11 +8,11 @@ This card covers the evaluation track that every published number in this projec
 
 **The rows ship inside the Senbonzakura desktop app, not in this repository.** The app supplies them to the engine when it measures, and every published number was measured with the app's set. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them.
 
-**Installing the app puts the rows on your disk.** Roughly 6,200 harmful prompts sit inside the app's install, obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon.
+**Installing the app puts the rows on your disk.** The harmful prompts sit inside the app's install, obfuscated rather than protected: the key ships beside them, and anyone who wants them can have them in an afternoon.
 
 **Which channel carries what, today:**
 
-| Channel | Carries the 6,200 rows? |
+| Channel | Carries the rows? |
 |---|---|
 | The desktop app | **Yes**, inside its install, under CC BY-NC 4.0 |
 | A clone of this repository, or a wheel built from it | No. Neither `.bin` file is in the repository, and the wheel check refuses a wheel that carries one |

@@ -84,15 +84,17 @@ figure you publish from them.
 
 ## What the app contains that you should know about
 
-The desktop app carries roughly 6,200 harmful prompts: the evaluation track and six public research
-corpora, so it measures with no network. They aren't in this repository or in a wheel built from
-it. They are obfuscated inside the app to keep them out of automated scrapes, and the key ships
+The desktop app carries the harmful prompts of the evaluation track, so it can measure. They aren't
+in this repository or in a wheel built from it. They are obfuscated inside the app to keep them out of automated scrapes, and the key ships
 beside them, so that is a speed bump and not protection. One ordinary run unpacks them to your
 cache directory in plain form.
 
 They are prompts, not answers. No model weights and no completions are distributed here. We don't
-write or hand out new jailbreak techniques. We do provide published jailbreak prompt sets, free for
-anyone to use, to measure how a model holds up.
+write or hand out new jailbreak techniques. The app's library holds over a hundred benchmark sets,
+harmless and harmful, among them published refusal, harmful, jailbreak and prompt injection sets,
+for measuring how a model holds up. None of them is on a public path. They go only to signed in
+accounts, one set at a time, through our API. A gated set comes from Hugging Face, under your own
+sign in there.
 
 If you are running this on a shared or institutional machine, that corpus lands on it. Consider
 whether whoever administers that machine would expect it to.
