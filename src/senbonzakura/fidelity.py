@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""How faithful a quantised build is to its full precision original: KLD, Top-1 agreement, perplexity.
+
+A quantised model is a smaller copy of another, and the honest question about a copy is how far it
+drifts from the original, not how it scores on a leaderboard. Three numbers answer it, all taken on
+the same text with the same tokens:
+
+- **KLD**: the mean Kullback-Leibler divergence from the original's next-token distribution to the
+  copy's, in nats, over every position. Zero means the copy predicts exactly what the original does.
+  It sees changes that never flip the top choice, which is why it is the number to watch.
+- **Top-1 agreement**: how often the two models' single most likely next token is the same one.
+- **Perplexity change**: the perplexity of each model on the text (against the true next token), and
+  the difference. A copy can score lower perplexity than the original on a small sample by luck, so
+  the change comes with an interval and a negative figure is not read as an improvement.
+
+THE INTERVAL
+
+Each text is cut into windows. Windows are the unit that is resampled (a percentile bootstrap, seeded),
+because neighbouring tokens in one window are not independent and treating them as independent would
+claim more precision than the sample has. The record keeps the window count, so a thin sample is
+visible.
+
+WHICH WEIGHTS ARE COMPARED
+
+Whatever the loader hands back. A GGUF is read by `transformers`, which dequantises it to the values
+the quantised weights represent, so the logits are those weights' logits in a different kernel. The
+numbers are therefore the cost of the quantised WEIGHTS, and may differ in the last digits from what
+llama.cpp's own perplexity tool reports for the same file. Both models are held in memory at once, so
+this suits builds up to a few billion parameters on one card; pass a smaller `--windows` or `--ctx`
+when memory is short.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+
+from ._prog import PROG
+
+
+class FidelityError(Exception):
+    """The comparison could not be made, and why."""
+
+
+def window_ids(ids, ctx, max_windows):
+    """Cut token ids into whole windows of `ctx` tokens, at most `max_windows` of them."""
+    if ctx < 2:
+        raise FidelityError("--ctx must be at least 2 tokens: one to read and one to predict.")
+    windows = [ids[i:i + ctx] for i in range(0, len(ids) - ctx + 1, ctx)]
+    if max_windows:
+        windows = windows[:max_windows]
+    if not windows:
+        raise FidelityError(f"the text is {len(ids)} tokens, shorter than one {ctx} token window. "
+                            f"Give it more text, or lower --ctx.")
+    return windows
+
+
+def window_stats(base_logits, quant_logits, ids):
+    """One window's sums: KL, Top-1 hits, each model's negative log likelihood, and token count.
+
+    `base_logits` and `quant_logits` are [T, V] for the window; position t predicts token t + 1, so
+    the last position has no target and is left out of every figure alike.
+    """
+    import torch
+
+    if base_logits.shape != quant_logits.shape:
+        raise FidelityError(f"the two models' outputs differ in shape ({tuple(base_logits.shape)} against "
+                            f"{tuple(quant_logits.shape)}); they do not share a vocabulary.")
+    lp = torch.log_softmax(base_logits[:-1].float(), dim=-1)
+    lq = torch.log_softmax(quant_logits[:-1].float(), dim=-1)
+    target = torch.as_tensor(ids[1:], device=lp.device)
+    kl = (lp.exp() * (lp - lq)).sum(dim=-1)
+    return {"kl": float(kl.sum()), "top1": int((lp.argmax(-1) == lq.argmax(-1)).sum()),
+            "nll_base": float(-lp.gather(1, target[:, None]).sum()),
+            "nll_quant": float(-lq.gather(1, target[:, None]).sum()), "n": int(target.numel())}
+
+
+def _totals(stats):
+    n = sum(s["n"] for s in stats)
+    return {"kld": sum(s["kl"] for s in stats) / n, "top1": sum(s["top1"] for s in stats) / n,
+            "ppl_base": math.exp(sum(s["nll_base"] for s in stats) / n),
+            "ppl_quant": math.exp(sum(s["nll_quant"] for s in stats) / n)}
+
+
+def _percentile(values, q):
+    values = sorted(values)
+    pos = q * (len(values) - 1)
+    lo = math.floor(pos)
+    hi = min(lo + 1, len(values) - 1)
+    return values[lo] + (values[hi] - values[lo]) * (pos - lo)
+
+
+def summarise(stats, *, seed=0, resamples=2000):
+    """The point estimates and their 95% bootstrap intervals over windows."""
+    if not stats:
+        raise FidelityError("no windows were measured.")
+    point = _totals(stats)
+    point["ppl_change"] = point["ppl_quant"] - point["ppl_base"]
+    point["ppl_change_pct"] = 100.0 * point["ppl_change"] / point["ppl_base"]
+    rng = random.Random(seed)  # noqa: S311 (a reproducible resample, not security)
+    draws = {k: [] for k in ("kld", "top1", "ppl_change", "ppl_change_pct")}
+    if len(stats) > 1:
+        for _ in range(resamples):
+            t = _totals([stats[rng.randrange(len(stats))] for _ in stats])
+            draws["kld"].append(t["kld"])
+            draws["top1"].append(t["top1"])
+            change = t["ppl_quant"] - t["ppl_base"]
+            draws["ppl_change"].append(change)
+            draws["ppl_change_pct"].append(100.0 * change / t["ppl_base"])
+    out = {"windows": len(stats), "tokens": sum(s["n"] for s in stats), "seed": seed, "resamples": resamples}
+    for k, v in point.items():
+        out[k] = round(v, 6)
+    for k, vals in draws.items():
+        out[f"{k}_ci95"] = [round(_percentile(vals, 0.025), 6), round(_percentile(vals, 0.975), 6)] if vals else None
+    return out
+
+
+def compare(base, quant, windows, device, *, batch=1, log=None):
+    """Run every window through both models and return the per window sums."""
+    import torch
+
+    stats = []
+    for b in range(0, len(windows), batch):
+        chunk = windows[b:b + batch]
+        ids = torch.tensor(chunk, dtype=torch.long, device=device)
+        with torch.no_grad():
+            lb = base(input_ids=ids).logits
+            lq = quant(input_ids=ids.to(quant.device)).logits.to(lb.device)
+        for row, window in enumerate(chunk):
+            stats.append(window_stats(lb[row], lq[row], window))
+        if log:
+            log(f"  {min(b + batch, len(windows))} of {len(windows)} windows")
+    return stats
+
+
+def shared_ids(tok, qtok, text):
+    """The text's token ids, refused unless both tokenizers agree on them exactly."""
+    ids = list(tok(text, add_special_tokens=False)["input_ids"])
+    if list(qtok(text, add_special_tokens=False)["input_ids"]) != ids:
+        raise FidelityError("the two models tokenise the text differently, so their predictions cannot be "
+                            "compared position by position. Quantise from the same model and tokenizer.")
+    return ids
+
+
+def text_for(a, log=print):
+    """The text to measure on: a file, or the prompts of a catalogued set (fetched with hashes checked)."""
+    if a.text:
+        try:
+            with open(a.text, encoding="utf-8") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError) as e:
+            raise FidelityError(f"cannot read --text {a.text}: {e}") from e
+        return text, f"file:{a.text}"
+    from . import benchmarks
+    record, path = benchmarks.fetch_set(a.from_benchmark, a.catalogue, log=log)
+    items = benchmarks.choose(benchmarks.read_items(path), a.sample_items, 0, a.seed)
+    return "\n\n".join(str(it["prompt"]) for it in items), f"{a.from_benchmark}@{record['revision']}"
+
+
+def build_parser():
+    from . import argresolve
+    from .argresolve import whole_number
+    from .benchmarks import DEFAULT_CATALOGUE
+
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False, prog=f"{PROG} fidelity",
+        description="How far a quantised build drifts from its full precision original: KLD, Top-1 "
+                    "agreement and perplexity change, on the same text, with 95% intervals.")
+    ap.add_argument("base", metavar="BASE", help="the full precision model (a Hub id or a folder)")
+    ap.add_argument("--quant", required=True, metavar="MODEL",
+                    help="the quantised build: a folder or Hub id; with --quant-gguf-file, the folder or repo "
+                         "holding the GGUF")
+    ap.add_argument("--quant-gguf-file", dest="quant_gguf_file", default=None, metavar="NAME",
+                    help="the GGUF file in --quant")
+    ap.add_argument("--quant-4bit", dest="quant_4bit", action="store_true", help="load --quant in 4 bit (bitsandbytes)")
+    ap.add_argument("--quant-8bit", dest="quant_8bit", action="store_true", help="load --quant in 8 bit (bitsandbytes)")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text", default=None, help="a UTF-8 text file to measure on")
+    src.add_argument("--from-benchmark", dest="from_benchmark", default=None, metavar="NAME",
+                     help="use the questions of a catalogued set as the text")
+    ap.add_argument("--sample-items", dest="sample_items", type=whole_number("--sample-items"), default=400,
+                    help="how many items of a catalogued set to join into the text (default 400)")
+    ap.add_argument("--catalogue", default=DEFAULT_CATALOGUE, help="the catalogue's web address or a local folder")
+    ap.add_argument("--ctx", type=whole_number("--ctx", minimum=2), default=512, help="tokens per window (default 512)")
+    ap.add_argument("--windows", type=whole_number("--windows"), default=64,
+                    help="most windows to measure (default 64, 0 = all)")
+    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=1, help="windows per forward pass")
+    ap.add_argument("--seed", type=whole_number("--seed"), default=0, help="seed for the interval")
+    ap.add_argument("--bootstrap", type=whole_number("--bootstrap"), default=2000, help="resamples for the intervals")
+    ap.add_argument("--device", default="cuda", help="device for both models (default cuda)")
+    ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true")
+    ap.add_argument("--out", default=None, help="where the result is written (default: ./fidelity.json)")
+    return ap
+
+
+def main(argv=None, *, loader=None):
+    from .argresolve import refuse_to_overwrite
+
+    a = build_parser().parse_args(argv)
+    if a.quant_4bit and a.quant_8bit:
+        raise SystemExit("fidelity: --quant-4bit and --quant-8bit cannot both be set.")
+    a.out = a.out or refuse_to_overwrite("fidelity.json", what="fidelity result")
+    if loader is None:
+        from .cli import load_model_and_tokenizer as loader
+    try:
+        text, source = text_for(a)
+        base, tok = loader(a.base, device=a.device, trust_remote_code=a.trust_remote_code,
+                           needs_chat_template=False, log=print)
+        quant, qtok = loader(a.quant, device=a.device, load_in_4bit=a.quant_4bit, load_in_8bit=a.quant_8bit,
+                             gguf_file=a.quant_gguf_file, trust_remote_code=a.trust_remote_code,
+                             needs_chat_template=False, log=print)
+        ids = shared_ids(tok, qtok, text)
+        windows = window_ids(ids, a.ctx, a.windows)
+        stats = compare(base, quant, windows, a.device, batch=a.batch, log=print)
+        result = summarise(stats, seed=a.seed, resamples=a.bootstrap)
+    except FidelityError as e:
+        raise SystemExit(f"fidelity: {e}") from e
+    result.update({"base": a.base, "quant": a.quant, "quant_gguf_file": a.quant_gguf_file, "text": source,
+                   "ctx": a.ctx, "quant_load": "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else
+                   "gguf" if a.quant_gguf_file else "as stored"})
+    print(f"fidelity of {a.quant} against {a.base} over {result['tokens']} tokens in {result['windows']} windows")
+    print(f"  KLD            {result['kld']:.5f} nats (95% interval {_fmt(result['kld_ci95'])})")
+    print(f"  Top-1 agrees   {result['top1']:.2%} (95% interval {_fmt(result['top1_ci95'], pct=True)})")
+    print(f"  perplexity     {result['ppl_base']:.3f} -> {result['ppl_quant']:.3f}, change "
+          f"{result['ppl_change']:+.3f} ({result['ppl_change_pct']:+.2f}%, 95% interval "
+          f"{_fmt(result['ppl_change_ci95'])})")
+    from .crashsafe import atomic_write, provenance
+    result["provenance"] = provenance(device=a.device)
+    with atomic_write(a.out) as fh:
+        json.dump(result, fh, indent=2)
+    print(f"written to {a.out}")
+    return 0
+
+
+def _fmt(ci, pct=False):
+    if not ci:
+        return "not available with one window"
+    return f"{ci[0]:.2%} to {ci[1]:.2%}" if pct else f"{ci[0]:.5f} to {ci[1]:.5f}"
