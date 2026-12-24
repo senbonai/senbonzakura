@@ -81,7 +81,12 @@ LETTER_SETS = frozenset({
     "mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa",
     "gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
     "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa",
+    "ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include", "jmmlu", "kmmlu",
+    "m-mmlu", "mmmlu", "tmmluplus", "turkishmmlu", "mmlu-prox", "c3", "haerae-bench", "click", "indommlu",
 })
+#: Likelihood sets scored on the last word of a passage (LAMBADA), and on a blank filled by one of two options (WinoGrande).
+LAMBADA_SETS = frozenset({"lambada", "lambada-multilingual"})
+BLANK_SETS = frozenset({"winogrande", "xwinograd"})
 #: Sets whose headline figure is the length normalised one, as the field reports them.
 NORM_HEADLINE = frozenset({"hellaswag", "arc-challenge", "arc-easy", "openbookqa"})
 LETTERS = "ABCDEFGHIJKLMNOP"
@@ -424,9 +429,9 @@ def likelihood_requests(name, item):
     """(context, continuation) per option for the likelihood sets, by what each one tests."""
     meta = item.get("meta") or {}
     choices = item.get("choices")
-    if name == "lambada":
+    if name in LAMBADA_SETS:
         return [(item["prompt"], " " + str(item["answer"]).strip())]
-    if name == "winogrande":
+    if name in BLANK_SETS:
         if "prefix" not in meta or "suffix" not in meta or not choices:
             raise BenchmarkError(f"WinoGrande item {item['id']} lacks its prefix, suffix or options.")
         suffix = meta["suffix"]
@@ -618,7 +623,7 @@ def score_choice_set(record, items, model, tok, device, method, *, batch, max_le
         out["acc"] = measure(sum(hits), len(hits))
         out["headline"] = "acc"
         return out
-    if name == "lambada":
+    if name in LAMBADA_SETS:
         reqs = [likelihood_requests(name, it)[0] for it in items]
         res = loglik(model, tok, reqs, device, batch=batch, max_len=max_len, log=log)
         out["acc"] = measure(sum(int(g) for _, g in res), len(res))
