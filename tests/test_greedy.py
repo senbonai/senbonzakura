@@ -281,7 +281,7 @@ def test_a_card_that_cannot_say_what_is_free_is_not_started(monkeypatch):
     def broken(*_):
         raise RuntimeError("driver said no")
     monkeypatch.setattr(torch.cuda, "mem_get_info", broken)
-    with pytest.raises(G._NotStartedError, match="could not be read.*driver said no"):
+    with pytest.raises(G._NotStartedError, match=r"could not be read.*driver said no"):
         G.free_memory(torch.device("cuda"))
 
 
@@ -499,8 +499,10 @@ SIZING = "Invalid values: max_batch_tokens = 8192, num_sectors = -26"
 
 
 class Sizing:
-    """A model whose cache fits only when a pass carries at most `fits` tokens: each start's first reply fails
-    with the library's own words until then. Records the pass size of every start."""
+    """A model whose cache fits only when a pass carries at most `fits` tokens.
+
+    Each start's first reply fails with the library's own words until then. Records the pass size of every start.
+    """
 
     def __init__(self, fits):
         self.fits, self.tried = fits, []
@@ -535,7 +537,7 @@ def test_a_cache_that_does_not_fit_is_tried_again_with_smaller_passes():
 def test_a_cache_that_fits_at_no_pass_size_is_a_memory_shortage():
     model = SizedModel(Sizing(fits=0))
     engine = G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet)
-    with pytest.raises(G._NoMemoryError, match="at any pass size down to 256 tokens.*num_sectors"):
+    with pytest.raises(G._NoMemoryError, match=r"at any pass size down to 256 tokens.*num_sectors"):
         G.continuous(model, [[1]], 2, engine)
     assert "max_batch_tokens" not in engine.record()
 

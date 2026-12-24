@@ -12,6 +12,7 @@ from conftest import TinyTokenizer
 
 from senbonzakura import firsttoken, thinking
 
+
 @pytest.fixture
 def tiny_model(tiny_model):
     tiny_model.device = "cpu"   # the answer position reads `model.device`, which the shared double leaves out
@@ -143,7 +144,7 @@ def test_answers_are_each_reply_reduced_to_its_final_answer():
 
 # ── decoding ─────────────────────────────────────────────────────────────────────
 class _Decoder:
-    all_special_tokens = ["<think>", "</think>", "<|im_end|>", "<pad>"]
+    all_special_tokens = ("<think>", "</think>", "<|im_end|>", "<pad>")
 
     def decode(self, ids, skip_special_tokens=True):
         assert skip_special_tokens is False
@@ -344,7 +345,7 @@ def test_both_arms_make_a_block_with_the_on_arms_note(tiny_model):
     assert off == [HELPS, REFUSES] and on == [ON, ON]
     assert block["mode"] == "both" and block["budget_tokens"] == 4
     assert block["off"]["refused"] == 1 and block["on"]["complied"] == 2
-    assert block["on"]["first_token_note"] == thinking.FIRST_TOKEN_NOTE and "first_token_note" not in block["off"]
+    assert block["on"]["first_token_note"] == thinking.FIRST_POSITION_CAVEAT and "first_token_note" not in block["off"]
     assert block["on_prompt_opened_reasoning"] is False
 
 
