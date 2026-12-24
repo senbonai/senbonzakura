@@ -309,7 +309,7 @@ SMOKE_NOTICE = (
 #: which is editing a model's configuration to leave a note in it.
 SMOKE_ARTEFACTS = frozenset({
     "score.json", "compass.json", "compass-doc.json",
-    "abliteration.json", "run.json", "best-config.json", "trials.json",
+    "abliteration.json", "run.json", "trials.json",
 })
 
 

@@ -938,7 +938,7 @@ def test_a_search_where_every_trial_failed_exits_loudly(base_args, tiny_model, t
         a.run()
     message = str(e.value)
     assert "no usable trial" in message
-    assert "--bake-config" in message      # the way out, not just the diagnosis
+    assert "--bake-config" not in message
     assert "--resume" in message
 
 
@@ -1895,7 +1895,7 @@ def test_no_artefact_is_written_into_the_track(base_args, tiny_model, tiny_tok, 
     cli.Abliterator(base_args, lambda m: None, tiny_model, tiny_tok).run()
     after = set(os.listdir(base_args.track))
     assert after == before, f"the run wrote into its input dataset: {sorted(after - before)}"
-    for artefact in ("trials.json", "best-config.json", "abliteration.json"):
+    for artefact in ("trials.json", "abliteration.json"):
         assert os.path.exists(os.path.join(base_args.out, artefact)), \
             f"{artefact} should be beside the model it describes"
 

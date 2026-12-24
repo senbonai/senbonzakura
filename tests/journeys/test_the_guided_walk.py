@@ -153,7 +153,6 @@ def test_yesterday_s_run_is_offered_before_anything_is_asked(session, work):
     out = work / "edited"
     out.mkdir()
     (out / "senbon-study.db").write_bytes(b"not a real study, and this screen never opens it")
-    (out / "best-config.json").write_text("{}", encoding="utf-8")
     (out / "run.json").write_text(
         json.dumps({"model": "Qwen/Qwen2.5-0.5B-Instruct", "track": "default"}), encoding="utf-8")
 

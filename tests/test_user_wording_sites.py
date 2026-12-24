@@ -11,7 +11,6 @@ import re
 import pytest
 
 from senbonzakura import bundled, gguf_io, modelload, resources
-from senbonzakura import parser as open_parser
 
 MECHANISM = re.compile(r"(?i)sandbox|\bcage|\bjail|isolat|bubblewrap|\bbwrap|seccomp|namespace|appcontainer"
                        r"|seatbelt|landlock|job object|chroot|gvisor|container")
@@ -59,10 +58,3 @@ def test_the_memory_note_for_a_capped_machine_says_what_the_figure_means(monkeyp
     note = notes[0]
     assert "On a hosted or shared machine that file describes the whole host, not this app's share." in note, note
     assert not MECHANISM.search(note), note
-
-
-def test_the_ablation_method_help_keeps_the_one_direction_fact_in_plain_words():
-    ap = open_parser.build_parser(full=True)
-    action = next(a for a in ap._actions if "--method" in a.option_strings)
-    assert "which keeps the search apart from the direction count." in action.help, action.help
-    assert not MECHANISM.search(action.help), action.help

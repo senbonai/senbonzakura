@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 
 from . import argresolve  # constants only; imports nothing heavy
-[removed]
 from . import separation as _separation  # constants only; imports nothing heavy, see its head
 from ._prog import PROG
 from ._version import __version__
@@ -263,7 +262,7 @@ def loader_parser(*, model_help="HF model id or local path", four_bit_help=None,
 #: the flags the user-facing pages actually tell a reader to type, plus the three that only matter
 #: when something is wrong (`--resume`, `--hf-token`, `--trust-remote-code`).
 CORE_FLAGS = frozenset({
-    "model_positional", "model", "track", "out", "device", "method", "trials", "max_directions",
+    "model_positional", "model", "track", "out", "device", "trials", "max_directions",
     "load_in_4bit", "hf_token", "trust_remote_code", "resume", "seed", "help", "help_all",
     "version",
 })
@@ -290,7 +289,7 @@ FLAG_GROUPS = {
     "the search": (
         "patience", "search", "kl_scale", "max_kl", "layer_lo", "layer_hi",
         "warm_start", "top_rescore", "eval_refusal_final", "study_db", "no_persist_study",
-        "bake_config", "bench_only",
+        "bench_only",
     ),
     "the directions": (
         "min_directions", "direction_clusters", "separation_statistic", "matched_scoring",
@@ -633,7 +632,7 @@ def build_parser(full=False):
     # `metavar` so argparse's generated usage line does not carry the four choices inline. It was
     # 86 columns on an 80-column terminal, which wraps into something unreadable on the one surface
     # a reader meets before anything else. The choices are named in the help text instead, where
-    # there is room to say what each one means. Same treatment as `--method`.
+    # there is room to say what each one means. Same treatment as the other long flags.
     ap.add_argument("--separation-statistic", dest="separation_statistic",
                     choices=_separation.CHOICES, default=_separation.DEFAULT_STATISTIC,
                     metavar="STATISTIC",
@@ -711,14 +710,6 @@ def build_parser(full=False):
                          "46%% of the direction behind, because restoring the lengths undoes part "
                          "of the cut; 4 rounds removes it and keeps the lengths. Off by default "
                          "because turning it on moves every number a run produces.")
-    # `metavar` so the four choices do not put a 92-column line in the usage block. They move into
-    # the help, where all four are now described: `[removed]` was a choice the parser
-    # accepted and the help never mentioned, so a `metavar` alone would have made it undiscoverable.
-    # It is the cell that isolates the search from the direction count, which is this project's own
-    # central comparison, so leaving it unnamed was the worse of the two faults.
-    ap.add_argument("--method", choices=[removed], default=_methods.[removed],
-                    metavar="RECIPE",
-                    help="[removed]")
     ap.add_argument("--free-base-model", dest="free_base_model", action="store_true",
                     help="delete the local base model directory just before writing the output, "
                          "when there is not room for both. Irreversible, and off by default. "
@@ -838,9 +829,6 @@ def build_parser(full=False):
     ap.add_argument("--resume", action="store_true",
                     help="resume a persisted study; continues where an interrupted search left off, "
                          "and if the study already finished, skips straight to bake+save.")
-    ap.add_argument("--bake-config", default=None, dest="bake_config",
-                    help="skip the search entirely: load a saved best-config.json and bake+save that "
-                         "config directly. Recovers a crashed save in minutes instead of re-searching.")
     ap.add_argument("--save-directions", default=None, dest="save_directions",
                     metavar="PATH",
                     help="also write the extracted directions to PATH as safetensors. A few "

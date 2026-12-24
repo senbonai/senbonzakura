@@ -209,51 +209,6 @@ def test_a_bundled_track_that_cannot_be_unpacked_stops_the_run(monkeypatch):
         track.read_manifest(track.dataset.BUNDLED_ALIAS)
 
 
-# ── cli.[removed]: reproducing a winner without paying for the search again ─────────
-
-def test_a_saved_config_is_baked_without_searching(tmp_path):
-    """It exists because a crashed save used to cost the whole search a second time.
-
-    Driven through a stand-in rather than a real Abliterator: the method reads two attributes and
-    calls one other method, so a real one would add a model load and prove nothing extra.
-    """
-    from senbonzakura import cli
-    from senbonzakura.crashsafe import config_to_bake_args
-
-    cfg = {
-        "o_profile": [0.9, 0.5, 0.1, 0.2],
-        "d_profile": [0.8, 0.4, 0.0, 0.3],
-        "num_directions": 2,
-        "dir_mode": "per_layer",
-        "direction_index": 0.0,
-    }
-    path = tmp_path / "winner.json"
-    path.write_text(json.dumps(cfg), encoding="utf-8")
-
-    said, baked = [], []
-
-    class _Args:
-        bake_config = str(path)
-
-    class _Stub:
-        args = _Args()
-        log = staticmethod(said.append)
-        [removed] = cli.Abliterator.[removed]
-
-        def _bake_and_save(self, *a):
-            baked.append(a)
-            return 0
-
-    assert _Stub().[removed]("base") == 0
-    assert baked, "the saved winner was never baked"
-    assert baked[0][:4] == config_to_bake_args(cfg), (
-        "the bake arguments must come from the saved file rather than from defaults")
-    assert baked[0][4] == "base"
-    assert any("skipping the search" in s for s in said), (
-        "the run has to say it is not searching, or a reader cannot tell this run from one that "
-        "searched and happened to land on the same answer")
-
-
 # ── doctor.check_quantize: telling a missing library apart from a wrong binary ───────────────
 
 def test_a_quantiser_that_is_not_vendored_is_reported_as_unavailable(monkeypatch):

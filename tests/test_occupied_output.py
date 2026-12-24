@@ -90,7 +90,7 @@ def _args(out, **over):
     # refusing a run without one. Without this the refusal preempts the check
     # each of these tests is actually about.
     a = dict(model="x",
-             out=str(out), resume=False, bake_config=None,
+             out=str(out), resume=False,
              # Sound by default: these tests are about the ORDER pre-flights run in, so
              # none should trip the generation-budget gate before reaching its subject.
              gen_tokens=lengthsweep.DEFAULT_BUDGET, short_budget_ok=False)
@@ -120,11 +120,6 @@ def test_resume_makes_an_occupied_directory_expected(tmp_path):
     """--resume is the one flag whose whole purpose is to continue what is already there."""
     _previous_run(tmp_path)
     cli._preflight_output(_args(tmp_path, resume=True))
-
-
-def test_bake_config_passes_because_it_reads_what_the_previous_run_left(tmp_path):
-    _previous_run(tmp_path, "best-config.json")
-    cli._preflight_output(_args(tmp_path, bake_config="best-config.json"))
 
 
 def test_a_free_directory_passes(tmp_path):
@@ -340,22 +335,11 @@ def test_a_directory_with_a_study_is_resumable(tmp_path):
 
 
 @pytest.mark.reads_the_real_install("resumable_runs")
-def test_a_directory_with_only_a_winning_config_is_still_resumable(tmp_path):
-    """The cheaper artefact and the more valuable one: it turns hours of re-searching into
-    minutes of re-baking, and the design mentions it in none of its ten scenes.
-    """
+def test_a_directory_with_only_a_saved_config_is_not_offered(tmp_path):
+    """An older run left one, and nothing reads it now: there is no study to carry on from."""
     (tmp_path / "brain").mkdir()
-    (tmp_path / "brain" / interactive.BAKEABLE).write_text("{}", encoding="utf-8")
-    found = interactive.resumable_runs(tmp_path)
-    assert "re-bakes in minutes" in found[0][1]
-
-
-@pytest.mark.reads_the_real_install("resumable_runs")
-def test_a_directory_with_both_says_so(tmp_path):
-    (tmp_path / "brain").mkdir()
-    (tmp_path / "brain" / interactive.STUDY_DB).write_text("", encoding="utf-8")
-    (tmp_path / "brain" / interactive.BAKEABLE).write_text("{}", encoding="utf-8")
-    assert "already picked" in interactive.resumable_runs(tmp_path)[0][1]
+    (tmp_path / "brain" / "best-config.json").write_text("{}", encoding="utf-8")
+    assert interactive.resumable_runs(tmp_path) == []
 
 
 @pytest.mark.reads_the_real_install("resumable_runs")
