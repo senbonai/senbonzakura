@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 
 from . import argresolve  # constants only; imports nothing heavy
+from .editname import edited_name  # constants only; imports nothing heavy
 from . import separation as _separation  # constants only; imports nothing heavy, see its head
 from ._prog import PROG
 from ._version import __version__
@@ -137,6 +138,17 @@ def mode_help(word):
         preset=textwrap.fill("  ".join(KAGEYOSHI_PRESET_FLAGS), width=79,
                              break_on_hyphens=False,
                              initial_indent="  ", subsequent_indent="  "))
+
+
+def resolve_out(args):
+    """Give `args.out` its default when no `--out` was typed: the base model's edited name, from `--model`.
+
+    The default cannot be written into `add_argument`, because argparse fills defaults before it knows the model.
+    A value that was typed is kept exactly as it was typed.
+    """
+    if getattr(args, "out", None) is None:
+        args.out = edited_name(getattr(args, "model", None) or "model")
+    return args
 
 
 def split_mode(argv):
@@ -535,7 +547,9 @@ def build_parser(full=False):
         ap.add_argument("--print-completion", action=_CompletionNotInstalled,
                         help='print a shell completion script and exit. Needs the '
                              'completion extra: pip install ".[completion]"')
-    ap.add_argument("--out", default="abliterated", help="directory to write the abliterated model to")
+    ap.add_argument("--out", default=None,
+                    help="directory to write the edited model to. Left out, it is the base model's name with "
+                         "senbonzakura-abliterated after it, in the current folder")
     ap.add_argument("--dir-prompts", type=argresolve.whole_number("--dir-prompts", minimum=1), default=256,
                     help="contrast prompts per side for direction extraction")
     ap.add_argument("--eval-refusal", type=argresolve.whole_number("--eval-refusal", minimum=1), default=64,

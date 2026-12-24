@@ -599,7 +599,8 @@ def test_parser_defaults():
     args = cli.build_parser().parse_args(["--model", "some/model"])
     assert args.search == "pareto" and args.max_directions == 3 and args.device == "cuda"
     assert args.per_component is True and args.load_in_4bit is False
-    assert args.out == "abliterated"
+    assert args.out is None
+    assert cli.resolve_out(args).out == "model-senbonzakura-abliterated"
     # `auto` rather than the old relative `track`, resolved by `parser.resolve_track` once the
     # machine can be looked at: ./track when it exists, the bundled track otherwise. The old
     # default silently named a directory that usually did not exist, and the run then failed

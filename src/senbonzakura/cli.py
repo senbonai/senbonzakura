@@ -5216,7 +5216,7 @@ from .entry import dispatch as _delegate  # noqa: E402  (dispatch by name, to br
 # RE-EXPORTED, and the noqa is load-bearing. `loader_parser` is not called in this module, so
 # ruff's autofix removes it as unused, and `coherence`, `drift`, `score` and `margin` all do
 # `from .cli import loader_parser`. Removing it breaks four commands at import time.
-from .parser import build_parser, loader_parser, split_mode  # noqa: E402, F401  (late import and re-export, see above)
+from .parser import build_parser, loader_parser, resolve_out, split_mode  # noqa: E402, F401  (late import and re-export, see above)
 
 
 def main(argv=None, *, emit_banner=True):
@@ -5241,7 +5241,7 @@ def main(argv=None, *, emit_banner=True):
     # with the auto-scaled best-effort preset, resolved after the model loads once the
     # architecture and parameter count are known. `abliterate` names the default explicitly.
     bankai, argv = split_mode(argv)
-    args = build_parser().parse_args(argv)
+    args = resolve_out(build_parser().parse_args(argv))
     return run_parsed(args, bankai, argv)
 
 
@@ -6146,10 +6146,10 @@ def parsed_for_preflight(argv):
     The track is resolved silently because the caller is drawing a board rather than running: the
     resolution's own advisory belongs to the run, which prints it seconds later.
     """
-    from .parser import build_parser, split_mode
+    from .parser import build_parser, resolve_out, split_mode
 
     _bankai, rest = split_mode(list(argv))
-    args = build_parser().parse_args(rest)
+    args = resolve_out(build_parser().parse_args(rest))
     resolve_model(args)
     resolve_track(args, log=lambda *_a, **_k: None)
     return args

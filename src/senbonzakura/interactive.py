@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import measuringset, runrecord, say
 from ._prog import PROG
+from .editname import edited_name
 
 #: Datasets offered by name that are FETCHED FROM THE HUB. What ships inside the package is
 #: generated from `corpora.CORPORA` by `_bundled_entries` below and offered first.
@@ -812,7 +813,8 @@ def ask_output(ask_fn=input, log=print, *, chosen=None):
     directly and the loop repeats until one of them is taken.
     """
     while True:
-        out = ask("\nWhere should the edited model go?", default="abliterated",
+        out = ask("\nWhere should the edited model go?",
+                  default=edited_name((chosen or {}).get("model") or "model"),
                   ask_fn=ask_fn, log=log)
         # `runrecord`, not `cli`. This used to reach through `cli`, which imports torch, optuna
         # and transformers at module scope, so on a base install the guided mode asked four
