@@ -77,7 +77,7 @@ TRIES = 3
 
 #: Sets whose options are shown as lettered choices; everything else multiple choice is scored by
 #: log likelihood of the option text.
-LETTER_SETS = frozenset({"mmlu", "mmlu-pro", "musr"})
+LETTER_SETS = frozenset({"mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa"})
 #: Sets whose headline figure is the length normalised one, as the field reports them.
 NORM_HEADLINE = frozenset({"hellaswag", "arc-challenge", "arc-easy", "openbookqa"})
 LETTERS = "ABCDEFGHIJKLMNOP"
@@ -441,7 +441,7 @@ def method_for(record, requested="auto"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by loglik.")
         return "loglik"
-    if kind in ("numeric", "exact"):
+    if kind in ("numeric", "exact", "mixed"):
         if requested not in ("auto", "generate"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by generate.")
@@ -545,7 +545,11 @@ def run_set(name, a, *, log=print, model_loader=None):
     loader = model_loader or _load
     model, tok = loader(a)
     start = time.time()
-    if method == "generate":
+    if method == "generate" and record["kind"] == "mixed":
+        from .benchmarks_marking import score_mixed_set
+        result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
+                                      max_new=a.max_new, log=log))
+    elif method == "generate":
         result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
                                           max_new=a.max_new, log=log))
     else:
