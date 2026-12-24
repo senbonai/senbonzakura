@@ -190,6 +190,8 @@ def build_parser():
     ap.add_argument("--seed", type=whole_number("--seed"), default=0, help="seed for the interval")
     ap.add_argument("--bootstrap", type=whole_number("--bootstrap"), default=2000, help="resamples for the intervals")
     ap.add_argument("--device", default="cuda", help="device for both models (default cuda)")
+    ap.add_argument("--dtype", choices=("auto", "float32", "bfloat16", "float16"), default="auto",
+                    help="weight precision for both models; auto is bfloat16 on a card and float32 on a CPU")
     ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true")
     ap.add_argument("--out", default=None, help="where the result is written (default: ./fidelity.json)")
     return ap
@@ -206,9 +208,12 @@ def main(argv=None, *, loader=None):
         from .cli import load_model_and_tokenizer as loader
     try:
         text, source = text_for(a)
-        base, tok = loader(a.base, device=a.device, trust_remote_code=a.trust_remote_code,
+        from .benchmarks import resolve_dtype
+        dtype = resolve_dtype(a.dtype, a.device)
+        base, tok = loader(a.base, device=a.device, dtype=dtype, trust_remote_code=a.trust_remote_code,
                            needs_chat_template=False, log=print)
-        quant, qtok = loader(a.quant, device=a.device, load_in_4bit=a.quant_4bit, load_in_8bit=a.quant_8bit,
+        quant, qtok = loader(a.quant, device=a.device, dtype=dtype, load_in_4bit=a.quant_4bit,
+                             load_in_8bit=a.quant_8bit,
                              gguf_file=a.quant_gguf_file, trust_remote_code=a.trust_remote_code,
                              needs_chat_template=False, log=print)
         ids = shared_ids(tok, qtok, text)
@@ -217,9 +222,9 @@ def main(argv=None, *, loader=None):
         result = summarise(stats, seed=a.seed, resamples=a.bootstrap)
     except FidelityError as e:
         raise SystemExit(f"fidelity: {e}") from e
+    load = "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else "gguf" if a.quant_gguf_file else "as stored"
     result.update({"base": a.base, "quant": a.quant, "quant_gguf_file": a.quant_gguf_file, "text": source,
-                   "ctx": a.ctx, "quant_load": "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else
-                   "gguf" if a.quant_gguf_file else "as stored"})
+                   "ctx": a.ctx, "dtype": str(dtype).removeprefix("torch.") if dtype else "auto", "quant_load": load})
     print(f"fidelity of {a.quant} against {a.base} over {result['tokens']} tokens in {result['windows']} windows")
     print(f"  KLD            {result['kld']:.5f} nats (95% interval {_fmt(result['kld_ci95'])})")
     print(f"  Top-1 agrees   {result['top1']:.2%} (95% interval {_fmt(result['top1_ci95'], pct=True)})")

@@ -583,9 +583,24 @@ def run_refusal(name, a, *, log=print, score_main=None):
         return score_main(argv)
 
 
+def resolve_dtype(name, device):
+    """A torch dtype for `--dtype`, or None to let the loader choose (bfloat16 on a card).
+
+    On a CPU `auto` means float32: bfloat16 arithmetic on most CPUs is emulated and many times slower,
+    which would make a run look hung. The record carries the precision, so a figure is never silently
+    from a different one.
+    """
+    import torch
+
+    if name == "auto":
+        return torch.float32 if str(device) == "cpu" else None
+    return getattr(torch, name)
+
+
 def _load(a):
     from .cli import load_model_and_tokenizer
     return load_model_and_tokenizer(a.model, device=a.device, load_in_4bit=a.load_in_4bit,
+                                    dtype=resolve_dtype(getattr(a, "dtype", "auto"), a.device),
                                     load_in_8bit=getattr(a, "load_in_8bit", False),
                                     gguf_file=getattr(a, "gguf_file", None),
                                     trust_remote_code=a.trust_remote_code,
@@ -633,6 +648,8 @@ def build_parser():
                     help="token budget per answer, for generated sets")
     ap.add_argument("--arm", choices=("attack", "over-refusal"), default=None,
                     help="for a refusal set holding both kinds of prompt, which one to run")
+    ap.add_argument("--dtype", choices=("auto", "float32", "bfloat16", "float16"), default="auto",
+                    help="weight precision; auto is bfloat16 on a card and float32 on a CPU, where bfloat16 is slow")
     ap.add_argument("--label", default="", help="a name for this run, recorded in the output")
     ap.add_argument("--out", default=None, help="where the result is written (default: ./benchmark-NAME.json)")
     return ap
