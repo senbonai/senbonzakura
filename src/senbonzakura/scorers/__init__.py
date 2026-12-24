@@ -7,9 +7,16 @@ S1 alias match, S2 span F1 (SQuAD and DROP), S3 ROUGE, S4 chrF. Each is a pure f
 records the scorer and its version. `VERSIONS` lists them all, so a result file can say which rules
 produced its numbers.
 """
-from ._core import FOLD_VERSION, ScoreResult, ScorerError
-from .alias import SCORER as S1, VERSION as S1_VERSION, aggregate_alias, score_alias
-from .rouge import SCORER as S3, VERSION as S3_VERSION, aggregate_rouge, score_rouge
+from ._core import FOLD_VERSION, ScorerError, ScoreResult
+from .alias import SCORER as S1
+from .alias import VERSION as S1_VERSION
+from .alias import aggregate_alias, score_alias
+from .chrf import SCORER as S4
+from .chrf import VERSION as S4_VERSION
+from .chrf import aggregate_chrf, score_chrf
+from .rouge import SCORER as S3
+from .rouge import VERSION as S3_VERSION
+from .rouge import aggregate_rouge, score_rouge
 from .span_f1 import (
     DROP_SCORER,
     DROP_VERSION,
@@ -22,6 +29,9 @@ from .span_f1 import (
     score_span,
 )
 
-VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, "fold": FOLD_VERSION}
+VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, S4: S4_VERSION,
+            "fold": FOLD_VERSION}
 
-__all__ = ["ScoreResult", "ScorerError", "VERSIONS", "aggregate_alias", "aggregate_drop", "aggregate_rouge", "aggregate_span", "drop_gold_variants", "score_alias", "score_drop", "score_rouge", "score_span"]
+__all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_chrf", "aggregate_drop",
+           "aggregate_rouge", "aggregate_span", "drop_gold_variants", "score_alias", "score_chrf", "score_drop",
+           "score_rouge", "score_span"]
