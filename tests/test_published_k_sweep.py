@@ -140,10 +140,9 @@ CAVEATED_SURFACES = (
     "paper.md",
     "docs/guide/what-we-know.md",
     "docs/guide/prior-art.md",
-    # THE FILE A SCEPTIC OPENS FIRST, added 2026-09-25 once it carried the caveat. It was the last
-    # surface quoting these arms without one, which is the wrong way round: a reproduction document
-    # is where somebody goes to check the claim rather than to read it.
-    "REPRODUCING.md",
+    # REPRODUCING.md left this list on 2026-12-24, when its K sweep section came out. A reproduction
+    # document that offered the run as checkable would have to carry the caveat, and it no longer
+    # offers the run at all. The result is recorded in docs/guide/what-we-got-wrong.md instead.
 )
 
 #: Ways a surface may legitimately word "the old filter accepted everything", collected from the

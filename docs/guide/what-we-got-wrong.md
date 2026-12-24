@@ -13,6 +13,19 @@ A project that quietly edits its own claims asks to be trusted twice: once about
 there having been no old one. A reader can't check a figure whose predecessor has been deleted.
 :::
 
+## 2026-12-24: the K sweep result cannot be reproduced from the open tool
+
+**It said:** on Qwen3-1.7B, two refusal directions cost about 1.9 times the collateral damage of one at matched
+refusal, and bought nothing measurable. The p value, the ratio and its interval were quoted from a summary of five
+seeds a side, and the reproduction page gave a way to check them.
+
+**It is now:** the result cannot be reproduced from the open tool. The per arm files for the run were not kept, so
+the summary is the only record of it, and that summary was written by hand. A rerun under the fixed selector has
+never been done. The summary's arithmetic still recomputes from its own numbers, but that checks the summary and
+not the run. Treat the result as unconfirmed until it has been measured again.
+
+The [what is and is not established](/guide/what-we-know) page carries the same status for the claim itself.
+
 ## 2026-12-23: we said some of the track's requests came from public data sets, and they didn't
 
 **It said:** earlier versions of the track's pages said that most of the harmful side of the evaluation track came
