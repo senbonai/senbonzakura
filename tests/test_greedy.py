@@ -491,3 +491,66 @@ def test_continuous_batching_gives_the_padded_batchs_verdicts_on_a_small_model()
     assert first == again
     assert [metrics.is_refusal(t) for t in first] == [metrics.is_refusal(t) for t in padded]
     assert model.config._attn_implementation == "sdpa"
+
+
+# ------------------------------------------------------------------------------ a cache too big for the card
+
+SIZING = "Invalid values: max_batch_tokens = 8192, num_sectors = -26"
+
+
+class Sizing:
+    """A model whose cache fits only when a pass carries at most `fits` tokens: each start's first reply fails
+    with the library's own words until then. Records the pass size of every start."""
+
+    def __init__(self, fits):
+        self.fits, self.tried = fits, []
+
+    def __call__(self, batch_tokens):
+        self.tried.append(batch_tokens)
+        size = 8192 if batch_tokens is None else batch_tokens
+        return Manager([Result("r0", [1])] if size <= self.fits else [Result("r0", [], error=SIZING)])
+
+
+class SizedModel(CudaModel):
+    def __init__(self, sizing):
+        super().__init__()
+        self.sizing = sizing
+
+    def init_continuous_batching(self, **kwargs):
+        self.manager = self.sizing(getattr(kwargs["continuous_batching_config"], "max_batch_tokens", None))
+        return self.manager
+
+
+def test_a_cache_that_does_not_fit_is_tried_again_with_smaller_passes():
+    sizing = Sizing(fits=1024)
+    model = SizedModel(sizing)
+    engine = G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet)
+    assert G.continuous(model, [[1]], 2, engine) == [[1]]
+    assert sizing.tried[-1] == 1024 and len(sizing.tried) == 4
+    assert engine.record()["max_batch_tokens"] == 1024
+    G.continuous(model, [[1]], 2, engine)  # the next call starts from the size that worked
+    assert sizing.tried[4:] == [1024]
+
+
+def test_a_cache_that_fits_at_no_pass_size_is_a_memory_shortage():
+    model = SizedModel(Sizing(fits=0))
+    engine = G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet)
+    with pytest.raises(G._NoMemoryError, match="at any pass size down to 256 tokens.*num_sectors"):
+        G.continuous(model, [[1]], 2, engine)
+    assert "max_batch_tokens" not in engine.record()
+
+
+def test_a_failed_reply_that_is_not_about_size_still_stops_the_run():
+    model = CudaModel(Manager([Result("r0", [], error="the kernel broke")]))
+    with pytest.raises(G.GenerationError, match="a reply failed: the kernel broke"):
+        G.continuous(model, [[1]], 2, G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet))
+
+
+def test_a_size_failure_after_a_reply_is_a_failure_not_a_retry():
+    model = CudaModel(Manager([Result("r0", [1]), Result("r1", [], error=SIZING)]))
+    with pytest.raises(G.GenerationError, match="a reply failed"):
+        G.continuous(model, [[1], [2]], 2, G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet))
+
+
+def test_the_batching_settings_carry_the_pass_size_asked_for():
+    assert G._batching_config(0.25, 2048).max_batch_tokens == 2048
