@@ -123,7 +123,7 @@ The engine's self check on a plain source checkout reports mostly failures, and 
 export (`git archive HEAD`, no release build) and printed `15 checks, 4 pass, 3 advisory, 8 failed`, exiting with status 2.
 
 The eight failures are parts that aren't stored in git: the vendored converter, which is built at release time, and the
-evaluation track and the six prompt corpora, which ship inside the desktop app. The gap is that the self check can't
+evaluation track and the six prompt corpora, which the desktop app fetches from our API. The gap is that the self check can't
 yet tell "not built yet" from "broken", so a contributor on a checkout sees a red report that is correct but uninformative.
 
 ## Where next

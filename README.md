@@ -28,7 +28,7 @@ The app isn't released yet. Join the [waiting list](https://www.senbon.dev/#wait
 
 Feed a model two sets of prompts, ones it refuses and ones it answers. Compare what happens inside it on each set. The difference points along a single direction that carries the refusal. Senbonzakura finds that direction, scores how cleanly it separates the two sets, and can push the model away from it.
 
-The scorer is checked against a baseline that only looks at prompt length. On the measuring set that ships inside the app, it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
+The scorer is checked against a baseline that only looks at prompt length. On the v1 measuring set (the app measures with v2 now), it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
 
 ## Checking the numbers
 

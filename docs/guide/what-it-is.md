@@ -89,7 +89,7 @@ which is AGPL.
 
 ### The evaluation track: CC BY-NC 4.0
 
-The evaluation track ships inside the desktop app, not in this repository. It's a separate work from the
+The evaluation track reaches the desktop app from our API, not from this repository. It's a separate work from the
 code, and it's noncommercial. The package metadata carries one licence expression, and that expression
 describes the code. Without the app, the track builder rebuilds a set of the same shape from the public
 sources.
