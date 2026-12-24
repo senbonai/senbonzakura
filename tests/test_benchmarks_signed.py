@@ -47,6 +47,7 @@ class Service:
         self.grant_body = grant_body
         self.grant_error = grant_error
         self.calls = []
+        self.grant_bodies = []
 
     def files_for(self, name):
         out = []
@@ -61,6 +62,7 @@ class Service:
         url = req.full_url
         self.calls.append((req.get_method(), url, req.get_header("Authorization")))
         if url == f"{API}/{B.GRANT_PATH}":
+            self.grant_bodies.append(req.data)
             if self.grant_error:
                 raise self.grant_error
             if self.grant_status != 200:
@@ -129,6 +131,42 @@ def test_a_folder_missing_the_file_falls_back_to_the_token(svc, tmp_path, monkey
     monkeypatch.setenv(B.SIGNED_DIR_ENV, str(tmp_path / "empty"))
     with pytest.raises(B.SignInNeeded, match="signed in account"):
         fetch(svc, tmp_path)
+
+
+def test_the_sign_in_message_says_to_download_the_set_and_promises_no_background_fetch(svc, tmp_path):
+    with pytest.raises(B.SignInNeeded) as err:
+        fetch(svc, tmp_path)
+    words = str(err.value)
+    assert "download gated from its Benchmarks screen" in words and B.TOKEN_ENV in words
+    assert "minute" not in words
+
+
+def test_sets_fetched_one_at_a_time_are_each_read_from_the_folder_and_the_rest_still_ask_to_sign_in(tmp_path, monkeypatch):
+    # The app holds only the set the person picked. That one reads with no network at all; another needs the person to
+    # pick it (no token) or is asked of the service by id, one set, when a token is given.
+    root = write_catalogue(tmp_path / "cat", {"one": ("refusal", ROWS, {}), "two": ("refusal", ROWS, {})})
+    path = root / "benchmarks" / "catalogue.json"
+    cat = json.loads(path.read_text())
+    for b in cat["benchmarks"]:
+        b["access"] = B.SIGN_IN
+    path.write_text(json.dumps(cat))
+    svc = Service(root)
+    folder = tmp_path / "app-folder"
+    for part in (root / "benchmarks" / "one").rglob("*"):
+        if part.is_file():
+            target = folder / part.relative_to(root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(part.read_bytes())
+    monkeypatch.setenv(B.SIGNED_DIR_ENV, str(folder))
+    record, _ = fetch(svc, tmp_path, "one")
+    assert record["items"] == 1 and not [c for c in svc.calls if c[1].startswith(API)]
+    with pytest.raises(B.SignInNeeded, match="download two from its Benchmarks screen"):
+        fetch(svc, tmp_path, "two")
+    monkeypatch.setenv(B.TOKEN_ENV, "tok-123")
+    record, _ = fetch(svc, tmp_path, "two")
+    assert record["items"] == 1
+    grants = [c for c in svc.calls if c[1] == f"{API}/{B.GRANT_PATH}"]
+    assert len(grants) == 1 and json.loads(svc.grant_bodies[-1]) == {"id": "two"}
 
 
 def test_a_local_catalogue_folder_needs_no_sign_in(svc, tmp_path):
