@@ -274,6 +274,42 @@ def make_reader(name, entry, base, kw, env=None, api=None):
     return signed
 
 
+#: A catalogue entry with this `access` names a Hugging Face dataset, a commit and file paths, and no hash. The person
+#: downloads the file themselves, the app builds the set (`benchmarks_upstream`) into the signed folder, and the engine
+#: reads it from there.
+HUGGINGFACE = "huggingface"
+
+
+def _fetch_upstream(name, entry, cache, log):
+    """A set built on this machine from the person's own download: read from the app's folder, checked by its record."""
+    folder = os.environ.get(SIGNED_DIR_ENV)
+    revision = (entry.get("source") or {}).get("revision")
+    if not folder:
+        raise SignInNeeded(f"{name} hasn't been downloaded yet. Download it from the Benchmarks screen in the Senbonzakura app.")
+    if not revision:
+        raise BenchmarkError(f"the catalogue entry for {name} names no revision.")
+    path = f"benchmarks/{name}/{revision}"
+    raw = read_remote(folder, f"{path}/benchmark.json", max_bytes=MAX_INDEX_BYTES)
+    try:
+        record = json.loads(raw)
+    except ValueError as e:
+        raise BenchmarkError(f"the record for {name} is not valid JSON ({e}); build it again.") from e
+    if not isinstance(record, dict) or record.get("format") != CATALOGUE_FORMAT or str(record.get("revision")) != revision:
+        raise BenchmarkError(f"the record for {name} isn't the one the catalogue names; build it again.")
+    want = (record.get("items_file") or {}).get("sha256")
+    if not want:
+        raise BenchmarkError(f"the record for {name} names no hash for its items.")
+    data = read_remote(folder, f"{path}/items.jsonl", max_bytes=MAX_ITEMS_BYTES)
+    if sha256_bytes(data) != want:
+        raise BenchmarkError(f"the items for {name} do not match their recorded hash; build it again.")
+    target = cache / name / revision / "items.jsonl"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    (target.parent / "benchmark.json").write_bytes(raw)
+    log(f"read {name} ({record.get('items')} items, revision {revision[:12]})")
+    return record, target
+
+
 def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
     """Download and verify one set; returns (record, path of items.jsonl). Cached by revision.
 
@@ -283,6 +319,8 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
     cache = Path(cache) if cache else cache_root()
     cat = load_catalogue(base, **kw)
     entry = find_entry(cat, name)
+    if entry.get("access") == HUGGINGFACE:
+        return _fetch_upstream(name, entry, cache, log)
     ref = entry.get("benchmark_json") or {}
     if not ref.get("path") or not ref.get("sha256"):
         raise BenchmarkError(f"the catalogue entry for {name} names no benchmark.json or no hash for it.")
