@@ -16,6 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Removed
 
+- Recipe files and named recipes are no longer part of the open tool. `stream-bake` writes no `recipe.json` and has no `--skip-residual`, the `--method` and `--bake-config` flags and the `recipes/` folder are gone, and a failed save now points to `--resume`.
 - The evaluation track and the six packed corpora are no longer in this repository or in any wheel built from it. They ship inside the desktop app, which supplies them to the engine through `SENBONZAKURA_DATA_DIR`. Without them the engine says so and names the two ways on: supply that folder, or pass `--track` with a track of your own, which `python -m senbonzakura track build` rebuilds from the public sources. Published figures were measured with the app's set.
 - The GitHub Action is retired, so `uses: elementmerc/senbonzakura` no longer works.
 - The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
