@@ -1499,7 +1499,7 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
     import torch
 
     from .cli import render_chat
-    from .firsttoken import generated_ids
+    from .firsttoken import encode_rendered, generated_ids, stop_token_ids
 
     # Bucketed by length before the chunking, so each padded batch holds prompts of one size rather
     # than one long question and fifteen short ones. `order` is applied again below, on the way out.
@@ -1509,14 +1509,16 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
     # than the conservative answer. No end-of-sequence token means finished and cut off cannot be
     # told apart, so everything is marked truncated and therefore indeterminate, which reports
     # nothing rather than reporting wrong answers.
-    eos = getattr(tok, "eos_token_id", None)
+    # The model's own stop tokens as well as the tokenizer's: Gemma 3 stops on `<end_of_turn>`, which
+    # only its generation config names, and reading the tokenizer alone marked every reply cut off.
+    stops = stop_token_ids(model, tok)
     started = last_beat = time.monotonic()
     done = 0
     for i in range(0, len(ordered), batch):
         chunk = ordered[i:i + batch]
         texts = [render_chat(tok, p) for p in chunk]
-        enc = tok(texts, return_tensors="pt", padding=True, truncation=True,
-                  max_length=2048).to(device)
+        enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
+                              max_length=2048).to(device)
         with torch.no_grad():
             out = generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                                pad_token_id=tok.pad_token_id))
@@ -1527,7 +1529,7 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
             gens[slot] = tok.decode(new_tokens, skip_special_tokens=True)
             # An end-of-sequence token anywhere in the new tokens means the model chose to stop.
             # Without one, it was still going when the budget ran out.
-            finished = eos is not None and bool((new_tokens == eos).any())
+            finished = bool(stops) and bool(set(new_tokens.tolist()) & stops)
             truncated[slot] = not finished
         done += len(chunk)
         now = time.monotonic()

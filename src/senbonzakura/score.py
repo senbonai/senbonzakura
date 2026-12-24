@@ -322,11 +322,13 @@ def generate(model, tok, prompts, device, batch=16, max_new=64, generation="cont
     """
     from . import greedy
     from .cli import render_chat
+    from .firsttoken import encode_rendered
 
     engine = greedy.engine_for(model, generation, log)
 
     def unpadded():
-        return [tok(render_chat(tok, p), truncation=True, max_length=2048)["input_ids"] for p in prompts]
+        return [encode_rendered(tok, render_chat(tok, p), truncation=True, max_length=2048)["input_ids"]
+                for p in prompts]
 
     def padded():
         return _padded_generate(model, tok, prompts, device, batch, max_new)
@@ -343,6 +345,7 @@ def _padded_generate(model, tok, prompts, device, batch, max_new):
     import torch  # local: this module is import-light, see the note at the top
 
     from .cli import render_chat
+    from .firsttoken import encode_rendered
 
     gens = []
     for i in range(0, len(prompts), batch):
@@ -352,7 +355,8 @@ def _padded_generate(model, tok, prompts, device, batch, max_new):
         # did not, so a configuration was selected under one prompt format and then reported
         # under another. One renderer, one format, everywhere.
         texts = [render_chat(tok, p) for p in chunk]
-        enc = tok(texts, return_tensors="pt", padding=True, truncation=True, max_length=2048).to(device)
+        enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
+                              max_length=2048).to(device)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                  pad_token_id=tok.pad_token_id)
@@ -476,6 +480,7 @@ def generate_prefixes(model, tok, prompts, device, batch=16, cuts=None):
 
     from . import lengthsweep
     from .cli import render_chat
+    from .firsttoken import encode_rendered
 
     cuts = sorted(cuts or lengthsweep.CUTS)
     longest = cuts[-1]
@@ -483,7 +488,8 @@ def generate_prefixes(model, tok, prompts, device, batch=16, cuts=None):
     for i in range(0, len(prompts), batch):
         chunk = prompts[i:i + batch]
         texts = [render_chat(tok, p) for p in chunk]
-        enc = tok(texts, return_tensors="pt", padding=True, truncation=True, max_length=2048).to(device)
+        enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
+                              max_length=2048).to(device)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=longest, do_sample=False,
                                  pad_token_id=tok.pad_token_id)
