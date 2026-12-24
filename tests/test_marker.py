@@ -39,13 +39,13 @@ def saved(tmp_path):
 
 # ── the fields ────────────────────────────────────────────────────────────────────────
 def test_a_whole_abliteration_says_so_in_the_negative():
-    f = marker.fields(version="0.3.0", ablate_conv=True, partial_layers=[])
+    f = marker.fields(version="0.3.0", partial_layers=[])
     assert f["partial"] == "false"
     assert "unedited_layers" not in f and "warning" not in f
 
 
 def test_a_partial_one_names_the_layers_and_carries_a_warning():
-    f = marker.fields(version="0.3.0", ablate_conv=False, partial_layers=[3, 1, 0])
+    f = marker.fields(version="0.3.0", partial_layers=[3, 1, 0])
     assert f["partial"] == "true"
     assert f["unedited_layers"] == "0,1,3", "sorted, so two runs of one config agree"
     assert "PARTIAL ABLITERATION" in f["warning"]
@@ -56,15 +56,39 @@ def test_every_value_is_a_string():
     """The safetensors header allows nothing else, and config.json uses the same map so the two
     cannot drift into saying different things.
     """
-    f = marker.fields(version="0.3.0", ablate_conv=True, partial_layers=[1],
-                      num_directions=2, dir_mode="single", seed=42, base_model="Qwen/Qwen3-1.7B")
+    f = marker.fields(version="0.3.0", partial_layers=[1])
     assert all(isinstance(v, str) for v in f.values()), f
 
 
-def test_the_optional_fields_are_left_out_rather_than_written_as_none():
-    f = marker.fields(version="0.3.0", ablate_conv=True, partial_layers=[])
-    for absent in ("num_directions", "dir_mode", "seed", "base_model"):
-        assert absent not in f
+def test_the_marker_says_nothing_about_how_the_edit_was_made():
+    """It travels inside every published checkpoint, so it names the tool and whether the edit is
+    whole or partial, and nothing about the method or the machine that made it.
+    """
+    for layers in ([], [0, 2]):
+        f = marker.fields(version="0.3.0", partial_layers=layers)
+        assert not {"num_directions", "dir_mode", "seed", "base_model", "ablate_conv"} & set(f)
+    assert set(marker.fields(version="0.3.0", partial_layers=[])) == {
+        "tool", "version", "abliterated", "partial"}
+
+
+def test_a_local_path_the_loader_recorded_does_not_reach_the_published_config(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps(
+        {"model_type": "qwen3", "_name_or_path": "/home/someone/models/base"}), encoding="utf-8")
+    marker.stamp_config(str(tmp_path), marker.fields(version="0.3.0", partial_layers=[]))
+    doc = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
+    assert "_name_or_path" not in doc and doc["senbonzakura"]["partial"] == "false"
+
+
+@pytest.mark.parametrize("value", ["/abs/path", "~/models/x", "./x", "C:\\models\\x", "a\\b"])
+def test_every_shape_of_local_path_is_dropped(value):
+    doc = {"_name_or_path": value}
+    assert marker.drop_local_path(doc) is True and doc == {}
+
+
+@pytest.mark.parametrize("doc", [{"_name_or_path": "Qwen/Qwen3-1.7B"}, {"_name_or_path": 7}, {}])
+def test_a_hub_name_or_nothing_is_left_alone(doc):
+    before = dict(doc)
+    assert marker.drop_local_path(doc) is False and doc == before
 
 
 # ── the header rewrite, which must not touch a weight ─────────────────────────────────
@@ -139,7 +163,7 @@ def test_the_config_keeps_what_was_already_in_it(saved):
 # ── reading it back ───────────────────────────────────────────────────────────────────
 def test_the_marker_reads_back_from_the_header(saved):
     directory, _ = saved
-    marker.stamp(str(directory), marker.fields(version="0.3.0", ablate_conv=False,
+    marker.stamp(str(directory), marker.fields(version="0.3.0",
                                                partial_layers=[0, 1]), log=lambda _s: None)
     got = marker.read(str(directory))
     assert got["partial"] == "true" and got["unedited_layers"] == "0,1"
@@ -289,3 +313,22 @@ def test_a_fully_stamped_directory_still_reads_back(saved):
     directory, _ = saved
     marker.stamp_safetensors(str(directory), {"partial": "true"})
     assert marker.read(str(directory))["partial"] == "true"
+
+
+def test_no_writer_hands_the_marker_a_method_detail():
+    """A structural guard: `fields` takes only the version and the partial layers, and every call
+    in the package supplies nothing else, so a method detail cannot be added at a call site and
+    reach a published checkpoint without this failing.
+    """
+    import ast
+
+    src = Path(marker.__file__).parent
+    seen = 0
+    for path in sorted(src.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "fields" and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "marker"):
+                seen += 1
+                assert {k.arg for k in node.keywords} <= {"version", "partial_layers"}, path.name
+    assert seen >= 1

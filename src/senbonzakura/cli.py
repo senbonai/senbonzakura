@@ -4750,11 +4750,7 @@ class Abliterator:
         # not worth killing a save whose GPU work is already spent.
         marker.stamp(
             args.out,
-            marker.fields(
-                version=__version__, ablate_conv=self.ablate_conv,
-                partial_layers=self.partial_layers, num_directions=b_K, dir_mode=b_mode,
-                seed=args.seed,
-                base_model=getattr(getattr(self.model, "config", None), "_name_or_path", None)),
+            marker.fields(version=__version__, partial_layers=self.partial_layers),
             required=bool(self.partial_layers), log=log)
         record = build_abliteration_record(
             self, args, bpr, b_K, b_mode, b_di, base_ref=base_ref,
