@@ -196,6 +196,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(host_available_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_plan, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_spawn, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_check_wall, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_task_limit, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bwrap_path, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bundled_bwrap, m)?)?;
