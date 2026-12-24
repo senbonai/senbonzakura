@@ -167,7 +167,7 @@ def test_a_bundled_track_that_is_not_installed_refuses_by_name(monkeypatch, tmp_
 
     from senbonzakura import measuringset
 
-    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path / "nowhere"))
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
     said = []
     with pytest.raises(measuringset.MeasuringSetError, match="desktop app"):
         measuringset.ensure(log=said.append)

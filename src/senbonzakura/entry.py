@@ -183,6 +183,10 @@ NO_LONGER_TYPED = {
     "head-to-head": "a retired command, no longer part of this tool",
     "bench": "a retired command, no longer part of this tool",
     "benchmark": "a retired command, no longer part of this tool",
+    # It fetched and packed the refusal corpora. They ship inside the desktop app now, so there is
+    # nothing here to fetch or pack, and a reader following an old page must not have the word read
+    # as a model to edit.
+    "corpora": "a retired command; the refusal corpora ship inside the desktop app",
 }
 
 
