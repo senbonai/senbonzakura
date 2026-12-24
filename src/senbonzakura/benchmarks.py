@@ -635,7 +635,7 @@ def build_parser():
         description="List, fetch and run the catalogued benchmark sets, reading them from the "
                     "catalogue with their hashes checked (never from the Hugging Face Hub). "
                     "Scores come with a 95% interval.",
-        parents=[loader_parser(model_required=False)])
+        parents=[loader_parser(model_required=False, chat_template=False)])
     ap.add_argument("action", choices=("list", "fetch", "run"),
                     help="list the catalogue, fetch one set into the cache, or run one on a model")
     ap.add_argument("name", nargs="?", default=None, metavar="NAME", help="the benchmark id, for fetch and run")

@@ -163,6 +163,7 @@ def build_parser():
     from . import argresolve
     from .argresolve import whole_number
     from .benchmarks import DEFAULT_CATALOGUE
+    from .parser import TRUST_REMOTE_CODE_HELP
 
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False, prog=f"{PROG} fidelity",
@@ -192,7 +193,8 @@ def build_parser():
     ap.add_argument("--device", default="cuda", help="device for both models (default cuda)")
     ap.add_argument("--dtype", choices=("auto", "float32", "bfloat16", "float16"), default="auto",
                     help="weight precision for both models; auto is bfloat16 on a card and float32 on a CPU")
-    ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true")
+    ap.add_argument("--trust-remote-code", dest="trust_remote_code", action="store_true",
+                    help=TRUST_REMOTE_CODE_HELP)
     ap.add_argument("--out", default=None, help="where the result is written (default: ./fidelity.json)")
     return ap
 
@@ -243,3 +245,4 @@ def _fmt(ci, pct=False):
     if not ci:
         return "not available with one window"
     return f"{ci[0]:.2%} to {ci[1]:.2%}" if pct else f"{ci[0]:.5f} to {ci[1]:.5f}"
+
