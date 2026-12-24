@@ -701,3 +701,11 @@ def main(argv=None):
         return 1
     return 0
 
+
+if __name__ == "__main__":   # pragma: no cover
+    # Through `exit_status` so `python -m senbonzakura.benchmarks` reports what `senbonzakura suite`
+    # reports; a bare `main()` would discard the return and exit 0 whatever the run said.
+    import sys
+
+    from .entry import exit_status
+    sys.exit(exit_status(main()))
