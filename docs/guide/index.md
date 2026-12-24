@@ -9,7 +9,7 @@ Read [What it is](/guide/what-it-is) first. Everything else assumes you have.
 
 ## How it works
 
-- [The method](/guide/how-it-works)
+- [The method](https://github.com/senbonai/senbonzakura/blob/main/METHOD.md)
 - [The track](/guide/the-track)
 - [Quantisation](/guide/quantisation)
 - [The evaluation track: dataset card](/evaluation-track-card)

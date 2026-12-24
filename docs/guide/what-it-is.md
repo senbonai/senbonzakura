@@ -108,4 +108,4 @@ None of this is legal advice. It's a map of which document to read.
 ## Where next
 
 - [The core](/guide/the-core) for what this repository is and how to read it.
-- [The method](/guide/how-it-works) for what it does to your weights, step by step.
+- [The method](https://github.com/senbonai/senbonzakura/blob/main/METHOD.md) for how the tool measures a refusal and why the measurement holds.

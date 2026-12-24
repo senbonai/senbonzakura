@@ -111,7 +111,7 @@ export default {
         {
           text: 'How it works',
           items: [
-            { text: 'The method', link: '/guide/how-it-works' },
+            { text: 'The method', link: 'https://github.com/senbonai/senbonzakura/blob/main/METHOD.md' },
             { text: 'The track', link: '/guide/the-track' },
             { text: 'Quantisation', link: '/guide/quantisation' },
             { text: 'The evaluation track: dataset card', link: '/evaluation-track-card' },
