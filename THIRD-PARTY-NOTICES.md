@@ -57,13 +57,12 @@ Which release is pinned, and its hashes, are in
 
 ## Packed corpora
 
-Six public prompt sets are fetched from their pinned sources by
-`python -m senbonzakura corpora` and packed for the engine; the desktop app carries a
-packed copy. None of them is in this repository or in a wheel built from it.
-Each is used under its own licence, several of which require attribution. Those
-notices are in [THIRD-PARTY-CORPORA.md](THIRD-PARTY-CORPORA.md), which ships
-inside the package, and the tool prints the relevant one the first time a corpus
-is loaded in a process.
+Six public prompt sets are packed into the desktop app, and the engine reads them
+from the folder the app supplies. None of them is in this repository or in a wheel
+built from it. Each is used under its own licence, several of which require
+attribution. The full notices ship with the app, and the engine prints the
+relevant one (the corpus, its licence, its upstream and its pinned commit) the
+first time a corpus is loaded in a process.
 
 ## The evaluation track
 
@@ -92,12 +91,12 @@ came from, and which of them cannot be reproduced, is in
 ## The bundled capability probe
 
 **A data file shipped in the wheel and was attributed nowhere, and this was the
-third time that had happened: to THIRD-PARTY-CORPORA.md, to the evaluation track,
+third time that had happened: to the packed corpora, to the evaluation track,
 and then to this.** Found on 2026-09-26 by a reader who was
 trying to work out whom to credit for a capability number and could not: the
 string `gsm8k` appeared in no notice, no licence file and no user-facing
 document, while the tool told them six times per run that *"every bundled corpus
-and its terms are listed in THIRD-PARTY-CORPORA.md"*.
+and its terms are listed in the third party corpora notes"*.
 
 `src/senbonzakura/data/capability-gsm8k.jsonl` is what the bundled capability
 benchmark reads, which is the **default**, so any capability figure this tool

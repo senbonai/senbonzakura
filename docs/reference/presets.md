@@ -63,5 +63,5 @@ It is not a licence check, and it cannot be one. Python resolves imports while t
 No pack is published. The resolver and the contract above are in the package so a pack can exist without changing the open tool. With no pack installed, the tool behaves exactly as it does with one.
 
 ::: tip This page is about settings, not corpora
-The evaluation track and the research prompt corpora in a built install have their own licences and their own page. See [corpus provenance](/corpus-provenance), and `THIRD-PARTY-CORPORA.md` in the repository, for what the distribution carries and under what terms.
+The evaluation track and the research prompt corpora in a built install have their own licences and their own page. See [corpus provenance](/corpus-provenance), and the notices that ship with the app, for what the distribution carries and under what terms.
 :::

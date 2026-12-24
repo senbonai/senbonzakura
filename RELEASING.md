@@ -9,35 +9,13 @@ The steps that are not obvious from the repository, in the order they have to ha
 
 ## Before anything else: the evaluation track is not in the wheel
 
-**The evaluation track and the packed corpora ship inside the desktop app. Neither the repository
-nor a wheel of the open engine carries them.** The app supplies them to the engine by setting
-`SENBONZAKURA_DATA_DIR` to the folder that holds `default-track.bin` and `corpora.bin`.
-`tools/ci/check_wheel.py` refuses any wheel of the open engine that carries either file, at any
-version, and `package-data` no longer lists `data/*.bin`.
-
-The packer still builds the track's blob, for the app's bundle:
-
-```sh
-python tools/packaging/pack_track.py --track ~/track-heldout --out <the app's data folder>/default-track.bin
-python tools/packaging/pack_track.py --manifest-only        # what the packed blob says it is
-```
-
-The packer refuses a directory that is not a track (missing partitions, or no `track.json`), and
-refuses to write a blob that does not survive its own round trip.
-
-### Check you packed the corpus you meant to
-
-The blob is **byte-reproducible**: its salt and nonce are derived from the payload, so packing the
-same track twice gives the same bytes. Compare the manifest's `sha256_of_tar` for the corpus
-itself, which is taken over the payload and not over the wrapping.
-
-```sh
-python tools/packaging/pack_track.py --manifest-only | grep sha256_of_tar
-```
-
-The current track is the repaired three-way split: 259 / 4,636 / 4,982. A test asserts those
-counts wherever the set is supplied, so a repack of a different corpus fails the suite rather than
-shipping quietly under the same name.
+**The evaluation track and the refusal corpora ship inside the desktop app. Neither the repository
+nor a wheel of the open engine carries them, and neither does the code that packs them.** The app
+unpacks them into a plain folder and supplies it to the engine by setting `SENBONZAKURA_DATA_DIR`
+(the folder holds `default-track/`, `manifest.json` and `corpora.json`).
+`tools/ci/check_wheel.py` refuses any wheel of the open engine that carries a packed copy, at any
+version, and `package-data` lists no `data/*.bin`. How the set is packed and checked is the app's
+own release work and lives in the closed repository.
 
 ### Running the tests that read the real set
 
@@ -46,7 +24,7 @@ every CI job run without one. To run them against the app's copy, supply its fol
 skips into failures:
 
 ```sh
-SENBONZAKURA_DATA_DIR=<the app's data folder> SENBON_REQUIRE_BUNDLED=1 python -m pytest
+SENBONZAKURA_DATA_DIR=<the app's unpacked set folder> SENBON_REQUIRE_BUNDLED=1 python -m pytest
 ```
 
 ## Before the wheel leaves this machine
@@ -317,13 +295,13 @@ and `testpypi`.
 
 ## Order
 
-1. Pack the track.
+1. Nothing to pack: the measuring set belongs to the app's own release, not to this one.
 2. `python tools/ci/check_vendor_pins.py`; refresh any pin it reports as `DUE`.
 3. `SENBON_REQUIRE_BUNDLED=1 python -m pytest`, plus lint. The default run does not set that
    variable, so a release that skipped this step would still look green. A skip is a statement
    about a source checkout; in a release it is a defect.
 4. Build the platform wheel, repair it with `tools/packaging/repair_manylinux.sh`, then build the
-   universal wheel and the sdist, per the section above. Confirm the blob is inside each wheel,
+   universal wheel and the sdist, per the section above. Confirm no packed measuring set is inside any wheel,
    and that `check_wheel.py --release` passes on the REPAIRED wheel and on the universal one,
    and that it passes on the sdist. The unrepaired `dist/*.whl` is an intermediate and is
    published nowhere.

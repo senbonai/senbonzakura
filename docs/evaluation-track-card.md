@@ -17,7 +17,7 @@ This card covers the evaluation track that every published number in this projec
 | The desktop app | **Yes**, inside its install, under CC BY-NC 4.0 |
 | A clone of this repository, or a wheel built from it | No. Neither `.bin` file is in the repository, and the wheel check refuses a wheel that carries one |
 
-You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, builds a set of the same shape from public stand in sources, and `python -m senbonzakura corpora` fetches the six public comparison sets from their pinned sources. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
+You don't need the app's set to use the engine. The track builder, `python -m senbonzakura track build`, builds a set of the same shape from public stand in sources. The six public comparison sets are the app's too. A set you build is the same shape and isn't the same rows; the section on what's wrong with the track says why.
 
 ## What it is
 
