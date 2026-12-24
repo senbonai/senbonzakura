@@ -185,7 +185,7 @@ def drop_local_path(doc):
     carry that. A hub id such as `org/model` is not a path and is kept.
     """
     value = doc.get("_name_or_path")
-    if isinstance(value, str) and (os.path.isabs(value) or value.startswith(("~", "."))
+    if isinstance(value, str) and (os.path.isabs(value) or value.startswith(("~", ".", "/"))
                                    or "\\" in value or (len(value) > 1 and value[1] == ":")):
         del doc["_name_or_path"]
         return True
