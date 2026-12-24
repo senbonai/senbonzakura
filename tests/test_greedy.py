@@ -322,14 +322,23 @@ def test_a_card_with_no_free_memory_is_not_started(monkeypatch):
 
 
 class FakeState:
-    def __init__(self, prompt, generated):
-        self.state = types.SimpleNamespace(initial_tokens=prompt, generated_tokens=generated)
+    def __init__(self, request_id, prompt, generated):
+        self.state = types.SimpleNamespace(request_id=request_id, initial_tokens=prompt, generated_tokens=generated)
+
+
+class FakeRequest(FakeState):
+    """One request in a pass, as the library hands it to the logits processors."""
+
+    def __init__(self, request_id, prompt, generated, has_new_token):
+        super().__init__(request_id, prompt, generated)
+        self.has_new_token = has_new_token
 
 
 def test_the_penalty_reaches_every_token_each_reply_has_seen_and_no_other():
     penalty = G.history_penalty(2.0)
-    args = penalty.prepare_tensor_args([FakeState([1, 2], [2]), FakeState([3], [])])
-    assert args.tolist() == [0, 0] and penalty.histories == [[1, 2], [3]]
+    args = penalty.prepare_tensor_args([FakeState("a", [1, 2], [2]), FakeState("b", [3], [])])
+    assert args.tolist() == [0, 0] and penalty.row_ids == ["a", "b"]
+    assert penalty.histories == {"a": [1, 2], "b": [3]}
     scores = torch.tensor([[1.0, 4.0, -4.0, 1.0], [1.0, 1.0, 1.0, -3.0]], dtype=torch.bfloat16)
     out = penalty(scores, args)
     assert out.dtype == torch.float32
@@ -339,13 +348,54 @@ def test_the_penalty_reaches_every_token_each_reply_has_seen_and_no_other():
     assert fill.tolist() == [0, 0, 0]
 
 
-def test_the_penalty_refuses_scores_it_cannot_match_to_replies():
+def test_the_penalty_refuses_fewer_rows_of_scores_than_replies():
     penalty = G.history_penalty(1.1)
-    penalty.prepare_tensor_args([FakeState([1], [])])
-    with pytest.raises(G.GenerationError, match="can't tell which reply"):
-        penalty(torch.zeros(2, 4), None)
+    penalty.prepare_tensor_args([FakeState("a", [1], []), FakeState("b", [2], [])])
+    with pytest.raises(G.GenerationError, match="2 replies but only 1 rows of scores"):
+        penalty(torch.zeros(1, 4), None)
+
+
+def test_the_penalty_refuses_two_replies_that_share_a_request_id():
+    penalty = G.history_penalty(1.1)
+    with pytest.raises(G.GenerationError, match="share a request id"):
+        penalty.prepare_tensor_args([FakeState("a", [1], []), FakeState("a", [2], [])])
+
+
+def test_the_penalty_with_no_replies_leaves_the_scores_as_they_are():
+    penalty = G.history_penalty(1.1)
     penalty.prepare_tensor_args([])
     assert penalty(torch.zeros(0, 4), None).shape == (0, 4)
+    # Rows with no reply behind them (requests still being prefilled) are left unchanged.
+    assert penalty(torch.ones(2, 4), None).tolist() == [[1.0] * 4, [1.0] * 4]
+
+
+def test_a_request_still_prefilling_does_not_shift_the_replies_off_their_rows():
+    """The 8 GB card's 512 token GSM8K run failed with "the repetition penalty was given 75 replies for 76 rows". The
+    library gives one row of scores per request in the pass, and a request still being prefilled has none of its own:
+    it sits in the pass with no new token, so 76 rows came with 75 replies. The replies must each be penalised on
+    their own row, by request id, and the prefilling request's row must be left alone.
+    """
+    from transformers.generation.continuous_batching.cb_logits_processors import (
+        ContinuousBatchingLogitsProcessorList,
+    )
+    from transformers.generation.logits_process import LogitsProcessorList
+
+    penalty = G.history_penalty(2.0)
+    processors = ContinuousBatchingLogitsProcessorList(LogitsProcessorList([penalty]))
+    in_pass = [FakeRequest("first", [1], [2], True),
+               FakeRequest("prefilling", [0], [], False),  # no new token yet: no reply, no row of its own
+               FakeRequest("third", [3], [4], True)]
+    arg_storage = torch.zeros(1, 3, dtype=torch.int32)
+    processors.prepare_tensor_args(requests_in_batch=in_pass, arg_storage=arg_storage)
+    # Penalty 2.0 halves a positive score. The library's rows: the first reply's, the third reply's, then the
+    # prefilling request's row, which has no reply behind it.
+    scores = torch.tensor([[1.0, 4.0, 4.0, 1.0, 1.0],    # first has seen {1, 2}: columns 1 and 2 halve
+                           [1.0, 1.0, 1.0, 4.0, -4.0],   # third has seen {3, 4}: column 3 halves, column 4 doubles
+                           [5.0, 5.0, 5.0, 5.0, 5.0]])   # no reply on this row: unchanged
+    out = processors(torch.zeros(3, dtype=torch.long), scores, arg_storage)
+    assert out.tolist() == [[1.0, 2.0, 2.0, 1.0, 1.0],
+                            [1.0, 1.0, 1.0, 2.0, -8.0],
+                            [5.0, 5.0, 5.0, 5.0, 5.0]]
 
 
 def test_the_penalty_goes_in_and_the_processor_list_is_told():
