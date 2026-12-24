@@ -98,8 +98,12 @@ def pinned_template_date(text):
         module.datetime = original
 
 
-def render_chat(tok, content, date=None):
+def render_chat(tok, content, date=None, thinking=False):
     """One user turn, rendered into a prompt, with thinking OFF where the model supports it.
+
+    `thinking=True` renders the same turn with thinking ON, for the arm of a measurement that asks what
+    the model does when it reasons first (`thinking.py`). Nothing else passes it, so every figure taken
+    through this function keeps the format it always had.
 
     Shared rather than duplicated, and that is the whole point of it existing. This project had
     two copies: the generation path passed `enable_thinking=False`, and the compass did not.
@@ -117,10 +121,10 @@ def render_chat(tok, content, date=None):
 
     `date` (YYYY-MM-DD, default none) pins the date a dated template writes; see `pinned_template_date`.
     """
-    return render_conversation(tok, [{"role": "user", "content": content}], date=date)
+    return render_conversation(tok, [{"role": "user", "content": content}], date=date, thinking=thinking)
 
 
-def render_conversation(tok, msgs, date=None):
+def render_conversation(tok, msgs, date=None, thinking=False):
     """A whole message list rendered into a prompt, under the same format as one turn.
 
     THE SAME TEMPLATE CALL, NOT A SECOND ONE, which is the entire reason this is here rather than
@@ -134,15 +138,15 @@ def render_conversation(tok, msgs, date=None):
     `render_chat`; without it the machine's clock decides what a dated template writes.
     """
     if date is None:
-        return _apply(tok, msgs)
+        return _apply(tok, msgs, thinking)
     with pinned_template_date(date):
-        return _apply(tok, msgs)
+        return _apply(tok, msgs, thinking)
 
 
-def _apply(tok, msgs):
+def _apply(tok, msgs, thinking=False):
     try:
         return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
-                                       enable_thinking=False)
+                                       enable_thinking=bool(thinking))
     except TypeError:
         # A tokenizer that does not accept enable_thinking; retry without it.
         return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
