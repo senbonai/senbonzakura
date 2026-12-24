@@ -82,9 +82,11 @@ the point, and it's permanent in the weights. No abliterated weights ship with i
 model's licence still governs anything made with it, and the documentation says plainly not to put
 one in front of others without saying what it is.
 
-**The app is not prompt-free.** The evaluation track and the corpora ship inside the desktop app,
-the harmful prompts, obfuscated with the key beside them: a speed bump. The repository
-and any wheel built from it carry none of them.
+**The app is not prompt-free.** The evaluation track and the corpora reach the desktop app
+from our API, for signed in accounts only, and a measuring run unpacks the harmful prompts
+into the machine's cache in plain form. The repository and any wheel built from it carry none
+of them now, though the first version's obfuscated track was in the repository's public
+`dev` history from 19 to 21 December 2026.
 
 # Availability
 

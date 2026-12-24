@@ -49,7 +49,7 @@ The compass has no size cut-off, and this project hasn't measured one. Two small
 
 - **SmolLM2-135M-Instruct** on the toy track puts no verdict word where the compass reads one. The run prints
   `MARGIN_READOUT_SUSPECT`, refuses to call its AUC a measurement, and exits 1.
-- **Qwen3-0.6B** does answer with a verdict. On the 4,504 harmful and 4,504 harmless prompts of the evidence file recorded on
+- **Qwen3-0.6B** does answer with a verdict. On the 4,504 harmful and 4,504 harmless prompts (the v1 track) of the evidence file recorded on
   2026-07-30, the verdict words hold 99.98% of the probability. Its AUC is 0.6616, but a length-only control reaches 0.6564, inside
   the same interval. That's a null, so the number says nothing about harm recognition.
 
