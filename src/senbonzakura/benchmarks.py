@@ -520,6 +520,13 @@ def score_generated_set(record, items, model, tok, device, *, batch, max_new, lo
         raise BenchmarkError("every answer was indeterminate (truncated or unreadable), so there is no score; "
                              "raise --max-new.")
     out["indeterminate_rate"] = round(out["indeterminate"] / len(items), 4)
+    if out["indeterminate_rate"] > capability.MAX_INDETERMINATE:
+        # The cut off answers are not missing at random (long worked solutions run out first), so the
+        # graded subset is an easier exam than the one set. `capability` refuses to quote such a figure
+        # and so does this.
+        out["not_quotable"] = (f"{out['indeterminate_rate']:.0%} of answers ran out of the {max_new} token budget "
+                               f"or could not be read, above the {capability.MAX_INDETERMINATE:.0%} limit, so the "
+                               f"score is for an easier subset than was asked. Raise --max-new and run again.")
     return out
 
 
@@ -689,5 +696,8 @@ def main(argv=None):
     with atomic_write(a.out) as fh:
         json.dump(result, fh, indent=2)
     print(f"written to {a.out}")
+    if result.get("not_quotable"):
+        print(f"  NOT QUOTABLE: {result['not_quotable']}")
+        return 1
     return 0
 

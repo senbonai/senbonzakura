@@ -458,6 +458,7 @@ def test_generated_scoring_grades_with_the_capability_graders(monkeypatch):
     out = B.score_generated_set({"kind": "numeric"}, items, None, None, "cpu", batch=2, max_new=8)
     assert out["acc"]["correct"] == 1 and out["acc"]["n"] == 2 and out["indeterminate"] == 1
     assert out["indeterminate_rate"] == pytest.approx(0.3333, abs=1e-3)
+    assert "easier subset" in out["not_quotable"]
     monkeypatch.setattr(capability, "generate_with_truncation",
                         lambda *a, **k: (["x"], [True]))
     with pytest.raises(B.BenchmarkError, match="every answer was indeterminate"):
@@ -483,7 +484,7 @@ def test_run_set_generation_branch(cat, tmp_path, monkeypatch):
     monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(capability, "generate_with_truncation", lambda *a, **k: (["2"], [False]))
     out = B.run_set("gsm8k", ns(catalogue=str(cat)), log=lambda m: None, model_loader=lambda a: (None, None))
-    assert out["method"] == "generate" and out["acc"]["rate"] == 1.0
+    assert out["method"] == "generate" and out["acc"]["rate"] == 1.0 and "not_quotable" not in out
 
 
 def test_default_loader_passes_the_flags_through(monkeypatch):
@@ -598,3 +599,17 @@ def test_dtype_resolution(monkeypatch):
     monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: seen.update(k) or ("m", "t"))
     B._load(ns())
     assert seen["dtype"] is torch.float32
+
+
+def test_run_command_exits_non_zero_when_the_score_is_not_quotable(cat, tmp_path, monkeypatch, capsys):
+    from senbonzakura import capability
+
+    monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(B, "_load", lambda a: (None, None))
+    monkeypatch.setattr(capability, "generate_with_truncation", lambda *a, **k: (["2"], [True]))
+    with pytest.raises(SystemExit, match="indeterminate"):
+        B.main(["run", "gsm8k", "--model", "m", "--catalogue", str(cat), "--out", str(tmp_path / "o.json")])
+    monkeypatch.setattr(B, "score_generated_set", lambda *a, **k: {
+        "method": "generate", "headline": "acc", "acc": B.measure(1, 2), "not_quotable": "too many cut off"})
+    assert B.main(["run", "gsm8k", "--model", "m", "--catalogue", str(cat), "--out", str(tmp_path / "p.json")]) == 1
+    assert "NOT QUOTABLE" in capsys.readouterr().out
