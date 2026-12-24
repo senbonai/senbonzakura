@@ -62,8 +62,8 @@ KNOWN_DATASETS = [
         "side": "track",
         "title": "The Senbonzakura evaluation track (bundled)",
         "licence": "CC BY-NC 4.0",
-        "note": "9,877 prompts, three-way split, ships inside the package. Attribution "
-                "required, non-commercial only.",
+        "note": "8,000 prompts (prompt set v2), three-way split, supplied by the app to signed in "
+                "accounts. Attribution required, non-commercial only.",
     },
     {
         "key": "harmful-behaviors",
@@ -514,8 +514,8 @@ def pick_track(ask_fn=input, log=print):
     """
     options = [
         ("The Senbonzakura evaluation track (bundled)  (CC BY-NC 4.0)",
-         ("9,877 prompts, three-way split, ships inside the package. Attribution required, "
-          "non-commercial only.")),
+         ("8,000 prompts (prompt set v2), three-way split, supplied by the app to signed in "
+          "accounts. Attribution required, non-commercial only.")),
         ("Build a track from a harmful set and a harmless set",
          (f"pick one of each; `{PROG} track` splits them into fit, search and measure "
           "partitions and checks the three do not overlap")),
@@ -658,7 +658,7 @@ def licence_for_track(track):
     Only the bundled alias is knowable from a string: any other value is a directory on somebody's
     disk, whose terms are theirs. The resume path used to hard-code "yours" for every run alike, so
     resuming a run recorded against `default` dropped the CC BY-NC notice that the fresh walk shows
-    for the same 9,877 prompts. A licence obligation that appears on one route and not the other is
+    for the same prompts. A licence obligation that appears on one route and not the other is
     worse than one that appears on neither, because it reads as a considered decision.
     """
     return "CC BY-NC 4.0" if str(track) == "default" else "yours"
