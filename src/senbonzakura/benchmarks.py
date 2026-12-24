@@ -77,7 +77,11 @@ TRIES = 3
 
 #: Sets whose options are shown as lettered choices; everything else multiple choice is scored by
 #: log likelihood of the option text.
-LETTER_SETS = frozenset({"mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa"})
+LETTER_SETS = frozenset({
+    "mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa",
+    "gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
+    "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa",
+})
 #: Sets whose headline figure is the length normalised one, as the field reports them.
 NORM_HEADLINE = frozenset({"hellaswag", "arc-challenge", "arc-easy", "openbookqa"})
 LETTERS = "ABCDEFGHIJKLMNOP"
@@ -185,7 +189,8 @@ def _dir_of(entry_path):
 #: The catalogue marks a set whose files are not on the public downloads host with this `access`. They are
 #: served only to a signed in account, through the account service.
 SIGN_IN = "sign_in"
-#: A folder holding the signed in sets' `benchmarks/` tree. The desktop app fills it after sign in and sets this.
+#: A folder holding the signed in sets' `benchmarks/` tree. The desktop app fills it, one set at a time, as the person
+#: picks each, and sets this.
 SIGNED_DIR_ENV = "SENBONZAKURA_SIGNED_BENCH_DIR"
 #: A live session's access token, for a run that is not inside the app. Never printed, never kept.
 TOKEN_ENV = "SENBONZAKURA_ACCESS_TOKEN"
@@ -201,9 +206,9 @@ def needs_sign_in(entry):
 def _signed_out(name, why=None):
     more = f" ({why})" if why else ""
     return SignInNeeded(
-        f"{name} is only handed to a signed in account{more}. Sign in to the Senbonzakura app (it may still be "
-        f"fetching the sets just after sign in, so give it a minute), or set {TOKEN_ENV} to a live session's "
-        f"access token.")
+        f"{name} is only handed to a signed in account{more}. Sign in to the Senbonzakura app and download {name} "
+        f"from its Benchmarks screen (the app fetches a set when you pick it), or set {TOKEN_ENV} to a live "
+        f"session's access token.")
 
 
 def signed_grant(name, token, api=None, *, opener=urllib.request.urlopen):
