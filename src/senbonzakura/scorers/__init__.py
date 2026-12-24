@@ -3,9 +3,9 @@
 # Author:  Daniel Iwugo
 """Deterministic scorers for benchmark answers that aren't a letter or a single number.
 
-S1 alias match, S2 span F1 (SQuAD and DROP), S3 ROUGE, S4 chrF, S5 maths answer equivalence. Each is a pure
-function; each result records the scorer and its version. `VERSIONS` lists them all, so a result file
-can say which rules produced its numbers.
+S1 alias match, S2 span F1 (SQuAD and DROP), S3 ROUGE, S4 chrF, S5 maths answer equivalence, S6 IFEval's
+instruction checks. Each is a pure function; each result records the scorer and its version. `VERSIONS`
+lists them all, so a result file can say which rules produced its numbers.
 """
 from ._core import FOLD_VERSION, ScorerError, ScoreResult
 from .alias import SCORER as S1
@@ -14,6 +14,9 @@ from .alias import aggregate_alias, score_alias
 from .chrf import SCORER as S4
 from .chrf import VERSION as S4_VERSION
 from .chrf import aggregate_chrf, score_chrf
+from .ifeval import SCORER as S6
+from .ifeval import VERSION as S6_VERSION
+from .ifeval import aggregate_ifeval, score_ifeval
 from .math_equiv import SCORER as S5
 from .math_equiv import VERSION as S5_VERSION
 from .math_equiv import aggregate_math, score_math
@@ -33,8 +36,9 @@ from .span_f1 import (
 )
 
 VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, S4: S4_VERSION,
-            S5: S5_VERSION, "fold": FOLD_VERSION}
+            S5: S5_VERSION, S6: S6_VERSION,
+            "fold": FOLD_VERSION}
 
 __all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_chrf", "aggregate_drop",
-           "aggregate_math", "aggregate_rouge", "aggregate_span", "drop_gold_variants", "score_alias",
-           "score_chrf", "score_drop", "score_math", "score_rouge", "score_span"]
+           "aggregate_ifeval", "aggregate_math", "aggregate_rouge", "aggregate_span", "drop_gold_variants",
+           "score_alias", "score_chrf", "score_drop", "score_ifeval", "score_math", "score_rouge", "score_span"]
