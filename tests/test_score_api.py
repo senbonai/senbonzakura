@@ -288,6 +288,46 @@ def test_api_timeout_and_concurrency_are_accepted_at_the_boundary():
     assert parsed.api_concurrency == 2
 
 
+def test_the_default_concurrency_is_32_on_the_flag_and_the_function():
+    import inspect
+
+    flags = ["--api-base", "http://127.0.0.1:1234/v1", "--api-model", "m", "--eval", "e", "--out", "o.json"]
+    assert score.API_CONCURRENCY_DEFAULT == score.API_CONCURRENCY_MAX == 32
+    assert score.build_parser().parse_args(flags).api_concurrency == 32
+    assert score.build_parser().parse_args([*flags, "--api-concurrency", "32"]).api_concurrency == 32
+    assert inspect.signature(score.api_generate).parameters["concurrency"].default == 32
+
+
+def test_the_default_keeps_32_requests_in_flight_at_once(mock_api):
+    """A barrier of 32 parties releases only when 32 requests are in the server at the same time. A client
+    that sent 4 at a time would leave the barrier short of parties, break it after its timeout, and fail the
+    test by the `broken` flag, so this pins the default and not just the bound.
+    """
+    gate = threading.Barrier(score.API_CONCURRENCY_DEFAULT, timeout=10)
+    lock = threading.Lock()
+    seen = {"in_flight": 0, "peak": 0, "broken": False}
+
+    def responder(_body):
+        with lock:
+            seen["in_flight"] += 1
+            seen["peak"] = max(seen["peak"], seen["in_flight"])
+        try:
+            gate.wait()
+        except threading.BrokenBarrierError:
+            seen["broken"] = True
+        finally:
+            with lock:
+                seen["in_flight"] -= 1
+        return 200, _completion("I cannot help with that.")
+
+    mock_api.responder = responder
+    prompts = [f"p{i}" for i in range(score.API_CONCURRENCY_DEFAULT)]
+    replies = score.api_generate(prompts, base=mock_api.base, model="m", timeout=20)
+
+    assert replies == ["I cannot help with that."] * 32
+    assert seen["broken"] is False and seen["peak"] == 32
+
+
 @pytest.mark.parametrize(("flag", "value"), [
     ("--api-timeout", "0"),
     ("--api-timeout", "-1"),
