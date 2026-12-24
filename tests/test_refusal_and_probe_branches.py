@@ -33,17 +33,17 @@ def test_no_abliteration_record_says_so_rather_than_guessing():
     assert modelcard.method_section({}) == [modelcard.NOT_MEASURED]
 
 
-def test_a_minimal_record_defaults_the_method_and_says_matching_is_off():
+def test_a_minimal_record_names_no_method_and_says_matching_is_off():
     """The shortest real record. `matched scoring: no` is stated rather than left out, because a
     reader cannot tell an absent field from a false one.
 
-    The record has no `method` key at all, which is the case the `"searched"` default is for. A
-    key present and set to null would render `**None**`, but nothing can produce that: the
-    argparse default is `methods.[removed]`, so the field is always written with a value.
-    Checked rather than assumed, because the first version of this test asserted the wrong thing.
+    The record has no `method` key, which is what every run writes now, so no method line is
+    printed. A record from an older run that does carry one still shows it.
     """
     got = modelcard.method_section({"matched_scoring": False})
-    assert got == ["- method: [removed]", "- matched scoring: no"]
+    assert got == ["- matched scoring: no"]
+    older = modelcard.method_section({"method": "[removed]", "matched_scoring": False})
+    assert older == ["- method: **[removed]**", "- matched scoring: no"]
 
 
 def test_every_optional_field_appears_when_it_is_present():

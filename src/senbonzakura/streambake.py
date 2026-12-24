@@ -27,8 +27,7 @@ megabytes, so the costly step can run on a rented card for an hour and the edit 
 laptop, offline, as many times as you like with different strengths.
 
 **It does not search.** The search scores a baked candidate, which means a forward pass per trial,
-which is the same wall. The plan's option C stands: search on a model that fits, carry the winning
-configuration over with `--bake-config`, and use this for the final edit.
+which is the same wall. Search on a model that fits, and use this for the final edit.
 
 THE DANGER, NAMED AT THE TOP BECAUSE IT DESTROYS DATA
 
@@ -1335,9 +1334,9 @@ def canonical_metadata(fields):
     the provenance, and it is the whole fix: no post-processing of the header, no rewriting of the
     file after the format has produced it.
 
-    WHY THIS MATTERS BEYOND TIDINESS. A recipe binds itself to its direction set by that file's
-    hash. While the bytes moved per process, a recipe written on Monday could not be shown to
-    describe the file it was written from, and the honest reading of a hash that changes on
+    WHY THIS MATTERS BEYOND TIDINESS. Anything that binds itself to a direction set by that file's
+    hash needs the bytes to be stable. While they moved per process, a record written on Monday could
+    not be shown to describe the file it was written from, and the honest reading of a hash that changes on
     rebuild is that it verifies nothing.
     """
     return {METADATA_KEY: json.dumps(dict(fields), sort_keys=True, separators=(",", ":"))}
@@ -1415,8 +1414,8 @@ where the directions come from:
   model's size, so the expensive half can run on a rented card and this half can run here.
 
 what this does NOT do:
-  It does not extract directions and it does not search. Search on a model that fits, carry
-  the winner over with --bake-config, and use this for the final edit.
+  It does not extract directions and it does not search. Search on a model that fits,
+  and use this for the final edit.
 
 The model directory is never written to. The edit runs on a copy at --out, which is
 hard-linked where the filesystem allows it and so usually costs no disk and no time.
@@ -1486,14 +1485,6 @@ bake does nothing rather than projecting the weights a second time.
     p.add_argument(
         "--no-ablate-conv", dest="ablate_conv", action="store_false", help="leave convolutional residual writers alone"
     )
-    p.add_argument(
-        "--skip-residual",
-        dest="skip_residual",
-        action="store_true",
-        help="do not measure the residual for the recipe. Measuring is one extra streaming "
-        "pass and is the default, because a recipe without a residual says less about "
-        "what the edit removed. A skipped residual is recorded as not measured, with the reason",
-    )
     return p
 
 
@@ -1530,28 +1521,6 @@ def main(argv=None):
     except streaming.ShardError as e:
         raise SystemExit(f"stream-bake: {e}") from e
     print(f"  edited {stats['tensors']} tensor(s) in {a.out}")
-    # THE RECIPE IS WRITTEN BY DEFAULT, and a failure to write one never fails the bake: the edit has
-    # already been made, and the reason no recipe exists is printed beside it.
-    import shlex
-    import sys
-
-    from . import recipe
-
-    recipe.write_for_bake(
-        model=a.model,
-        out=out,
-        directions=a.directions,
-        strength=a.strength,
-        restore_norms=a.restore_norms,
-        sparsity=a.sparsity,
-        rounds=a.rounds,
-        K=a.K,
-        mode=mode,
-        ablate_conv=a.ablate_conv,
-        prediction_head=a.prediction_head,
-        skip_residual=a.skip_residual,
-        command=f"{PROG} stream-bake " + shlex.join(argv if argv is not None else sys.argv[1:]),
-    )
     return 0
 
 

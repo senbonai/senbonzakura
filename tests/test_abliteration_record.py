@@ -229,7 +229,8 @@ def test_a_figure_that_was_never_measured_is_null_rather_than_a_default(field):
 #: Every key the document has carried since it was extracted, pinned so that one going missing
 #: is a failure here rather than a field a downstream reader silently stops finding. Adding a
 #: key is expected and the test says so; removing one is a decision that should be made on
-#: purpose, because something out there reads it.
+#: purpose, because something out there reads it. `method` went on purpose, with the named recipes:
+#: a run now records what it did to the model, not the name of a recipe.
 EXPECTED_KEYS = {
     "per_component", "o_profile", "d_profile", "num_directions", "dir_mode", "direction_index",
     "max_directions", "ablate_conv", "partially_ablated_layers", "baseline_refusals",
@@ -238,7 +239,7 @@ EXPECTED_KEYS = {
     "norm_restore", "model", "model_id", "model_revision", "track_digest", "seed", "search",
     "trials", "trials_ran", "warm_start", "good_orth", "chat_template", "directions_per_layer",
     "directions_per_position", "directions_index_note", "axis_separations",
-    "separation_statistic", "separation_null", "matched_scoring", "matched_source", "method",
+    "separation_statistic", "separation_null", "matched_scoring", "matched_source",
     "matching_quality", "match_closeness", "axis_separation_threshold", "axes_measured_total",
     "max_axis_separation", "best_rejected_separation", "axes_rejected_total",
     "null_separation_floor", "null_separation_floor_per_layer", "axes_rejected_by_null",

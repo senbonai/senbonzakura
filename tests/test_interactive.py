@@ -744,16 +744,6 @@ class TestTheDeviceMenuKnowsThisMachine:
 # default won for the other three every time. Each of the tests below fails without the carry
 # through, and each failure was reachable from the menu with no flags typed at all.
 
-def _config_only_run(tmp_path, name="baked", record=None):
-    d = tmp_path / name
-    d.mkdir()
-    (d / it.BAKEABLE).write_text("{}", encoding="utf-8")
-    if record is not None:
-        from senbonzakura import runrecord
-        runrecord.write(d, **record)
-    return d
-
-
 @pytest.mark.reads_the_real_install("resumable_runs")
 def test_a_resume_carries_the_device_the_trials_and_the_search(tmp_path):
     """Three flags the record holds and the screen ignored.
@@ -796,20 +786,15 @@ def test_a_recorded_device_this_machine_cannot_use_is_said_out_loud(tmp_path, mo
 
 
 @pytest.mark.reads_the_real_install("resumable_runs")
-def test_a_winning_config_with_no_study_re_bakes_instead_of_re_searching(tmp_path):
-    """THE PROMISE THE FLAG COULD NOT KEEP.
-
-    A directory holding only best-config.json is offered as "a winning config, so it re-bakes in
-    minutes rather than re-searching", and the screen emitted --resume. With no senbon-study.db
-    that finds no study, creates one, and starts a fresh search from trial zero under a log line
-    saying "(resuming)": the whole search again, after a promise of minutes. --bake-config is the
-    flag that does what the row says, and the guided mode had never emitted it.
+def test_a_resume_never_offers_a_flag_that_has_gone(tmp_path):
+    """The guided mode used to offer a saved winner back as a direct bake. That flag is gone, so a
+    resume is always a resume, and the trial budget travels with it.
     """
-    d = _config_only_run(tmp_path, record={"model": "M", "track": "T", "trials": 200})
+    _paused_run(tmp_path, record={"model": "M", "track": "T", "trials": 200})
     plan = it.offer_resume(root=tmp_path, ask_fn=_answers("1"), log=lambda *a: None)
-    assert plan["options"]["--bake-config"] == str(d / it.BAKEABLE)
-    assert "--resume" not in plan["options"]
-    assert "--trials" not in plan["options"], "a direct bake runs no trials"
+    assert plan["options"]["--resume"] is True
+    assert "--bake-config" not in plan["options"]
+    assert str(plan["options"]["--trials"]) == "200"
 
 
 @pytest.mark.reads_the_real_install("resumable_runs")
@@ -818,12 +803,11 @@ def test_a_study_on_disk_still_resumes_rather_than_re_baking(tmp_path):
     _paused_run(tmp_path, record={"model": "M", "track": "T"})
     plan = it.offer_resume(root=tmp_path, ask_fn=_answers("1"), log=lambda *a: None)
     assert plan["options"]["--resume"] is True
-    assert "--bake-config" not in plan["options"]
 
 
 @pytest.mark.reads_the_real_install("resumable_runs")
 def test_a_resume_does_not_claim_nothing_is_overwritten(tmp_path):
-    """It said "Nothing there is overwritten", and a resume rewrites run.json, best-config.json
+    """It said "Nothing there is overwritten", and a resume rewrites run.json
     and the saved weights in that directory. What survives is the completed trials.
     """
     _paused_run(tmp_path, record={"model": "M", "track": "T"})

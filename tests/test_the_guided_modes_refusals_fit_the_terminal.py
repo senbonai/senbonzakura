@@ -52,7 +52,7 @@ def _plan(out="./out"):
     has two branches, and which one is drawn depends on what is actually on disk.
 
     With a relative `./out` this file was asking the directory the test runner happened to be
-    started in. Proven rather than suspected: with a `./out/best-config.json` in the working
+    started in. Proven rather than suspected: with a `./out/senbon-study.db` in the working
     directory, the recovery sentence is not printed at all and the "What is on disk" branch is
     drawn instead, so `test_the_recovery_sentence_survives_the_reflow` fails on a machine that has
     an unrelated directory called `out`.
@@ -166,13 +166,12 @@ def test_the_other_branch_fits_too_and_says_what_is_recoverable(width, monkeypat
     out = tmp_path / "out"
     out.mkdir()
     (out / "senbon-study.db").write_bytes(b"")
-    (out / "best-config.json").write_text("{}", encoding="utf-8")
     said = _lines_at(width, lambda log: it.log_failure(
         _plan(), "the card ran out of memory",
         step={"command": "kageyoshi"}, log=log), monkeypatch, tmp_path)
     flat = " ".join(" ".join(said).split())
     assert "the persisted study, so completed trials are not lost" in flat, flat
-    assert "best-config.json, the winning configuration" in flat, flat
+    assert "best-config.json" not in flat, flat
     assert "--resume" in flat, "the command that picks the run up was not offered"
     over = _too_wide(said)
     assert not over, f"at COLUMNS={width} these lines are too wide: {over}"

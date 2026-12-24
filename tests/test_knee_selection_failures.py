@@ -81,14 +81,14 @@ def test_the_message_counts_what_ran_and_what_failed(tmp_path):
     assert "5 failed" in msg
 
 
-def test_the_message_names_the_likely_causes_and_both_recoveries(tmp_path):
+def test_the_message_names_the_likely_causes_and_the_recovery(tmp_path):
     study = _Study([_Trial(state="TrialState.FAIL")])
     with pytest.raises(SystemExit) as e:
         _selector(tmp_path)._select_knee(study, None, None)
     msg = str(e.value)
     assert "VRAM" in msg                    # the usual cause
     assert "--resume" in msg                # keeps the completed work
-    assert "--bake-config" in msg           # saves without searching
+    assert "--bake-config" not in msg       # the flag is gone, so it is not offered
 
 
 def test_the_message_names_the_study_when_there_is_one(tmp_path):

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from senbonzakura import streambake
-from tests.test_recipe_roundtrip import HIDDEN, LAYERS, make_checkpoint, make_directions
+from tests.streambake_fixture import HIDDEN, LAYERS, make_checkpoint, make_directions
 
 _OPEN_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
