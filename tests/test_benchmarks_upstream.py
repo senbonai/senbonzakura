@@ -136,7 +136,7 @@ def test_a_missing_pyarrow_says_how_to_install_it(tmp_path, monkeypatch):
             raise ImportError(name)
         return real(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", refuse)
-    with pytest.raises(U.UpstreamError, match="pip install pyarrow"):
+    with pytest.raises(U.UpstreamError, match="Run uv sync"):
         U.read_parquet(str(tmp_path / "x"), U.HLE_COLUMNS)
 
 
