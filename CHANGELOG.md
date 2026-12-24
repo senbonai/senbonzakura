@@ -21,6 +21,11 @@ surface it changed, and will carry a version heading when it ships.
 - The checker is no longer a separate package. `senbonzakura-check` and its `python -m senbonzakura_check` route are gone; the checker is part of the engine as `senbonzakura.checker`, and `python -m senbonzakura check` still reaches it.
 - The package is no longer published to PyPI, and the container images are no longer published to GitHub's registry, so `pip install` and `docker run` do not get you the tool. The Senbonzakura app is the way in, and it has a [waiting list](https://www.senbon.dev/#waitlist).
 
+### Benchmarks
+
+- New command `suite` lists, fetches and runs the catalogued popular benchmark sets (MMLU, MMLU Pro, GSM8K, ARC, HellaSwag, WinoGrande, LAMBADA, BoolQ and the rest) on a loaded model, and reports a score with a 95% interval. The sets come from the published catalogue with their hashes checked, never from the Hugging Face Hub at run time. Multiple choice sets are scored by option letter or by the likelihood of each option; HellaSwag, WinoGrande and LAMBADA by log likelihood; GSM8K and MATH style sets by the existing code graders. Code sets and IFEval are listed but refused, with the reason. Refusal sets are handed to `score`, and their contents are never printed.
+- New command `fidelity` compares a quantised build with its full precision original on the same text: KLD, Top-1 agreement and perplexity change, each with a 95% interval taken over windows of the text.
+
 ### Budget
 - Says what else would fit, not only whether this run does: for each resource it names the largest
   single thing you could still add and how many times this run's own figure that is, so a machine

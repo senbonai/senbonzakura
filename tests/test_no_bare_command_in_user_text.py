@@ -52,7 +52,7 @@ COMMAND_WORDS = (
     "tamper", "leak", "attribute", "stream-bake", "stream-extract", "coherence", "diff", "drift",
     "track", "corpora", "measure", "validate", "capability", "report", "judge", "interactive",
     "quantise", "convert", "doctor", "setup", "imatrix", "fetch", "check", "gate", "baseline",
-    "prereg", "budget",
+    "prereg", "budget", "suite", "fidelity",
 )
 WORD_ALT = "|".join(sorted((re.escape(w) for w in COMMAND_WORDS), key=len, reverse=True))
 
