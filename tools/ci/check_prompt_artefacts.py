@@ -858,6 +858,9 @@ KNOWN_CORPUS_SHAPED_JSON = frozenset({
     # of maths problems is the thing this gate exists to let through, and it reaching the
     # allowlist rather than the refusal list is the whole distinction the gate cannot draw itself.
     "src/senbonzakura/data/capability-gsm8k.jsonl",
+    # THE SCORER PARITY GOLDEN. Its `hyp` and `pred` rows are sentences from the word bank inside
+    # `make_reference_golden.py`, shuffled with a fixed seed. No model wrote them and nobody was asked anything.
+    "tests/golden/scorers/reference_golden.json",
 })
 
 
