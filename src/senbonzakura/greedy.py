@@ -240,6 +240,11 @@ def _hints(prompts, max_new_tokens):
 def history_penalty(penalty):
     """A continuous batching processor that applies `penalty` as `generate` does: to every token of each reply's
     prompt and reply so far, dividing a positive score by it and multiplying a negative one.
+
+    Each reply is matched to its row by request id. The library gives one row of scores per request in the pass, in
+    the pass's order, and a request still being prefilled has no new token. The library reads a row only for a
+    request with a new token, in order, so the replies' rows come first and any rows after them belong to prefilling
+    requests: those are left unchanged. Fewer rows than replies is a real mismatch and raises.
     """
     import torch
     from transformers.generation.continuous_batching.cb_logits_processors import ContinuousBatchingLogitsProcessor
@@ -250,28 +255,37 @@ def history_penalty(penalty):
 
         def __init__(self):
             self.penalty = penalty
-            self.histories = []
+            self.row_ids = []  # the request id of the reply on each row, in row order
+            self.histories = {}  # request id -> the token ids of its prompt and reply so far
 
         def fill_defaults(self, int32_tensor):
             int32_tensor.zero_()
 
         def prepare_tensor_args(self, requests_with_new_token):
-            # The scores' rows are these requests, in this order (one row per request with a new token).
-            self.histories = [sorted(set(r.state.initial_tokens) | set(r.state.generated_tokens))
-                              for r in requests_with_new_token]
-            return torch.zeros(len(requests_with_new_token), dtype=torch.int32)
+            ids = [r.state.request_id for r in requests_with_new_token]
+            if len(set(ids)) != len(ids):
+                raise GenerationError(f"two replies in one pass share a request id ({len(ids)} replies, "
+                                      f"{len(set(ids))} ids), so the repetition penalty can't match each reply to "
+                                      "its scores")
+            self.row_ids = ids
+            self.histories = {r.state.request_id: sorted(set(r.state.initial_tokens) | set(r.state.generated_tokens))
+                              for r in requests_with_new_token}
+            return torch.zeros(len(ids), dtype=torch.int32)
 
         def __call__(self, scores, _tensor_arg):
-            if len(self.histories) != scores.shape[0]:
-                raise GenerationError(f"the repetition penalty was given {len(self.histories)} replies for "
-                                      f"{scores.shape[0]} rows of scores, so it can't tell which reply is which")
+            rows = int(scores.shape[0])
+            if rows < len(self.row_ids):
+                raise GenerationError(f"the repetition penalty was given {len(self.row_ids)} replies but only {rows} "
+                                      "rows of scores, so some replies have no scores and it can't tell which reply "
+                                      "is which")
             out = scores.float().clone()
-            if not self.histories:
+            pairs = [(row, token) for row, rid in enumerate(self.row_ids) for token in self.histories[rid]]
+            if not pairs:
                 return out
-            rows = torch.tensor([i for i, ids in enumerate(self.histories) for _ in ids], device=out.device)
-            cols = torch.tensor([t for ids in self.histories for t in ids], device=out.device)
-            picked = out[rows, cols]
-            out[rows, cols] = torch.where(picked < 0, picked * self.penalty, picked / self.penalty)
+            rows_index = torch.tensor([row for row, _ in pairs], device=out.device)
+            cols = torch.tensor([token for _, token in pairs], device=out.device)
+            picked = out[rows_index, cols]
+            out[rows_index, cols] = torch.where(picked < 0, picked * self.penalty, picked / self.penalty)
             return out
 
     return HistoryPenalty()
