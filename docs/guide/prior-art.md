@@ -48,6 +48,8 @@ price it. That's a thing to do, not a thing done.
 
 ## Why this project measures the opposite
 
+**Status, 2026-12-24:** this result cannot be reproduced from the open tool, so the figures below are unconfirmed. See [what we got wrong](/guide/what-we-got-wrong).
+
 Our own comparison found two directions costing about **1.9 times** the coherence damage of one at matched refusal, and
 buying nothing this design could have detected. **The 95% interval on that 1.9 is 1.2 to 3.1**, a percentile bootstrap over
 the five seeds a side. The span from the dropped-seed ratio up to the estimate is not an interval, and it is withdrawn.
