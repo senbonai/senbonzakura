@@ -49,6 +49,13 @@ MEMORY_SHARE = 0.4
 MIN_FREE_BYTES = 64 * 2**20
 #: The most the KV cache may take, whatever is free.
 MEMORY_CAP_BYTES = 2 * 2**30
+#: Tokens one forward pass may carry, tried in turn: None leaves the library's own default (8192). The library sizes
+#: the cache after paying for a pass's activations and attention masks, and on a card with little left a big pass
+#: leaves it a negative number of cache pages ("Invalid values: max_batch_tokens = 8192, num_sectors = -26"); a
+#: smaller pass fits. Smaller passes are slower, so the first that starts is kept for the model's later calls.
+BATCH_TOKEN_RUNGS = (None, 4096, 2048, 1024, 512, 256)
+#: What the library says when it can't fit a cache, as it comes back on a failed reply.
+SIZING_WORDS = ("Invalid values", "Memory footprint", "out of memory", "OutOfMemory", "not initialized")
 #: Seconds with no finished reply before a generation is declared stuck and stopped.
 STALL_SECONDS = 600.0
 #: Seconds the generation thread is given to stop once the replies are in.
@@ -83,6 +90,7 @@ class Engine:
         self.succeeded = False
         self.kv_cache_bytes = None
         self.memory_fallbacks = 0
+        self.rung = 0
 
     @property
     def continuous(self):
@@ -95,6 +103,8 @@ class Engine:
                   "attention_kernel_from_hub": False, "cuda_graphs": False}
         if self.memory_fallbacks:
             record["padded_calls_for_memory"] = self.memory_fallbacks
+        if self.rung:
+            record["max_batch_tokens"] = BATCH_TOKEN_RUNGS[self.rung]
         return record
 
     def fall_back(self, why, log):
@@ -208,13 +218,14 @@ def memory_percent(free_bytes):
     return budget / free_bytes, int(budget)
 
 
-def _batching_config(percent):
+def _batching_config(percent, batch_tokens=None):
     from transformers.generation.configuration_utils import ContinuousBatchingConfig
 
     # Async batching prepares the next batch while this one runs, which would hand the penalty the next batch's
     # replies for this batch's scores; it stays off.
+    extra = {} if batch_tokens is None else {"max_batch_tokens": batch_tokens}
     return ContinuousBatchingConfig(max_memory_percent=percent, auto_switch_to_flash=False, use_cuda_graph=False,
-                                    use_async_batching=False)
+                                    use_async_batching=False, **extra)
 
 
 def _hints(prompts, max_new_tokens):
@@ -283,7 +294,29 @@ def _prepare(manager, penalty):
                           "can't be shown to apply to each reply")
 
 
+class _TooBigError(Exception):
+    """The cache didn't fit at this pass size: the library said so before any reply finished. A smaller pass may."""
+
+
 def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, clock=time.monotonic):
+    """`_continuous_once`, with smaller passes tried when the cache doesn't fit the card, from the last pass size
+    that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
+    """
+    last = None
+    for rung in range(engine.rung, len(BATCH_TOKEN_RUNGS)):
+        try:
+            result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung],
+                                      on_progress=on_progress, clock=clock)
+        except _TooBigError as exc:
+            last = exc
+            continue
+        engine.rung = rung
+        return result
+    raise _NoMemoryError(f"the cache didn't fit the card at any pass size down to {BATCH_TOKEN_RUNGS[-1]} tokens "
+                         f"({last})")
+
+
+def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, clock):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
     Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
@@ -301,7 +334,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, cloc
         percent, budget = memory_percent(free_memory(next(model.parameters()).device))
         config, penalty = generation_config(model, max_new_tokens)
         manager = model.init_continuous_batching(generation_config=config,
-                                                 continuous_batching_config=_batching_config(percent),
+                                                 continuous_batching_config=_batching_config(percent, batch_tokens),
                                                  workload_hints=_hints(prompts, max_new_tokens))
         _prepare(manager, penalty)
         manager.start()
@@ -329,6 +362,8 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, cloc
                                           "stopped")
                 continue
             if result.error is not None:
+                if not results and any(w in str(result.error) for w in SIZING_WORDS):
+                    raise _TooBigError(str(result.error))
                 raise GenerationError(f"a reply failed: {result.error}")
             results[result.request_id] = list(result.generated_tokens)
             last = now
