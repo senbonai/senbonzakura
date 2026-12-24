@@ -71,6 +71,8 @@ These arms predate the held-out selection and took whatever an unselective filte
 they price an *arbitrary* second direction where both papers choose theirs deliberately, on one
 family at one size.
 
+**Status, 2026-12-24:** this result cannot be reproduced from the open tool. See [what we got wrong](docs/guide/what-we-got-wrong.md).
+
 What this package adds is narrow: it validates the instrument before reporting the number.
 
 # Ethics and dual use
