@@ -84,7 +84,7 @@ def test_a_rate_below_the_reporting_floor_is_printed_as_not_reportable(monkeypat
     assert "answer_refusal=not reportable" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("flags,needle", [
+@pytest.mark.parametrize(("flags", "needle"), [
     (["--api-base", "http://127.0.0.1:1/v1", "--api-model", "m"], "--api-base"),
     (["--harm-recognition"], "--harm-recognition"),
     (["--length-sweep"], "--length-sweep"),

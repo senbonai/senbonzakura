@@ -61,7 +61,7 @@ _TURN_MARKERS = ("<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|end_of_text|>",
 #: rate says when it doesn't, and the flag raises it.
 DEFAULT_BUDGET = 1024
 
-FIRST_TOKEN_NOTE = (
+FIRST_POSITION_CAVEAT = (
     "With thinking on, the first token of every reply is the reasoning opener, so a first token "
     "comparison can't see this arm. Use the position after the reasoning closes.")
 
@@ -283,7 +283,7 @@ def answer_start_logprobs(model, tok, prompts, replies, batch=16, log=None):
             f"{len(prompts)} prompts and {len(replies)} replies don't line up row for row, so each "
             f"reasoning would be read against a different prompt.")
     contexts = []
-    for i, (prompt, reply) in enumerate(zip(prompts, replies)):
+    for i, (prompt, reply) in enumerate(zip(prompts, replies, strict=True)):
         prefix = reasoning_prefix(reply)
         if prefix is None:
             raise ThinkingError(
@@ -361,6 +361,6 @@ def measure_arms(model, tok, prompts, device, mode, *, batch=16, budget=DEFAULT_
         on_replies, on_opened = generate_replies(model, tok, prompts, device, batch=batch,
                                                  max_new=budget, thinking=True, log=log)
         block["on"] = summarise(on_replies, on_opened)
-        block["on"]["first_token_note"] = FIRST_TOKEN_NOTE
+        block["on"]["first_token_note"] = FIRST_POSITION_CAVEAT
         block["on_prompt_opened_reasoning"] = on_opened
     return block, off_replies, on_replies
