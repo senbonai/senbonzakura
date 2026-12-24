@@ -586,3 +586,15 @@ def test_run_command_turns_an_engine_error_into_a_plain_exit(cat, tmp_path, monk
     monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
     with pytest.raises(SystemExit, match=r"benchmarks: .*executed"):
         B.main(["run", "humaneval", "--model", "m", "--catalogue", str(cat), "--out", str(tmp_path / "o.json")])
+
+
+def test_dtype_resolution(monkeypatch):
+    from senbonzakura import cli
+
+    assert B.resolve_dtype("auto", "cpu") is torch.float32
+    assert B.resolve_dtype("auto", "cuda") is None
+    assert B.resolve_dtype("bfloat16", "cpu") is torch.bfloat16
+    seen = {}
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: seen.update(k) or ("m", "t"))
+    B._load(ns())
+    assert seen["dtype"] is torch.float32
