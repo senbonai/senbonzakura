@@ -47,9 +47,8 @@ so the corpus splits into fitting, selection, and unseen rows. Two numbers are c
 made the same way, so each figure records its metric, estimator, units, input, precision and code
 version. Figures here have been withdrawn for each fault, after they had travelled.
 
-A checker inside the package, `senbonzakura.checker`, reads those records back and checks them,
-and reads other harnesses' result files [@gao2024; @inspect2024] too, so it can be pointed at
-somebody else's numbers without PyTorch.
+The package's checker, `senbonzakura.checker`, verifies those records, and other harnesses'
+result files [@gao2024; @inspect2024] too, without PyTorch.
 
 The ceiling belongs here rather than in the documentation. **No standing measurement exists above
 3B parameters**, and the instruments weaken as the model shrinks: Qwen3-1.7B's compass scores
@@ -82,11 +81,10 @@ the point, and it's permanent in the weights. No abliterated weights ship with i
 model's licence still governs anything made with it, and the documentation says plainly not to put
 one in front of others without saying what it is.
 
-**The app is not prompt-free.** The evaluation track and the corpora reach the desktop app
-from our API, for signed in accounts only, and a measuring run unpacks the harmful prompts
-into the machine's cache in plain form. The repository and any wheel built from it carry none
-of them now, though the first version's obfuscated track was in the repository's public
-`dev` history from 19 to 21 December 2026.
+**The app is not prompt-free.** Only signed in accounts fetch the evaluation track and corpora,
+from our API, and a measuring run unpacks the harmful prompts into the machine's cache in plain
+form. No repository file or wheel carries them now, though the first version's obfuscated track
+was in the public `dev` history from 19 to 21 December 2026.
 
 # Availability
 
