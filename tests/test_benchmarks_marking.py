@@ -78,6 +78,11 @@ def test_method_for_treats_the_new_sets_correctly():
                 "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa"):
         assert B.method_for({"id": sid, "kind": "mc"}) == "letter", sid
     assert B.method_for({"id": "anli", "kind": "mc"}) == "loglik"
+    for sid in ("ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include", "jmmlu", "kmmlu",
+                "m-mmlu", "mmmlu", "tmmluplus", "turkishmmlu", "mmlu-prox", "c3", "haerae-bench", "click", "indommlu"):
+        assert B.method_for({"id": sid, "kind": "mc"}) == "letter", sid
+    for sid in ("m-arc", "xcopa", "xnli", "paws-x", "jcommonsenseqa"):
+        assert B.method_for({"id": sid, "kind": "mc"}) == "loglik", sid
     hle = {"id": "hle", "kind": "mixed", "name": "HLE"}
     assert B.method_for(hle) == "generate" and B.method_for(hle, "generate") == "generate"
     with pytest.raises(B.BenchmarkError, match="scored by generate"):

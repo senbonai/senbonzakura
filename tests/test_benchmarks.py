@@ -269,6 +269,8 @@ def test_loglik_requests_per_kind():
     assert B.likelihood_requests("winogrande", wino)[0][1] == " won"
     with pytest.raises(B.BenchmarkError, match="lacks its prefix"):
         B.likelihood_requests("winogrande", {"id": 1, "choices": ["a"], "meta": {}})
+    assert B.likelihood_requests("xwinograd", wino) == [("so Sam", " won"), ("so Al", " won")]
+    assert B.likelihood_requests("lambada-multilingual", {"id": 1, "prompt": "ctx", "answer": " fin "}) == [("ctx", " fin")]
     with pytest.raises(B.BenchmarkError, match="no options"):
         B.likelihood_requests("hellaswag", {"id": 1, "prompt": "x", "choices": None})
 
@@ -439,6 +441,11 @@ def test_likelihood_scoring_for_hellaswag_winogrande_and_lambada():
     out = B.score_choice_set({"id": "lambada", "kind": "likelihood"}, lam, model, tok, "cpu", "loglik",
                              batch=2, max_len=16)
     assert out["acc"]["rate"] == 1.0 and out["perplexity"] > 0
+    out = B.score_choice_set({"id": "lambada-multilingual", "kind": "likelihood"}, lam, model, tok, "cpu", "loglik",
+                             batch=2, max_len=16)
+    assert out["acc"]["rate"] == 1.0
+    assert B.score_choice_set({"id": "xwinograd", "kind": "likelihood"}, wino, model, tok, "cpu", "loglik",
+                              batch=2, max_len=16)["acc"]["correct"] == 1
 
 
 def test_choice_scoring_refuses_an_item_with_no_answer_index():
