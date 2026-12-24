@@ -714,7 +714,7 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
 
 /// Measures the scratch folder once. Returns the cause to stop the child for, or None when it is
 /// within its cap.
-fn scratch_cause(scratch: &ScratchWatch) -> Option<StopCause> {
+pub(crate) fn scratch_cause(scratch: &ScratchWatch) -> Option<StopCause> {
     match check_scratch(&scratch.dir, scratch.cap_bytes) {
         ScratchCheck::Within => None,
         ScratchCheck::Over => Some(StopCause {
@@ -879,9 +879,9 @@ fn kill_session(child: &mut Child, _scope: Option<&Path>) -> io::Result<()> {
 
 /// The newest error output the parent keeps, and how many older bytes were dropped to keep it bounded.
 #[derive(Default)]
-struct StderrTail {
-    bytes: Vec<u8>,
-    dropped: u64,
+pub(crate) struct StderrTail {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) dropped: u64,
 }
 
 /// Appends `chunk` to the tail and drops the oldest bytes past `STDERR_TAIL_BYTES`, counting them.
@@ -894,7 +894,7 @@ fn append_tail(tail: &mut StderrTail, chunk: &[u8]) {
     }
 }
 
-fn drain_stderr(mut pipe: ChildStderr, tail: &Mutex<StderrTail>) {
+pub(crate) fn drain_stderr(mut pipe: ChildStderr, tail: &Mutex<StderrTail>) {
     let mut chunk = [0u8; 4096];
     loop {
         match pipe.read(&mut chunk) {
@@ -922,21 +922,21 @@ fn stop_after_failed_start(
     }
 }
 
-fn record(slot: &Mutex<Option<String>>, message: String) {
+pub(crate) fn record(slot: &Mutex<Option<String>>, message: String) {
     let mut guard = lock(slot);
     if guard.is_none() {
         *guard = Some(message);
     }
 }
 
-fn set_once(slot: &Mutex<Option<StopCause>>, cause: StopCause) {
+pub(crate) fn set_once(slot: &Mutex<Option<StopCause>>, cause: StopCause) {
     let mut guard = lock(slot);
     if guard.is_none() {
         *guard = Some(cause);
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     // A poisoned lock only means another thread panicked while holding it. The data is a child
     // handle or a bounded buffer, both still valid, so the guard is taken and the work goes on.
     mutex

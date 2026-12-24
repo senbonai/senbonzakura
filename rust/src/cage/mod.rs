@@ -14,8 +14,8 @@
 //! module limits what the code can reach. The watcher that reports outbound attempts lives in the
 //! child, and nothing in this module trusts what the child says about itself.
 //!
-//! PLATFORMS. Linux runs the bubblewrap wall. Windows and macOS are refuse-safely stubs until their
-//! own walls pass their own proofs (build order: Linux, then Windows, then macOS). A stub
+//! PLATFORMS. Linux runs the bubblewrap wall. Windows runs an AppContainer inside a job object
+//! (`windows.rs`). macOS is a refuse-safely stub until its own wall passes its own proof. A stub
 //! never starts a child.
 //!
 //! WORDS THE PERSON SEES. Every `reason` below is a plain sentence about the model and the computer.
@@ -37,6 +37,9 @@ pub mod scopes;
 pub mod seccomp;
 pub mod stubs;
 pub mod supervise;
+// The pure decisions of the Windows wall compile everywhere, so the suite on Linux checks them; the calls
+// into Windows are inside it, behind `cfg(windows)`.
+pub mod windows;
 #[cfg(test)]
 mod wire_goldens;
 
@@ -210,6 +213,12 @@ pub const REASON_MEMORY_SHORT: &str =
      yet. Close some other programs and try again.";
 pub const REASON_SPEC_INVALID: &str =
     "This model couldn't be opened because its settings were not valid.";
+pub const REASON_WINDOWS_SETUP: &str =
+    "This model runs its own code, and Windows wouldn't let the app set up the protection it needs, so \
+     it can't be opened yet.";
+pub const REASON_FOLDER_UNSAFE: &str =
+    "This model runs its own code, and one of the folders it needs couldn't be prepared safely, so it \
+     was not run.";
 pub const REASON_START_FAILED: &str = "This model couldn't be opened, so it did not start.";
 pub const REASON_GPU_FALLBACK: &str =
     "The graphics card couldn't be kept apart from the rest of this computer, so the model runs on \
@@ -347,7 +356,7 @@ impl CageSpec {
                 return Err(format!("the entry command has an invalid part: {part:?}"));
             }
         }
-        if !self.entry[0].starts_with('/') {
+        if !is_inside_absolute(&self.entry[0]) {
             return Err(format!(
                 "the entry program {:?} is not an absolute path inside the child",
                 self.entry[0]
@@ -456,8 +465,20 @@ fn check_model_file(dst: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A path inside the child: `/x` everywhere, and on Windows also a path on a drive, because the Windows
+/// wall shows the child the real folders.
+fn is_inside_absolute(text: &str) -> bool {
+    text.starts_with('/') || (cfg!(windows) && windows::is_drive_absolute(text))
+}
+
 fn check_inside_path(text: &str, label: &str) -> Result<(), String> {
-    if !text.starts_with('/') || text.contains('\0') || text.split('/').any(|part| part == "..") {
+    let parent_part = |part: &str| part == "..";
+    let has_parent = if cfg!(windows) {
+        text.split(['/', '\\']).any(parent_part)
+    } else {
+        text.split('/').any(parent_part)
+    };
+    if !is_inside_absolute(text) || text.contains('\0') || has_parent {
         return Err(format!("the {label} {text:?} is not a clean absolute path"));
     }
     Ok(())
@@ -519,6 +540,12 @@ pub trait Backend {
     fn check_wall(&self) -> Result<(), CageRefusal>;
     /// Whether the graphics card can be isolated for this spec on this machine.
     fn gpu_isolation(&self, spec: &CageSpec) -> GpuIsolation;
+    /// Whether the child's tasks are sized to the memory it is given. On Linux every thread reserves its
+    /// stack out of the address space, so a small cap means fewer tasks. Windows counts processes, which
+    /// reserve nothing the cap measures, so its limit is fixed and the sizing would only mislead.
+    fn sizes_tasks_by_memory(&self) -> bool {
+        true
+    }
     /// Starts the child inside the wall. Only called after `check_wall` has passed.
     fn launch(&self, spec: &CageSpec, launch: &Launch) -> Result<CageChild, CageRefusal>;
 }
@@ -556,7 +583,14 @@ pub fn spawn_with(
     backend.check_wall()?;
     let available_bytes = free_ram();
     let memory_bytes = resolve_memory(spec.memory_bytes, available_bytes)?;
-    let plan = plan_tasks(spec.nproc, memory_bytes, spec.base_bytes)?;
+    let plan = if backend.sizes_tasks_by_memory() {
+        plan_tasks(spec.nproc, memory_bytes, spec.base_bytes)?
+    } else {
+        TaskPlan {
+            tasks: spec.nproc,
+            notice: None,
+        }
+    };
     let (device, gpu_nodes, gpu_notice) = match spec.device {
         Device::Cpu => (Device::Cpu, Vec::new(), None),
         Device::Gpu => match backend.gpu_isolation(spec) {
@@ -590,7 +624,7 @@ pub fn platform_backend() -> Box<dyn Backend> {
     }
     #[cfg(target_os = "windows")]
     {
-        Box::new(stubs::WindowsStub)
+        Box::new(windows::WindowsAppContainer)
     }
     #[cfg(target_os = "macos")]
     {
@@ -622,7 +656,50 @@ pub struct CageChild {
     pub available_bytes: Option<u64>,
     /// The address-space cap the child was started with, in bytes.
     pub address_space_bytes: u64,
-    pub(crate) inner: supervise::Supervised,
+    pub(crate) inner: Inner,
+}
+
+/// The parent's grip on a running child: the Linux one, built on a process group and a scope, or the
+/// Windows one, built on a job. The two make the same promises.
+pub(crate) enum Inner {
+    #[cfg_attr(windows, allow(dead_code))]
+    Posix(supervise::Supervised),
+    #[cfg(windows)]
+    Windows(windows::WinSupervised),
+}
+
+macro_rules! on_inner {
+    ($self:expr, $name:ident => $call:expr) => {
+        match $self {
+            Inner::Posix($name) => $call,
+            #[cfg(windows)]
+            Inner::Windows($name) => $call,
+        }
+    };
+}
+
+impl Inner {
+    fn pid(&self) -> u32 {
+        on_inner!(self, held => held.pid())
+    }
+    fn kill(&self) -> io::Result<()> {
+        on_inner!(self, held => held.kill())
+    }
+    fn wait(&self) -> io::Result<ExitStatus> {
+        on_inner!(self, held => held.wait())
+    }
+    fn timed_out(&self) -> bool {
+        on_inner!(self, held => held.timed_out())
+    }
+    fn stop_cause(&self) -> Option<supervise::StopCause> {
+        on_inner!(self, held => held.stop_cause())
+    }
+    fn stderr_tail(&self) -> String {
+        on_inner!(self, held => held.stderr_tail())
+    }
+    fn stderr_dropped(&self) -> u64 {
+        on_inner!(self, held => held.stderr_dropped())
+    }
 }
 
 impl CageChild {
@@ -1036,6 +1113,7 @@ mod tests {
         let _ = spawn_with(&NoGpuCheck, &s, || Some(1 << 30));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_pythonpath_inside_the_model_folder_refuses_before_the_wall_is_checked() {
         let backend = Unavailable {
@@ -1300,6 +1378,8 @@ mod tests {
             REASON_SCRATCH_UNREADABLE,
             REASON_TIME_LIMIT,
             REASON_MEMORY_SHORT,
+            REASON_WINDOWS_SETUP,
+            REASON_FOLDER_UNSAFE,
         ];
         for sentence in sentences {
             let lower = sentence.to_lowercase();
@@ -1331,24 +1411,10 @@ mod tests {
 
     #[test]
     fn test_unproven_platform_stub_refuses_without_running_pickle() {
-        let windows = stubs::WindowsStub;
-        let refusal = spawn_with(&windows, &spec(), || Some(1 << 30))
-            .err()
-            .expect("must refuse");
-        assert_eq!(refusal.reason, REASON_PLATFORM_NOT_YET);
         let macos = stubs::MacosStub;
         let refusal = spawn_with(&macos, &spec(), || Some(1 << 30))
             .err()
             .expect("must refuse");
-        assert_eq!(refusal.reason, REASON_PLATFORM_NOT_YET);
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn the_windows_launcher_refuses_with_the_plain_reason() {
-        let refusal = spawn(&spec())
-            .err()
-            .expect("the Windows launcher must refuse until its wall is proven");
         assert_eq!(refusal.reason, REASON_PLATFORM_NOT_YET);
     }
 

@@ -141,7 +141,8 @@ fn describe_missing(entry: &Path, err: &io::Error) -> String {
     }
 }
 
-#[cfg(test)]
+// These tests build links and byte-exact names, which only Unix has; the Windows wall does not use a pythonpath.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::ffi::OsStr;

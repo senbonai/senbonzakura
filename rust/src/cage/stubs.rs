@@ -6,7 +6,7 @@
 //!
 //! A stub refuses every launch with the same plain sentence and never starts a child. It is removed
 //! for a platform only when that platform's adversarial suite passes (build order: Linux,
-//! then Windows, then macOS). Until then a model that runs its own code is simply not opened there,
+//! then Windows, then macOS). Linux and Windows have their walls now. Until then a model that runs its own code is simply not opened there,
 //! and the person is told so.
 //!
 //! The stubs compile on every target so the refusal is tested on the Linux machine that runs the
@@ -49,6 +49,5 @@ macro_rules! unproven_stub {
     };
 }
 
-unproven_stub!(WindowsStub, "windows-stub");
 unproven_stub!(MacosStub, "macos-stub");
 unproven_stub!(UnknownPlatform, "unknown-platform-stub");
