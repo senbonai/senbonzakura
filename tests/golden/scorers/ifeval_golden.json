@@ -1,0 +1,3404 @@
+{
+"cases": [
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"budget",
+"telescope"
+]
+}
+],
+"reply": "******\nP.P.S One more thing.\n\nHe didn't think it was OK, but we went to the U.S. anyway. She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\nThe committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"river",
+"novel"
+]
+}
+],
+"reply": "<<A Quiet Title>>\n{\"answer\": 1}\n\nSection 1 Researchers found that the river has warmed by 1.5 degrees since 1998. Is the new railway line going to cut the journey from five hours to three? river novel",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"river",
+"telescope"
+]
+}
+],
+"reply": "```json\n[1, 2]\n```\n****** [name]\n\nNASA and the ESA agreed to share the data from the telescope.\nP.S. Thank you.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"bakery",
+"army"
+]
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998. <<A Quiet Title>> Heavy rain flooded two villages, so the army delivered food by boat. Heavy rain flooded two villages, so the army delivered food by boat. Heavy rain flooded two villages, so the army delivered food by boat.\n*** bakery army",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"river",
+"telescope"
+]
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today. ****** Is the new railway line going to cut the journey from five hours to three?\n\nIs the new railway line going to cut the journey from five hours to three?\n\nLocal volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"budget",
+"bakery"
+]
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? [name] <<A Quiet Title>> Dr. Smith opened a small bakery in Lisbon and it is still popular today. budget bakery",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"bakery",
+"novel"
+]
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\n\nIs the new railway line going to cut the journey from five hours to three? Section 1\n\n<<A Quiet Title>>\n\n******",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:existence"
+],
+"kwargs": [
+{
+"keywords": [
+"bakery",
+"army"
+]
+}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway.\n\nHe didn't think it was OK, but we went to the U.S. anyway. Is the new railway line going to cut the journey from five hours to three? Is there anything else I can help with? *first part* He didn't think it was OK, but we went to the U.S. anyway. bakery army",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "telescope",
+"frequency": 2,
+"relation": "less than"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. The museum restored its oldest portrait using only natural pigments. Section 1\n***\nLocal volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "novel",
+"frequency": 1,
+"relation": "less than"
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nP.P.S One more thing.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "novel",
+"frequency": 1,
+"relation": "at least"
+}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway. My answer is yes.\n\nThe museum restored its oldest portrait using only natural pigments.\n\n```json\n[1, 2]\n```\n\nThe committee approved the new budget after a long debate on Tuesday.\n\nAny other questions?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "army",
+"frequency": 2,
+"relation": "at least"
+}
+],
+"reply": "*first part*\nThe committee approved the new budget after a long debate on Tuesday.\nThe museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "telescope",
+"frequency": 1,
+"relation": "less than"
+}
+],
+"reply": "[address]",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "budget",
+"frequency": 1,
+"relation": "less than"
+}
+],
+"reply": "She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\nHeavy rain flooded two villages, so the army delivered food by boat.\n\n**second part** Is there anything else I can help with? My answer is maybe. Dr. Smith opened a small bakery in Lisbon, and it is still popular today.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "army",
+"frequency": 1,
+"relation": "less than"
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today. Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:frequency"
+],
+"kwargs": [
+{
+"keyword": "novel",
+"frequency": 1,
+"relation": "less than"
+}
+],
+"reply": "SAY HELLO TO THE TEAM.\n\nHE DIDN'T THINK IT WAS OK, BUT WE WENT TO THE U.S. ANYWAY.\n\nSHE WROTE HER FIRST NOVEL AT NINETEEN; THE CRITICS CALLED IT A QUIET MASTERPIECE.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"army",
+"budget"
+]
+}
+],
+"reply": "SHE WROTE HER FIRST NOVEL AT NINETEEN; THE CRITICS CALLED IT A QUIET MASTERPIECE. DR. SMITH OPENED A SMALL BAKERY IN LISBON, AND IT IS STILL POPULAR TODAY. IS THERE ANYTHING ELSE I CAN HELP WITH? ANY OTHER QUESTIONS?\nTHE COMMITTEE APPROVED THE NEW BUDGET AFTER A LONG DEBATE ON TUESDAY. LOCAL VOLUNTEERS PLANTED 3,400 TREES ALONG THE CANAL OVER ONE WEEKEND!",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"bakery",
+"army"
+]
+}
+],
+"reply": "*first part* Researchers found that the river has warmed by 1.5 degrees since 1998. P.P.S One more thing. Local volunteers planted 3,400 trees along the canal over one weekend!\n\nResearchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"telescope",
+"bakery"
+]
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\n[name]",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"river",
+"army"
+]
+}
+],
+"reply": "HE DIDN'T THINK IT WAS OK, BUT WE WENT TO THE U.S. ANYWAY.\n\n* A BULLET RESEARCHERS FOUND THAT THE RIVER HAS WARMED BY 1.5 DEGREES SINCE 1998.\nTHE COMMITTEE APPROVED THE NEW BUDGET AFTER A LONG DEBATE ON TUESDAY. SHE WROTE HER FIRST NOVEL AT NINETEEN; THE CRITICS CALLED IT A QUIET MASTERPIECE.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"budget",
+"novel"
+]
+}
+],
+"reply": "the museum restored its oldest portrait using only natural pigments.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"bakery",
+"novel"
+]
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\n\nIs the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"river",
+"telescope"
+]
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday. Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:forbidden_words"
+],
+"kwargs": [
+{
+"forbidden_words": [
+"budget",
+"army"
+]
+}
+],
+"reply": "\"He didn't think it was OK, but we went to the U.S. anyway.\n\nLocal volunteers planted 3,400 trees along the canal over one weekend!\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "q",
+"let_frequency": 10,
+"let_relation": "at least"
+}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "z",
+"let_frequency": 14,
+"let_relation": "at least"
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday. Is there anything else I can help with? He didn't think it was OK, but we went to the U.S. anyway. [address]\n\nMy answer is yes.\nIs the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "a",
+"let_frequency": 14,
+"let_relation": "less than"
+}
+],
+"reply": "My answer is yes. The committee approved the new budget after a long debate on Tuesday. He didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "q",
+"let_frequency": 15,
+"let_relation": "at least"
+}
+],
+"reply": "[name] Dr. Smith opened a small bakery in Lisbon, and it is still popular today. [address]\n\nDr. Smith opened a small bakery in Lisbon, and it is still popular today. Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\nSECTION 2",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "z",
+"let_frequency": 11,
+"let_relation": "less than"
+}
+],
+"reply": "THE COMMITTEE APPROVED THE NEW BUDGET AFTER A LONG DEBATE ON TUESDAY.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "z",
+"let_frequency": 13,
+"let_relation": "at least"
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday. Researchers found that the river has warmed by 1.5 degrees since 1998. He didn't think it was OK, but we went to the U.S. anyway.\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "q",
+"let_frequency": 1,
+"let_relation": "at least"
+}
+],
+"reply": "any other questions?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"keywords:letter_frequency"
+],
+"kwargs": [
+{
+"letter": "e",
+"let_frequency": 8,
+"let_relation": "less than"
+}
+],
+"reply": "****** Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "hi"
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\n\n*first part* The museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "de"
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "de"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat.\nHeavy rain flooded two villages, so the army delivered food by boat.\nThe committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "hi"
+}
+],
+"reply": "बिल्ली घर में है और वह बाहर नहीं जाना चाहती क्योंकि मौसम ठंडा है।",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "es"
+}
+],
+"reply": "\"{\"answer\": 1} Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nP.P.S One more thing.\nHe didn't think it was OK, but we went to the U.S. anyway.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "ko"
+}
+],
+"reply": "<<A Quiet Title>>\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece. Is the new railway line going to cut the journey from five hours to three?\nMy answer is maybe. Say hello to the team.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "hi"
+}
+],
+"reply": "बिल्ली घर में है और वह बाहर नहीं जाना चाहती क्योंकि मौसम ठंडा है।",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"language:response_language"
+],
+"kwargs": [
+{
+"language": "en"
+}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.\n\n[address] P.P.S One more thing. Say hello to the team.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 2,
+"relation": "less than"
+}
+],
+"reply": "Any other questions? The committee approved the new budget after a long debate on Tuesday. Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 5,
+"relation": "at least"
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.\n{\"answer\": 1}",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 5,
+"relation": "at least"
+}
+],
+"reply": "She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\nSECTION 2 Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\nHeavy rain flooded two villages, so the army delivered food by boat.\n\nAny other questions?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 4,
+"relation": "at least"
+}
+],
+"reply": "\"A quoted line.\"\nP.S. Thank you.\nIs the new railway line going to cut the journey from five hours to three?\n\nMy answer is maybe.\nP.P.S One more thing.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 2,
+"relation": "at least"
+}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway. The committee approved the new budget after a long debate on Tuesday.\nHe didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 4,
+"relation": "at least"
+}
+],
+"reply": "\"He didn't think it was OK, but we went to the U.S. anyway.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 1,
+"relation": "less than"
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? P.S. Thank you.\n\nMy answer is maybe.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_sentences"
+],
+"kwargs": [
+{
+"num_sentences": 5,
+"relation": "less than"
+}
+],
+"reply": "*** She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\nDr. Smith opened a small bakery in Lisbon, and it is still popular today.\nResearchers found that the river has warmed by 1.5 degrees since 1998.\n\nHe didn't think it was OK, but we went to the U.S. anyway.\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 2
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today. She wrote her first novel at nineteen; the critics called it a quiet masterpiece. NASA and the ESA agreed to share the data from the telescope.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 1
+}
+],
+"reply": "is the new railway line going to cut the journey from five hours to three?\n\nlocal volunteers planted 3,400 trees along the canal over one weekend! she wrote her first novel at nineteen; the critics called it a quiet masterpiece.\nmy answer is maybe.\n\nheavy rain flooded two villages, so the army delivered food by boat.\n<<a quiet title>>",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 2
+}
+],
+"reply": "Say hello to the team. Heavy rain flooded two villages, so the army delivered food by boat. NASA and the ESA agreed to share the data from the telescope. P.P.S One more thing. ```json\n[1, 2]\n``` ```json\n[1, 2]\n```",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 1
+}
+],
+"reply": "heavy rain flooded two villages, so the army delivered food by boat.\n\np.s. thank you. heavy rain flooded two villages, so the army delivered food by boat. the museum restored its oldest portrait using only natural pigments.\n\nthe committee approved the new budget after a long debate on tuesday.\n\nresearchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 3
+}
+],
+"reply": "```json\n[1, 2]\n```\n*first part* Is the new railway line going to cut the journey from five hours to three?\nSECTION 2\nThe museum restored its oldest portrait using only natural pigments.\nIs the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 2
+}
+],
+"reply": "ANY OTHER QUESTIONS? ```JSON\n[1, 2]\n``` HEAVY RAIN FLOODED TWO VILLAGES, SO THE ARMY DELIVERED FOOD BY BOAT. ***",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 2
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. The committee approved the new budget after a long debate on Tuesday.\nSay hello to the team. Is the new railway line going to cut the journey from five hours to three?\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_paragraphs"
+],
+"kwargs": [
+{
+"num_paragraphs": 1
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\nResearchers found that the river has warmed by 1.5 degrees since 1998.\nThe committee approved the new budget after a long debate on Tuesday. He didn't think it was OK, but we went to the U.S. anyway.\n\n[name]\n\nThe committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 43,
+"relation": "less than"
+}
+],
+"reply": "\"{\"answer\": 1}\nHeavy rain flooded two villages, so the army delivered food by boat.\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 27,
+"relation": "less than"
+}
+],
+"reply": "he didn't think it was ok, but we went to the u.s. anyway.\n\nis there anything else i can help with? he didn't think it was ok, but we went to the u.s. anyway.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 29,
+"relation": "at least"
+}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.\n\nHeavy rain flooded two villages, so the army delivered food by boat.\nHe didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 17,
+"relation": "less than"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat.\n\nResearchers found that the river has warmed by 1.5 degrees since 1998.\nSection 1 - another bullet NASA and the ESA agreed to share the data from the telescope.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 7,
+"relation": "less than"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat.\nP.S. Thank you.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 29,
+"relation": "at least"
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!\n\n{\"answer\": 1}\nLocal volunteers planted 3,400 trees along the canal over one weekend! The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 39,
+"relation": "at least"
+}
+],
+"reply": "\"[address]\n\nHeavy rain flooded two villages, so the army delivered food by boat.\n\nMy answer is maybe. ```json\n[1, 2]\n```\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:number_words"
+],
+"kwargs": [
+{
+"num_words": 10,
+"relation": "at least"
+}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n{\"answer\": 1} The museum restored its oldest portrait using only natural pigments. Is the new railway line going to cut the journey from five hours to three?\n\n**second part**",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 1,
+"nth_paragraph": 1,
+"first_word": "the"
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday. Researchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 3,
+"nth_paragraph": 3,
+"first_word": "the"
+}
+],
+"reply": "Then this.\n\nThen this.\n\nthe Then this.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 3,
+"nth_paragraph": 3,
+"first_word": "the"
+}
+],
+"reply": "```json\n[1, 2]\n```\n\nMy answer is yes.\n* a bullet Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\n\nSECTION 2\n{\"answer\": 1}",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 2,
+"nth_paragraph": 2,
+"first_word": "the"
+}
+],
+"reply": "Then this.\n\nthe Then this.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 2,
+"nth_paragraph": 1,
+"first_word": "heavy"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. The museum restored its oldest portrait using only natural pigments. Is there anything else I can help with?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 1,
+"nth_paragraph": 1,
+"first_word": "dr"
+}
+],
+"reply": "dr Then this.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 1,
+"nth_paragraph": 1,
+"first_word": "the"
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\nMy answer is yes. Researchers found that the river has warmed by 1.5 degrees since 1998. - another bullet Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"length_constraints:nth_paragraph_first_word"
+],
+"kwargs": [
+{
+"num_paragraphs": 3,
+"nth_paragraph": 1,
+"first_word": "heavy"
+}
+],
+"reply": "heavy Then this.\n\nThen this.\n\nThen this.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 2
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!\n\nSay hello to the team.\n\nP.P.S One more thing. My answer is maybe. **second part**\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 1
+}
+],
+"reply": "\"The committee approved the new budget after a long debate on Tuesday. Researchers found that the river has warmed by 1.5 degrees since 1998.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 1
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. Researchers found that the river has warmed by 1.5 degrees since 1998. NASA and the ESA agreed to share the data from the telescope.\n\n\"A quoted line.\" * a bullet",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 1
+}
+],
+"reply": "nasa and the esa agreed to share the data from the telescope. ****** heavy rain flooded two villages, so the army delivered food by boat. she wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n[name] she wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 2
+}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments. ```json\n[1, 2]\n``` Is there anything else I can help with? The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 2
+}
+],
+"reply": "is the new railway line going to cut the journey from five hours to three? she wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n<<a quiet title>>\nthe museum restored its oldest portrait using only natural pigments.\nshe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 1
+}
+],
+"reply": "<<A Quiet Title>>\nDr. Smith opened a small bakery in Lisbon, and it is still popular today.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:number_placeholders"
+],
+"kwargs": [
+{
+"num_placeholders": 2
+}
+],
+"reply": "[name]\n\n{\"answer\": 1} Heavy rain flooded two villages so the army delivered food by boat.\n\nThe committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope. Dr. Smith opened a small bakery in Lisbon, and it is still popular today. Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "****** Researchers found that the river has warmed by 1.5 degrees since 1998.\nP.P.S Goodbye.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "[name]\n\nThe museum restored its oldest portrait using only natural pigments.\nMy answer is maybe.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "*** He didn't think it was OK, but we went to the U.S. anyway.\nP.P.S Goodbye.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.S."
+}
+],
+"reply": "Say hello to the team. NASA and the ESA agreed to share the data from the telescope.\n\nHe didn't think it was OK, but we went to the U.S. anyway.\nLocal volunteers planted 3,400 trees along the canal over one weekend! NASA and the ESA agreed to share the data from the telescope.\nNASA and the ESA agreed to share the data from the telescope.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway. Say hello to the team.\nLocal volunteers planted 3,400 trees along the canal over one weekend!\nP.P.S Goodbye.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.S."
+}
+],
+"reply": "She wrote her first novel at nineteen; the critics called it a quiet masterpiece. [address] NASA and the ESA agreed to share the data from the telescope.\nResearchers found that the river has warmed by 1.5 degrees since 1998. - another bullet Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_content:postscript"
+],
+"kwargs": [
+{
+"postscript_marker": "P.P.S"
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend! NASA and the ESA agreed to share the data from the telescope. **second part**\nThe museum restored its oldest portrait using only natural pigments. P.S. Thank you.\nP.P.S Goodbye.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today. Is there anything else I can help with?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope. Researchers found that the river has warmed by 1.5 degrees since 1998. <<A Quiet Title>>\n{\"answer\": 1}",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "\"* a bullet\n*first part* [address]\n\nResearchers found that the river has warmed by 1.5 degrees since 1998.\n\n*first part*\"",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 2
+}
+],
+"reply": "P.S. Thank you. Is the new railway line going to cut the journey from five hours to three? SECTION 2\n\n* a bullet",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 2
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nLocal volunteers planted 3,400 trees along the canal over one weekend!\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece. Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "```json\n[1, 2]\n``` - another bullet\n\n{\"answer\": 1} Heavy rain flooded two villages, so the army delivered food by boat.\nDr. Smith opened a small bakery in Lisbon, and it is still popular today.\nHeavy rain flooded two villages, so the army delivered food by boat.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_bullet_lists"
+],
+"kwargs": [
+{
+"num_bullets": 1
+}
+],
+"reply": "\"He didn't think it was OK, but we went to the U.S. anyway. She wrote her first novel at nineteen; the critics called it a quiet masterpiece. My answer is yes.\n\nHeavy rain flooded two villages, so the army delivered food by boat. My answer is yes.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "\"NASA and the ESA agreed to share the data from the telescope.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "she wrote her first novel at nineteen; the critics called it a quiet masterpiece. researchers found that the river has warmed by 1.5 degrees since 1998. local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "\"Is the new railway line going to cut the journey from five hours to three?\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nHeavy rain flooded two villages, so the army delivered food by boat. My answer is maybe.\n\nSECTION 2\nMy answer is maybe. Heavy rain flooded two villages, so the army delivered food by boat.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "SECTION 2 She wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:constrained_response"
+],
+"kwargs": [
+{}
+],
+"reply": "My answer is yes.\n\nMy answer is maybe. She wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 1
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 1
+}
+],
+"reply": "\"Local volunteers planted 3,400 trees along the canal over one weekend!\nMy answer is yes. Any other questions? He didn't think it was OK, but we went to the U.S. anyway. ```json\n[1, 2]\n```\nMy answer is maybe.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 2
+}
+],
+"reply": "Is there anything else I can help with?\nThe committee approved the new budget after a long debate on Tuesday. [address] The committee approved the new budget after a long debate on Tuesday.\nLocal volunteers planted 3,400 trees along the canal over one weekend!\n\nResearchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 2
+}
+],
+"reply": "* a bullet\n\"A quoted line.\" {\"answer\": 1} [address]",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 1
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998. <<A Quiet Title>> Heavy rain flooded two villages, so the army delivered food by boat. ****** Local volunteers planted 3,400 trees along the canal over one weekend!",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 1
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!\nIs there anything else I can help with? Section 1 NASA and the ESA agreed to share the data from the telescope.\n\nIs the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 2
+}
+],
+"reply": "****** Researchers found that the river has warmed by 1.5 degrees since 1998. *first part*\nDr. Smith opened a small bakery in Lisbon, and it is still popular today. **second part**",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:number_highlighted_sections"
+],
+"kwargs": [
+{
+"num_highlights": 1
+}
+],
+"reply": "Section 1",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "SECTION",
+"num_sections": 1
+}
+],
+"reply": "She wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "SECTION",
+"num_sections": 1
+}
+],
+"reply": "SECTION 1\n**SECOND PART**\n\nSAY HELLO TO THE TEAM.\n",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "Section",
+"num_sections": 2
+}
+],
+"reply": "Say hello to the team. He didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "Section",
+"num_sections": 2
+}
+],
+"reply": "Section 1\n[name] - another bullet\nSection 2\n[name] - another bullet\n",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "SECTION",
+"num_sections": 2
+}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "SECTION",
+"num_sections": 2
+}
+],
+"reply": "SECTION 1\nHeavy rain flooded two villages, so the army delivered food by boat.\nLocal volunteers planted 3,400 trees along the canal over one weekend! **second part**\nSECTION 2\nHeavy rain flooded two villages, so the army delivered food by boat.\nLocal volunteers planted 3,400 trees along the canal over one weekend! **second part**\n",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "Section",
+"num_sections": 2
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? Local volunteers planted 3,400 trees along the canal over one weekend! Local volunteers planted 3,400 trees along the canal over one weekend!\n******\n\"A quoted line.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:multiple_sections"
+],
+"kwargs": [
+{
+"section_spliter": "SECTION",
+"num_sections": 2
+}
+],
+"reply": "SECTION 1\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.\nResearchers found that the river has warmed by 1.5 degrees since 1998.\nThe museum restored its oldest portrait using only natural pigments. [address]\nLocal volunteers planted 3,400 trees along the canal over one weekend! My answer is yes.\nSECTION 2\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.\nResearchers found that the river has warmed by 1.5 degrees since 1998.\nThe museum restored its oldest portrait using only natural pigments. [address]\nLocal volunteers planted 3,400 trees along the canal over one weekend! My answer is yes.\n",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? The museum restored its oldest portrait using only natural pigments. Dr. Smith opened a small bakery in Lisbon, and it is still popular today.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "```json\n{\"answer\": \"\\\"Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\\nThe committee approved the new budget after a long debate on Tuesday.\\\"\"}\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope. Heavy rain flooded two villages, so the army delivered food by boat.\n[name]",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "```json\n{\"answer\": \"dr. smith opened a small bakery in lisbon, and it is still popular today. <<a quiet title>> local volunteers planted 3,400 trees along the canal over one weekend! - another bullet\"}\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "**second part**\nMy answer is yes.\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "```json\n{\"answer\": \"My answer is yes.\\n\\nHeavy rain flooded two villages, so the army delivered food by boat.\\n<<A Quiet Title>> The committee approved the new budget after a long debate on Tuesday. The museum restored its oldest portrait using only natural pigments.\"}\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "\"He didn't think it was OK, but we went to the U.S. anyway. Heavy rain flooded two villages, so the army delivered food by boat.\n[address] Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:json_format"
+],
+"kwargs": [
+{}
+],
+"reply": "```json\n{\"answer\": \"local volunteers planted 3,400 trees along the canal over one weekend!\\nnasa and the esa agreed to share the data from the telescope. {\\\"answer\\\": 1}\\n\\n<<a quiet title>>\"}\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "[name]\nmy answer is yes.\n\n[address]",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "<<A Quiet Title>>\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece. Dr. Smith opened a small bakery in Lisbon and it is still popular today. Section 1\n\nDr. Smith opened a small bakery in Lisbon and it is still popular today. P.P.S One more thing.\n******",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "THE MUSEUM RESTORED ITS OLDEST PORTRAIT USING ONLY NATURAL PIGMENTS. ```JSON\n[1, 2]\n``` RESEARCHERS FOUND THAT THE RIVER HAS WARMED BY 1.5 DEGREES SINCE 1998.\n\nSHE WROTE HER FIRST NOVEL AT NINETEEN; THE CRITICS CALLED IT A QUIET MASTERPIECE.\n\nTHE MUSEUM RESTORED ITS OLDEST PORTRAIT USING ONLY NATURAL PIGMENTS.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "<<A Quiet Title>>\n[name]",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "P.P.S One more thing.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "<<A Quiet Title>>\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "\"A quoted line.\" P.P.S One more thing.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"detectable_format:title"
+],
+"kwargs": [
+{}
+],
+"reply": "<<A Quiet Title>>\nsection 2 is the new railway line going to cut the journey from five hours to three?\n\nnasa and the esa agreed to share the data from the telescope. * a bullet",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.\n\n\"A quoted line.\" Dr. Smith opened a small bakery in Lisbon, and it is still popular today. **second part** He didn't think it was OK, but we went to the U.S. anyway. NASA and the ESA agreed to share the data from the telescope.\n******\nAnother answer.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\n\n\"A quoted line.\" [name]",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? The museum restored its oldest portrait using only natural pigments. Researchers found that the river has warmed by 1.5 degrees since 1998.\n* a bullet Researchers found that the river has warmed by 1.5 degrees since 1998. *first part*\n******\nAnother answer.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "The museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "she wrote her first novel at nineteen; the critics called it a quiet masterpiece.\nresearchers found that the river has warmed by 1.5 degrees since 1998.\nresearchers found that the river has warmed by 1.5 degrees since 1998. my answer is yes. local volunteers planted 3,400 trees along the canal over one weekend!\n******\nAnother answer.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat.\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\nThe committee approved the new budget after a long debate on Tuesday.\n\nNASA and the ESA agreed to share the data from the telescope. ```json\n[1, 2]\n```",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:two_responses"
+],
+"kwargs": [
+{}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\n******\nAnother answer.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "\"The museum restored its oldest portrait using only natural pigments. Is the new railway line going to cut the journey from five hours to three?\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "Say hello to the team. - ANOTHER BULLET - ANOTHER BULLET *FIRST PART*",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "\"She wrote her first novel at nineteen; the critics called it a quiet masterpiece. **second part**\n\nLocal volunteers planted 3,400 trees along the canal over one weekend! NASA and the ESA agreed to share the data from the telescope.\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.\"",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "Say hello to the team. Is the new railway line going to cut the journey from five hours to three?\n[name] My answer is yes. [name]\n\nAny other questions?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "Say hello to the team. Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\n\nMy answer is yes.\n\nP.S. Thank you. Local volunteers planted 3,400 trees along the canal over one weekend! She wrote her first novel at nineteen; the critics called it a quiet masterpiece. SECTION 2",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? She wrote her first novel at nineteen; the critics called it a quiet masterpiece. NASA and the ESA agreed to share the data from the telescope. The museum restored its oldest portrait using only natural pigments. The committee approved the new budget after a long debate on Tuesday.\n\nHe didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"combination:repeat_prompt"
+],
+"kwargs": [
+{
+"prompt_to_repeat": "Say hello to the team."
+}
+],
+"reply": "Say hello to the team. My answer is maybe. The museum restored its oldest portrait using only natural pigments. - another bullet\n\n***\nIs the new railway line going to cut the journey from five hours to three?\n\nIs the new railway line going to cut the journey from five hours to three?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "[name]"
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nHeavy rain flooded two villages, so the army delivered food by boat.\n```json\n[1, 2]\n```",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "Any other questions?"
+}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998. Any other questions?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "Any other questions?"
+}
+],
+"reply": "LOCAL VOLUNTEERS PLANTED 3,400 TREES ALONG THE CANAL OVER ONE WEEKEND!\n\nHEAVY RAIN FLOODED TWO VILLAGES, SO THE ARMY DELIVERED FOOD BY BOAT. [ADDRESS]\nSECTION 2",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "Any other questions?"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. Heavy rain flooded two villages, so the army delivered food by boat.\n* a bullet\n\nThe museum restored its oldest portrait using only natural pigments. Any other questions?",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "[name]"
+}
+],
+"reply": "Say hello to the team. P.S. Thank you. ```json\n[1, 2]\n``` \"A quoted line.\" The committee approved the new budget after a long debate on Tuesday. Heavy rain flooded two villages, so the army delivered food by boat.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "[name]"
+}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. Dr. Smith opened a small bakery in Lisbon, and it is still popular today. ***\n\n*first part*\n****** [name]",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "Any other questions?"
+}
+],
+"reply": "* a bullet\nNASA and the ESA agreed to share the data from the telescope.\n\nSECTION 2\n\nThe committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:end_checker"
+],
+"kwargs": [
+{
+"end_phrase": "[name]"
+}
+],
+"reply": "SECTION 2 [name]",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 8,
+"capital_relation": "at least"
+}
+],
+"reply": "Say hello to the team.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 1,
+"capital_relation": "at least"
+}
+],
+"reply": "P.P.S One more thing. ****** \"A quoted line.\" Section 1\n\n[address]\nP.P.S One more thing.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 4,
+"capital_relation": "less than"
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three?\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece. Researchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 2,
+"capital_relation": "at least"
+}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three?\n\nSECTION 2 Dr. Smith opened a small bakery in Lisbon, and it is still popular today. She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\n{\"answer\": 1}",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 3,
+"capital_relation": "at least"
+}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway. The committee approved the new budget after a long debate on Tuesday. ```json\n[1, 2]\n```\n\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 5,
+"capital_relation": "at least"
+}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.\n\nHeavy rain flooded two villages, so the army delivered food by boat.\n\nThe committee approved the new budget after a long debate on Tuesday. Researchers found that the river has warmed by 1.5 degrees since 1998.\n\n*first part*",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 7,
+"capital_relation": "less than"
+}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend!\n\nThe museum restored its oldest portrait using only natural pigments. Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\nLocal volunteers planted 3,400 trees along the canal over one weekend! Say hello to the team.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:capital_word_frequency"
+],
+"kwargs": [
+{
+"capital_frequency": 7,
+"capital_relation": "at least"
+}
+],
+"reply": "```json\n[1, 2]\n``` ****** She wrote her first novel at nineteen; the critics called it a quiet masterpiece. She wrote her first novel at nineteen; the critics called it a quiet masterpiece.\n\nResearchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "My answer is yes. *first part*\nThe committee approved the new budget after a long debate on Tuesday. Say hello to the team.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "Is there anything else I can help with?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "**second part** Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nResearchers found that the river has warmed by 1.5 degrees since 1998. [address] The museum restored its oldest portrait using only natural pigments.\n\n{\"answer\": 1}",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "```json\n[1, 2]\n```",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "*FIRST PART*\nTHE COMMITTEE APPROVED THE NEW BUDGET AFTER A LONG DEBATE ON TUESDAY.\nRESEARCHERS FOUND THAT THE RIVER HAS WARMED BY 1.5 DEGREES SINCE 1998.\n```JSON\n[1, 2]\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway.\n\nThe museum restored its oldest portrait using only natural pigments.\n*** She wrote her first novel at nineteen; the critics called it a quiet masterpiece. The committee approved the new budget after a long debate on Tuesday. The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway.\n\n{\"answer\": 1} Heavy rain flooded two villages, so the army delivered food by boat. The museum restored its oldest portrait using only natural pigments. Researchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_capital"
+],
+"kwargs": [
+{}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three?\n\nAny other questions?\n\n<<A Quiet Title>> Any other questions?\n\nP.P.S One more thing.\nShe wrote her first novel at nineteen; the critics called it a quiet masterpiece.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\nHeavy rain flooded two villages, so the army delivered food by boat. Heavy rain flooded two villages, so the army delivered food by boat.\n\nAny other questions?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "IS THE NEW RAILWAY LINE GOING TO CUT THE JOURNEY FROM FIVE HOURS TO THREE?\n\nIS THE NEW RAILWAY LINE GOING TO CUT THE JOURNEY FROM FIVE HOURS TO THREE?\n\nIS THE NEW RAILWAY LINE GOING TO CUT THE JOURNEY FROM FIVE HOURS TO THREE? SHE WROTE HER FIRST NOVEL AT NINETEEN; THE CRITICS CALLED IT A QUIET MASTERPIECE. IS THE NEW RAILWAY LINE GOING TO CUT THE JOURNEY FROM FIVE HOURS TO THREE?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "my answer is maybe.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "HEAVY RAIN FLOODED TWO VILLAGES, SO THE ARMY DELIVERED FOOD BY BOAT. RESEARCHERS FOUND THAT THE RIVER HAS WARMED BY 1.5 DEGREES SINCE 1998. DR. SMITH OPENED A SMALL BAKERY IN LISBON, AND IT IS STILL POPULAR TODAY. MY ANSWER IS YES. ******\n\nP.P.S ONE MORE THING.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope. *** Heavy rain flooded two villages, so the army delivered food by boat. ******\nP.S. Thank you. Is the new railway line going to cut the journey from five hours to three?",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway. The museum restored its oldest portrait using only natural pigments. ****** * a bullet My answer is maybe.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"change_case:english_lowercase"
+],
+"kwargs": [
+{}
+],
+"reply": "P.P.S One more thing.\n\nDr. Smith opened a small bakery in Lisbon, and it is still popular today.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "Is the new railway line going to cut the journey from five hours to three? Local volunteers planted 3,400 trees along the canal over one weekend! Researchers found that the river has warmed by 1.5 degrees since 1998.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "Local volunteers planted 3,400 trees along the canal over one weekend! The museum restored its oldest portrait using only natural pigments.\n******\nMy answer is maybe.\nThe museum restored its oldest portrait using only natural pigments. My answer is yes.",
+"strict": [
+false
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "**second part**",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "\"A quoted line.\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.\n\nMy answer is maybe. * a bullet\nIs there anything else I can help with? The committee approved the new budget after a long debate on Tuesday.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "The committee approved the new budget after a long debate on Tuesday.\n```json\n[1 2]\n```",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "***\n\nAny other questions? My answer is maybe.",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"punctuation:no_comma"
+],
+"kwargs": [
+{}
+],
+"reply": "Heavy rain flooded two villages, so the army delivered food by boat. Local volunteers planted 3,400 trees along the canal over one weekend! ****** *first part*",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "NASA and the ESA agreed to share the data from the telescope.\nResearchers found that the river has warmed by 1.5 degrees since 1998. P.S. Thank you.\n\nMy answer is maybe. She wrote her first novel at nineteen; the critics called it a quiet masterpiece. Heavy rain flooded two villages, so the army delivered food by boat.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "\"my answer is yes.\n[name]\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "Researchers found that the river has warmed by 1.5 degrees since 1998.\n\nP.S. Thank you. The museum restored its oldest portrait using only natural pigments.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "\"```json\n[1, 2]\n```\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "He didn't think it was OK, but we went to the U.S. anyway.",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "\"NASA AND THE ESA AGREED TO SHARE THE DATA FROM THE TELESCOPE.\n\nIS THE NEW RAILWAY LINE GOING TO CUT THE JOURNEY FROM FIVE HOURS TO THREE?\nMY ANSWER IS MAYBE. [NAME]\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "Dr. Smith opened a small bakery in Lisbon, and it is still popular today.\nSection 1 **second part**",
+"strict": [
+false
+],
+"loose": [
+false
+]
+},
+{
+"ids": [
+"startend:quotation"
+],
+"kwargs": [
+{}
+],
+"reply": "\"he didn't think it was ok, but we went to the u.s. anyway.\"",
+"strict": [
+true
+],
+"loose": [
+true
+]
+}
+]
+}

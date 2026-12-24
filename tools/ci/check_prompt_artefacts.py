@@ -861,6 +861,9 @@ KNOWN_CORPUS_SHAPED_JSON = frozenset({
     # THE SCORER PARITY GOLDEN. Its `hyp` and `pred` rows are sentences from the word bank inside
     # `make_reference_golden.py`, shuffled with a fixed seed. No model wrote them and nobody was asked anything.
     "tests/golden/scorers/reference_golden.json",
+    # THE IFEVAL PARITY GOLDEN. Its `reply` rows are assembled with a fixed seed from the word bank inside
+    # `make_ifeval_golden.py`. No model wrote them and nobody was asked anything.
+    "tests/golden/scorers/ifeval_golden.json",
 })
 
 
