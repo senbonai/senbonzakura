@@ -36,7 +36,9 @@ crate-type = ["cdylib", "rlib"]
 # covers 3.10 and everything after, which is the same cardinality the vendored binaries already
 # produce, so `setup.py`'s existing one-wheel-per-platform machinery keeps working unchanged.
 [dependencies]
-pyo3 = { version = "0.29.0", features = ["extension-module", "abi3-py310"] }
+# No `extension-module` feature: it leaves libpython unlinked, so `cargo test` can't link. setuptools-rust
+# sets PYO3_BUILD_EXTENSION_MODULE for the wheel build, which does the same there and only there.
+pyo3 = { version = "0.29.0", features = ["abi3-py310"] }
 # A pure crate with no PyO3 and no dependencies (see crates/sz-scan). Bindings for it live in
 # src/bind/, so the same one `_native` wheel carries it.
 sz-scan = { path = "crates/sz-scan" }
