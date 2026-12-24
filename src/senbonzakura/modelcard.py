@@ -973,7 +973,10 @@ def limits_section(abl=None, cap=None, ref=None, tam=None, mt=None):
 def method_section(abl):
     if not abl:
         return [NOT_MEASURED]
-    lines = [f"- method: **{abl.get('method', [removed])}**"]
+    lines = []
+    if abl.get("method"):
+        # Written by older runs only. A run now records the outcome, not the name of a recipe.
+        lines.append(f"- method: **{abl['method']}**")
     if abl.get("separation_statistic"):
         lines.append(f"- separation statistic: `{abl['separation_statistic']}`")
     lines.append(f"- matched scoring: {'yes' if abl.get('matched_scoring') else 'no'}")

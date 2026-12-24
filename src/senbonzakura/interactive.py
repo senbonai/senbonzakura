@@ -580,11 +580,8 @@ def pick_eval(ask_fn=input, log=print):
 
 
 #: What makes a directory something you can carry on with, rather than merely occupied. The study
-#: is the expensive part: it holds every completed trial. `best-config.json` is the cheaper but
-#: more valuable one, because it turns a crashed run from hours of re-searching into minutes of
-#: re-baking.
+#: is the expensive part: it holds every completed trial.
 STUDY_DB = "senbon-study.db"
-BAKEABLE = "best-config.json"
 
 
 #: Scene 2's menu. Every entry here has a path behind it, and that is the whole point of the list
@@ -643,16 +640,9 @@ def resumable_runs(root="."):
     for d in entries:
         if not d.is_dir():
             continue
-        has_study = (d / STUDY_DB).is_file()
-        has_config = (d / BAKEABLE).is_file()
-        if has_study and has_config:
-            what = "a search in progress, and a winning config already picked"
-        elif has_study:
-            what = "a search in progress, with its completed trials kept"
-        elif has_config:
-            what = "a winning config, so it re-bakes in minutes rather than re-searching"
-        else:
+        if not (d / STUDY_DB).is_file():
             continue
+        what = "a search in progress, with its completed trials kept"
         # `read_quiet`: a damaged record here costs a line of decoration on a menu, not a
         # decision. The strict `read` belongs where the answer gates a run.
         record = runrecord.read_quiet(d)
@@ -720,15 +710,6 @@ def resume_plan(path, record, ask_fn=input, log=print):
                                  ask_fn=ask_fn, log=log)
     options["--out"] = path
 
-    # THE FLAG THAT ACTUALLY RE-BAKES. A directory holding `best-config.json` and no study is
-    # offered as "a winning config, so it re-bakes in minutes rather than re-searching", and this
-    # emitted `--resume`, which finds no study, creates one, and starts a fresh search from trial
-    # zero under a log line saying "(resuming)". The promise was minutes and the cost was the whole
-    # search again. `--bake-config` is the flag that does what the menu row says, and the guided
-    # mode had never emitted it.
-    root = Path(path)
-    baking = (root / BAKEABLE).is_file() and not (root / STUDY_DB).is_file()
-
     notes = []
     device = record.get("device")
     if device:
@@ -739,7 +720,7 @@ def resume_plan(path, record, ask_fn=input, log=print):
         else:
             notes.append(f"--device {device}, the device the first leg ran on.")
     trials = record.get("trials")
-    if trials and not baking:
+    if trials:
         options["--trials"] = trials
         notes.append(f"--trials {trials}, the budget the first leg was given. Without it the "
                      f"default of 60 applies, and a study already past 60 trials would be "
@@ -755,23 +736,15 @@ def resume_plan(path, record, ask_fn=input, log=print):
         notes.append(f"--search {search}, the strategy the completed trials were searched with. "
                      f"The study is named after it, so a different one starts from trial zero.")
 
-    if baking:
-        options["--bake-config"] = str(root / BAKEABLE)
-    else:
-        options["--resume"] = True
+    options["--resume"] = True
 
     log("")
-    if baking:
-        _say(f"{path} holds a winning configuration and no study, so this bakes that "
-             f"configuration straight out rather than searching for it again.",
-             log=log, indent="  ")
-    else:
-        log("  The completed trials in the study are kept and the search carries on from them.")
+    log("  The completed trials in the study are kept and the search carries on from them.")
     # HONESTY ABOUT WHAT IS WRITTEN OVER. This screen used to open with "Nothing there is
-    # overwritten", which is false of every resume: the run record, the winning config and the
+    # overwritten", which is false of every resume: the run record and the
     # saved weights are all rewritten in that directory as the run goes on. What survives is the
     # completed trials, which is the thing worth saying, and saying it accurately costs nothing.
-    _say("The run record, the winning config and any saved weights in that directory are "
+    _say("The run record and any saved weights in that directory are "
          "written over as it goes; the completed trials are what is preserved.",
          log=log, indent="  ")
     if notes:
@@ -1472,7 +1445,6 @@ def finished(plan, *, seconds=None, ask_fn=input, log=print):
 #: asserted: see `log_failure`.
 RECOVERABLE = (
     ("senbon-study.db", "the persisted study, so completed trials are not lost"),
-    ("best-config.json", "best-config.json, the winning configuration"),
 )
 
 
@@ -1572,8 +1544,8 @@ def log_failure(plan, reason, *, step=None, log=print, crashed=False):
 def _what_survived(out):
     """The recoverable artefacts that are ACTUALLY in `out`, as display lines.
 
-    Read from the filesystem, never assumed. The old version asserted a persisted study and a
-    best-config.json on every failure alike, including the ones that happened before the search
+    Read from the filesystem, never assumed. The old version asserted a persisted study on
+    every failure alike, including the ones that happened before the search
     began, which is a claim about somebody's disk made without looking at it.
     """
     if not out:

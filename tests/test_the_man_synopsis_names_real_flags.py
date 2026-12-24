@@ -4,9 +4,8 @@
 """The installed manual's SYNOPSIS drifted from the parser.
 
 FOUND BY A READER WITH NO KNOWLEDGE OF THE PROJECT, 2026-09-27. `man/senbonzakura.1` listed
-`--search`, which `senbonzakura --help` does not show at all (it is a `--help-all` flag), and did
-not list `--method`, which `--help` presents as a primary knob and which decides the whole ablation
-recipe. A reader working from the manual could not find the flag that chooses what the tool does.
+`--search`, which `senbonzakura --help` does not show at all (it is a `--help-all` flag). A reader
+working from the manual was told about a flag the help does not show.
 
 The SYNOPSIS is the first thing anybody reads and the last thing anybody updates. This is the
 cheap gate: every long flag named there has to exist in the parser that actually runs.
@@ -46,10 +45,3 @@ def test_every_flag_in_the_synopsis_exists():
         f"The manual is what `pip install` puts on somebody's machine, so a flag that only exists "
         f"there is an instruction that fails.")
 
-
-def test_the_synopsis_names_the_flag_that_chooses_the_recipe():
-    """`--method` decides what the tool does; the SYNOPSIS omitted it while naming a search knob."""
-    assert "--method" in _synopsis(), (
-        "the SYNOPSIS does not name --method. It is the flag `senbonzakura --help` treats as "
-        "primary, it selects the ablation recipe, and it is recorded in abliteration.json as the "
-        "thing that makes two runs comparable arms.")

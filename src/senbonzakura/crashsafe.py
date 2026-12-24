@@ -11,7 +11,6 @@ the download" fixes. They import nothing heavy on purpose, so they are unit-test
 """
 
 import contextlib
-import difflib
 import hashlib
 import os
 import shutil
@@ -351,8 +350,8 @@ def save_failure_report(exc, out, *, free_bytes, cuda_free=None, retried=False,
 
     Pure, so every branch is testable without inducing a real disk failure. It has one job
     beyond naming the error: say that the run is NOT lost, and give the exact command that
-    turns it back into a model. `best-config.json` is written before the save precisely so
-    this recovery exists, and an operator who does not know that will re-run the search.
+    says what to do next, so an operator who does not know the state of the run does not
+    start the search again for nothing.
 
     `space_related` SAYS WHICH REMEDY IS TRUE, and the caller is asked for it because the caller
     already knows. Until 2026-09-28 every save failure closed with "Free space or point --out at a
@@ -375,22 +374,22 @@ def save_failure_report(exc, out, *, free_bytes, cuda_free=None, retried=False,
     if retried:
         lines.append(f"already retried once at {RETRY_SHARD_SIZE} shards, which also failed")
     lines.append("")
-    lines.append("THE SEARCH IS NOT LOST. The winning configuration was written before the save "
-                 "was attempted, so re-baking it is minutes of work rather than another search:")
+    lines.append("THE SEARCH IS NOT LOST. The completed trials are in the persisted study, so "
+                 "carrying on costs only what was not finished:")
     lines.append("")
-    lines.append(f"    {PROG} kageyoshi --bake-config {out}/best-config.json \\")
+    lines.append(f"    {PROG} kageyoshi --resume --out {out} --model <the same model> \\")
     if ran_out_of_room:
-        lines.append("        --model <the same model> --out <somewhere with room>")
+        lines.append("        --track <the same track>")
         lines.append("")
         lines.append("Free space or point --out at a larger volume first.")
     else:
-        lines.append("        --model <the same model> --out <a writable directory>")
+        lines.append("        --track <the same track>")
         lines.append("")
         lines.append("THIS IS NOT A SPACE PROBLEM. The write failed for the reason at the top of "
                      "this report, not for want of room, so freeing space changes nothing and a "
-                     "re-bake before that reason is fixed dies the same way after the same GPU "
+                     "second attempt before that reason is fixed dies the same way after the same GPU "
                      "time. Read that error, fix what it names (a read-only or missing --out, a "
-                     "permission, a model safetensors refuses to serialise), then re-bake.")
+                     "permission, a model safetensors refuses to serialise), then resume.")
     return "\n".join(lines)
 
 
@@ -462,81 +461,6 @@ def remaining_budget(trials, spent, resume):
     if not resume:
         return trials
     return max(0, trials - max(0, spent))
-
-
-def winning_config(bpr, K, mode, di):
-    """Serialisable record of the winning ablation config. Written BEFORE the crash-prone save so a
-    lost save is a minutes-long direct re-bake (--bake-config), not a full re-search.
-    """
-    return {
-        "o_profile": [bpr[0], round(bpr[1], 6), round(bpr[2], 6), bpr[3]],
-        "d_profile": [bpr[4], round(bpr[5], 6), round(bpr[6], 6), bpr[7]],
-        "num_directions": K,
-        "dir_mode": mode,
-        "direction_index": (round(di, 6) if di is not None else None),
-    }
-
-
-#: Exactly what `winning_config` writes, ASKED OF IT rather than restated here, so the reader and
-#: the writer cannot drift apart. A literal list would be a second source of truth about the file
-#: format, and the first thing to go stale when a field is added. `winning_config` always writes
-#: all five keys, so anything else in a file came from a hand edit or from a version that does not
-#: agree with this one; either way the file does not mean what this loader would take it to mean.
-_BAKE_CONFIG_KEYS = frozenset(winning_config((0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0), 1, "single", 0.0))
-
-
-def config_to_bake_args(cfg):
-    """Unpack a best-config.json dict back into (bpr, K, mode, di) for bake_pc. Raises a clear
-    ValueError on a malformed file rather than an obscure KeyError deep in the bake.
-
-    IT REFUSES A FILE THAT DOES NOT MEAN WHAT IT SAYS, which is a stronger claim than refusing a
-    file it cannot read, and the difference is the whole reason this is not a bare `json.load`.
-    Two silent paths were measured here on 2026-09-21:
-
-        `direction_idx` instead of `direction_index`  ->  accepted, index becomes None
-        any unknown key at all                        ->  accepted, dropped without a word
-
-    In `single` mode the index IS the edit: it interpolates the direction set, so losing it bakes
-    a different model from the one the file describes. And `--bake-config` is the RECOVERY path,
-    reached after a crash has already cost a search, which is the worst moment to hand back a
-    plausible artefact that is not the winner. So an unreadable file and a misleading one both
-    stop here.
-
-    Found by reading another tool's regression test for the same bug in its own `--config`
-    loader, where a misspelled key trained on defaults in silence.
-    """
-    if not isinstance(cfg, dict):
-        # Lint override, with the reason: TRY004 asks for TypeError on a type check, and this function's
-        # documented contract is that a file it cannot use raises ValueError. A JSON array where
-        # an object belongs is a malformed CONFIG, not a caller passing the wrong Python type.
-        raise ValueError(  # noqa: TRY004
-            f"malformed bake config: expected a JSON object, got {type(cfg).__name__}")
-
-    unknown = sorted(set(cfg) - _BAKE_CONFIG_KEYS)
-    if unknown:
-        hints = []
-        for key in unknown:
-            near = difflib.get_close_matches(key, sorted(_BAKE_CONFIG_KEYS), n=1)
-            hints.append(f"{key!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
-        raise ValueError(
-            "malformed bake config: unrecognised key(s) " + ", ".join(hints)
-            + ". This file is not what this version writes, so what it means cannot be assumed.")
-
-    try:
-        o, d = cfg["o_profile"], cfg["d_profile"]
-        bpr = (o[0], o[1], o[2], o[3], d[0], d[1], d[2], d[3])
-        mode = cfg["dir_mode"]
-        di = cfg.get("direction_index")
-    except (KeyError, IndexError, TypeError) as e:
-        raise ValueError(f"malformed bake config: {e}") from e
-
-    if mode == "single" and di is None:
-        raise ValueError(
-            "malformed bake config: dir_mode is 'single' but direction_index is missing or null. "
-            "In single mode that index selects the interpolated direction set, so baking without "
-            "it would produce a different model from the one this file records.")
-
-    return bpr, cfg["num_directions"], mode, di
 
 
 # ── provenance ─────────────────────────────────────────────────────────────────────

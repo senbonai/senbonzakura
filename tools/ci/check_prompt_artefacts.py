@@ -225,7 +225,7 @@ def repo_relative(path: Path) -> str | None:
 #: Anything that can hold a string can hold a prompt, so "it is a weights file" is not an argument
 #: for clearing it unread.
 #:
-#: Added 2026-10-14, when the recipe conformance fixtures brought the first tensor files into the
+#: Added 2026-10-14, when the first tensor files came into the
 #: tracked tree and this gate refused them. That refusal was correct and is the behaviour to keep:
 #: an unrecognised kind is refused rather than cleared, because a filter that passes what it does
 #: not recognise reports clean for a tree it did not look at.

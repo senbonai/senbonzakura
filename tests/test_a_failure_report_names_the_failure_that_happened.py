@@ -45,7 +45,8 @@ def test_a_caller_that_knows_it_is_not_space_is_not_told_to_free_space():
     assert FREE_SPACE_ADVICE not in msg
     assert "NOT A SPACE PROBLEM" in msg
     # The recovery is still offered, because the search really is still on disk.
-    assert "--bake-config /out/best-config.json" in msg
+    assert "--resume --out /out" in msg
+    assert "--bake-config" not in msg
     assert "NOT LOST" in msg
 
 

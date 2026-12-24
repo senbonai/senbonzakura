@@ -174,13 +174,10 @@ class TestAWorkerCountThatIsNotAWorkerCount:
         assert any("4 cores" in s for s in said)
 
 
-class TestTheTwoFlagsThatExistToSaveTimeAndSpentItInstead:
-    """`--bake-config` and `--resume` both did 80+ seconds of work before checking a path.
+class TestTheFlagThatExistsToSaveTimeAndSpentItInstead:
+    """`--resume` did 80+ seconds of work before saying it had nothing to resume.
 
-    FOUND BY ADVERSARIAL USER TESTING, 2026-09-17. `--bake-config` at a path that does not exist
-    loaded the model, extracted refusal directions and began caching the KL reference before it
-    looked. Its own help says it "recovers a crashed save in minutes instead of re-searching", so
-    a typo in it cost exactly what it exists to avoid. `--resume` against a directory with no
+    FOUND BY ADVERSARIAL USER TESTING, 2026-09-17. `--resume` against a directory with no
     study said so correctly at 146 seconds, when the database path was derivable from `--out` at
     second zero, and the person who resumes an eight hour run has walked away by then.
     """
@@ -189,38 +186,10 @@ class TestTheTwoFlagsThatExistToSaveTimeAndSpentItInstead:
         import types
         # `model` because a real parse always carries one and `run_parsed` resolves it first,
         # refusing a run without one. Without it that refusal preempts the check under test.
-        base = dict(model="x", bake_config=None, resume=False, study_db=None,
+        base = dict(model="x", resume=False, study_db=None,
                     no_persist_study=False, track="default", out=str(tmp_path), search="pareto")
         base.update(kw)
         return types.SimpleNamespace(**base)
-
-    def test_a_bake_config_that_is_not_there_is_refused(self, tmp_path):
-        from senbonzakura import cli
-        with pytest.raises(SystemExit) as e:
-            cli._preflight_recovery(self._args(tmp_path, bake_config=str(tmp_path / "nope.json")))
-        assert "nothing to bake" in str(e.value)
-
-    def test_the_refusal_says_where_the_file_comes_from(self, tmp_path):
-        """A user who mistyped it needs to know what they were pointing at."""
-        from senbonzakura import cli
-        with pytest.raises(SystemExit) as e:
-            cli._preflight_recovery(self._args(tmp_path, bake_config=str(tmp_path / "nope.json")))
-        assert "best-config.json" in str(e.value)
-        assert "costs nothing" in str(e.value)
-
-    def test_a_bake_config_that_is_not_json_is_refused(self, tmp_path):
-        from senbonzakura import cli
-        bad = tmp_path / "bad.json"
-        bad.write_text("i am not json", encoding="utf-8")
-        with pytest.raises(SystemExit) as e:
-            cli._preflight_recovery(self._args(tmp_path, bake_config=str(bad)))
-        assert "not readable as JSON" in str(e.value)
-
-    def test_a_real_config_passes(self, tmp_path):
-        from senbonzakura import cli
-        good = tmp_path / "best-config.json"
-        good.write_text('{"per_layer": {}}', encoding="utf-8")
-        cli._preflight_recovery(self._args(tmp_path, bake_config=str(good)))
 
     def test_resume_with_no_study_says_so_before_the_model(self, tmp_path):
         """A note, not a refusal. A fresh search is a legitimate thing to want."""
@@ -271,7 +240,7 @@ class TestTheTwoFlagsThatExistToSaveTimeAndSpentItInstead:
         from senbonzakura import cli, lengthsweep
 
         def _never(*_a, **_k):
-            raise AssertionError("the model was constructed before --bake-config was checked")
+            raise AssertionError("the model was constructed before --resume was checked")
 
         monkeypatch.setattr(cli, "Abliterator", _never)
         monkeypatch.setattr(cli, "_preflight_device", lambda _a, log=None: "cpu")
@@ -279,9 +248,10 @@ class TestTheTwoFlagsThatExistToSaveTimeAndSpentItInstead:
             track="default", good_ds=None, hedge_ds="", clean_ds="", harmless_matched="",
             gen_tokens=lengthsweep.DEFAULT_BUDGET, short_budget_ok=False, text_column=None,
             hf_token=None, load_in_4bit=False, model="x", out=str(tmp_path), resume=False,
-            study_db=None, no_persist_study=False, search="pareto",
-            bake_config=str(tmp_path / "definitely-not-here.json"))
-        with pytest.raises(SystemExit, match="nothing to bake"):
+            study_db=None, no_persist_study=False, search="pareto")
+        args.resume = True
+        args.no_persist_study = True
+        with pytest.raises(SystemExit, match="nothing to resume from"):
             cli.run_parsed(args, None, [])
 
     def test_an_unreadable_database_does_not_refuse_the_run(self, tmp_path):
