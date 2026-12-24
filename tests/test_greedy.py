@@ -174,7 +174,7 @@ def test_the_kv_cache_takes_a_share_of_free_memory_and_never_past_the_cap():
     assert share == pytest.approx(G.MEMORY_SHARE) and budget == int(G.MEMORY_SHARE * 2 * 2**30)
     share, budget = G.memory_percent(100 * 2**30)
     assert budget == G.MEMORY_CAP_BYTES and share == pytest.approx(G.MEMORY_CAP_BYTES / (100 * 2**30))
-    with pytest.raises(G._NotStartedError, match="no free memory"):
+    with pytest.raises(G._NotStartedError, match="0 MiB free"):
         G.memory_percent(0)
 
 
@@ -270,10 +270,54 @@ def test_a_manager_that_cannot_start_is_reported_as_not_started():
         G.continuous(model, [[1]], 2, G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet))
 
 
+def test_the_cache_the_allocator_holds_is_handed_back_before_free_memory_is_read(monkeypatch):
+    held = {"cached": True}
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: held.update(cached=False))
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (0 if held["cached"] else 3 * 2**30, 6 * 2**30))
+    assert G.free_memory(torch.device("cuda")) == 3 * 2**30
+
+
+def test_a_card_that_cannot_say_what_is_free_is_not_started(monkeypatch):
+    def broken(*_):
+        raise RuntimeError("driver said no")
+    monkeypatch.setattr(torch.cuda, "mem_get_info", broken)
+    with pytest.raises(G._NotStartedError, match="could not be read.*driver said no"):
+        G.free_memory(torch.device("cuda"))
+
+
+def test_a_cache_too_small_for_one_reply_is_refused_with_the_numbers():
+    with pytest.raises(G._NoMemoryError, match=r"10 MiB free.*at least 64 MiB"):
+        G.memory_percent(10 * 2**20)
+    assert G.memory_percent(G.MIN_FREE_BYTES)[1] > 0
+
+
+def test_a_run_with_replies_written_pads_one_call_when_the_card_is_full(monkeypatch):
+    model = CudaModel(Manager([Result("r0", [1])]))
+    engine = G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet)
+    assert G.replies(model, lambda: [[1]], 2, engine, lambda: None) == [[1]]
+    assert "padded_calls_for_memory" not in engine.record()
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (0, 6 * 2**30))
+    lines = []
+    rows = G.replies(model, lambda: [[1]], 2, engine, lambda: [["padded"]], log=lines.append)
+    assert rows == [["padded"]] and engine.continuous and "free" in lines[0]
+    assert engine.record()["padded_calls_for_memory"] == 1
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (4 * 2**30, 6 * 2**30))
+    model.manager = Manager([Result("r0", [7])])
+    assert G.replies(model, lambda: [[1]], 2, engine, lambda: None) == [[7]]  # the next call tries again
+
+
+def test_a_full_card_before_any_reply_falls_back_for_the_run(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (0, 6 * 2**30))
+    model = CudaModel(Manager([]))
+    engine = G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet)
+    assert G.replies(model, lambda: [[1]], 2, engine, lambda: [["p"]], log=_quiet) == [["p"]]
+    assert engine.engine == G.ENGINE_PADDED
+
+
 def test_a_card_with_no_free_memory_is_not_started(monkeypatch):
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda *_: (0, 6 * 2**30))
     model = CudaModel(Manager([]))
-    with pytest.raises(G._NotStartedError, match="no free memory"):
+    with pytest.raises(G._NotStartedError, match="0 MiB free"):
         G.continuous(model, [[1]], 2, G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet))
 
 
