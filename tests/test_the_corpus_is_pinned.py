@@ -51,18 +51,18 @@ def requires_the_packed_track():
     whether a track that exists is pinned, and a test that passes by confirming an absence is the
     narrower-question defect this project keeps finding.
     """
-    from senbonzakura import bundled
-    if not bundled.is_available():
+    from senbonzakura import measuringset
+    if not measuringset.is_available():
         pytest.skip("no packed track in this tree, so there is no pin to check; "
-                    "run tools/packaging/pack_track.py to make one")
+                    "supply the app's measuring set to make one")
 
 
 def test_the_bundled_track_is_pinned_by_the_digest_its_own_manifest_records():
     requires_the_packed_track()
     entry = track.revision_entry("default")
     assert entry["kind"] == "bundled-track"
-    from senbonzakura import bundled
-    assert entry["revision"] == bundled.manifest()["sha256_of_tar"]
+    from senbonzakura import measuringset
+    assert entry["revision"] == measuringset.manifest()["sha256_of_tar"]
 
 
 def test_naming_a_partition_pins_the_track_rather_than_the_partition():
@@ -80,16 +80,13 @@ def test_naming_a_partition_pins_the_track_rather_than_the_partition():
 
 
 def test_a_bundled_corpus_is_pinned_by_the_blob_that_carries_it():
-    from senbonzakura import corpora
-    blob = pathlib.Path(__import__("senbonzakura.bundled", fromlist=["x"]).data_path()).parent \
-        / corpora.CORPORA_BLOB
-    if not blob.is_file():
+    from senbonzakura import measuringset
+    blob = measuringset.corpora_path()
+    if blob is None or not blob.is_file():
         pytest.skip("no corpora blob in this tree, so there is no pin to check; it is built at "
                     "packaging time and a `git archive` export carries neither it nor the track")
     entry = track.revision_entry("advbench")
     assert entry["kind"] == "bundled-corpus"
-    from senbonzakura import bundled, corpora
-    blob = pathlib.Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
     assert entry["revision"] == hashlib.sha256(blob.read_bytes()).hexdigest()
 
 

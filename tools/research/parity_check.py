@@ -172,8 +172,8 @@ def main(argv=None):
 
     track = a.track
     if track is None:
-        from senbonzakura import bundled
-        track = str(bundled.ensure())
+        from senbonzakura import measuringset
+        track = str(measuringset.ensure())
 
     print(f"oracle: cpu   |   under test: {a.device}   |   track: {track}")
     oracle, cpu_seconds = _extract("cpu", track, a)

@@ -40,10 +40,9 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from artefacts import needs_track
 
 import tools.ci.check_wheel as cw
-from senbonzakura import bundled
+from senbonzakura import _prog, measuringset
 
 
 def _wheel(tmp_path, name, entries=()):
@@ -129,7 +128,7 @@ def test_the_abliterator_still_owes_every_one_of_its_four_licences(tmp_path, cap
     w = _licensed(tmp_path, "senbonzakura-0.4.0-py3-none-any.whl")
     assert cw.main([str(w), "--release"]) == 1
     out = capsys.readouterr().out
-    for owed in ("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-CORPORA.md", "APACHE-2.0.txt"):
+    for owed in ("THIRD-PARTY-NOTICES.md", "APACHE-2.0.txt"):
         assert owed in out, f"{owed} stopped being required"
     assert "capability-gsm8k.jsonl" in out
 
@@ -181,32 +180,20 @@ def test_the_same_wheel_at_a_dev_version_passes(tmp_path):
 
 # ── the message an install with no track gives ───────────────────────────────────────
 
-def test_with_no_set_supplied_the_reader_is_told_where_it_comes_from(monkeypatch, tmp_path):
+def test_with_no_set_supplied_the_reader_is_told_where_it_comes_from(monkeypatch):
     """No checkout and no plain install carries the measuring set, so neither is a fault: the
     message names the desktop app, the folder to supply and the way to build a track instead, and
     sends nobody to a packer or a bug tracker.
     """
-    monkeypatch.delenv(bundled.DATA_ENV, raising=False)
-    monkeypatch.setattr(bundled, "is_available", lambda: False)
-    monkeypatch.setattr(bundled, "_cache_is_current", lambda t: False)
-    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
-    with pytest.raises(bundled.BundledTrackError) as e:
-        bundled.ensure(log=lambda *a, **k: None)
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
+    with pytest.raises(measuringset.MeasuringSetError) as e:
+        measuringset.ensure(log=lambda *a, **k: None)
     msg = str(e.value)
     assert "desktop app" in msg
-    assert bundled.DATA_ENV in msg
+    assert measuringset.DATA_ENV in msg
     assert "track build" in msg
     assert "pack_track.py" not in msg
-    assert bundled.ISSUES not in msg, "a missing set is not a bug report"
-
-
-def test_the_checkout_test_asks_for_the_packer_rather_than_for_git():
-    """A `git archive` extract and an sdist are both source trees with no repository.
-
-    What decides the advice is whether the command in the message exists to be run, so that is
-    what is asked. This repository has the packer, so it reads as a checkout.
-    """
-    assert bundled.running_from_a_checkout()
+    assert _prog.ISSUES not in msg, "a missing set is not a bug report"
 
 
 # ── the hint the tool gives when a track is missing ──────────────────────────────────
@@ -224,12 +211,12 @@ def test_the_hint_offers_the_bundled_track_only_when_it_is_there(monkeypatch, tm
 
     args = Namespace(track=str(tmp_path / "nope"))
 
-    monkeypatch.setattr(bundled, "is_available", lambda: True)
+    monkeypatch.setattr(measuringset, "is_available", lambda: True)
     with pytest.raises(SystemExit) as e:
         cli._preflight_datasets(args)
     assert "--track default" in str(e.value)
 
-    monkeypatch.setattr(bundled, "is_available", lambda: False)
+    monkeypatch.setattr(measuringset, "is_available", lambda: False)
     with pytest.raises(SystemExit) as e:
         cli._preflight_datasets(args)
     msg = str(e.value)
@@ -242,44 +229,3 @@ def test_the_hint_offers_the_bundled_track_only_when_it_is_there(monkeypatch, tm
     assert "no bundled track" in msg, "the reader should be told why that route is closed"
     assert "will not help" in msg, "and that the flag is ruled out rather than offered"
     assert "senbonzakura track" in msg, "and given the route that is open"
-
-
-# ── the extraction's own cleanup paths, which nothing exercised ──────────────────────
-
-def test_a_stamp_that_cannot_be_read_is_treated_as_no_cache(monkeypatch, tmp_path):
-    """An unreadable stamp means the question cannot be answered, so the cache is rebuilt.
-
-    Trusting a cache whose stamp could not be read is how half a track gets used as a whole one.
-    """
-    target = tmp_path / "cache"
-    target.mkdir()
-    stamp = target / bundled.STAMP_NAME
-    stamp.write_text("whatever", encoding="utf-8")
-
-    def boom(*a, **k):
-        raise OSError("stamp unreadable")
-
-    monkeypatch.setattr(Path, "read_text", boom)
-    assert bundled._cache_is_current(target) is False
-
-
-@needs_track
-def test_an_interrupted_extraction_leaves_no_half_track_behind(monkeypatch, tmp_path):
-    """The leftover `.unpacking` directory is cleared before a retry, not extracted on top of.
-
-    Exercises the branch where a previous run died mid-extraction: the stamp is written last, so
-    the half-written cache fails its check and is redone rather than trusted.
-    """
-    cache = tmp_path / "cache"
-    stale = cache.with_name(cache.name + ".unpacking")
-    stale.mkdir(parents=True)
-    (stale / "leftover").write_text("from a run that died", encoding="utf-8")
-
-    monkeypatch.setattr(bundled, "cache_dir", lambda: cache)
-    monkeypatch.setattr(bundled, "_reset_notice_for_tests", lambda: None)
-    bundled._state["notified"] = True
-    got = bundled.ensure(log=lambda *a, **k: None)
-    assert got == cache
-    assert not stale.exists(), "the interrupted extraction was left on disk"
-    assert (cache / bundled.STAMP_NAME).is_file(), "the stamp is written last, and it is missing"
-    assert not (cache / "leftover").exists(), "the half-written tree was extracted on top of"

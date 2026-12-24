@@ -195,12 +195,6 @@ def test_the_two_invocation_forms_agree_about_failure(command):
 #: reason, because an unexplained entry here is how a genuinely silent module would hide.
 NEEDS_NO_ARGUMENTS = {
     "setup",     # reads the machine and prints what it found; changes nothing without --apply
-    # Fetches and packs the corpora, which is the entire command. It became a command on
-    # 2026-09-23, having been `tools/packaging/build_corpora.py`, and only the ubuntu-3.12 CI row
-    # caught it: that is the one row given an authenticated `gh`, so it is the only place the
-    # build SUCCEEDS with no arguments. Everywhere else it failed for want of a credential and
-    # the assertion passed for the wrong reason, which is the shape this whole file is about.
-    "corpora",
 }
 
 

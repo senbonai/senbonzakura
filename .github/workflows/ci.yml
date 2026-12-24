@@ -345,9 +345,8 @@ jobs:
         # `dependency-floor`, keep running with no network at all, so "the suite runs without a
         # network" is still proved on every commit by the rows that prove it today.
         #
-        # Both fetches are hash-pinned: `vendor_llama.py` verifies against the sha256 recorded
-        # in `vendor/pins.json` and refuses a mismatch, and `build_corpora.py` reads files at
-        # pinned commits through `gh`. Neither accepts a hash typed by a human.
+        # The fetch is hash-pinned: `vendor_llama.py` verifies against the sha256 recorded
+        # in `vendor/pins.json` and refuses a mismatch. It accepts no hash typed by a human.
         #
         # It fails loud on purpose. A step that shrugged off a failed fetch would put the row
         # back to skipping the same 61 tests while reporting green, which is the exact defect
@@ -355,13 +354,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         env:
           GH_TOKEN: ${{ github.token }}
-        # The corpora blob is not in the repository, so it is checked here, where it was just
-        # built: unpacked through the loader's own path and compared with the payload hash the
-        # pins record, with the structure and row counts too.
-        run: |
-          python tools/packaging/vendor_llama.py
-          python tools/packaging/build_corpora.py
-          python tools/ci/check_corpora_blob.py
+        run: python tools/packaging/vendor_llama.py
 
       - name: Fetch the models the real-model proofs read
         # The same ONE row as the artefacts above, for the same reason: it is where the proofs
@@ -920,15 +913,6 @@ jobs:
         # network and fetches the models: nothing in it is skipped.
         working-directory: /tmp/archive
         run: python tests/fetch_fixture_models.py
-      - name: Fetch the pinned corpus sources
-        # `test_the_real_pinned_sources_reproduce_the_pinned_payload_and_the_supplied_blob` re-derives the pinned
-        # corpora from their pinned sources and refuses to pass without them, so a job that
-        # runs the whole suite has to fetch them, as the coverage row does. The fetch reads
-        # files at pinned commits through `gh`.
-        working-directory: /tmp/archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python tools/packaging/build_corpora.py
       - name: Run the suite there
         working-directory: /tmp/archive
         # No coverage gate: this job is about WHERE the tree is, and the gate is measured by the

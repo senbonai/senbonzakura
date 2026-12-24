@@ -17,7 +17,7 @@ next door SKIPS for the same reason: `git clone && pytest` looked like broken co
 missing artefact."
 
 Both times the guard was written into the file where the problem was noticed, and nowhere else.
-So `test_bundled.py`, `test_dataset_preflight.py`, `test_imatrix.py`, `test_doctor.py`,
+So `test_dataset_preflight.py`, `test_imatrix.py`, `test_doctor.py`,
 `test_method_args.py` and two more in `test_quantise.py` kept failing on any machine without the
 artefacts, which is every machine except the author's.
 
@@ -75,7 +75,7 @@ MARKER = "needs_artefact"
 FAILURE_FIXTURE = "needs_artefact_check"
 
 #: What an interrupted write leaves beside its target. Both builders write to one of these and
-#: rename on close (`pack_track.py` uses `.partial`, `vendor_llama.py` uses `.part`), so one of these
+#: rename on close (the app's unpacker uses `.partial`, `vendor_llama.py` uses `.part`), so one of these
 #: names next to an artefact means the build did not finish.
 _TEMP_SUFFIXES = (".partial", ".part", ".tmp")
 
@@ -87,9 +87,9 @@ TRACKED = frozenset()
 
 #: What each kind is called in a message, and the command that builds it.
 _WHAT = {
-    "track": ("the packed evaluation track", "the desktop app, whose copy is supplied through SENBONZAKURA_DATA_DIR"),
-    "corpora": ("the packed corpora",
-                "`python -m senbonzakura corpora`, or the desktop app's copy supplied through SENBONZAKURA_DATA_DIR"),
+    "track": ("the evaluation track", "the desktop app, whose copy is supplied through SENBONZAKURA_DATA_DIR"),
+    "corpora": ("the refusal corpora",
+                "the desktop app's copy, supplied through SENBONZAKURA_DATA_DIR"),
     "binary": ("the vendored llama-quantize", "tools/packaging/vendor_llama.py"),
     "converter": ("the vendored converter", "tools/packaging/vendor_llama.py"),
 }
@@ -111,25 +111,31 @@ def _interrupted(target):
 
 
 def _probe_track():
-    from senbonzakura import bundled
-    target = Path(bundled.data_path())
+    import json
+
+    from senbonzakura import measuringset
+    target = measuringset.track_path()
+    if target is None:
+        return ABSENT, []
     if (msg := _interrupted(target)) is not None:
         return PARTIAL, [msg]
     if not target.exists() and not target.is_symlink():
         return ABSENT, []
-    if not target.is_file():
-        return PARTIAL, [f"{target} exists but is not a file"]
+    if not target.is_dir():
+        return PARTIAL, [f"{target} exists but is not a folder"]
     try:
-        bundled.unpack(target.read_bytes())
-    except ValueError as e:
-        return PARTIAL, [str(e)]
+        json.loads((target / "track.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return PARTIAL, [f"{target / 'track.json'} could not be read ({e})"]
     return COMPLETE, []
 
 
 def _probe_corpora():
-    from senbonzakura import bundled, corpora
-    root = Path(bundled.data_path()).parent
-    target = root / corpora.CORPORA_BLOB
+    from senbonzakura import corpora, measuringset
+    target = measuringset.corpora_path()
+    if target is None:
+        return ABSENT, []
+    root = target.parent
     if (msg := _interrupted(target)) is not None:
         return PARTIAL, [msg]
     if not target.exists() and not target.is_symlink():

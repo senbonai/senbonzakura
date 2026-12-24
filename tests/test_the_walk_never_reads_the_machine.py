@@ -118,7 +118,7 @@ def test_the_fixture_answers_for_every_probe_it_claims(a_machine_with_nothing_on
     assert interactive._checked_rows(None) == []
     assert interactive.device_available("cpu") is True
     assert interactive.device_available("cuda") is False
-    assert interactive.bundled.is_available() is True
+    assert interactive.measuringset.is_available() is True
 
 
 #: Calls that mean a test file has reached the walk.

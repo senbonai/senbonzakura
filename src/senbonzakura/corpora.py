@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The public corpora the engine packs and reads, and what each one is actually for.
+"""The public corpora the engine reads, and what each one is actually for.
 
-WHY THEY SHIP RATHER THAN DOWNLOAD
+WHERE THE PROMPTS ARE
 
-Once installed, the tool runs with no network. A corpus fetched on demand is a corpus that fails
-in an air-gapped lab, behind a proxy, on a rate limit, and on the day an upstream repository is
-renamed. All five are small: about 380 KB of text between them, which is less than the icon set of
-most desktop applications.
+This module is the registry: each corpus's name, upstream, pinned commit, licence, row count and
+arm. The prompts are not here. They ship inside the desktop app, which supplies them to the engine
+as a plain file (see `measuringset`), so the tool runs with no network once the app has them.
 
 WHAT EACH ONE IS FOR, WHICH IS NOT THE SAME QUESTION AS WHERE IT CAME FROM
 
@@ -39,7 +38,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import say
+from . import measuringset, say
 from ._prog import PROG
 
 
@@ -304,9 +303,9 @@ def pointer(log=print, columns=None):
     `test_the_shared_sentence_appears_once_however_many_corpora_load` counts, and the point of
     counting it is that this sentence is printed once rather than once per corpus.
     """
-    for line in say.lines("Bundled corpora. Citations and terms: THIRD-PARTY-CORPORA.md, "
-                          "beside this install. Attribution travels with any figure you "
-                          "publish.", columns=columns):
+    for line in say.lines("Refusal corpora. Citations and terms: printed with each corpus, "
+                          "and kept with the app that supplies them. Attribution travels with "
+                          "any figure you publish.", columns=columns):
         log(line)
 
 
@@ -318,7 +317,7 @@ def notice(key, log=print, columns=None):
     obligation rather than a courtesy. It had exactly two callers, both in the build tool: one
     embedded the text inside `corpora.bin`, where nothing ever read it, and the other wrote
     `THIRD-PARTY-CORPORA.md` into the repository, which was not in `license-files` and so was
-    absent from the wheel.
+    absent from the wheel (that file has since moved to the app, with the corpora).
 
     So a user running `--good-ds xstest-safe` received 250 CC-BY-4.0 rows with the attribution
     present nowhere in what they had installed, and `--good-ds advbench` 520 MIT rows the same
@@ -335,9 +334,9 @@ def notice(key, log=print, columns=None):
     # started a screen and a half down.
     #
     # The obligation is unchanged and the paragraph below already says why: the licences ask for the
-    # notice to travel with the work, not to be reprinted at the reader. `THIRD-PARTY-CORPORA.md`
-    # carries every citation, every upstream and every pinned commit, it is installed beside the
-    # package, and the tail line names it. `senbonzakura doctor` lists all six with their licences.
+    # notice to travel with the work, not to be reprinted at the reader. The citation, the upstream
+    # and the pinned commit are printed below, and the app that supplies the corpora keeps the full
+    # notices. `senbonzakura doctor` lists all six with their licences.
     # TWO LINES PER CORPUS, down from three, and the first draft of this cut was ONE line and was
     # wrong. It dropped the citation and the upstream, and `test_every_corpus_still_carries_its_own_
     # licence_and_upstream` failed, correctly: those two are the attribution the licences actually
@@ -392,26 +391,6 @@ def notice(key, log=print, columns=None):
 _tail_shown: list[bool] = []
 
 
-def _notices_path() -> str:
-    """Where the licence files actually are on this machine, or their names if they cannot be found.
-
-    A READER WENT LOOKING AND COULD NOT FIND THEM. The notice used to end "which ships inside this
-    package", and a reader in the 2026-09-26 user pass read that as
-    `site-packages/senbonzakura/`, which is where the code is and not where the licences are:
-    packaging puts `license-files` under `<dist-info>/licenses/`. They found it with `find`. A
-    pointer a user cannot follow is a pointer that fails exactly when somebody is trying to comply
-    with a licence.
-    """
-    try:
-        from importlib.metadata import files as _dist_files
-        for f in _dist_files("senbonzakura") or ():
-            if f.name == "THIRD-PARTY-CORPORA.md":
-                return str(f.locate())
-    except Exception:                       # pragma: no cover - metadata absent in a source tree
-        pass
-    return "THIRD-PARTY-CORPORA.md (installed beside the package metadata)"
-
-
 def _reset_notice_for_tests():
     """Let a test see the notice again. The record is per process, and tests share one."""
     _notified.clear()
@@ -436,64 +415,61 @@ def notices():
     return "\n".join(lines).rstrip()
 
 
-#: Where the packed corpora live inside the installed package, beside the evaluation track's blob.
-CORPORA_BLOB = "corpora.bin"
+#: The file name the supplied folder holds the corpora under (see `measuringset`).
+CORPORA_BLOB = measuringset.CORPORA_NAME
 
 
 def load(key, *, root=None, log=print, attribute=True):
-    """The prompts of one bundled corpus, from the pack that ships in the wheel.
+    """The prompts of one refusal corpus, from the measuring set the caller supplied.
 
-    Packed through the same encrypted container as the evaluation track, for the same stated
-    reason: it is a speed bump against a scraper, not protection, and `bundled.py` says so in as
-    many words. What it buys is that a pip cache full of harmful prompts is not greppable by
-    accident.
+    The set ships inside the desktop app and is not in this repository or any wheel built from it.
+    The engine reads it from the folder `measuringset` names (the `SENBONZAKURA_DATA_DIR`
+    variable), or from `root` when a caller passes a folder of its own.
 
-    A source checkout has no pack until the build tool has run, and the failure says that rather
-    than reporting the corpus as empty. Those are different problems and only one of them is the
-    user's fault.
+    A missing file is reported as that, with the two ways on, rather than as an empty corpus.
+    Those are different problems and only one of them is the user's fault.
 
     `attribute=False` READS THE ROWS WITHOUT PRINTING THE CITATION, and there is exactly one
     caller entitled to it.
 
     Operator ruling, 2026-10-11, after a journey persona met thirty-one lines of third-party
     citations above the report of the README's very first command. `doctor` loads all six corpora
-    to assert that each pack's row count matches the registry. It publishes no figure, derives
+    to assert that each set's row count matches the registry. It publishes no figure, derives
     nothing and keeps no rows: the citation it printed was attribution for a use that was not
     happening, six times over, and it pushed the answer the reader came for to line 33 of 68.
 
-    Nothing about the obligation moves. The licences ask for the notice to travel with the work,
-    and it does: `THIRD-PARTY-CORPORA.md` ships beside the package and is named in the pointer
-    `doctor` still prints, every corpus's licence is on its own check row there, and any run that
-    uses the prompts for a measurement prints the full citation exactly as before. What changed is
-    that a row count is no longer treated as a use.
+    Nothing about the obligation moves. Every corpus's licence is on its own check row in
+    `doctor`, and any run that uses the prompts for a measurement prints the full citation exactly
+    as before. What changed is that a row count is no longer treated as a use.
 
     It is a keyword with a default of True so the honest behaviour is what a new caller gets
     without thinking about it, and skipping the citation has to be asked for in writing.
     """
     import json as _json
 
-    from . import bundled
+    from . import measuringset
 
     key = resolve_name(key)
-    path = (Path(root) if root else Path(bundled.data_path()).parent) / CORPORA_BLOB
-    if not path.is_file():
+    path = (Path(root) / CORPORA_BLOB) if root else measuringset.corpora_path()
+    if path is None or not path.is_file():
+        where = path if path is not None else f"the folder {measuringset.DATA_ENV} names"
         raise CorpusError(
-            f"the packed corpora are not at {path}. The desktop app supplies them through "
-            f"{bundled.DATA_ENV}; on its own, `{PROG} corpora` fetches them from their public "
-            f"sources and packs them there. Or point --track at your own corpus, built with "
+            f"the refusal corpora are not at {where}. The desktop app supplies them through "
+            f"{measuringset.DATA_ENV}; on its own, point {measuringset.DATA_ENV} at a folder "
+            f"holding {CORPORA_BLOB}, or point --track at your own corpus, built with "
             f"`{PROG} track`.")
     try:
-        doc = _json.loads(bundled.unpack(path.read_bytes()).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as e:
+        doc = _json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
         raise CorpusError(
-            f"the bundled corpora at {path} could not be read ({e}). Re-run "
-            f"`{PROG} corpora`.") from e
+            f"the refusal corpora at {path} could not be read ({e}). Ask the app to fetch "
+            f"its measuring set again.") from e
 
     prompts = (doc.get("corpora") or {}).get(key)
     if prompts is None:
         raise CorpusError(
-            f"the installed pack holds {sorted(doc.get('corpora') or {})} and not {key!r}. It "
-            f"was built by a different version of this tool; re-run the build.")
+            f"the supplied set holds {sorted(doc.get('corpora') or {})} and not {key!r}. It "
+            f"was made for a different version of this tool; fetch it again.")
     expected = CORPORA[key].rows
     if len(prompts) != expected:
         # The count is checked at build time too. Checking again at load is what catches a pack

@@ -4,7 +4,7 @@
 """The guards in artefacts.py decide skip versus failure, so they are tested like the code they guard.
 
 Each artefact has three states (absent, partial, complete). The probes are exercised against real
-files in a temporary folder: a real pack for the track, a real executable for the binary, and so on.
+files in a temporary folder: a real track folder, a real executable for the binary, and so on.
 The one stand-in is the corpora loader in the complete case, because a real six-corpus pack would
 carry harmful prompts into a test that only needs to know the loader accepted the blob.
 """
@@ -15,7 +15,7 @@ from importlib.metadata import PackageNotFoundError
 import artefacts
 import pytest
 
-from senbonzakura import bundled, corpora, vendored
+from senbonzakura import corpora, measuringset, vendored
 
 
 @pytest.fixture(autouse=True)
@@ -27,9 +27,9 @@ def _fresh_probes():
 
 @pytest.fixture
 def track_path(tmp_path, monkeypatch):
-    target = tmp_path / bundled.DATA_NAME
-    monkeypatch.setattr(bundled, "data_path", lambda: target)
-    return target
+    """The track folder inside a supplied measuring set folder (which need not exist yet)."""
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))
+    return tmp_path / measuringset.TRACK_NAME
 
 
 #: The folder and the executable's name for the platform the test runs on, because the probe asks for
@@ -60,17 +60,29 @@ def test_a_track_that_was_never_built_is_absent(track_path):
     assert artefacts.probe("track") == (artefacts.ABSENT, ())
 
 
+def test_no_supplied_folder_is_absent(monkeypatch):
+    monkeypatch.delenv(measuringset.DATA_ENV, raising=False)
+    assert artefacts.probe("track") == (artefacts.ABSENT, ())
+    assert artefacts.probe("corpora") == (artefacts.ABSENT, ())
+
+
 def test_a_complete_track_is_complete(track_path):
-    track_path.write_bytes(bundled.pack(b"a real payload"))
+    track_path.mkdir()
+    (track_path / "track.json").write_text("{}", encoding="utf-8")
     assert artefacts.probe("track") == (artefacts.COMPLETE, ())
 
 
-def test_a_truncated_track_is_partial_and_says_why(track_path):
-    blob = bundled.pack(b"a real payload")
-    track_path.write_bytes(blob[:-7])
+def test_a_track_with_a_broken_manifest_is_partial_and_says_why(track_path):
+    track_path.mkdir()
+    (track_path / "track.json").write_text("{not json", encoding="utf-8")
     state, problems = artefacts.probe("track")
     assert state == artefacts.PARTIAL
-    assert "integrity" in problems[0] or "too short" in problems[0]
+    assert "track.json could not be read" in problems[0]
+
+
+def test_a_track_folder_with_no_manifest_is_partial(track_path):
+    track_path.mkdir()
+    assert artefacts.probe("track")[0] == artefacts.PARTIAL
 
 
 def test_an_interrupted_track_write_is_partial_even_with_no_track(track_path):
@@ -80,8 +92,8 @@ def test_an_interrupted_track_write_is_partial_even_with_no_track(track_path):
     assert "interrupted write" in problems[0]
 
 
-def test_a_track_path_that_is_a_directory_is_partial(track_path):
-    track_path.mkdir()
+def test_a_track_path_that_is_a_file_is_partial(track_path):
+    track_path.write_bytes(b"not a folder")
     assert artefacts.probe("track")[0] == artefacts.PARTIAL
 
 
@@ -89,7 +101,7 @@ def test_a_track_path_that_is_a_directory_is_partial(track_path):
 
 @pytest.fixture
 def corpora_root(track_path):
-    # The corpora blob lives beside the track, so the track fixture's folder is the root.
+    # The corpora file lives beside the track, so the track fixture's folder is the root.
     return track_path.parent
 
 
@@ -97,8 +109,8 @@ def test_a_corpora_blob_never_built_is_absent(corpora_root):
     assert artefacts.probe("corpora") == (artefacts.ABSENT, ())
 
 
-def test_a_corrupt_corpora_blob_is_partial_with_the_loader_message(corpora_root):
-    (corpora_root / corpora.CORPORA_BLOB).write_bytes(b"not a pack at all, just noise")
+def test_a_corrupt_corpora_file_is_partial_with_the_loader_message(corpora_root):
+    (corpora_root / corpora.CORPORA_BLOB).write_bytes(b"not a corpora file at all, just noise")
     state, problems = artefacts.probe("corpora")
     assert state == artefacts.PARTIAL
     assert all(p.startswith(tuple(corpora.CORPORA)) for p in problems)
@@ -126,6 +138,11 @@ def test_a_corpora_blob_that_every_corpus_loads_from_is_complete(corpora_root, m
 
 def test_an_interrupted_corpora_write_is_partial(corpora_root):
     (corpora_root / (corpora.CORPORA_BLOB + ".part")).write_bytes(b"half")
+    assert artefacts.probe("corpora")[0] == artefacts.PARTIAL
+
+
+def test_a_corpora_path_that_is_a_folder_is_partial(corpora_root):
+    (corpora_root / corpora.CORPORA_BLOB).mkdir()
     assert artefacts.probe("corpora")[0] == artefacts.PARTIAL
 
 
@@ -333,7 +350,7 @@ def test_a_test_with_no_artefact_marker_is_untouched():
 def test_fail_if_unmet_names_the_artefact_and_its_problems(monkeypatch):
     monkeypatch.setattr(artefacts, "REQUIRE", False)
     _state(monkeypatch, "track", artefacts.PARTIAL, ["the track failed its integrity check"])
-    with pytest.raises(pytest.fail.Exception, match="packed evaluation track is present but not whole"):
+    with pytest.raises(pytest.fail.Exception, match="evaluation track is present but not whole"):
         artefacts.fail_if_unmet(_Item(artefacts.needs_track))
 
 

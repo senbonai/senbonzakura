@@ -135,7 +135,7 @@ ROUND_ONE = [
      "        if False:",
      "tests/test_a_quiet_tool_still_explains_its_failure.py"),
     ("measure links rather than paths", "src/senbonzakura/measure.py",
-     "f\"{bundled.doc_url('guide/what-we-know')}\"",
+     "f\"{_prog.doc_url('guide/what-we-know')}\"",
      '"docs/guide/what-we-know"',
      "tests/test_output_never_names_a_file_the_wheel_lacks.py"),
     ("baseline names a directory", "src/senbonzakura/baseline.py",

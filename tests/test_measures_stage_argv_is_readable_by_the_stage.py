@@ -134,10 +134,10 @@ def test_the_bundled_track_resolves_the_same_way_where_one_is_installed():
     way about whether a track that exists resolves, and the contract itself is covered above on a
     track that always exists.
     """
-    from senbonzakura import bundled, drift
+    from senbonzakura import drift, measuringset
 
-    if not bundled.is_available():
-        pytest.skip("no packed track in this tree; run tools/packaging/pack_track.py to make one")
+    if not measuringset.is_available():
+        pytest.skip("no packed track in this tree; run tools/packaging/the app's measuring set to make one")
     spec = _value_after(_stage_argv("drift"), "--prompts")
     assert spec == "default/good_ds", f"measure no longer derives the bundled spec: {spec!r}"
     assert len(drift.read_prompts(spec)) > 100, (

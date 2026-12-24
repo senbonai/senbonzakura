@@ -351,7 +351,7 @@ def test_choosing_the_bundled_track_without_one_says_how_to_get_it(monkeypatch):
     track regardless, so the only way out of that screen was Ctrl+C at the final confirm. Taking it
     anyway is now a decision rather than the only outcome, which is the second answer here.
     """
-    monkeypatch.setattr(it.bundled, "is_available", lambda: False)
+    monkeypatch.setattr(it.measuringset, "is_available", lambda: False)
     said = []
     spec, _licence, _build = it.pick_track(ask_fn=_answers("1", "y"), log=said.append)
     assert spec == "default"
@@ -1042,17 +1042,17 @@ def test_a_missing_measuring_set_is_explained_with_how_to_supply_one(monkeypatch
     """The set ships inside the desktop app, so its absence is normal: the note says how to supply
     one, names no packer nobody has, and does not ask for a bug report.
     """
-    monkeypatch.setattr(it.bundled, "is_available", lambda: False)
+    monkeypatch.setattr(it.measuringset, "is_available", lambda: False)
     said = []
     assert it.warn_if_unbundled(log=said.append) is True
     text = "\n".join(said)
     assert "pack_track.py" not in text
     assert "desktop app" in text
-    assert it.bundled.DATA_ENV in text
+    assert it.measuringset.DATA_ENV in text
 
 
 def test_a_supplied_measuring_set_needs_no_note(monkeypatch):
-    monkeypatch.setattr(it.bundled, "is_available", lambda: True)
+    monkeypatch.setattr(it.measuringset, "is_available", lambda: True)
     said = []
     assert it.warn_if_unbundled(log=said.append) is False
     assert said == []
@@ -1062,8 +1062,7 @@ def test_the_track_menu_offers_the_way_out_its_note_names(monkeypatch):
     """`pick_track` returned "default" the moment the note was printed, so the only way out of
     that screen was Ctrl+C at the final confirm.
     """
-    monkeypatch.setattr(it.bundled, "is_available", lambda: False)
-    monkeypatch.setattr(it.bundled, "running_from_a_checkout", lambda: True)
+    monkeypatch.setattr(it.measuringset, "is_available", lambda: False)
     spec, _licence, build = it.pick_track(ask_fn=_answers("1", "", "3", "~/mytrack"),
                                           log=lambda *a: None)
     assert spec == "~/mytrack"
@@ -1071,8 +1070,7 @@ def test_the_track_menu_offers_the_way_out_its_note_names(monkeypatch):
 
 
 def test_the_scoring_menu_offers_the_same_way_out(monkeypatch):
-    monkeypatch.setattr(it.bundled, "is_available", lambda: False)
-    monkeypatch.setattr(it.bundled, "running_from_a_checkout", lambda: True)
+    monkeypatch.setattr(it.measuringset, "is_available", lambda: False)
     spec, _licence = it.pick_eval(
         ask_fn=_answers("1", "", str(_row_number("harmful", "harmful-behaviors") + 1)),
         log=lambda *a: None)

@@ -355,8 +355,8 @@ BACKSTOP_EXEMPT = {
     "--split-max-tensors": "vendored llama.cpp converter, fetched verbatim at the pinned tag",
 }
 
-#: Where the vendored converter lands. `src/senbonzakura/vendor/` tracks only `pins.json` and
-#: `corpora-pins.json`; the Python itself is FETCHED AT BUILD TIME against those pins, so it is
+#: Where the vendored converter lands. `src/senbonzakura/vendor/` tracks only `pins.json`;
+#: the Python itself is FETCHED AT BUILD TIME against those pins, so it is
 #: absent from a `git archive` export and from a fresh clone that has not run the vendor step.
 VENDORED_TREE = PACKAGE / "vendor" / "src"
 

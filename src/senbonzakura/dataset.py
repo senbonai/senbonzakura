@@ -412,10 +412,10 @@ def resolve(spec, *, text_column=None, token=None, streaming=False, limit=None,
     # before the path check so a stray directory called "default" in the working directory
     # cannot silently shadow it and change which corpus a published number came from.
     if body == BUNDLED_ALIAS or body.startswith(BUNDLED_ALIAS + "/"):
-        from . import bundled
+        from . import measuringset
         try:
-            root = bundled.ensure()
-        except bundled.BundledTrackError as e:
+            root = measuringset.ensure()
+        except measuringset.MeasuringSetError as e:
             raise DatasetError(str(e)) from e
         rest = body[len(BUNDLED_ALIAS) + 1:] if "/" in body else ""
         body = str(root / rest) if rest else str(root)

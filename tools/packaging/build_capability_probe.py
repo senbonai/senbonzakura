@@ -29,7 +29,7 @@ reproduce that defect on the gate itself.
 So this script is reproducibility rather than packaging: it says where the file came from and lets
 anyone rebuild it, while the file itself is in the tree.
 
-WHAT IS VERIFIED, AND IN WHICH ORDER, following `build_corpora.py`
+WHAT IS VERIFIED, AND IN WHICH ORDER
 
   1. **The revision.** Pinned. An unpinned fetch is a different dataset on a different day.
   2. **The shape.** Both columns must be there under the names the grader reads.

@@ -44,7 +44,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import argresolve, bundled, say, stamps
+from . import _prog, argresolve, say, stamps
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .parser import add_format_flags
@@ -840,7 +840,7 @@ def main(argv=None):
     for line in say.lines(
             "None of this is a pass or a fail. Each figure is comparable only against the same "
             "instrument on the same track. Before quoting any of it, read "
-            f"{bundled.doc_url('guide/what-we-know')}"):
+            f"{_prog.doc_url('guide/what-we-know')}"):
         print(line)
 
     # ATOMIC, like every other result this project writes. `write_text` truncates and then writes,

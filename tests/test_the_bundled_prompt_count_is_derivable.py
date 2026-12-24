@@ -12,7 +12,7 @@ Recomputing gives 6,228, and 6,500 is reachable only by counting the 250 rows of
 which are BENIGN controls, as harmful. Two tests pinned the string and neither recomputed it, so
 the suite was asserting that a wrong number stayed wrong.
 
-Three source comments had a different error: `bundled.py`, `tests/test_shipped_files.py` and
+Three source comments had a different error: `bundled.py` (since removed), `tests/test_shipped_files.py` and
 `build_capability_probe.py` all carried 4,895, which is the packed track ALONE, while two of them
 attributed it to the track and the corpora together. So the tree held one figure that was too
 large and another that was too small, and neither was derivable from anything.
@@ -40,8 +40,8 @@ PUBLIC_FILES = [
 
 
 def _track_harmful():
-    from senbonzakura import bundled
-    counts = bundled.manifest()["counts"]
+    from senbonzakura import measuringset
+    counts = measuringset.manifest()["counts"]
     return counts["bad_ds"] + counts["bad_eval_ds"]
 
 
@@ -61,9 +61,8 @@ def _corpora_split():
 
 @pytest.fixture(scope="module")
 def totals():
-    pytest.importorskip("senbonzakura.bundled")
-    from senbonzakura import bundled
-    if not bundled.is_available():
+    from senbonzakura import measuringset
+    if not measuringset.is_available():
         pytest.skip("the packed track is not in this checkout; it is built at release time")
     c_harm, c_benign = _corpora_split()
     return {"track": _track_harmful(), "corpora_harmful": c_harm, "corpora_benign": c_benign}

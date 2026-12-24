@@ -349,15 +349,6 @@ def test_the_interim_install_says_the_bundled_track_is_not_in_it():
             f"{name} tells a reader to install a wheel that writes roughly 6,200 harmful prompts "
             f"to their disk and does not say so on the page where they decide")
 
-    # The premise, asserted rather than assumed. Both prompt sets are tracked on the operator's ruling
-    # of 2026-12-12, so a clone carries them and the "clone lacks the blobs" wording above is stale.
-    import subprocess
-    tracked = subprocess.run(["git", "ls-files", "src/senbonzakura/data/"],
-                             capture_output=True, text=True, cwd=root, check=False).stdout
-    assert "corpora.bin" in tracked and "default-track.bin" in tracked, (
-        "the prompt sets are not both tracked, so the install pages' clone-lacks-the-blobs wording is "
-        "wrong in the other direction. Check the negations in open/.gitignore.")
-
 
 # ── every git reference points at a branch that has this code ────────────────────────
 

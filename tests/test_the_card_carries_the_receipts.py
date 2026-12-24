@@ -148,9 +148,9 @@ class TestTheOneCorpusTwoStrangersCanShare:
 
     @pytest.fixture(autouse=True)
     def _needs_the_bundled_track(self):
-        from senbonzakura.bundled import cache_dir
-        if not cache_dir().is_dir():
-            pytest.skip("no unpacked bundled track on this machine")
+        from senbonzakura import measuringset
+        if not measuringset.is_available():
+            pytest.skip("no measuring set supplied on this machine")
 
     def test_the_bundled_alias_produces_a_digest(self):
         from senbonzakura import cli

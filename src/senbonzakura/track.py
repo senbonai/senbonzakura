@@ -451,10 +451,10 @@ def read_manifest(track_dir):
     boundaries must never be read as though it had none.
     """
     if str(track_dir) == dataset.BUNDLED_ALIAS:
-        from . import bundled
+        from . import measuringset
         try:
-            track_dir = bundled.ensure()
-        except bundled.BundledTrackError as e:
+            track_dir = measuringset.ensure()
+        except measuringset.MeasuringSetError as e:
             raise SystemExit(str(e)) from e
     try:
         m = json.loads((Path(track_dir) / "track.json").read_text(encoding="utf-8"))
@@ -695,10 +695,10 @@ def load_partitions(track: Path) -> tuple[dict[str, list[str]], dict[str, list[s
     from . import trackio
     if str(track) == dataset.BUNDLED_ALIAS:
         # The same alias `score` and the manifest reader accept; the literal path "default" is no track.
-        from . import bundled
+        from . import measuringset
         try:
-            track = bundled.ensure()
-        except bundled.BundledTrackError as e:
+            track = measuringset.ensure()
+        except measuringset.MeasuringSetError as e:
             raise SystemExit(str(e)) from e
     manifest = Path(track) / "track.json"
     # THREE FAULTS, THREE MESSAGES, because they need three different next steps: there is no
@@ -1001,11 +1001,11 @@ def revision_entry(spec):
     body, _split, _slice = dataset.parse_spec(str(spec))
 
     if body == dataset.BUNDLED_ALIAS or body.startswith(dataset.BUNDLED_ALIAS + "/"):
-        from . import bundled
+        from . import measuringset
         try:
             return {"id": str(spec), "kind": "bundled-track",
-                    "revision": bundled.manifest()["sha256_of_tar"]}
-        except (ValueError, KeyError, bundled.BundledTrackError):
+                    "revision": measuringset.manifest()["sha256_of_tar"]}
+        except (ValueError, KeyError):
             # An unreadable or manifest-less blob is a real problem, but it is the caller's to
             # report when it tries to READ the corpus, with a message about the corpus. Failing
             # here would turn it into a provenance error, which sends the reader to the wrong place.
@@ -1013,9 +1013,9 @@ def revision_entry(spec):
 
     from . import corpora
     if body in corpora.CORPORA:
-        from . import bundled
-        blob = Path(bundled.data_path()).parent / corpora.CORPORA_BLOB
-        if not blob.is_file():
+        from . import measuringset
+        blob = measuringset.corpora_path()
+        if blob is None or not blob.is_file():
             return None
         return {"id": body, "kind": "bundled-corpus",
                 "revision": hashlib.sha256(blob.read_bytes()).hexdigest()}

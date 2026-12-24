@@ -165,12 +165,10 @@ def test_a_bundled_track_that_is_not_installed_refuses_by_name(monkeypatch, tmp_
     """
     import pytest
 
-    from senbonzakura import bundled
+    from senbonzakura import measuringset
 
-    monkeypatch.setattr(bundled, "data_path",
-                        lambda: tmp_path / "nowhere" / "default-track.bin")
-    monkeypatch.setattr(bundled, "cache_dir", lambda: tmp_path / "cache")
+    monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path / "nowhere"))
     said = []
-    with pytest.raises(bundled.BundledTrackError, match="desktop app"):
-        bundled.ensure(log=said.append)
+    with pytest.raises(measuringset.MeasuringSetError, match="desktop app"):
+        measuringset.ensure(log=said.append)
     assert not said, f"the licence notice was printed for a corpus that is not installed: {said}"

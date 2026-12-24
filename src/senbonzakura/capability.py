@@ -1929,7 +1929,7 @@ PROBE_REFERENCE_KEY = "reference"
 #: notice to travel, which is why it is stated rather than assumed to be common knowledge.
 PROBE_SOURCE = "GSM8K (Cobbe et al. 2021), openai/gsm8k, MIT licence"
 
-#: Held in a mutable holder rather than a bare global, matching `bundled.py`, so tests can reset
+#: Held in a mutable holder rather than a bare global, matching `measuringset.py`, so tests can reset
 #: it without reaching into module internals.
 _probe_state = {"notified": False}
 
