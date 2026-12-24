@@ -23,7 +23,7 @@ use pyo3::types::PyBytes;
 
 use super::argv::linux_argv;
 use super::json::{spec_from_json, string_array};
-use super::{spawn, with_resolved_pythonpath, CageChild, CageRefusal};
+use super::{platform_backend, spawn, with_resolved_pythonpath, CageChild, CageRefusal};
 
 /// The most a single `recv` returns. Bounded so a child cannot make the app allocate without limit.
 pub const MAX_RECV_BYTES: usize = 64 * 1024;
@@ -89,6 +89,15 @@ pub fn cage_bwrap_path(py: Python<'_>) -> PyResult<Option<String>> {
 #[pyfunction]
 pub fn cage_task_limit() -> u64 {
     crate::cage::host_task_limit()
+}
+
+/// Confirms this computer can run the wall right now, or raises `CageRefused` with the plain reason. On
+/// Windows it makes a throwaway profile and a job and removes them again, so nothing is left behind. It
+/// starts no child.
+#[pyfunction]
+pub fn cage_check_wall(py: Python<'_>) -> PyResult<()> {
+    py.detach(|| platform_backend().check_wall())
+        .map_err(|refusal| refused(py, refusal))
 }
 
 /// Starts the child inside the wall, or raises `CageRefused` with the plain reason.
@@ -181,6 +190,14 @@ impl PyCageChild {
         Ok(PyBytes::new(py, &buf))
     }
 
+    /// Waits at most `timeout_ms` for the child's output. True when a read would return at once, or the
+    /// output has closed; False when the wait ended with nothing to read. Reads nothing.
+    fn poll(&self, py: Python<'_>, timeout_ms: u64) -> PyResult<bool> {
+        let timeout = Duration::from_millis(timeout_ms);
+        let stdout = &self.inner.stdout;
+        py.detach(move || wait_readable(stdout, timeout))
+    }
+
     /// Kills the child and everything it started.
     fn kill(&self) -> PyResult<()> {
         self.inner
@@ -264,9 +281,16 @@ fn wait_readable(stdout: &std::process::ChildStdout, timeout: Duration) -> PyRes
     Ok(rc > 0 && pfd.revents & (POLLIN | POLLHUP | POLLERR) != 0)
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The same wait on Windows, where the output is a pipe and `PeekNamedPipe` says whether bytes are waiting.
+#[cfg(windows)]
+fn wait_readable(stdout: &std::process::ChildStdout, timeout: Duration) -> PyResult<bool> {
+    super::windows::wait_pipe_readable(std::os::windows::io::AsRawHandle::as_raw_handle(stdout), timeout)
+        .map_err(|err| PyOSError::new_err(format!("waiting for the model's output failed: {err}")))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn wait_readable(_stdout: &std::process::ChildStdout, _timeout: Duration) -> PyResult<bool> {
     Err(PyOSError::new_err(
-        "waiting for the model's output with a deadline is only built for Linux so far",
+        "waiting for the model's output with a deadline is only built for Linux and Windows so far",
     ))
 }
