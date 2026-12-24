@@ -92,9 +92,9 @@ further refusal removal starts costing real coherence.
 
 ## Step 6: bake and save
 
-The winning configuration is applied to the weights one final time and written to disk. It's written
-**before** the model save begins, so a crash during a 30 GB write costs a five-minute re-bake, not a whole
-search.
+The winning configuration is applied to the weights one final time and written to disk. If the save
+fails, the finished search is kept in its study file, so `--resume` carries on from it rather than
+searching again.
 
 ## So what?
 
