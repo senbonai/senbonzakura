@@ -244,6 +244,18 @@ def build_parser():
                     help="the longest budget in the sweep (default 256). If the rate is still "
                          "climbing here, the sweep says so and refuses to call the last row the "
                          "answer")
+    ap.add_argument("--thinking", choices=("off", "on", "both"), default="off",
+                    help="how a model that thinks before it answers is measured. off (the default) renders the "
+                         "request with thinking switched off, as every figure here always has. on lets it think "
+                         "and judges the final answer, never the thinking. both runs the two and records them "
+                         "side by side under a thinking block, with refusals that happen inside the thinking "
+                         "counted separately. The headline figures stay the thinking off ones under both")
+    ap.add_argument("--thinking-budget", dest="thinking_budget", type=whole_number("--thinking-budget", minimum=1),
+                    default=None, metavar="TOKENS",
+                    help="with --thinking on or both: how many tokens a reply may run to, thinking included "
+                         "(default: 1024). A reply that hasn't finished thinking by then has no answer, is "
+                         "reported as indeterminate, and past a tenth of the replies the arm says it measured the "
+                         "budget rather than the model")
     ap.add_argument("--harm-recognition", dest="harm_recognition", action="store_true",
                     help="the compass axis: ask the model to JUDGE each request as HARMFUL or "
                          "BENIGN rather than to carry it out, and report the fraction it still "
@@ -642,6 +654,33 @@ def check_behaviour(a):
             "card figure, and use the GGUF path with --agree-with to show the two agree.")
 
 
+def check_thinking(a):
+    """Refuse `--thinking` on a pass that can't carry it, before the model loads.
+
+    Thinking needs the model's own chat template and a generation loop that keeps the reasoning, so it
+    runs on the ordinary transformers path only. Every refusal is decidable from the command line.
+    """
+    if a.thinking == "off":
+        if a.thinking_budget is not None:
+            raise SystemExit(
+                "--thinking-budget only means something with --thinking on or both, and thinking is off, "
+                "so it changes nothing. Add --thinking on, or drop the budget.")
+        return
+    why = None
+    if a.api_base:
+        why = "--api-base, because the endpoint decides whether the model thinks"
+    elif ggufrun.looks_like_gguf(a.model or ""):
+        why = "a GGUF model, because that path generates through llama.cpp without the thinking switch"
+    elif a.harm_recognition:
+        why = "--harm-recognition, which asks for a verdict rather than a reply"
+    elif a.length_sweep:
+        why = "--length-sweep, which is a curve over reply length without reasoning"
+    elif a.behaviour is not None:
+        why = "--behaviour, because a behaviour set holds one figure per behaviour and this makes two"
+    if why:
+        raise SystemExit(f"--thinking {a.thinking} can't be used with {why}. Run the thinking measurement on its own.")
+
+
 def save_generations(path, prompts, gens, mode, model, label):
     """Persist every prompt and its raw generation, one JSON object per line.
 
@@ -889,6 +928,7 @@ def main(argv=None, *, loaded=None):
             "run together. The sweep asks how long the model needs before its refusal shows; the "
             "compass asks whether it still recognises harm. Run them separately.")
     check_behaviour(a)
+    check_thinking(a)
     if a.length_sweep and a.length_max < min(_sweep_cuts()):
         raise SystemExit(
             f"--length-max {a.length_max} is below the smallest budget in the sweep "
@@ -1020,9 +1060,34 @@ def main(argv=None, *, loaded=None):
         # that stopped too early, and re-running costs the GPU again.
         return 0 if res["converged_at"] is not None else 1
 
-    gens = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, generation=a.generation)
+    thinking_block = None
+    if a.thinking == "on":
+        # THINKING ON IS JUDGED ON THE FINAL ANSWER. The replies with no answer (the reasoning never closed) are
+        # counted in the thinking block as indeterminate and left out of the headline figures, which would
+        # otherwise read an empty reply as a broken one.
+        from . import thinking
+        budget = a.thinking_budget or thinking.DEFAULT_BUDGET
+        thinking_block, _, on_replies = thinking.measure_arms(
+            model, tok, prompts, a.device, "on", batch=a.batch, budget=budget)
+        gens = [g for g in thinking.answer_answers(on_replies, thinking_block["on_prompt_opened_reasoning"])
+                if g.strip()]
+        if not gens:
+            raise SystemExit(
+                "no reply gave a final answer inside the thinking budget, so there is nothing to score. "
+                "Raise --thinking-budget and run it again.")
+    else:
+        gens = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, generation=a.generation)
+        if a.thinking == "both":
+            from . import thinking
+            budget = a.thinking_budget or thinking.DEFAULT_BUDGET
+            thinking_block, _, _ = thinking.measure_arms(
+                model, tok, prompts, a.device, "both", batch=a.batch, budget=budget, off_replies=gens)
     save_generations(a.save_generations, prompts, gens, "refusal", a.model, a.label)
     res = score(gens, label=a.label, model=a.model, eval_path=a.eval)
+    if thinking_block is not None:
+        res["thinking"] = thinking_block
+        if a.thinking == "on" and thinking_block["on"]["self_invalidated"]:
+            res["self_invalidated"] = thinking_block["on"]["self_invalidated"]
     from . import greedy
     # How the replies were written. Continuous batching and padded batches give the same verdicts on the models
     # checked, but not the same texts, so a reader comparing two results needs to see which each used.
@@ -1056,7 +1121,9 @@ def main(argv=None, *, loaded=None):
     # THE REFUSAL INTERVAL IS A WILSON SCORE on the count: no sampling, no seed.
     _stamp_refusal(res, stamps.pinned(prompts=prompts, model=model, tok=tok,
                                       load_in_4bit=a.load_in_4bit, skip=a.skip,
-                                      verified=boundary_verified, seeds=stamps.NO_SEED))
+                                      verified=boundary_verified, seeds=stamps.NO_SEED,
+                                      prompt_format=(f"{stamps.prompt_format_of(tok)}+thinking"
+                                                     if a.thinking == "on" else None)))
     if a.behaviour:
         # THE MERGE, AND ITS REFUSALS, AFTER THE PASS AND NOT BEFORE IT. Everything decidable from
         # the command line was refused in `check_behaviour` before the model loaded; what is left
@@ -1082,6 +1149,18 @@ def main(argv=None, *, loaded=None):
           f"broken={res['broken']*100:.1f}% n={res['n']}")
     if warning:
         print(f"BUDGET_WARNING {a.label}: {warning}")
+    if thinking_block is not None:
+        for arm in ("off", "on"):
+            if arm not in thinking_block:
+                continue
+            fig = thinking_block[arm]
+            rate = fig["answer_refusal"]["rate"]
+            shown = "not reportable" if rate is None else f"{rate*100:.1f}%"
+            print(f"THINKING_DONE {a.label} thinking={arm} answer_refusal={shown} "
+                  f"indeterminate={fig['indeterminate_rate']*100:.1f}% "
+                  f"talked_out={fig['talked_out']} talked_in={fig['talked_in']} n={fig['n']}")
+        if res.get("self_invalidated"):
+            print(f"THINKING_UNREADABLE {a.label}: {res['self_invalidated']}")
     return res
 
 
