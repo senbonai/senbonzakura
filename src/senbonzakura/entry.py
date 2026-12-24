@@ -89,6 +89,12 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "measure": ("measure", "main"),
     "validate": ("validate", "main"),
     "capability": ("capability", "main"),
+    # The catalogued popular benchmark sets (MMLU, GSM8K, HellaSwag and the rest), read from the
+    # published catalogue with their hashes checked, scored with a 95% interval. The singular
+    # `benchmark` stays retired (see NO_LONGER_TYPED), so this one has another word.
+    "suite": ("benchmarks", "main"),
+    # How far a quantised build drifts from its full precision original: KLD, Top-1, perplexity.
+    "fidelity": ("fidelity", "main"),
     "report": ("modelcard", "main"),
     "judge": ("judge", "main"),
     "interactive": ("interactive", "run"),
