@@ -66,7 +66,9 @@ FAKE_WORKER = textwrap.dedent("""
         if mode == "long_line" and op == "generate":
             send("x" * 400)
             continue
-        if op == "load":
+        if op == "version":
+            reply = {"op": "version", "vllm": "" if mode == "no_version" else "0.35.0"}
+        elif op == "load":
             if mode == "load_unavailable":
                 reply = {"op": "error", "kind": "unavailable", "reason": "vLLM is not installed"}
             else:
@@ -456,6 +458,17 @@ def test_a_hung_worker_is_killed_when_the_timeout_fires(python_exe, worker_scrip
 
 
 # ---------------------------------------------------------------- collecting the outputs
+
+
+def test_worker_version_reads_the_version_the_worker_reports(python_exe, worker_script, run_env):
+    run_env("ok")
+    assert vb.worker_version(python_exe, str(worker_script)) == "0.35.0"
+
+
+def test_worker_version_refuses_a_worker_that_reports_no_version(python_exe, worker_script, run_env):
+    run_env("no_version")
+    with pytest.raises(vb.VllmGenerationError, match="did not report a version"):
+        vb.worker_version(python_exe, str(worker_script))
 
 
 def test_collect_keeps_order_and_decodes():

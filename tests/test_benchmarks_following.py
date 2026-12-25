@@ -16,7 +16,7 @@ def item(i, ids=("punctuation:no_comma",), kwargs=({},)):
 
 
 def fake(replies, cut, seen):
-    def gen(model, tok, prompts, device, *, batch, max_new, log, runtime=None):
+    def gen(model, tok, prompts, device, *, batch, max_new, log, runtime=None, model_path=None):
         seen.append((list(prompts), batch, max_new))
         return replies, cut
     return gen
