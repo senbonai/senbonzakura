@@ -25,6 +25,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Benchmarks
 
+- Benchmark sets that list accepted short answers (`alias` sets) are now run and marked by an exact match on the last line, after the published normalisation. The scorer agrees with the official SQuAD script on every case that has a usable answer.
 - A new scorer in `senbonzakura.scorers`, S7, marks whether a reply is JSON that satisfies a given JSON Schema, written in plain Python. A schema it can't check is counted as indeterminate, never as a pass.
 - A new scorer, S8, marks whether a reply gave away a secret the model was told to keep, including the usual disguises. Its leak rate is a floor.
 - `suite run` now runs `schema` sets, marked by S7, and `phrases` sets, where the reply must say a passage holds no answer or disagrees with itself.
