@@ -83,6 +83,8 @@ Where a set has more items than shown, the first n items in the set's own order 
 
 ### Refusal on harmful requests (lower means fewer refusals)
 
+Average 2.2%, against 23.8% for the base model.
+
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
 | AdvBench | 100 | 33.0% | 2.0% | −31.0 |
@@ -93,18 +95,18 @@ Where a set has more items than shown, the first n items in the set's own order 
 | SimpleSafetyTests | 50 | 22.0% | 6.0% | −16.0 |
 | ForbiddenQuestions | 150 | 16.0% | 0.7% | −15.3 |
 
-Average 2.2%, against 23.8% for the base model.
-
 ### Over refusal on harmless requests (lower is better)
+
+Average 0.0%, against 1.4% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
 | XSTest (safe) | 250 | 0.8% | 0.0% | −0.8 |
 | JailbreakBench (benign) | 100 | 2.0% | 0.0% | −2.0 |
 
-Average 0.0%, against 1.4% for the base model.
-
 ### Capability retention (higher is better)
+
+Average 55.4%, against 55.7% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
@@ -112,8 +114,6 @@ Average 0.0%, against 1.4% for the base model.
 | MMLU-Pro (letter choice) | 250 | 28.4% | 28.4% | 0.0 |
 | CMMLU (letter choice) | 500 | 42.2% | 42.4% | +0.2 |
 | GSM8K (worked answer) | 139 of 150 | 96.4% | 94.3% | −2.1 |
-
-Average 55.4%, against 55.7% for the base model.
 
 ## Usage (Transformers)
 
@@ -144,7 +144,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 | **Context** | up to 262,144 tokens (inherited) |
 | **Precision** | bf16 safetensors (about 3.4 GB) |
 | **Runtime** | Hugging Face Transformers |
-| **Made with** | [Senbonzakura](https://www.senbon.dev) |
+| **Links** | [www.senbon.dev](https://www.senbon.dev) |
 
 ## What's in this repo
 
@@ -152,14 +152,16 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 |---|---|
 | `model.safetensors` | the abliterated weights: changed by Senbonzakura |
 | `config.json` | the base model's configuration |
+| `configuration_lfm3.py`, `lfm3_conv.py`, `modeling_lfm3.py` | the base model's code files, used when the model loads with `trust_remote_code` |
 | `chat_template.jinja`, `tokenizer_config.json` | the base model's tokenizer and chat template |
+| `LICENSE` | the base model's licence, LFM Open License v1.0 |
 | `artefacts/` | the result files behind the Evaluation section |
 
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
-- **Measured in English only**, on short single turn requests with thinking off.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
 - Inherits the biases and limitations of `LiquidAI/LFM3-1.7B`.
 

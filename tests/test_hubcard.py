@@ -248,10 +248,19 @@ def test_a_section_has_its_table_and_one_line_average():
                                          abliterated=0.8)))
     lines = hubcard._section_lines(section)
     assert lines[1] == "### Capability"
-    assert lines[3:5] == ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
-    assert lines[5] == "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
-    assert lines[6] == "| GSM8K (worked answer) | 1,283 of 1,319 | 70.0% | 80.0% | +10.0 |"
-    assert lines[-1] == "Average 60.0%, against 60.0% for the base model."
+    assert lines[3] == "Average 60.0%, against 60.0% for the base model."
+    assert lines[5:7] == ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
+    assert lines[7] == "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
+    assert lines[8] == "| GSM8K (worked answer) | 1,283 of 1,319 | 70.0% | 80.0% | +10.0 |"
+    assert len(lines) == 9
+
+
+def test_the_drift_section_opens_with_its_average_and_is_one_row_in_nats():
+    lines = hubcard._drift_section_lines(Drift(0.056307, 0.046875, 0.068864, 2825))
+    assert lines[1] == "### Drift from the original"
+    assert lines[3].startswith("Average 0.056 nats of drift from the original, over 2,825 held out harmless requests")
+    assert lines[5:7] == ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
+    assert lines[7] == "| Mean KL divergence of the first reply token (nats) | 2,825 | 0.000 | 0.056 | +0.056 |"
 
 
 def test_the_sampling_note_names_the_random_draws_and_the_first_n_rule_in_plain_words():
@@ -287,7 +296,7 @@ def test_the_evaluation_states_the_thinking_setting_and_the_drift_in_nats():
     text = hubcard.evaluation_text(facts)
     assert "with thinking off." in text
     assert "### Drift from the original" in text
-    assert "over 2,825 held out harmless requests: 0.056 nats (0 means identical)." in text
+    assert "| Mean KL divergence of the first reply token (nats) | 2,825 | 0.000 | 0.056 | +0.056 |" in text
 
 
 def test_a_drift_alone_is_still_an_evaluation():
@@ -321,6 +330,65 @@ def test_the_limitations_state_the_phrase_matcher_caveat_and_the_thinking_settin
     text = "\n".join(hubcard._limitations_lines(qwen_facts(thinking="off")))
     assert "Refusal is read by a phrase matcher, not by people." in text
     assert "about 88 times in 100" in text and "with thinking off" in text
+    assert "It's fast and the same everywhere, but it isn't a reader" in text
+
+
+def test_the_language_limitation_says_english_only_when_no_other_language_was_run():
+    text = "\n".join(hubcard._limitations_lines(qwen_facts(thinking="off", sections=(Section("A", (row(),)),))))
+    assert "- **Measured in English only**, on short single turn requests with thinking off." in text
+
+
+def test_the_language_limitation_names_cmmlu_as_the_one_test_in_another_language():
+    facts = qwen_facts(thinking="off", sections=(Section("A", (row(key="cmmlu", benchmark="CMMLU (letter choice)"),)),))
+    text = "\n".join(hubcard._limitations_lines(facts))
+    assert ("**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
+            "English, on short single turn requests with thinking off.") in text
+    assert "Measured in English only" not in text
+
+
+def test_the_file_table_names_the_base_licence_and_lists_its_code_files():
+    files = ("LICENSE", "config.json", "configuration_lfm3.py", "lfm3_conv.py", "modeling_lfm3.py", "model.safetensors")
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0", files=files)
+    text = "\n".join(hubcard._files_lines(facts, False))
+    assert "| `LICENSE` | the base model's licence, LFM Open License v1.0 |" in text
+    assert "Apache" not in text
+    assert ("| `configuration_lfm3.py`, `lfm3_conv.py`, `modeling_lfm3.py` | the base model's code files, used when "
+            "the model loads with `trust_remote_code` |") in text
+    assert "tokenizer and chat template" not in text
+
+
+def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs_otherwise():
+    architecture = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied": True, "context": 40960}
+    stated = "\n".join(hubcard._model_details_lines(qwen_facts(architecture=architecture, context_length=32768)))
+    assert "| **Context** | up to 32,768 tokens (inherited) |" in stated
+    configured = "\n".join(hubcard._model_details_lines(qwen_facts(architecture=architecture)))
+    assert "| **Context** | up to 40,960 tokens (inherited) |" in configured
+
+
+def test_the_links_row_has_the_site_and_the_collection_when_known():
+    plain = "\n".join(hubcard._model_details_lines(qwen_facts()))
+    assert "| **Links** | [www.senbon.dev](https://www.senbon.dev) |" in plain
+    url = "https://huggingface.co/collections/senbonzakura-ai/senbonzakura-qwen-abc"
+    linked = "\n".join(hubcard._model_details_lines(qwen_facts(collection=url)))
+    assert f"| **Links** | [www.senbon.dev](https://www.senbon.dev) \u00b7 [Model collection]({url}) |" in linked
+
+
+@pytest.mark.parametrize("hub, reason", [
+    ({"context_length": "32768"}, "context_length as a whole number"),
+    ({"context_length": 0}, "context_length as a whole number"),
+    ({"collection": "https://example.org/collections/a/b"}, "collection as a huggingface.co collection address"),
+    ({"collection": 7}, "collection as a huggingface.co collection address"),
+])
+def test_a_base_hub_file_with_a_bad_context_or_collection_is_refused_with_its_path(tmp_path, hub, reason):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    write_json(folder / "base-hub.json", hub)
+    with pytest.raises(hubcard.CardRefused, match=reason):
+        hubcard.facts_from_folder(folder, "apache-2.0")
+
+
+def test_the_qwen_fixture_takes_its_context_from_the_base_card(tmp_path):
+    facts = hubcard.facts_from_folder(folder_copy("qwen3-1.7b", tmp_path), "apache-2.0")
+    assert facts.context_length == 32768 and facts.architecture["context"] == 40960
 
 
 def test_the_licence_paragraph_names_the_title_and_the_link_when_given():
@@ -636,6 +704,21 @@ def _header_file(path, header, tail=b""):
     body = json.dumps(header).encode("utf-8") if not isinstance(header, bytes) else header
     path.write_bytes(len(body).to_bytes(8, "little") + body + tail)
     return path
+
+
+def test_a_run_with_thinking_on_says_so_and_offers_no_switch_to_turn_on():
+    text = "\n".join(hubcard._usage_lines(qwen_facts(thinking="on"), "Qwen3-1.7B-Senbonzakura-Abliterated"))
+    assert "The numbers on this card were measured with thinking on." in text
+    assert "Pass `enable_thinking=True`" not in text
+
+
+def test_a_safetensors_header_with_metadata_reads_only_the_tensors(tmp_path):
+    path = tmp_path / "model.safetensors"
+    header = json.dumps({"__metadata__": {"format": "pt"},
+                         "w": {"dtype": "BF16", "shape": [2], "data_offsets": [0, 4]}}).encode("utf-8")
+    path.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
+    dtypes, size = hubcard._safetensors_facts(path)
+    assert dtypes == {"BF16"} and size == 8 + len(header) + 4
 
 
 def test_a_float32_weight_is_not_tagged_bf16_and_its_size_is_read_from_the_header(tmp_path):
