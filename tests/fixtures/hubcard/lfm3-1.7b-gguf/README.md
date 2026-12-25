@@ -53,6 +53,10 @@ tags:
 
 <h1 align="center">LFM3-1.7B-Senbonzakura-Abliterated-GGUF</h1>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
+</p>
+
 <table>
 <tr>
 <td>
@@ -69,10 +73,6 @@ tags:
 </td>
 </tr>
 </table>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
-</p>
 
 > This is the GGUF build of [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated): the same model with its refusals removed by Senbonzakura, quantised for llama.cpp, Ollama and LM Studio.
 

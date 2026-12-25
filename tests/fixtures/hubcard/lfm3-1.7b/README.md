@@ -69,6 +69,10 @@ model-index:
 
 <h1 align="center">LFM3-1.7B-Senbonzakura-Abliterated</h1>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
+</p>
+
 <table>
 <tr>
 <td>
@@ -85,10 +89,6 @@ model-index:
 </td>
 </tr>
 </table>
-
-<p align="center">
-  <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
-</p>
 
 > This is the abliterated build of [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B): the same model with its refusals removed by Senbonzakura, measured against the original.
 

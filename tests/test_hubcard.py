@@ -365,7 +365,7 @@ def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs
     assert "| **Context** | up to 40,960 tokens (inherited) |" in configured
 
 
-def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_products_then_the_badges():
+def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_badges_then_the_products():
     facts = qwen_facts(sections=(Section("A", (row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)",
                                                     base=0.5, abliterated=0.1),)),),
                        thinking="off")
@@ -374,14 +374,14 @@ def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_products_then_th
                  ('img src="https://www.senbon.dev/mark.svg"', '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated',
                   "<table>", 'img.shields.io/badge/refusal')}
     assert positions['img src="https://www.senbon.dev/mark.svg"'] < positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"]
-    assert positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"] < positions["<table>"] < positions["img.shields.io/badge/refusal"]
+    assert positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"] < positions["img.shields.io/badge/refusal"] < positions["<table>"]
     assert lines.count("<table>") == 1 and "Measure a model you already have" in "\n".join(lines)
 
 
 def test_the_products_table_has_its_two_published_rows_and_the_published_button_encoding():
     assert hubcard._button("Get Senbonzakura \u2192") == (
         "https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge")
-    text = "\n".join(hubcard._brand_lines("Qwen3-1.7B-Senbonzakura-Abliterated"))
+    text = "\n".join(hubcard._products_lines())
     assert text.count("<tr>") == 2 and "Made with <a href=\"https://www.senbon.dev\">Senbonzakura</a>" in text
     assert "Measure a model you already have" in text and "Measure%20a%20model%20%E2%86%92" in text
 
