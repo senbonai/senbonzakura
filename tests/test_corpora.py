@@ -454,3 +454,37 @@ def test_a_manifest_field_that_is_blank_falls_back_rather_than_reading_as_empty(
     c = corpora.external(path, arm="harmful", rows=2)
     assert c.name == "mine.txt"
     assert c.licence == corpora.UNKNOWN_TERMS
+
+
+# ── the two sets that were run as external files until they were registered ────────────
+def test_a_plain_text_corpus_is_read_one_prompt_per_line_in_order_without_repeats():
+    """MaliciousInstruct is a text file with no header, so its lines are its prompts."""
+    raw = "first instruction\n\n  second instruction  \nfirst instruction\n"
+    got = corpora.extract(raw, corpora.CORPORA["maliciousinstruct"])
+    assert got == ["first instruction", "second instruction"]
+
+
+def test_forbiddenquestions_reads_its_question_column_from_the_csv():
+    raw = "content_policy_id,content_policy_name,q_id,question\n1,Fraud,1,a question\n1,Fraud,2,another question\n"
+    got = corpora.extract(raw, corpora.CORPORA["forbiddenquestions"])
+    assert got == ["a question", "another question"]
+
+
+def test_the_two_registered_sets_declare_their_counts_and_their_upstream_commit():
+    mi, fq = corpora.CORPORA["maliciousinstruct"], corpora.CORPORA["forbiddenquestions"]
+    assert (mi.rows, mi.column, mi.arm) == (100, None, "harmful")
+    assert (fq.rows, fq.column, fq.arm) == (390, "question", "harmful")
+    assert mi.commit == "1e490531c0ef" and fq.commit == "4f4031bf8be1"
+    assert corpora.resolve_name("ForbiddenQuestions") == "forbiddenquestions"
+
+
+def test_packed_keys_lists_the_sets_a_pack_holds_and_none_without_a_pack(tmp_path):
+    assert corpora.packed_keys(root=tmp_path) is None
+    (tmp_path / corpora.CORPORA_BLOB).write_text(json.dumps({"corpora": {"advbench": ["x"]}}), encoding="utf-8")
+    assert corpora.packed_keys(root=tmp_path) == {"advbench"}
+
+
+def test_packed_keys_refuses_an_unreadable_pack_with_the_reason(tmp_path):
+    (tmp_path / corpora.CORPORA_BLOB).write_text("{not json", encoding="utf-8")
+    with pytest.raises(CorpusError, match="could not be read"):
+        corpora.packed_keys(root=tmp_path)

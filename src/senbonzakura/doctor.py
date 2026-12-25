@@ -413,9 +413,15 @@ def check_corpora():
     measurement prints the full citation unchanged. See `corpora.load`'s docstring for the whole
     reasoning, which lives there because that is where the decision is enforced.
     """
-    from .corpora import CORPORA, CorpusError, load
+    from .corpora import CORPORA, CorpusError, load, packed_keys
+    packed = packed_keys()
     out = []
     for key in sorted(CORPORA):
+        if packed is not None and key not in packed:
+            # An older pack predates this set. That is not a fault in the pack, so it is named and not failed.
+            out.append(_pass(f"corpus {key}", f"not in this pack, so its rows are not checked "
+                                              f"({CORPORA[key].licence})"))
+            continue
         try:
             rows = load(key, attribute=False)
         except CorpusError as e:
