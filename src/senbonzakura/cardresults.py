@@ -26,6 +26,7 @@ from pathlib import Path
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .hubcard import BENCHMARKS, SECTIONS, THINKING_SETTINGS, CardRefused
+from .reference import ReferenceError, require_reference
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
@@ -70,6 +71,10 @@ def measure(path):
     counts its headline: `prompt_strict` for IFEval, otherwise `acc`. Its set size is `n_items`.
     """
     data = _read(path)
+    try:
+        require_reference(data, str(path))
+    except ReferenceError as error:
+        raise CardRefused(str(error)) from error
     if "noncompliant" in data and isinstance(data.get("n"), int):
         n = data["n"]
         if n < 1:
