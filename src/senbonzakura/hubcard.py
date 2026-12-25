@@ -255,6 +255,8 @@ class Facts:
     safetensors: bool
     bf16: bool = False
     weight_bytes: int | None = None
+    #: The parameter count the weights' headers state. The size tag is a name and is kept apart from it.
+    parameters: int | None = None
     architecture: dict | None = None
     files: tuple = ()
     thinking: str | None = None
@@ -651,13 +653,23 @@ def _architecture_text(facts):
     return text
 
 
+def _parameters_row(facts):
+    """The Parameters row from the count the weights state. No row when the facts carry no count."""
+    if facts.parameters is None:
+        return []
+    if facts.parameters >= 1_000_000_000:
+        text = f"{facts.parameters / 1e9:.2f} billion"
+    else:
+        text = f"{facts.parameters / 1e6:.1f} million"
+    return [f"| **Parameters** | {text} |"]
+
+
 def _model_details_lines(facts):
-    size = size_tag(facts.base_id)
     rows = [f"| **Base model** | [`{facts.base_id}`](https://huggingface.co/{facts.base_id}), abliterated |"]
     arch = facts.architecture or {}
     if arch:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
+    rows += _parameters_row(facts)
     context = facts.context_length or arch.get("context")
     if context:
         rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
@@ -985,7 +997,8 @@ def _experts(config, path):
 
 
 def _safetensors_facts(path):
-    """The dtype and the data size of one safetensors file, read from its header alone (no weights are loaded)."""
+    """The dtypes, the data size and the parameter count of one safetensors file, read from its header alone (no
+    weights are loaded). The count is the sum of every tensor's shape, so it is what the weights state, not a name."""
     try:
         with path.open("rb") as handle:
             raw = handle.read(8)
@@ -997,16 +1010,23 @@ def _safetensors_facts(path):
             header = json.loads(handle.read(size).decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise CardRefused(f"{path} cannot be read as a safetensors header ({type(error).__name__}: {error})") from error
-    dtypes, end = set(), 0
+    dtypes, end, parameters = set(), 0, 0
     for name, info in header.items():
         if name == "__metadata__":
             continue
         try:
             dtypes.add(info["dtype"])
             end = max(end, int(info["data_offsets"][1]))
+            shape = info["shape"]
+            if not isinstance(shape, list) or not all(isinstance(d, int) and d >= 0 for d in shape):
+                raise TypeError(f"shape {shape!r}")
+            count = 1
+            for d in shape:
+                count *= d
+            parameters += count
         except (KeyError, TypeError, ValueError, IndexError) as error:
-            raise CardRefused(f"{path} has no dtype or data offsets for {name!r}") from error
-    return dtypes, 8 + size + end
+            raise CardRefused(f"{path} has no dtype, shape or data offsets for {name!r}") from error
+    return dtypes, 8 + size + end, parameters
 
 
 def _architecture(config):
@@ -1054,11 +1074,12 @@ def facts_from_folder(folder, licence, licence_link=None):
     weights = sorted(folder.glob("*.safetensors"))
     if not weights:
         raise CardRefused(f"there are no .safetensors weights in {folder}, so the card cannot describe them")
-    dtypes, weight_bytes = set(), 0
+    dtypes, weight_bytes, parameters = set(), 0, 0
     for path in weights:
-        file_dtypes, file_bytes = _safetensors_facts(path)
+        file_dtypes, file_bytes, file_parameters = _safetensors_facts(path)
         dtypes |= file_dtypes
         weight_bytes += file_bytes
+        parameters += file_parameters
     hub = _json_file(folder / "base-hub.json", required=False) or {}
     languages = hub.get("languages")
     if languages is not None and (not isinstance(languages, list) or not all(isinstance(x, str) for x in languages)):
@@ -1077,7 +1098,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         base_id=base_id, licence=licence, model_type=model_type, experts=_experts(config, folder / "config.json"),
         custom_code=bool(config.get("auto_map")), chat_template=bool(template),
         thinking_template="enable_thinking" in template, safetensors=True, bf16=dtypes == {"BF16"},
-        weight_bytes=weight_bytes, architecture=_architecture(config), files=files,
+        weight_bytes=weight_bytes, parameters=parameters, architecture=_architecture(config), files=files,
         thinking=results.get("thinking") if results is not None else None,
         licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
         languages=tuple(languages) if languages else None, sections=sections, drift=drift,
@@ -1355,11 +1376,10 @@ def _gguf_usage_lines(repo, quant):
 
 def _gguf_details_lines(facts, safetensors_repo):
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
-    size = size_tag(facts.base_id)
     rows = [f"| **Base model** | [`{safetensors_repo}`]({link}), the edited safetensors model |"]
     if facts.architecture:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
+    rows += _parameters_row(facts)
     rows.append(f"| **Quantisations** | {', '.join(quant.quant for quant in facts.quants)} |")
     context = facts.context_length or (facts.architecture or {}).get("context")
     if context:

@@ -816,8 +816,37 @@ def test_a_safetensors_header_with_metadata_reads_only_the_tensors(tmp_path):
     header = json.dumps({"__metadata__": {"format": "pt"},
                          "w": {"dtype": "BF16", "shape": [2], "data_offsets": [0, 4]}}).encode("utf-8")
     path.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
-    dtypes, size = hubcard._safetensors_facts(path)
+    dtypes, size, parameters = hubcard._safetensors_facts(path)
     assert dtypes == {"BF16"} and size == 8 + len(header) + 4
+    assert parameters == 2
+
+
+def _tensor_header_file(tmp_path, tensors):
+    path = tmp_path / "model.safetensors"
+    header = json.dumps({"__metadata__": {"format": "pt"}, **tensors}).encode("utf-8")
+    path.write_bytes(len(header).to_bytes(8, "little") + header)
+    return path
+
+
+def test_the_parameter_count_is_the_sum_of_every_tensor_shape_and_skips_the_metadata(tmp_path):
+    path = _tensor_header_file(tmp_path, {"a": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [0, 12]},
+                                   "b": {"dtype": "BF16", "shape": [4], "data_offsets": [12, 20]},
+                                   "scalar": {"dtype": "F32", "shape": [], "data_offsets": [20, 24]}})
+    assert hubcard._safetensors_facts(path)[2] == 6 + 4 + 1
+
+
+@pytest.mark.parametrize("shape", ["x", [2, -1], [2.5], [None]])
+def test_a_tensor_shape_that_is_not_a_list_of_whole_sizes_is_refused_by_name(tmp_path, shape):
+    path = _tensor_header_file(tmp_path, {"a": {"dtype": "BF16", "shape": shape, "data_offsets": [0, 4]}})
+    with pytest.raises(CardRefused, match=r"no dtype, shape or data offsets for 'a'"):
+        hubcard._safetensors_facts(path)
+
+
+def test_the_parameters_row_reads_billions_and_millions_and_is_left_out_without_a_count():
+    assert "| **Parameters** | 1.70 billion |" in hubcard._model_details_lines(qwen_facts(parameters=1_700_000_000))
+    assert "| **Parameters** | 5.0 million |" in hubcard._model_details_lines(qwen_facts(parameters=5_000_000))
+    assert not any(line.startswith("| **Parameters**")
+                   for line in hubcard._model_details_lines(qwen_facts(parameters=None)))
 
 
 def test_a_float32_weight_is_not_tagged_bf16_and_its_size_is_read_from_the_header(tmp_path):
@@ -850,7 +879,7 @@ def test_a_safetensors_file_that_is_not_readable_is_refused(tmp_path, payload, r
 def test_a_tensor_with_no_dtype_or_offsets_is_refused_by_name(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     _header_file(folder / "model.safetensors", {"w": {"shape": [2]}})
-    with pytest.raises(CardRefused, match="has no dtype or data offsets for 'w'"):
+    with pytest.raises(CardRefused, match="has no dtype, shape or data offsets for 'w'"):
         hubcard.facts_from_folder(folder, "apache-2.0")
 
 
