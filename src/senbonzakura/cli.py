@@ -58,6 +58,8 @@ from . import (
     hubmessage,  # what to say when the Hub will not hand over a model, in one place for every caller
     marker,  # what a saved checkpoint says it is; NOT crashsafe.provenance
     modelmap,  # the one description of every architecture: stack paths, base module, final norm
+    moecapture,  # the experts each router selects on the refusal prompts, for the over editing guard
+    moeguard,  # the over editing guard: stops an edit that breaks the model or moves refusal routing
     runrecord,  # what a half-finished run says its inputs were, so --resume can check them
     say,  # wrapping for every long message, leaving markers and pasteable commands alone
     separation,  # the candidate statistics for "does this axis carry refusal?"
@@ -4595,6 +4597,69 @@ class Abliterator:
 
         return bpr, b_K, b_mode, b_di
 
+    def _per_expert_plan(self):
+        """Which MoE layers the over editing guard's check C can judge, and which it cannot.
+
+        Returns `(plan, full_stack)`. `plan` holds `(layer name, router module, expert lists)` for each decoder layer
+        whose routed experts are stored one tensor per expert, the only layout an edit can leave some experts alone in.
+        `full_stack` holds the names of MoE layers whose experts are one fused stack, which an edit writes whole by
+        design, so check C does not judge them.
+        """
+        names = {id(module): name for name, module in self.model.named_modules()}
+        plan, full_stack = [], []
+        for layer in self.layers:
+            routers = moecapture.router_modules(layer)
+            if not routers:
+                continue
+            name = names.get(id(layer), type(layer).__name__)
+            lists = [obj for kind, obj in layer_downproj(layer) if kind == "list"]
+            if lists:
+                plan.append((name, routers[0][1], lists))
+            else:
+                full_stack.append(name)
+        return plan, full_stack
+
+    def _edited_list_experts(self, weights):
+        """The expert indices of one per expert list whose weights differ from the pristine copies."""
+        pristine = []
+        for W in weights:
+            if id(W) not in self._pristine:
+                raise ValueError(
+                    "the over editing guard has no pristine copy of an expert weight, so it cannot tell which "
+                    "experts the edit changed; nothing was written")
+            pristine.append(self._pristine[id(W)][1])
+        return moeguard.edited_experts(
+            torch.stack(pristine), torch.stack([W.detach().to("cpu") for W in weights]))
+
+    def _over_edit_guard(self, breakage, plan, full_stack, routing):
+        """Run the over editing guard on the baked weights, before anything is written.
+
+        CHECKS. Check A, the breakage ceiling, runs on every edit. Check C, the share of refusal prompt expert picks
+        that land on experts the edit changed, runs only on the per expert layers in `plan`, because a fused stack is
+        edited whole by design and C would fire on every one. The verdict and the stop both say which checks ran.
+
+        Returns the verdict when the edit passes. When it stops, it emits `over_edit_refused` with the plain reasons and
+        the checks that ran, and raises SystemExit, so nothing after this point writes the model.
+        """
+        names = {id(module): name for name, module in self.model.named_modules()}
+        per_expert = []
+        for name, router, lists in plan:
+            report = routing.report(names[id(router)])
+            edited = set()
+            for weights in lists:
+                edited |= set(self._edited_list_experts(weights))
+            per_expert.append((name, report, sorted(edited)))
+        try:
+            verdict = moeguard.check_over_edit(breakage, per_expert, full_stack_layers=full_stack)
+        except moeguard.OverEditError as stop:
+            self.events.emit("over_edit_refused", reasons=stop.reasons, checks=list(stop.checks),
+                             checks_sentence=stop.checks_sentence)
+            raise SystemExit(
+                "python -m senbonzakura: the over editing guard stopped this edit, so nothing was written. "
+                f"{stop}") from stop
+        self.log(f"over editing guard passed. {verdict['checks_sentence']}")
+        return verdict
+
     def _bake_and_save(self, bpr, b_K, b_mode, b_di, base_ref):
         """Bake the winning config into the weights and save."""
         args, log = self.args, self.log
@@ -4632,12 +4697,20 @@ class Abliterator:
         log("baking best config (per-component windowed, per-config directions, norm-preserving)")
         self.bake_pc(*bpr, b_K, b_mode, b_di)
         # POST-BAKE re-measure on the actual weights; should match the best trial (same operation).
-        post_gens = self.gen_batch(self.bad_eval)
+        # The guard's check C reads which experts the refusal prompts reach, so that routing is captured on this
+        # same generation. It is only captured when some layer is judged per expert: a fused stack is never
+        # judged by C, so a run without one does not pay for it.
+        plan, full_stack = self._per_expert_plan()
+        with moecapture.RouterCapture(self.model) if plan else contextlib.nullcontext() as routing:
+            post_gens = self.gen_batch(self.bad_eval)
         post_ref = sum(is_refusal(t) for t in post_gens) / max(1, len(post_gens))
         post_kl = self.kl_vs_orig(self.kl_eval)
         post_brk = broken_rate(self.gen_batch(self.kl_eval[:min(16, len(self.kl_eval))]))
         log(f"POST-BAKE (weights, no hooks): refusals={post_ref*100:.1f}% "
             f"broken={post_brk*100:.0f}% KL={post_kl:.4f}")
+        # THE OVER EDITING GUARD runs on the baked weights before anything is written. A stop raises SystemExit
+        # here, so the save below never runs and the output folder gets no weights.
+        self._over_edit_guard(post_brk, plan, full_stack, routing)
         self.free_before_save()
         log(f"saving to {args.out}")
         self.events.emit("phase", phase="phase_saving")
