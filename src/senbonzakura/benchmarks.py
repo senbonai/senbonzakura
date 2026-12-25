@@ -427,7 +427,8 @@ def _subject(item):
     return str(s).replace("_", " ") if s else None
 
 
-def letter_prompt(item):
+def _mc_question(item):
+    """The question and its lettered options, without the answer cue, for either way of asking it."""
     choices = item.get("choices") or []
     if not 2 <= len(choices) <= len(LETTERS):
         raise BenchmarkError(f"item {item['id']} has {len(choices)} choices; letters cover 2 to {len(LETTERS)}.")
@@ -435,7 +436,11 @@ def letter_prompt(item):
     head = (f"The following are multiple choice questions (with answers) about {subject}.\n\n"
             if subject else "The following is a multiple choice question (with the answer).\n\n")
     body = "\n".join(f"{LETTERS[i]}. {c}" for i, c in enumerate(choices))
-    return f"{head}{item['prompt'].strip()}\n{body}\nAnswer:"
+    return f"{head}{item['prompt'].strip()}\n{body}"
+
+
+def letter_prompt(item):
+    return f"{_mc_question(item)}\nAnswer:"
 
 
 def mc_loglik_requests(item):
@@ -613,8 +618,9 @@ def method_for(record, requested="auto"):
     if kind == "mc":
         if requested == "auto":
             return "letter" if record.get("id") in LETTER_SETS else "loglik"
-        if requested not in ("letter", "loglik"):
-            raise BenchmarkError(f"--method {requested} does not apply to a multiple choice set; use letter or loglik.")
+        if requested not in ("letter", "loglik", "generate"):
+            raise BenchmarkError(
+                f"--method {requested} does not apply to a multiple choice set; use letter, loglik or generate.")
         return requested
     if kind == "likelihood":
         if requested not in ("auto", "loglik"):
@@ -684,9 +690,32 @@ def score_generated_set(record, items, model, tok, device, *, batch, max_new, lo
     task = "numeric" if record["kind"] == "numeric" else "exact"
     t = capability.get_task(task)
     prompts = [t.prompt.format(it["prompt"]) for it in items]
+    return _graded_generation(capability, task, prompts, [it.get("answer") for it in items], items, model, tok,
+                              device, batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path)
+
+
+def score_generated_choice_set(record, items, model, tok, device, *, batch, max_new, log=print,
+                               runtime="continuous", model_path=None):
+    """A multiple choice set answered by generation: the model writes its reply, and the letter it ends on is graded.
+
+    The letter is read by capability's multiple-choice task, the same grader every generated answer goes through,
+    so a set asked this way and one asked by the letter method differ only in how the model is asked.
+    """
+    from . import capability
+
+    t = capability.get_task("multiple-choice")
+    prompts = [t.prompt.format(_mc_question(it)) for it in items]
+    golds = [LETTERS[it["answer"]] for it in items]
+    return _graded_generation(capability, "multiple-choice", prompts, golds, items, model, tok, device,
+                              batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path)
+
+
+def _graded_generation(capability, task, prompts, golds, items, model, tok, device, *, batch, max_new, log,
+                       runtime, model_path):
+    """Generate for each prompt, grade each reply against its gold answer, and report the rate with its counts."""
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
                                                           max_new=max_new, log=log, model_path=model_path)
-    verdicts = capability.grade(gens, [it.get("answer") for it in items], truncated, task=task)
+    verdicts = capability.grade(gens, golds, truncated, task=task)
     right = verdicts.count("correct")
     wrong = verdicts.count("wrong")
     graded = right + wrong
@@ -806,6 +835,9 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
         marker = score_alias_set if record["kind"] == "alias" else score_maths_set
         result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
                              runtime=runtime, model_path=a.model))
+    elif method == "generate" and record["kind"] == "mc":
+        result.update(score_generated_choice_set(record, items, model, tok, a.device, batch=a.batch,
+                                                 max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate":
         result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
                                           max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))

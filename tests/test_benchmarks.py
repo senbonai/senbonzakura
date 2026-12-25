@@ -384,8 +384,9 @@ def test_method_for_every_kind():
     assert B.method_for(mc) == "letter"
     assert B.method_for({**mc, "id": "arc-easy"}) == "loglik"
     assert B.method_for({**mc, "id": "arc-easy"}, "letter") == "letter"
+    assert B.method_for(mc, "generate") == "generate"
     with pytest.raises(B.BenchmarkError, match="does not apply to a multiple choice"):
-        B.method_for(mc, "generate")
+        B.method_for(mc, "bogus")
     lk = {"id": "hellaswag", "kind": "likelihood", "name": "HellaSwag"}
     assert B.method_for(lk, "loglik") == "loglik"
     with pytest.raises(B.BenchmarkError, match="scored by loglik"):
