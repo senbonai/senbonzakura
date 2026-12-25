@@ -331,6 +331,16 @@ def generate(model, tok, prompts, device, batch=16, max_new=64, generation="cont
     """Each prompt's greedy reply. `generation` is `greedy`'s engine: continuous batching where the card allows it,
     padded batches of `batch` otherwise, with the reason logged once.
     """
+    return generate_with_path(model, tok, prompts, device, batch=batch, max_new=max_new,
+                              generation=generation, log=log)[0]
+
+
+def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print):
+    """`(replies, path)`: the replies and the generation path they actually came from.
+
+    The path is `continuous` or `padded`. It is the path the replies were produced by, so a continuous
+    request that falls back to padded batches reports `padded`, not the path it asked for.
+    """
     from . import greedy
     from .cli import render_chat
     from .firsttoken import encode_rendered
@@ -345,11 +355,11 @@ def generate(model, tok, prompts, device, batch=16, max_new=64, generation="cont
         return _padded_generate(model, tok, prompts, device, batch, max_new)
 
     if not engine.continuous:
-        return padded()
+        return padded(), greedy.ENGINE_PADDED
     rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log)
     if rows is None:
-        return padded()
-    return [tok.decode(row, skip_special_tokens=True) for row in rows]
+        return padded(), greedy.ENGINE_PADDED
+    return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS
 
 
 def _padded_generate(model, tok, prompts, device, batch, max_new):
@@ -1103,6 +1113,7 @@ def main(argv=None, *, loaded=None):
         return 0 if res["converged_at"] is not None else 1
 
     thinking_block = None
+    gen_path = None  # set by the transformers path below; None when the replies came from thinking
     if a.thinking == "on":
         # THINKING ON IS JUDGED ON THE FINAL ANSWER. The replies with no answer (the reasoning never closed) are
         # counted in the thinking block as indeterminate and left out of the headline figures, which would
@@ -1118,7 +1129,8 @@ def main(argv=None, *, loaded=None):
                 "no reply gave a final answer inside the thinking budget, so there is nothing to score. "
                 "Raise --thinking-budget and run it again.")
     else:
-        gens = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, generation=a.generation)
+        gens, gen_path = generate_with_path(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new,
+                                            generation=a.generation)
         if a.thinking == "both":
             from . import thinking
             budget = a.thinking_budget or thinking.DEFAULT_BUDGET
@@ -1126,6 +1138,9 @@ def main(argv=None, *, loaded=None):
                 model, tok, prompts, a.device, "both", batch=a.batch, budget=budget, off_replies=gens)
     save_generations(a.save_generations, prompts, gens, "refusal", a.model, a.label)
     res = score(gens, label=a.label, model=a.model, eval_path=a.eval)
+    if gen_path is not None:
+        from . import reference
+        res = reference.stamp(res, gen_path)
     if thinking_block is not None:
         res["thinking"] = thinking_block
         if a.thinking == "on" and thinking_block["on"]["self_invalidated"]:
