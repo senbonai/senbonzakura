@@ -51,6 +51,5 @@ references:
     license: AGPL-3.0-or-later
     repository-code: "https://github.com/p-e-w/heretic"
     notes: >-
-      The automated, KL-guarded search this work refines. Its keyword-marker list is copied
-      verbatim and its normalisation is adapted; see
-      THIRD-PARTY-NOTICES.md.
+      The automated, KL-guarded search whose ideas this work builds on. No code is taken
+      from it; see THIRD-PARTY-NOTICES.md.

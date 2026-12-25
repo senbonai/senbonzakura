@@ -221,7 +221,7 @@ Recorded 2026-09-22, because the v1.0 gate asks for it and because "these notice
 is not an answer anybody can check.
 
 **The test is redistribution, not use.** A notice obligation attaches to code this project
-*ships*. Everything above is shipped: Heretic's marker list inside `metrics.py` and the vendored
+*ships*. Everything above is shipped: the vendored
 `llama.cpp` and `gguf-py` trees travel inside the wheel, and the packed corpora and the evaluation
 track travel inside the desktop app, so their terms travel with them.
 

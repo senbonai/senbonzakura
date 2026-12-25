@@ -141,7 +141,7 @@ NOTICES = ROOT_DIR / "THIRD-PARTY-NOTICES.md"
 VENDOR_SRC = ROOT_DIR / "src" / "senbonzakura" / "vendor" / "src"
 
 #: Phrases that assert authorship. In a section describing a third party's tree, each of these is a
-#: claim that we wrote some of it, which is the opposite of what a section 5(a) notice is for.
+#: claim that we wrote some of it, which is the opposite of what a third-party notice is for.
 #:
 #: IT CANNOT READ A NEGATION, deliberately. The first correction wrote "Neither the split nor any
 #: part of the arrangement is ours" and this fired on it, which is correct behaviour for a blunt
