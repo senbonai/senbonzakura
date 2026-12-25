@@ -194,6 +194,45 @@ def test_the_record_names_the_checkpoint_and_the_revision_it_resolved_to():
     assert rec["model_revision"] == "deadbeef"
 
 
+def test_a_base_run_from_a_local_folder_is_recorded_as_its_hub_repo_and_commit_it_was_given():
+    """A pod downloads the base to a folder, so the load sees `/workspace/base`. The record names the Hub repo
+    and the commit the operator passed through, not the folder, so the card can cite a checkpoint anyone can fetch."""
+    rec = _build(args=_args(model="/workspace/base", base_hub_id="google/medgemma-2-E4B-it",
+                            base_revision="c" * 40))
+    assert rec["model"] == "google/medgemma-2-E4B-it"
+    assert rec["model_id"] == "google/medgemma-2-E4B-it"
+    assert rec["model_revision"] == "c" * 40
+
+
+def test_a_local_base_given_no_hub_id_keeps_its_folder_and_the_commit_the_load_recorded(tmp_path):
+    """Nothing is guessed: with no hub id the folder stays as the identity, and with no commit the record says None."""
+    run = _run(model=SimpleNamespace(config=SimpleNamespace(_name_or_path=str(tmp_path), _commit_hash=None)))
+    rec = _build(run=run, args=_args(model=str(tmp_path)))
+    assert rec["model"] == str(tmp_path)
+    assert rec["model_id"] == str(tmp_path)
+    assert rec["model_revision"] is None
+
+
+def test_the_identity_takes_the_hub_id_and_commit_only_when_they_are_given(tmp_path):
+    from senbonzakura import stamps
+
+    folder = str(tmp_path)
+    model = SimpleNamespace(config=SimpleNamespace(_name_or_path=folder, _commit_hash=None))
+    assert stamps.model_identity(model, folder) == {"given": folder, "id": folder, "revision": None}
+    named = stamps.model_identity(model, folder, hub_id="org/Name-1B", hub_revision="d" * 40)
+    assert named == {"given": folder, "id": "org/Name-1B", "revision": "d" * 40}
+
+
+def test_the_abliterate_command_takes_the_hub_id_and_commit_and_the_others_do_not():
+    from senbonzakura import parser
+
+    ns = parser.loader_parser(model_required=False, edits_weights=True).parse_args(
+        ["--model", "/workspace/base", "--base-hub-id", "org/Name-1B", "--base-revision", "e" * 40])
+    assert ns.base_hub_id == "org/Name-1B" and ns.base_revision == "e" * 40
+    plain = parser.loader_parser(model_required=True).parse_args(["--model", "org/Name-1B"])
+    assert not hasattr(plain, "base_hub_id")
+
+
 def test_what_was_asked_for_and_what_ran_are_both_recorded():
     """They came apart on 2026-08-06, when a resumed arm ran its full budget a second time and
     every artefact it wrote still reported the budget. An equal-budget claim that cannot be

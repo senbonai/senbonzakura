@@ -58,7 +58,29 @@ NOT_FOR_ALL = "not-for-all-audiences"
 
 #: Family tags for each base publisher, lowercase (tags.md section 3a). A base from any other publisher is refused
 #: until its family tag is written here, rather than guessed from the publisher's name.
-BRANDS = {"qwen": "qwen", "liquidai": "liquid"}
+#
+# The brand is the publisher's own word, lowercase, without an AI or company suffix (`LiquidAI` gives `liquid`).
+# The keys are the organisations the release radar watches (its watched labs), lowercase as the Hub writes them
+# after `.lower()`, so a new watched lab is one line here before a card can be written for it.
+BRANDS = {
+    "moonshotai": "moonshot",
+    "google": "google",
+    "zai-org": "zai",
+    "deepseek-ai": "deepseek",
+    "qwen": "qwen",
+    "openbmb": "openbmb",
+    "nvidia": "nvidia",
+    "tencent": "tencent",
+    "thinkingmachines": "thinking",
+    "meta-models": "meta",
+    "meta-llama": "meta",
+    "baidu": "baidu",
+    "inclusionai": "inclusion",
+    "minimaxai": "minimax",
+    "mistralai": "mistral",
+    "liquidai": "liquid",
+    "stepfun-ai": "stepfun",
+}
 
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
@@ -154,7 +176,9 @@ TABLE_HEAD = ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:
 
 PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
-_SIZE = re.compile(r"(?<![A-Za-z0-9])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])")
+# The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
+# models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
+_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[Bb])(?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
@@ -302,7 +326,12 @@ def size_tag(base_id):
     if not found:
         raise CardRefused(f"the size is not written in the base model's name {name!r}, so the size tag cannot be "
                           "derived from it")
-    return found.group(1).lower() + "b"
+    return found.group(1).lower()
+
+
+def size_value(size):
+    """The number of billions in a size tag: `1.7b` gives 1.7, and an effective `e4b` gives 4."""
+    return float(size[:-1].lstrip("e"))
 
 
 def family_brand(base_id):
@@ -349,7 +378,7 @@ def tags_for(facts, gguf=False):
     if facts.chat_template:
         tags.append("chat")
     tags.append("llm")
-    if float(size[:-1]) <= SMALL_LIMIT_B:
+    if size_value(size) <= SMALL_LIMIT_B:
         tags.append("small")
     if facts.bf16 and not gguf:
         tags.append("bf16")
@@ -610,7 +639,7 @@ def _model_details_lines(facts):
     arch = facts.architecture or {}
     if arch:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
     context = facts.context_length or arch.get("context")
     if context:
         rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
@@ -982,6 +1011,17 @@ def facts_from_folder(folder, licence, licence_link=None):
     base_id = abliteration.get("model")
     if not isinstance(base_id, str):
         raise CardRefused(f"{folder / 'abliteration.json'} names no base model, so the card cannot name its base")
+    # THE PROVENANCE MUST NAME THE HUB REPO AND THE COMMIT, or the card would describe a checkpoint nobody can fetch.
+    # A base loaded from a local folder records that folder, so the run has to be given the repo and commit it came
+    # from (--base-hub-id and --base-revision). Without them the card is refused, and it says which flag to pass.
+    if base_id.count("/") != 1 or not all(base_id.split("/")):
+        raise CardRefused(f"{folder / 'abliteration.json'} names {base_id!r} as its base, which is not a Hub id as "
+                          "owner/name, so the card cannot name the checkpoint it was made from. Pass --base-hub-id "
+                          "when the base is a local folder")
+    revision = abliteration.get("model_revision")
+    if not isinstance(revision, str) or not revision.strip():
+        raise CardRefused(f"{folder / 'abliteration.json'} names no revision for {base_id}, so the card cannot cite "
+                          "the commit it was made from. Pass --base-revision when the base is a local folder")
     config = _json_file(folder / "config.json", required=True)
     model_type = config.get("model_type")
     if not isinstance(model_type, str):
@@ -1301,7 +1341,7 @@ def _gguf_details_lines(facts, safetensors_repo):
     rows = [f"| **Base model** | [`{safetensors_repo}`]({link}), the edited safetensors model |"]
     if facts.architecture:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
     rows.append(f"| **Quantisations** | {', '.join(quant.quant for quant in facts.quants)} |")
     context = facts.context_length or (facts.architecture or {}).get("context")
     if context:

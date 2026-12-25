@@ -125,7 +125,9 @@ def test_facts_for_gguf_carry_the_measurements_of_the_quantised_file(tmp_path):
     safetensors.mkdir()
     gguf = tmp_path / "gguf"
     gguf.mkdir()
-    (safetensors / "abliteration.json").write_text(json.dumps({"model": "Qwen/Qwen3-1.7B"}), encoding="utf-8")
+    (safetensors / "abliteration.json").write_text(
+        json.dumps({"model": "Qwen/Qwen3-1.7B", "model_revision": "0123456789abcdef0123456789abcdef01234567"}),
+        encoding="utf-8")
     (safetensors / "config.json").write_text(json.dumps({"model_type": "qwen3"}), encoding="utf-8")
     body = json.dumps({"weight": {"dtype": "BF16", "shape": [1], "data_offsets": [0, 2]}}).encode("utf-8")
     (safetensors / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body + b"\x00\x00")

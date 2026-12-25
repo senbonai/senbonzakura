@@ -182,6 +182,48 @@ def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
 
 
+@pytest.mark.parametrize(("base", "tag"), [
+    ("google/medgemma-2-E4B-it", "e4b"),
+    ("google/gemma-3n-E2B-it", "e2b"),
+    ("google/gemma-4-E4B", "e4b"),
+])
+def test_an_effective_size_keeps_its_e_because_the_name_writes_it(base, tag):
+    assert hubcard.size_tag(base) == tag
+
+
+@pytest.mark.parametrize("base", ["org/Model-E-it", "org/Model-Ex4B", "org/Model-E4"])
+def test_an_e_that_is_not_a_size_prefix_is_refused(base):
+    with pytest.raises(CardRefused, match="the size is not written"):
+        hubcard.size_tag(base)
+
+
+@pytest.mark.parametrize(("org", "brand"), [
+    ("moonshotai", "moonshot"), ("google", "google"), ("zai-org", "zai"), ("deepseek-ai", "deepseek"),
+    ("Qwen", "qwen"), ("openbmb", "openbmb"), ("nvidia", "nvidia"), ("tencent", "tencent"),
+    ("thinkingmachines", "thinking"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
+    ("inclusionAI", "inclusion"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
+    ("stepfun-ai", "stepfun"),
+])
+def test_every_watched_lab_has_its_family_brand(org, brand):
+    assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
+
+
+def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
+    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'unlisted-lab'"):
+        hubcard.family_brand("unlisted-lab/Some-Model-1B")
+
+
+def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
+    for org, brand in hubcard.BRANDS.items():
+        assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
+
+
+def test_the_size_value_reads_an_effective_size_as_its_billions():
+    assert hubcard.size_value("e4b") == 4.0
+    assert hubcard.size_value("1.7b") == 1.7
+    assert hubcard.size_value("e2b") <= hubcard.SMALL_LIMIT_B
+
+
 # ---------------------------------------------------------------- front matter and scalars
 
 def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
@@ -517,8 +559,20 @@ def test_a_base_model_that_is_not_named_is_refused(tmp_path):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
+def test_a_base_that_is_a_local_folder_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "/workspace/base", "model_revision": "a" * 40})
+    with pytest.raises(CardRefused, match="not a Hub id as owner/name.*--base-hub-id"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
+def test_a_hub_base_with_no_revision_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": None})
+    with pytest.raises(CardRefused, match="names no revision for Qwen/Qwen3-1.7B.*--base-revision"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
 def test_a_config_without_a_model_type_is_refused(tmp_path):
-    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B"})
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": "a" * 40})
     write_json(tmp_path / "config.json", {"x": 1})
     with pytest.raises(CardRefused, match="has no model_type"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
