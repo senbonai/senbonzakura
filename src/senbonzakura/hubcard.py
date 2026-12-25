@@ -58,7 +58,29 @@ NOT_FOR_ALL = "not-for-all-audiences"
 
 #: Family tags for each base publisher, lowercase (tags.md section 3a). A base from any other publisher is refused
 #: until its family tag is written here, rather than guessed from the publisher's name.
-BRANDS = {"qwen": "qwen", "liquidai": "liquid"}
+#
+# The brand is the publisher's own word, lowercase, without an AI or company suffix (`LiquidAI` gives `liquid`).
+# The keys are the organisations the release radar watches (its watched labs), lowercase as the Hub writes them
+# after `.lower()`, so a new watched lab is one line here before a card can be written for it.
+BRANDS = {
+    "moonshotai": "moonshot",
+    "google": "google",
+    "zai-org": "zai",
+    "deepseek-ai": "deepseek",
+    "qwen": "qwen",
+    "openbmb": "openbmb",
+    "nvidia": "nvidia",
+    "tencent": "tencent",
+    "thinkingmachines": "thinking",
+    "meta-models": "meta",
+    "meta-llama": "meta",
+    "baidu": "baidu",
+    "inclusionai": "inclusion",
+    "minimaxai": "minimax",
+    "mistralai": "mistral",
+    "liquidai": "liquid",
+    "stepfun-ai": "stepfun",
+}
 
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
