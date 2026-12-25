@@ -771,10 +771,11 @@ def _kage_args(**overrides):
 
 
 def test_apply_kageyoshi(tiny_model):
-    args = _kage_args(max_directions=1, trials=0, search="scalar", per_component=False,
+    args = _kage_args(max_directions=1, trials=0, search="pareto", per_component=False,
                       mlp_off=True, kl_scale=1.0, top_rescore=0, patience=0)
     cli._apply_kageyoshi(args, tiny_model, "dense", None, tiny_model._NL, lambda m: None)
-    assert args.search == "pareto"          # kageyoshi forces the full-frontier search
+    assert args.search == "scalar"          # kageyoshi searches one weighted objective
+    assert args.profile_space == "broad"    # over the broad profile space
     assert args.max_directions == 3         # ablate the subspace
     assert args.trials > 0                   # budget auto-scaled from param count
     assert args.per_component is True and args.mlp_off is False
