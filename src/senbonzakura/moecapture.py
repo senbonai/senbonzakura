@@ -28,17 +28,26 @@ from . import expertrouter
 ROUTER_CLASS_SUFFIX = "router"
 
 
+def router_modules(module):
+    """The `(name, module)` pairs of every router under `module` (itself included), in module order.
+
+    Returns an empty list for a module with none. Unlike `find_routers`, it does not refuse, because a
+    decoder layer without a router is ordinary (every dense layer is one).
+    """
+    return [
+        (name, child)
+        for name, child in module.named_modules()
+        if type(child).__name__.lower().endswith(ROUTER_CLASS_SUFFIX)
+    ]
+
+
 def find_routers(model):
     """The `(name, module)` pairs of every router in `model`, in module order.
 
     Refuses a model with none, naming the families the engine declares, so a dense model handed to
     the router check says why it has nothing to report rather than reporting an empty result.
     """
-    routers = [
-        (name, module)
-        for name, module in model.named_modules()
-        if type(module).__name__.lower().endswith(ROUTER_CLASS_SUFFIX)
-    ]
+    routers = router_modules(model)
     if not routers:
         raise ValueError(
             "no mixture of experts router was found in this model, so there is no routing to check. The router "

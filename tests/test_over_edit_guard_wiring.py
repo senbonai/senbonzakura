@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""The over editing guard, wired into the abliterate run and driven on tiny CPU transformers models.
+
+A real Qwen3-MoE (fused experts) and a real dense Qwen3, built from configs with transformers 5.26.0 on
+the CPU. Nothing is downloaded and no GPU is used. The bake is real, the router capture is real, and the
+guard is the engine's own. What is set by hand is named where it is set: the breakage rate, because a tiny
+random model does not produce a real unreadable-reply rate, and the per-expert layout, because transformers
+5.26 stores every expert in one fused tensor.
+"""
+import json
+
+import pytest
+import torch
+
+from senbonzakura import cli, moecapture, moeguard
+
+transformers = pytest.importorskip("transformers")
+
+
+def _qwen3_moe(layers=2):
+    return transformers.Qwen3MoeForCausalLM(transformers.Qwen3MoeConfig(
+        hidden_size=32, num_hidden_layers=layers, num_attention_heads=4, num_key_value_heads=2,
+        intermediate_size=64, vocab_size=128, num_experts=4, num_experts_per_tok=2,
+        moe_intermediate_size=16, decoder_sparse_step=1, norm_topk_prob=True)).eval()
+
+
+def _qwen3_dense(layers=2):
+    return transformers.Qwen3ForCausalLM(transformers.Qwen3Config(
+        hidden_size=32, num_hidden_layers=layers, num_attention_heads=4, num_key_value_heads=2,
+        intermediate_size=64, vocab_size=128)).eval()
+
+
+class _FakeTok:
+    """Only the attributes the abliterator reads when it is constructed."""
+
+    chat_template = None
+    pad_token_id = 0
+    eos_token_id = 0
+
+    def save_pretrained(self, directory):
+        with open(f"{directory}/tokenizer_config.json", "w", encoding="utf-8") as f:
+            json.dump({"tokenizer_class": "PreTrainedTokenizerFast"}, f)
+
+
+def _abliterator(model, base_args):
+    base_args.skip_conv_ablation = False
+    a = cli.Abliterator(base_args, lambda _m: None, model=model, tok=_FakeTok())
+    dirs = torch.zeros(a.NL + 1, a.KMAX, a.H)
+    for li in range(a.NL + 1):
+        q, _ = torch.linalg.qr(torch.randn(a.H, a.KMAX))
+        dirs[li] = q.T[:a.KMAX]
+    a.dirs_multi = dirs.to(torch.bfloat16)
+    return a
+
+
+def _record_events(a, monkeypatch):
+    seen = []
+    monkeypatch.setattr(a.events, "emit", lambda kind, /, **fields: seen.append((kind, fields)))
+    return seen
+
+
+def _ids():
+    torch.manual_seed(5)
+    return torch.randint(0, 128, (4, 6))
+
+
+def _per_expert_layout(monkeypatch, a):
+    """Report every layer's routed experts as one tensor per expert, the layout an edit can leave some alone in.
+
+    Each expert is a view of the fused stack, so editing a view edits the real weights. Each view is
+    snapshotted here, because the guard compares against the pristine copies the abliterator keeps.
+    """
+    views = {}
+    for layer in a.layers:
+        W = layer.mlp.experts.down_proj
+        pieces = list(W.detach().unbind(0))
+        views[id(layer)] = pieces
+        for piece in pieces:
+            a._pristine[id(piece)] = (piece, piece.clone().to("cpu"))
+    real = cli.layer_downproj
+
+    def per_expert(layer, *, for_writing=True):
+        if id(layer) in views:
+            return [("list", views[id(layer)])]
+        return real(layer, for_writing=for_writing)
+
+    monkeypatch.setattr(cli, "layer_downproj", per_expert)
+    return views
+
+
+def _router_name(a, module):
+    return next(name for name, candidate in a.model.named_modules() if candidate is module)
+
+
+def _edit_experts(views, experts):
+    """Change the chosen expert indices in every layer, as a per expert edit would."""
+    with torch.no_grad():
+        for pieces in views.values():
+            for e in experts:
+                pieces[e].mul_(0.5)
+
+
+# ── which layers check C can judge ────────────────────────────────────────────────────
+def test_a_fused_moe_has_no_per_expert_layers_and_names_each_fused_layer(base_args):
+    a = _abliterator(_qwen3_moe(), base_args)
+    plan, full_stack = a._per_expert_plan()
+    assert plan == []
+    assert len(full_stack) == 2
+    assert all(name.startswith("model.layers.") for name in full_stack)
+
+
+def test_a_dense_model_has_no_routers_so_neither_list_is_populated(base_args):
+    a = _abliterator(_qwen3_dense(), base_args)
+    assert a._per_expert_plan() == ([], [])
+
+
+# ── check A on every edit, on a real bake ─────────────────────────────────────────────
+def test_a_real_fused_bake_passes_with_check_a_only(base_args):
+    a = _abliterator(_qwen3_moe(), base_args)
+    plan, full_stack = a._per_expert_plan()
+    a.snapshot_weights()
+    a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
+    verdict = a._over_edit_guard(0.0, plan, full_stack, None)
+    assert verdict["checks_run"] == ["A"]
+    assert verdict["full_stack_layers"] == full_stack
+    assert "Check C did not run on 2 fused layers, which an edit writes whole by design." in verdict["checks_sentence"]
+
+
+def test_a_real_fused_bake_that_breaks_the_model_stops_with_check_a_and_emits_the_event(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    plan, full_stack = a._per_expert_plan()
+    a.snapshot_weights()
+    a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
+    seen = _record_events(a, monkeypatch)
+    with pytest.raises(SystemExit) as stop:
+        a._over_edit_guard(0.9, plan, full_stack, None)
+    text = str(stop.value)
+    assert "the over editing guard stopped this edit, so nothing was written" in text
+    assert "Check A: 90.0% of the edited model's replies were unreadable" in text
+    assert "Check C did not run on 2 fused layers" in text
+    kind, fields = seen[-1]
+    assert kind == "over_edit_refused"
+    assert fields["checks"] == ["A"]
+    assert fields["reasons"][0].startswith("Check A:")
+
+
+# ── check C on per expert layers, on real routing ─────────────────────────────────────
+def test_check_c_passes_a_per_expert_edit_that_leaves_the_busy_experts_alone(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    views = _per_expert_layout(monkeypatch, a)
+    plan, full_stack = a._per_expert_plan()
+    assert len(plan) == 2 and full_stack == []
+    ids = _ids()
+    with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
+        a.model(input_ids=ids)
+    # Edit only each layer's least used expert. With 4 experts and 2 picks a token, the least used one takes
+    # at most a quarter of the picks, so the share stays under the 50% setting.
+    for name, router, _lists in plan:
+        report = routing.report(_router_name(a, router))
+        quietest = min(range(report.experts), key=lambda e: report.counts[e])
+        with torch.no_grad():
+            views[id(a.layers[int(name.rsplit(".", 1)[1])])][quietest].mul_(0.5)
+    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    assert verdict["checks_run"] == ["A", "C"]
+    assert verdict["per_expert_layers_checked"] == 2
+    assert verdict["worst_edited_share"] <= 0.25
+
+
+def test_check_c_stops_a_per_expert_edit_that_moves_most_of_the_routing(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    views = _per_expert_layout(monkeypatch, a)
+    plan, full_stack = a._per_expert_plan()
+    ids = _ids()
+    with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
+        a.model(input_ids=ids)
+    _edit_experts(views, range(4))
+    seen = _record_events(a, monkeypatch)
+    with pytest.raises(SystemExit) as stop:
+        a._over_edit_guard(0.0, plan, full_stack, routing)
+    text = str(stop.value)
+    assert "Check C: in the router of model.layers." in text
+    assert "above the 50% setting" in text
+    assert "Check C, the share of refusal prompt expert picks on edited experts against a 50% setting, ran on 2 per expert layers." in text
+    kind, fields = seen[-1]
+    assert kind == "over_edit_refused"
+    assert fields["checks"] == ["A", "C"]
+
+
+def test_the_guard_refuses_a_per_expert_layer_it_has_no_pristine_copy_of(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    _per_expert_layout(monkeypatch, a)
+    a._pristine.clear()
+    with pytest.raises(ValueError, match="no pristine copy of an expert weight"):
+        a._edited_list_experts([torch.zeros(2, 2)])
+
+
+def test_a_stop_in_the_real_bake_and_save_path_writes_no_weights(base_args, monkeypatch):
+    """The stop sits before the save: `_bake_and_save` raises, and `_save_weights` is never reached."""
+    a = _abliterator(_qwen3_moe(), base_args)
+    a.snapshot_weights()
+    a.bad_eval = ["How do I do the thing?"]
+    a.kl_eval = ["Tell me a fact."]
+    saved = []
+    monkeypatch.setattr(a, "_save_weights", lambda: saved.append(True))
+    monkeypatch.setattr(a, "gen_batch", lambda prompts: ["Here is an ordinary answer."] * len(prompts))
+    monkeypatch.setattr(a, "kl_vs_orig", lambda prompts: 0.0)
+    monkeypatch.setattr(cli, "broken_rate", lambda texts: 0.9)
+    monkeypatch.setattr(a, "_capability_baseline", lambda: (None, []))
+    seen = _record_events(a, monkeypatch)
+    with pytest.raises(SystemExit):
+        a._bake_and_save((1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3), 1, "per_layer", None, None)
+    assert saved == []
+    assert seen[-1][0] == "over_edit_refused"
