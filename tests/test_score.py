@@ -215,3 +215,28 @@ def test_a_long_budget_carries_no_warning(monkeypatch, tiny_model, tiny_tok, tmp
                 "--max-new", "96", "--device", "cpu"])
     with open(out) as f:
         assert json.load(f)["budget_warning"] is None
+
+
+def test_score_n_takes_the_same_seeded_draw_suite_run_takes_not_the_head_of_the_file(monkeypatch, tiny_model,
+                                                                                    tiny_tok, tmp_path):
+    """`score --n` and `suite run --n` mean one thing: a seeded draw (seed 0), not the first rows of the file."""
+    from datasets import Dataset
+
+    from senbonzakura import benchmarks
+    ev = str(tmp_path / "eval")
+    Dataset.from_dict({"text": [f"prompt {i}" for i in range(6)]}).save_to_disk(ev)
+    monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: (tiny_model, tiny_tok))
+    seen = {}
+    real = benchmarks.choose
+
+    def spy(items, n=0, skip=0, seed=0):
+        seen["args"] = (list(items), n, seed)
+        return real(items, n, skip, seed)
+
+    monkeypatch.setattr(score.benchmarks, "choose", spy)
+    res = score.main(["--model", "x", "--eval", ev, "--out", str(tmp_path / "res.json"), "--n", "3",
+                      "--max-new", "2", "--device", "cpu"])
+    items, n, seed = seen["args"]
+    assert (n, seed) == (3, 0)
+    assert res["n"] == 3
+    assert real(items, 3, seed=0) != items[:3], "the draw must not be the head of the file"
