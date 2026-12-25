@@ -198,6 +198,16 @@ def load_pretrained_tokenizer(cls, path, **kwargs):
     return _loading_without_remote_code(lambda: cls.from_pretrained(path, **kwargs))
 
 
+def load_pretrained_generation_config(cls, path, **kwargs):
+    """`cls.from_pretrained(path, **kwargs)` for a generation config class, with remote code refused.
+
+    The stop tokens of a model are read through here, under the same rule as the config and tokenizer loads,
+    so a generation config that names its own code is refused the same way unless the process is inside the wall.
+    """
+    _refuse_remote_code(kwargs)
+    return _loading_without_remote_code(lambda: cls.from_pretrained(path, **kwargs))
+
+
 def _top_level_names(path) -> list[str]:
     return sorted(os.listdir(path))
 

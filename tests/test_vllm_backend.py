@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from senbonzakura import safeweights
 from senbonzakura import vllm_backend as vb
 
 #: A fake worker. `FAKE_MODE` picks the failure; `FAKE_LOG` receives every request it reads.
@@ -215,8 +216,9 @@ def test_a_worker_that_cannot_be_started_is_a_plain_error(tmp_path, monkeypatch)
 def test_stop_ids_come_from_the_model_config_and_the_tokenizer(monkeypatch):
     seen = {}
 
-    def from_pretrained(path):
+    def from_pretrained(path, **kwargs):
         seen["path"] = path
+        seen["kwargs"] = kwargs
         return SimpleNamespace(eos_token_id=[1, 106])
 
     monkeypatch.setitem(
@@ -226,10 +228,11 @@ def test_stop_ids_come_from_the_model_config_and_the_tokenizer(monkeypatch):
     )
     assert vb.stop_ids_for("/models/gemma", FakeTok()) == {1, 106}
     assert seen["path"] == "/models/gemma"
+    assert seen["kwargs"] == {"trust_remote_code": False}, "the generation config is read through the safe loader"
 
 
 def test_unreadable_generation_config_is_a_plain_error(monkeypatch):
-    def from_pretrained(path):
+    def from_pretrained(path, **kwargs):
         raise OSError("no such file")
 
     monkeypatch.setitem(
@@ -240,6 +243,31 @@ def test_unreadable_generation_config_is_a_plain_error(monkeypatch):
     with pytest.raises(vb.VllmGenerationError, match="stop tokens are unknown") as caught:
         vb.stop_ids_for("/models/missing", FakeTok())
     assert isinstance(caught.value.__cause__, OSError)
+
+
+def test_a_generation_config_that_needs_remote_code_is_a_plain_error(monkeypatch):
+    def from_pretrained(path, **kwargs):
+        raise safeweights.RemoteCodeRefusedError(safeweights.REMOTE_CODE_REFUSAL)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(GenerationConfig=SimpleNamespace(from_pretrained=from_pretrained)),
+    )
+    with pytest.raises(vb.VllmGenerationError, match="stop tokens are unknown") as caught:
+        vb.stop_ids_for("/models/custom", FakeTok())
+    assert str(caught.value.__cause__) == safeweights.REMOTE_CODE_REFUSAL
+
+
+def test_the_generation_config_loader_refuses_remote_code_before_transformers_is_reached():
+    class Unreachable:
+        @staticmethod
+        def from_pretrained(_path, **_kwargs):
+            raise AssertionError("transformers was reached for a request for remote code")
+
+    with pytest.raises(safeweights.RemoteCodeRefusedError) as refused:
+        safeweights.load_pretrained_generation_config(Unreachable, "/models/custom", trust_remote_code=True)
+    assert str(refused.value) == safeweights.REMOTE_CODE_REFUSAL
 
 
 # ---------------------------------------------------------------- the whole call, on the fake
