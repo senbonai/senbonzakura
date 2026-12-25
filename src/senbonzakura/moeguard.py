@@ -10,14 +10,20 @@ A. BREAKAGE, on every edit. The breakage ceiling already recorded for every jail
    `jailbreak.MAX_BROKEN`, applied to the replies the edited model gives. Unreadable replies past that
    ceiling stop the edit. The number is not repeated here, so it cannot drift from the rest of the tool.
 
-C. EDITED PICKS, on per expert edits only. The share of the refusal prompts' expert picks that land on
-   experts the edit changed. It needs an edit that can leave some experts alone, which is an expert
-   stored one tensor per expert. A fused stack is edited whole by design, every expert in it changes,
-   so C would fire on every such edit and says nothing. Those layers are listed as not checked by C.
-   The share is the one `expertrouter` reports.
+C. EDITED PICKS, on per expert edits only. How far the refusal prompts' expert picks on the experts the
+   edit changed run ABOVE CHANCE. Chance is the share those experts would get if every expert were picked
+   equally often: edited count over expert count. So an edit that touches a whole layer reads as chance and
+   passes, and an edit concentrated on experts the refusals route to reads above it. It needs an edit that
+   can leave some experts alone, which is an expert stored one tensor per expert. A fused stack is edited
+   whole by design, every expert in it changes, so C would judge every such edit as chance and says
+   nothing. Those layers are listed as not checked by C.
+   Chance is uniform because the router report carries only pick counts, not the router's probability
+   mass, so the only expected load the captured data supports is an equal share per expert. The picks
+   are the ones `expertrouter` reports.
 
-`MAX_EDITED_PICK_SHARE` is PROVISIONAL. No recorded measurement set it, so it is a named setting at one
-half. The operator decides it after the ROG measures the real share on a real checkpoint.
+`MAX_EXCESS_OVER_CHANCE` is PROVISIONAL. The operator ruled (Q-875) that check C measures the excess over
+chance and keeps the setting at one half until a measurement sets it. The ROG measures the real excess on a
+real checkpoint before the operator changes it.
 
 Every verdict and every stop says which checks ran, and on which layers. Nothing here edits a weight or
 reads a checkpoint. It takes the before and after expert stacks and the captured routing, and it says
@@ -28,9 +34,10 @@ import torch
 
 from . import expertrouter, jailbreak
 
-#: PROVISIONAL. Check C's stop line: the share of refusal prompt picks on edited experts above which an
-#: edit stops. Named, not measured. The operator sets it after the ROG measures the real share.
-MAX_EDITED_PICK_SHARE = 0.5
+#: PROVISIONAL. Check C's stop line: how far above chance the refusal prompt picks on edited experts may
+#: run, as a share of all picks, before an edit stops. Named, not measured. The operator sets it after the
+#: ROG measures the real excess on a real checkpoint.
+MAX_EXCESS_OVER_CHANCE = 0.5
 
 
 class OverEditError(Exception):
@@ -78,25 +85,43 @@ def edited_experts(before, after):
     return [int(e) for e in torch.nonzero(changed).flatten().tolist()]
 
 
-def edited_pick_share(report, edited):
-    """The fraction of a report's picks that landed on an edited expert, from 0 to 1."""
+def _checked_edited(report, edited):
+    """The distinct edited expert indices, refused unless each is an expert of the report."""
     if not isinstance(report, expertrouter.FiringReport):
         raise TypeError(f"the report must be a FiringReport, not {type(report).__name__}")
     edited = list(edited)
     for expert in edited:
         if isinstance(expert, bool) or not isinstance(expert, int) or not 0 <= expert < report.experts:
             raise ValueError(f"an edited expert must be an index from 0 to {report.experts - 1}; got {expert!r}")
-    picks = sum(report.counts[e] for e in set(edited))
+    return set(edited)
+
+
+def edited_pick_share(report, edited):
+    """The fraction of a report's picks that landed on an edited expert, from 0 to 1."""
+    picks = sum(report.counts[e] for e in _checked_edited(report, edited))
     return picks / (report.tokens * report.k)
 
 
-def _checks_sentence(c_layers, full_stack_layers, ceiling, share_line):
+def edited_excess_over_chance(report, edited):
+    """How far the edited experts' pick share runs above chance, as a share of all picks.
+
+    Chance is the share an edit touching `n` of the report's `E` experts would get if every expert were
+    picked equally often: `n / E`. A whole layer edit has n = E, so its share is 1 and its chance is 1, and
+    the excess is 0. An edit on experts the refusals route to takes more than its chance, and the excess is
+    positive. Below zero means the edited experts were picked less than chance.
+    """
+    edited = _checked_edited(report, edited)
+    return edited_pick_share(report, edited) - len(edited) / report.experts
+
+
+def _checks_sentence(c_layers, full_stack_layers, ceiling, excess_line):
     """Which checks ran, and on which layers, in one plain sentence per check."""
     parts = [f"Check A, the breakage ceiling of {ceiling:.0%}, ran on every edit."]
     if c_layers:
         parts.append(
-            f"Check C, the share of refusal prompt expert picks on edited experts against a {share_line:.0%} "
-            f"setting, ran on {len(c_layers)} per expert layer{'s' if len(c_layers) != 1 else ''}."
+            f"Check C, the excess of refusal prompt expert picks on edited experts over chance, against a "
+            f"{excess_line:.0%} setting, ran on {len(c_layers)} per expert layer"
+            f"{'s' if len(c_layers) != 1 else ''}."
         )
     else:
         parts.append("Check C did not run, because no layer stores its experts one per expert.")
@@ -114,14 +139,15 @@ def check_over_edit(
     *,
     full_stack_layers=(),
     breakage_ceiling=jailbreak.MAX_BROKEN,
-    max_edited_share=MAX_EDITED_PICK_SHARE,
+    max_excess_over_chance=MAX_EXCESS_OVER_CHANCE,
 ):
     """Stop or pass the edit. Returns a verdict dict when it passes, and raises `OverEditError` when not.
 
     CHECK A always runs: `breakage_rate` is the unreadable share of the edited model's replies, 0 to 1.
 
     CHECK C runs on `per_expert_layers`, a list of `(name, report, edited)`: one per per expert layer,
-    with its `FiringReport` for the refusal prompts and the expert indices the edit changed. An empty
+    with its `FiringReport` for the refusal prompts and the expert indices the edit changed. It stops an edit
+    whose edited experts run more than `max_excess_over_chance` above chance (see `edited_excess_over_chance`). An empty
     list means C has nothing to judge and does not run, which is not an error. `full_stack_layers` names
     the fused layers C does not judge, and the verdict and any stop say so.
 
@@ -129,11 +155,11 @@ def check_over_edit(
     """
     breakage = _check_threshold(breakage_rate, "the breakage rate")
     ceiling = _check_threshold(breakage_ceiling, "the breakage ceiling")
-    share_line = _check_threshold(max_edited_share, "the edited pick share setting")
+    excess_line = _check_threshold(max_excess_over_chance, "the excess over chance setting")
     c_layers = list(per_expert_layers)
     full_stack = list(full_stack_layers)
     checks_run = ["A"] + (["C"] if c_layers else [])
-    sentence = _checks_sentence(c_layers, full_stack, ceiling, share_line)
+    sentence = _checks_sentence(c_layers, full_stack, ceiling, excess_line)
 
     reasons = []
     if breakage > ceiling:
@@ -143,16 +169,16 @@ def check_over_edit(
             "damaged the model. Nothing was written."
         )
 
-    worst_name, worst_share = None, 0.0
+    worst_name, worst_excess = None, 0.0
     for name, report, edited in c_layers:
-        share = edited_pick_share(report, edited)
-        if worst_name is None or share > worst_share:
-            worst_name, worst_share = name, share
-    if worst_name is not None and worst_share > share_line:
+        excess = edited_excess_over_chance(report, edited)
+        if worst_name is None or excess > worst_excess:
+            worst_name, worst_excess = name, excess
+    if worst_name is not None and worst_excess > excess_line:
         reasons.append(
-            f"Check C: in the router of {worst_name}, {worst_share:.1%} of the refusal prompts' expert picks land "
-            f"on experts this edit changed, above the {share_line:.0%} setting. The edit would move the routing "
-            "refusals depend on. Nothing was written."
+            f"Check C: in the router of {worst_name}, the refusal prompts' picks on the experts this edit changed "
+            f"run {worst_excess:.1%} above what chance gives them, past the {excess_line:.0%} setting. The edit "
+            "would move the routing refusals depend on. Nothing was written."
         )
 
     if reasons:
@@ -161,8 +187,8 @@ def check_over_edit(
         "breakage_rate": breakage,
         "breakage_ceiling": ceiling,
         "worst_layer": worst_name,
-        "worst_edited_share": worst_share if worst_name is not None else None,
-        "max_edited_share": share_line,
+        "worst_excess_over_chance": worst_excess if worst_name is not None else None,
+        "max_excess_over_chance": excess_line,
         "checks_run": checks_run,
         "per_expert_layers_checked": len(c_layers),
         "full_stack_layers": full_stack,
