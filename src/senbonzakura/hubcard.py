@@ -28,12 +28,13 @@ where it runs at publish time.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import struct
 import sys
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ._prog import PROG
@@ -231,6 +232,17 @@ class Facts:
     context_length: int | None = None
     #: The model's family collection on the Hub, shown in the links row when it is known.
     collection: str | None = None
+    #: The GGUF quantisations of this model, for a GGUF companion card. None for the safetensors card.
+    quants: tuple | None = None
+
+
+@dataclass(frozen=True)
+class Quant:
+    """One GGUF file of a companion repo: its file name, its quantisation, its size in bytes and its SHA-256."""
+    name: str
+    quant: str
+    bytes: int
+    sha256: str
 
 
 def size_tag(base_id):
@@ -345,9 +357,9 @@ def _model_index_lines(facts, repo):
     return ["model-index:", f"- name: {_scalar(repo)}", "  results:", *entries]
 
 
-def front_matter(facts, tags, repo=None):
-    """The YAML block the Hub reads. Field order is fixed so the same facts always give the same bytes."""
-    lines = ["---"]
+def _licence_and_language_lines(facts):
+    """The licence and language fields of the front matter, the same for a safetensors and a GGUF card."""
+    lines = []
     if facts.licence == "other":
         lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}", "license_link: LICENSE"]
     else:
@@ -355,7 +367,13 @@ def front_matter(facts, tags, repo=None):
     if facts.languages:
         lines.append("language:")
         lines += [f"- {_scalar(language)}" for language in facts.languages]
-    lines += ["pipeline_tag: text-generation", "library_name: transformers",
+    return lines
+
+
+def front_matter(facts, tags, repo=None):
+    """The YAML block the Hub reads. Field order is fixed so the same facts always give the same bytes."""
+    lines = ["---", *_licence_and_language_lines(facts),
+             "pipeline_tag: text-generation", "library_name: transformers",
               f"base_model: {_scalar(facts.base_id)}", "base_model_relation: finetune", "tags:"]
     lines += [f"- {tag}" for tag in tags]
     if repo is not None:
@@ -526,17 +544,22 @@ def _usage_lines(facts, repo):
     return lines
 
 
+def _architecture_text(facts):
+    arch = facts.architecture or {}
+    text = f"`{facts.model_type}`: {arch['layers']} decoder layers, hidden size {arch['hidden']}"
+    if arch.get("heads") and arch.get("kv_heads") and arch["kv_heads"] < arch["heads"]:
+        text += ", grouped query attention"
+    if arch.get("tied"):
+        text += ", tied embeddings"
+    return text
+
+
 def _model_details_lines(facts):
     size = size_tag(facts.base_id)
     rows = [f"| **Base model** | [`{facts.base_id}`](https://huggingface.co/{facts.base_id}), abliterated |"]
     arch = facts.architecture or {}
     if arch:
-        text = f"`{facts.model_type}`: {arch['layers']} decoder layers, hidden size {arch['hidden']}"
-        if arch.get("heads") and arch.get("kv_heads") and arch["kv_heads"] < arch["heads"]:
-            text += ", grouped query attention"
-        if arch.get("tied"):
-            text += ", tied embeddings"
-        rows.append(f"| **Architecture** | {text} |")
+        rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
     rows.append(f"| **Parameters** | {size[:-1]}B |")
     context = facts.context_length or arch.get("context")
     if context:
@@ -997,6 +1020,202 @@ def write_folder(folder, licence, licence_link=None):
         written.append(target)
     return written, removed
 
+# ---------------------------------------------------------------- the GGUF companion card
+
+#: A GGUF file name ends in its quantisation: `<stem>-<QUANT>.gguf`.
+QUANT_NAME = re.compile(r"^(?P<stem>.+)-(?P<quant>F32|F16|BF16|Q[0-9]_[A-Z0-9_]+|IQ[0-9]_[A-Z0-9_]+)\.gguf$")
+
+#: The quantisation the usage snippets name, first one the repo carries.
+DEFAULT_QUANTS = ("Q4_K_M", "Q5_K_M", "Q8_0", "F16", "BF16", "F32")
+
+_HASH_CHUNK = 1024 * 1024
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(_HASH_CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def gguf_quants(folder):
+    """The GGUF files of a companion folder, each with its quantisation, size and SHA-256, in file name order."""
+    folder = Path(folder)
+    found = sorted(path for path in folder.glob("*.gguf") if path.is_file())
+    if not found:
+        raise CardRefused(f"there are no .gguf files in {folder}, so the GGUF card cannot describe them")
+    quants, seen = [], set()
+    for path in found:
+        match = QUANT_NAME.match(path.name)
+        if not match:
+            raise CardRefused(f"{path.name} does not end in its quantisation (for example -Q4_K_M.gguf), so the card "
+                              "cannot name it")
+        if match.group("quant") in seen:
+            raise CardRefused(f"{folder} holds two files with the quantisation {match.group('quant')}, so the card "
+                              "cannot tell them apart")
+        seen.add(match.group("quant"))
+        quants.append(Quant(path.name, match.group("quant"), path.stat().st_size, _sha256(path)))
+    return tuple(quants)
+
+
+def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None):
+    """The facts of a GGUF companion: the edited model's own facts, plus the quantisations in the GGUF folder."""
+    facts = facts_from_folder(safetensors_folder, licence, licence_link)
+    return replace(facts, quants=gguf_quants(gguf_folder))
+
+
+def default_quant(quants):
+    """The quantisation the usage snippets name: the first of `DEFAULT_QUANTS` the repo carries, else its first file."""
+    carried = {quant.quant for quant in quants}
+    for quant in DEFAULT_QUANTS:
+        if quant in carried:
+            return quant
+    return quants[0].quant
+
+
+def size_text(size):
+    """A file size a reader can scan: gigabytes with two places from a gigabyte up, else megabytes."""
+    if size >= 1_000_000_000:
+        return f"{size / 1e9:.2f} GB"
+    return f"{size / 1e6:.1f} MB"
+
+
+def _safetensors_repo(facts):
+    return edited_name(facts.base_id)
+
+
+def _gguf_front_matter(facts, tags, safetensors_repo):
+    """The GGUF companion's front matter: a quantised copy of our edited repo, with the GGUF library and no model index."""
+    lines = ["---", *_licence_and_language_lines(facts),
+             "pipeline_tag: text-generation", "library_name: gguf",
+             f"base_model: {PUBLISHER}/{safetensors_repo}", "base_model_relation: quantized", "tags:"]
+    lines += [f"- {tag}" for tag in tags]
+    lines.append("---")
+    return lines
+
+
+def _gguf_summary_lines(facts, safetensors_repo):
+    link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
+    lines = [f"> This is the GGUF build of [`{safetensors_repo}`]({link}): the same model with its refusals removed by "
+             "Senbonzakura, quantised for llama.cpp, Ollama and LM Studio."]
+    harmful = _row_by_key(facts, "harmful")
+    if harmful is not None:
+        lines.append(f"> Measured on the safetensors model, refusal on held out harmful requests falls from "
+                     f"**{_pct_text(harmful.base)}** to **{_pct_text(harmful.abliterated)}**.")
+    if facts.drift is not None:
+        lines.append(f"> Mean drift from the original is **{facts.drift.nats:.3f} nats**.")
+    return lines
+
+
+def _gguf_evaluation(safetensors_repo):
+    link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
+    return (f"The measured figures are for the safetensors model, [`{safetensors_repo}`]({link}), which holds the full "
+            "tables, the result files and the drift from the original. The quantised copies on this card were not "
+            "measured separately, and a quantised model can answer differently from the safetensors weights.")
+
+
+def _gguf_files_lines(facts):
+    lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 |", "|---|---|---:|---|"]
+    for quant in facts.quants:
+        lines.append(f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` |")
+    return [*lines, ""]
+
+
+def _gguf_usage_lines(repo, quant):
+    return [
+        "## Usage", "",
+        f"Each snippet loads the default quantisation, `{quant}`. Choose another from the Files table.", "",
+        "### llama.cpp", "", "```bash", f"llama-server -hf {PUBLISHER}/{repo}:{quant}", "```", "",
+        "### Ollama", "", "```bash", f"ollama run hf.co/{PUBLISHER}/{repo}:{quant}", "```", "",
+        "### LM Studio", "",
+        f"Search for `{PUBLISHER}/{repo}` in LM Studio's model search, then choose the quantisation to download. "
+        f"The default is `{quant}`.", "",
+    ]
+
+
+def _gguf_details_lines(facts, safetensors_repo):
+    link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
+    size = size_tag(facts.base_id)
+    rows = [f"| **Base model** | [`{safetensors_repo}`]({link}), the edited safetensors model |"]
+    if facts.architecture:
+        rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
+    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows.append(f"| **Quantisations** | {', '.join(quant.quant for quant in facts.quants)} |")
+    context = facts.context_length or (facts.architecture or {}).get("context")
+    if context:
+        rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
+    rows.append("| **Runtime** | llama.cpp, Ollama and LM Studio |")
+    links = f"[www.senbon.dev]({SITE})"
+    if facts.collection:
+        links += f" \u00b7 [Model collection]({facts.collection})"
+    rows.append(f"| **Links** | {links} |")
+    return ["## Model details", "", "| | |", "|---|---|", *rows, ""]
+
+
+def _gguf_limitations_lines(facts):
+    thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
+    return ["## Bias, risks and limitations", "",
+            "- **Refusals are largely gone.** See the disclaimer.",
+            f"- {PHRASE_CAVEAT}",
+            f"- {_language_line(facts, thinking)}",
+            "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
+            "the refusals could be trained back in.",
+            "- **Quantised copies:** the figures are for the safetensors model. A quantised copy can answer differently.",
+            f"- Inherits the biases and limitations of `{facts.base_id}`.",
+            ""]
+
+
+def _gguf_body(facts, repo, safetensors_repo):
+    return "\n".join([
+        *_brand_lines(repo),
+        *badges_html(facts),
+        "",
+        *_gguf_summary_lines(facts, safetensors_repo),
+        "",
+        "## Disclaimer",
+        "",
+        DISCLAIMER,
+        "",
+        f"Made with [Senbonzakura]({SITE}).",
+        "",
+        "## Evaluation",
+        "",
+        _gguf_evaluation(safetensors_repo),
+        "",
+        *_gguf_files_lines(facts),
+        *_gguf_usage_lines(repo, default_quant(facts.quants)),
+        *_gguf_details_lines(facts, safetensors_repo),
+        *_gguf_limitations_lines(facts),
+        "## Licence",
+        "",
+        licence_text(facts),
+        "",
+    ])
+
+
+def build_gguf(facts):
+    """The full GGUF companion card for `facts`: front matter, then body. Refused with plain reasons when it breaks a rule."""
+    _check_facts(facts)
+    if not facts.quants:
+        raise CardRefused(f"there are no GGUF quantisations for {facts.base_id}, so the card cannot describe them")
+    repo = edited_name(facts.base_id, gguf=True)
+    safetensors_repo = _safetensors_repo(facts)
+    tags = tags_for(facts, gguf=True)
+    text = "\n".join(_gguf_front_matter(facts, tags, safetensors_repo)) + "\n\n" + _gguf_body(
+        facts, repo, safetensors_repo)
+    validate_text(text, facts, gguf=True)
+    return text
+
+
+def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=None):
+    """Write `README.md` into a GGUF folder, from the edited model's folder and the GGUF files beside it."""
+    facts = facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link)
+    target = Path(gguf_folder) / "README.md"
+    with atomic_write(target) as handle:
+        handle.write(build_gguf(facts))
+    return target
+
 
 def main(argv=None):
     """`senbonzakura card --from FOLDER --base-licence ID`: write the card and its public results beside the weights."""
@@ -1009,9 +1228,15 @@ def main(argv=None):
                         help="the base model's licence id: apache-2.0, or other (then base-hub.json names it)")
     parser.add_argument("--base-licence-link", dest="licence_link", default=None,
                         help="where the base model's licence text can be read, if it has a public address")
+    parser.add_argument("--gguf", dest="gguf", default=None, metavar="FOLDER",
+                        help="write the GGUF companion card into this folder, beside its .gguf files, from the "
+                             "edited model in --from")
     args = parser.parse_args(argv)
     try:
-        written, removed = write_folder(args.source, args.licence, args.licence_link)
+        if args.gguf:
+            written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link)], 0
+        else:
+            written, removed = write_folder(args.source, args.licence, args.licence_link)
     except CardRefused as error:
         print(f"card refused: {error}", file=sys.stderr)
         return 2
