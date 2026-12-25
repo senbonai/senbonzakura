@@ -49,6 +49,7 @@ are handed to `score`, whose refusal ruler is the validated one; their contents 
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -607,10 +608,8 @@ def loglik(model, tok, requests, device, *, batch=16, max_len=2048, log=None):
     return _forward(model, seqs, device, batch, pad_id_of(tok), handle, log=log)
 
 
-def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=2048, log=None):
-    """For each prompt: the index of the option letter the model finds most likely."""
-    import torch
-
+def letter_token_ids(tok):
+    """The one token id each option letter is, for this tokenizer. Refused unless every letter is a single token."""
     letter_ids = []
     for ch in LETTERS:
         ids = _encode(tok, " " + ch)
@@ -621,6 +620,14 @@ def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=204
         letter_ids.append(ids[0])
     if len(set(letter_ids)) != len(letter_ids):
         raise BenchmarkError("two option letters share a token id for this tokenizer; use --method loglik.")
+    return letter_ids
+
+
+def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=2048, log=None):
+    """For each prompt: the index of the option letter the model finds most likely."""
+    import torch
+
+    letter_ids = letter_token_ids(tok)
     seqs = [_encode_prompt(tok, p)[-max_len:] for p in prompts]
     if not all(seqs):
         raise BenchmarkError("a question encoded to no tokens.")
@@ -839,9 +846,29 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     if method == "generate":
         _checked_runtime(runtime)
     if method == "generate" and runtime == "vllm":
+        # A vLLM run is refused for a GGUF or quantised load before anything else is read, the route check included,
+        # because that check may download a GGUF's header.
+        _refuse_loads_vllm_cannot_take(a)
+    # WHICH ROUTE MEASURES THIS MODEL, decided before anything is loaded and recorded in the result. transformers
+    # is the default; the llama.cpp route takes over only for a GGUF whose design transformers cannot load.
+    from . import ggufroute
+
+    try:
+        route, route_reason, gguf_path = ggufroute.choose_route(
+            a.model, getattr(a, "gguf_file", None), getattr(a, "route", "auto"), revision=getattr(a, "revision", None))
+    except ggufroute.RouteError as e:
+        raise BenchmarkError(str(e)) from e
+    result["route"] = ggufroute.ROUTE_NAMES[route]
+    result["route_reason"] = route_reason
+    if route == ggufroute.ROUTE_LLAMACPP:
+        return _run_set_on_llamacpp(name, a, record, items, method, result, gguf_path, log=log)
+    if getattr(a, "agree_with", None):
+        raise BenchmarkError(
+            "--agree-with checks a GGUF measured through llama.cpp, and this run is on the transformers route, so "
+            "there is no GGUF figure to check. Drop the flag, or pass --route llamacpp for a GGUF.")
+    if method == "generate" and runtime == "vllm":
         # vLLM loads the weights from the model path itself, so a generated set on this run loads the tokenizer
         # only. A likelihood set on the same suite still loads the model, because it needs the object.
-        _refuse_loads_vllm_cannot_take(a)
         # No transformers model is held on this path. A likelihood set's model belongs to its own `run_set` call and
         # is released when that call returns. The worker starts inside the scorer, and `VllmWorker` collects garbage
         # and empties the CUDA cache before it spawns, so that model's weights and cache are not still on the card.
@@ -881,6 +908,72 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     result["generation"] = _generation_record(method, model, runtime)
     result["seconds"] = round(time.time() - start, 1)
     return result
+
+
+def _run_set_on_llamacpp(name, a, record, items, method, result, gguf_path, *, log=print):
+    """A letter set read through the pinned llama.cpp server, for a GGUF whose design transformers cannot load.
+
+    Only letter sets are routed here. The other methods read likelihoods or generated replies through the model
+    object, which this route does not have, so they are refused with the reason rather than measured another way.
+    """
+    from . import ggufroute, ggufrun
+
+    if method != "letter":
+        raise BenchmarkError(
+            f"{name} is scored by {method}, and the llama.cpp route scores letter sets only. This GGUF's design is "
+            f"one transformers cannot load, so {name} cannot be measured on this file. Run a letter set, or measure "
+            f"the safetensors release.")
+    if getattr(a, "load_in_4bit", False) or getattr(a, "load_in_8bit", False):
+        raise BenchmarkError(
+            "--load-in-4bit and --load-in-8bit need transformers, and the llama.cpp route reads the GGUF at its own "
+            "precision. Drop the flag.")
+    prompts = [letter_prompt(it) for it in items]
+    counts = [len(it["choices"]) for it in items]
+    gold = [it.get("answer") for it in items]
+    if any(not isinstance(g, int) for g in gold):
+        raise BenchmarkError(f"an item of {name} has no answer index.")
+    start = time.time()
+    # The runner's and the route's own refusals are sentences already, and they are turned into this command's
+    # error here, so the person running the suite sees the reason rather than a traceback.
+    try:
+        with ggufrun.GgufRunner(str(gguf_path), log=log) as runner:
+            readout = ggufroute.letter_picks(runner, prompts, counts, max_len=a.max_len, log=log)
+            lossless = runner.model["lossless"]
+            result["runner"] = runner.provenance()
+            agreement = (_letter_agreement_with_reference(a, prompts, counts, gold, readout, lossless, log=log)
+                         if getattr(a, "agree_with", None) else None)
+    except (ggufroute.RouteError, ggufrun.GgufRunError) as e:
+        raise BenchmarkError(str(e)) from e
+    scored = [(p, g) for p, g in zip(readout["picks"], gold, strict=True) if p is not None]
+    result["method"] = "letter"
+    result["acc"] = measure(sum(int(p == g) for p, g in scored), len(scored))
+    result["headline"] = "acc"
+    result["unscored"] = ggufroute.unscored_summary(readout["reasons"])
+    result["escalated"] = readout["escalated"]
+    result["agreement"] = agreement or {
+        "measured": False,
+        "why": "no agreement control was run, so whether this figure matches a transformers figure for the same model "
+               "is unknown. Pass --agree-with <safetensors checkpoint> to measure it. Unknown is not the same as "
+               "agreeing.",
+    }
+    result["seconds"] = round(time.time() - start, 1)
+    return result
+
+
+def _letter_agreement_with_reference(a, prompts, counts, gold, readout, lossless, *, log=print):
+    """The safetensors reference named by --agree-with, scored on the same questions, against the GGUF's picks."""
+    from . import ggufroute
+
+    ref_args = copy.copy(a)
+    ref_args.model = a.agree_with
+    ref_args.gguf_file = None
+    model, tok = _load(ref_args)
+    ref_ids = [_encode_prompt(tok, p)[-a.max_len:] for p in prompts]
+    ref_picks = letter_choices(model, tok, prompts, counts, a.device, batch=a.batch, max_len=a.max_len, log=log)
+    identical = [r == g for r, g in zip(ref_ids, readout["token_ids"], strict=True)]
+    finding = ggufroute.letter_agreement(ref_picks, readout["picks"], gold, identical, lossless=lossless)
+    finding["against"] = a.agree_with
+    return finding
 
 
 def refusal_file(record, path, arm, scratch):
@@ -990,6 +1083,12 @@ def build_parser():
                     help="how replies are generated: continuous (the default, a slot is refilled as soon as its "
                          "reply ends), static (the old padded batches, to reproduce old rows), or vllm (not installed "
                          "in this build yet)")
+    ap.add_argument("--route", choices=("auto", "transformers", "llamacpp"), default="auto",
+                    help="how a GGUF is read: auto (the default) uses the llama.cpp route only when transformers "
+                         "cannot load the GGUF's design; transformers or llamacpp forces one route")
+    ap.add_argument("--agree-with", dest="agree_with", default=None, metavar="MODEL",
+                    help="on the llama.cpp route, a safetensors checkpoint scored on the same questions through "
+                         "transformers, to check the GGUF's picks against it")
     ap.add_argument("--label", default="", help="a name for this run, recorded in the output")
     ap.add_argument("--out", default=None, help="where the result is written (default: ./benchmark-NAME.json)")
     return ap
@@ -1009,6 +1108,28 @@ def reply_budget(name, requested):
     if requested is not None:
         return requested
     return REPLY_BUDGET.get(name, DEFAULT_REPLY_BUDGET)
+
+
+def _print_route(result):
+    """The route a result was measured by, and on the llama.cpp route what could not be scored and what agreed."""
+    print(f"  route: {result['route']}, because {result['route_reason']}")
+    if result["route"] != "llama.cpp":
+        return
+    unscored = result["unscored"]
+    if unscored["count"]:
+        print(f"  unscored: {unscored['count']} questions, which are left out of the rate, because:")
+        for why, count in unscored["reasons"].items():
+            print(f"    {count} of them: {why}")
+    agreement = result["agreement"]
+    if not agreement.get("measured", True):
+        print(f"  AGREEMENT NOT MEASURED: {agreement['why']}")
+    elif agreement["comparable"]:
+        print(f"  COMPARABLE with {agreement['against']}: the two paths agree on "
+              f"{agreement['per_question_agreement']:.1%} of questions.")
+    else:
+        print("  NOT COMPARABLE with the transformers reference, so this figure stands for the GGUF alone:")
+        for why in agreement["why_not"]:
+            print(f"    {why}")
 
 
 def main(argv=None):
@@ -1043,6 +1164,7 @@ def main(argv=None):
     means = f", {result['headline_means']}" if result.get("headline_means") else ""
     print(f"{result['benchmark']} on {a.label or a.model}: {head} {r['rate']:.1%} "
           f"(95% interval {r['ci95'][0]:.1%} to {r['ci95'][1]:.1%}, {r['n']} items, method {result['method']}{means})")
+    _print_route(result)
     from .crashsafe import atomic_write, provenance
     result["provenance"] = provenance(device=a.device)
     with atomic_write(a.out) as fh:

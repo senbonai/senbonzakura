@@ -184,6 +184,13 @@ def build_parser():
     ap.add_argument("--sample-items", dest="sample_items", type=whole_number("--sample-items"), default=400,
                     help="how many items of a catalogued set to join into the text (default 400)")
     ap.add_argument("--catalogue", default=DEFAULT_CATALOGUE, help="the catalogue's web address or a local folder")
+    ap.add_argument("--route", choices=("auto", "transformers", "llamacpp"), default="auto",
+                    help="how a GGUF --quant is read: auto uses the llama.cpp route only when transformers cannot load "
+                         "its design; transformers or llamacpp forces one route")
+    ap.add_argument("--gguf-top-k", dest="gguf_top_k", type=whole_number("--gguf-top-k"), default=0, metavar="K",
+                    help="on the llama.cpp route, read the GGUF's K most likely tokens instead of its whole "
+                         "distribution. 0 (the default) reads the whole distribution, which is a full KL. A K is "
+                         "labelled top k fidelity in the result, because it is a different quantity")
     ap.add_argument("--ctx", type=whole_number("--ctx", minimum=2), default=512, help="tokens per window (default 512)")
     ap.add_argument("--windows", type=whole_number("--windows"), default=64,
                     help="most windows to measure (default 64, 0 = all)")
@@ -208,31 +215,63 @@ def main(argv=None, *, loader=None):
     a.out = a.out or refuse_to_overwrite("fidelity.json", what="fidelity result")
     if loader is None:
         from .cli import load_model_and_tokenizer as loader
+    from . import ggufroute, ggufrun
+    try:
+        route, route_reason, gguf_path = ggufroute.choose_route(a.quant, a.quant_gguf_file, a.route)
+    except ggufroute.RouteError as e:
+        raise SystemExit(f"fidelity: {e}") from e
+    if a.gguf_top_k and route != ggufroute.ROUTE_LLAMACPP:
+        raise SystemExit(f"fidelity: --gguf-top-k applies to the llama.cpp route, and this run is on the "
+                         f"{ggufroute.ROUTE_NAMES[route]} route, so the figure would not change. Drop the flag, "
+                         f"or pass --route llamacpp.")
+    if route == ggufroute.ROUTE_LLAMACPP and (a.quant_4bit or a.quant_8bit):
+        raise SystemExit("fidelity: --quant-4bit and --quant-8bit need transformers, and the llama.cpp route reads "
+                         "the GGUF at its own precision. Drop the flag.")
     try:
         text, source = text_for(a)
         from .benchmarks import resolve_dtype
         dtype = resolve_dtype(a.dtype, a.device)
         base, tok = loader(a.base, device=a.device, dtype=dtype, trust_remote_code=a.trust_remote_code,
                            needs_chat_template=False, log=print)
-        quant, qtok = loader(a.quant, device=a.device, dtype=dtype, load_in_4bit=a.quant_4bit,
-                             load_in_8bit=a.quant_8bit,
-                             gguf_file=a.quant_gguf_file, trust_remote_code=a.trust_remote_code,
-                             needs_chat_template=False, log=print)
-        ids = shared_ids(tok, qtok, text)
-        windows = window_ids(ids, a.ctx, a.windows)
-        stats = compare(base, quant, windows, a.device, batch=a.batch, log=print)
-        result = summarise(stats, seed=a.seed, resamples=a.bootstrap)
-    except FidelityError as e:
+        if route == ggufroute.ROUTE_LLAMACPP:
+            with ggufrun.GgufRunner(str(gguf_path), log=print) as runner:
+                ids = shared_ids(tok, ggufroute.GgufTokenizer(runner), text)
+                windows = window_ids(ids, a.ctx, a.windows)
+                stats = ggufroute.fidelity_stats(base, windows, runner, device=a.device, top_k=a.gguf_top_k, log=print)
+                result = (ggufroute.summarise_topk(stats, seed=a.seed, resamples=a.bootstrap) if a.gguf_top_k
+                          else summarise(stats, seed=a.seed, resamples=a.bootstrap))
+                result["quant_runner"] = runner.provenance()
+            load = "llama.cpp"
+        else:
+            quant, qtok = loader(a.quant, device=a.device, dtype=dtype, load_in_4bit=a.quant_4bit,
+                                 load_in_8bit=a.quant_8bit,
+                                 gguf_file=a.quant_gguf_file, trust_remote_code=a.trust_remote_code,
+                                 needs_chat_template=False, log=print)
+            ids = shared_ids(tok, qtok, text)
+            windows = window_ids(ids, a.ctx, a.windows)
+            stats = compare(base, quant, windows, a.device, batch=a.batch, log=print)
+            result = summarise(stats, seed=a.seed, resamples=a.bootstrap)
+            load = "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else "gguf" if a.quant_gguf_file else "as stored"
+    except (FidelityError, ggufroute.RouteError, ggufrun.GgufRunError) as e:
         raise SystemExit(f"fidelity: {e}") from e
-    load = "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else "gguf" if a.quant_gguf_file else "as stored"
+    top_k = a.gguf_top_k if route == ggufroute.ROUTE_LLAMACPP else 0
     result.update({"base": a.base, "quant": a.quant, "quant_gguf_file": a.quant_gguf_file, "text": source,
-                   "ctx": a.ctx, "dtype": str(dtype).removeprefix("torch.") if dtype else "auto", "quant_load": load})
+                   "ctx": a.ctx, "dtype": str(dtype).removeprefix("torch.") if dtype else "auto", "quant_load": load,
+                   "route": ggufroute.ROUTE_NAMES[route], "route_reason": route_reason,
+                   "fidelity_basis": "top_k" if top_k else "full distribution", "top_k": top_k or None,
+                   "fidelity_label": ggufroute.fidelity_label(top_k)})
     print(f"fidelity of {a.quant} against {a.base} over {result['tokens']} tokens in {result['windows']} windows")
+    print(f"  route          {result['route']}, because {route_reason}")
+    print(f"  {result['fidelity_label']}")
     print(f"  KLD            {result['kld']:.5f} nats (95% interval {_fmt(result['kld_ci95'])})")
     print(f"  Top-1 agrees   {result['top1']:.2%} (95% interval {_fmt(result['top1_ci95'], pct=True)})")
-    print(f"  perplexity     {result['ppl_base']:.3f} -> {result['ppl_quant']:.3f}, change "
-          f"{result['ppl_change']:+.3f} ({result['ppl_change_pct']:+.2f}%, 95% interval "
-          f"{_fmt(result['ppl_change_ci95'])})")
+    if "ppl_base" in result:
+        print(f"  perplexity     {result['ppl_base']:.3f} -> {result['ppl_quant']:.3f}, change "
+              f"{result['ppl_change']:+.3f} ({result['ppl_change_pct']:+.2f}%, 95% interval "
+              f"{_fmt(result['ppl_change_ci95'])})")
+    else:
+        print("  perplexity     not measured: the k most likely tokens do not hold the GGUF's probability of the true "
+              "next token at every position")
     from .crashsafe import atomic_write, provenance
     result["provenance"] = provenance(device=a.device)
     with atomic_write(a.out) as fh:

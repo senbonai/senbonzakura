@@ -151,8 +151,8 @@ def test_main_reports_a_text_too_short_and_labels_the_quant_load(tmp_path, capsy
                 "--out", str(tmp_path / "o")], loader=_loader(tok, tok, m, m))
     f.write_text("a b " * 30)
     out = tmp_path / "g.json"
-    F.main(["base", "--quant", "q", "--quant-gguf-file", "x.gguf", "--text", str(f), "--ctx", "8", "--windows", "1",
-            "--device", "cpu", "--out", str(out)], loader=_loader(tok, tok, m, m))
+    F.main(["base", "--quant", "q", "--quant-gguf-file", "x.gguf", "--route", "transformers", "--text", str(f),
+            "--ctx", "8", "--windows", "1", "--device", "cpu", "--out", str(out)], loader=_loader(tok, tok, m, m))
     assert json.loads(out.read_text())["quant_load"] == "gguf"
     assert "not available with one window" in capsys.readouterr().out
 
