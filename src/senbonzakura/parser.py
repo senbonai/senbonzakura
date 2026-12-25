@@ -479,6 +479,8 @@ def build_parser(full=False):
             "                   the weights. States only what the artefacts support.\n"
             "  card             write the card for a saved edit from its own facts, and\n"
             "                   refuse with the reason when a rule breaks.\n"
+            "  card-results     build the results a card reads from the engine's own result\n"
+            "                   files for the original and the abliterated model.\n"
             "  convert          turn edited weights into a GGUF with the pinned converter,\n"
             "                   optionally quantising in the same command.\n"
             "  quantise         shrink a GGUF with the pinned llama-quantize, then read it\n"
