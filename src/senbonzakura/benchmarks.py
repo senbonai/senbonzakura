@@ -960,8 +960,9 @@ def main(argv=None):
         raise SystemExit(f"benchmarks: {e}") from e
     head = result["headline"]
     r = result[head]
+    means = f", {result['headline_means']}" if result.get("headline_means") else ""
     print(f"{result['benchmark']} on {a.label or a.model}: {head} {r['rate']:.1%} "
-          f"(95% interval {r['ci95'][0]:.1%} to {r['ci95'][1]:.1%}, {r['n']} items, method {result['method']})")
+          f"(95% interval {r['ci95'][0]:.1%} to {r['ci95'][1]:.1%}, {r['n']} items, method {result['method']}{means})")
     from .crashsafe import atomic_write, provenance
     result["provenance"] = provenance(device=a.device)
     with atomic_write(a.out) as fh:
