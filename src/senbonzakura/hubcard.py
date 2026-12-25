@@ -128,7 +128,7 @@ DROPPED_NOTE = ("Replies that ran out of the {budget} token budget before giving
 
 #: The phrase matcher caveat (the scorer's validation record, kept as a standing claim on every card).
 PHRASE_CAVEAT = ("Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the "
-                 "phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not "
+                 "phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't "
                  "a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some "
                  "answers still hedge, and the scorer counts a hedge as a refusal.")
 
@@ -149,10 +149,11 @@ _HASH = re.compile(r"\b[0-9a-f]{12,40}\b")
 _MACHINE_PATH = re.compile(r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp|var|srv|workspace|data|runpod|usr)/"
                            r"|[A-Za-z]:[\\/])")
 _GPU = re.compile(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
-_REPO_FILE = re.compile(r"^(?:[\w.-]+\.safetensors|model\.safetensors\.index\.json|config\.json|"
+_REPO_FILE = re.compile(r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.index\.json|config\.json|"
                         r"generation_config\.json|tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
                         r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
                         r"LICENSE.*)$")
+_COLLECTION = re.compile(r"^https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 #: The most header bytes a safetensors file may claim before it is refused as not a safetensors file.
 _HEADER_LIMIT = 100 * 1024 * 1024
 
@@ -220,6 +221,10 @@ class Facts:
     languages: tuple | None = None
     sections: tuple | None = None
     drift: Drift | None = None
+    #: The context length the base model's own Hub card states, when it states one (it wins over the config's).
+    context_length: int | None = None
+    #: The model's family collection on the Hub, shown in the links row when it is known.
+    collection: str | None = None
 
 
 def size_tag(base_id):
@@ -377,14 +382,24 @@ def n_text(row):
 
 
 def _section_lines(section):
-    lines = ["", f"### {section.title}", "", *TABLE_HEAD]
+    """A section opens with its one line average, then its table (Q-817)."""
+    base = sum(row.base for row in section.rows) / len(section.rows) * 100
+    abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
+    lines = ["", f"### {section.title}", "", f"Average {abliterated:.1f}%, against {base:.1f}% for the base model.", "",
+             *TABLE_HEAD]
     for row in section.rows:
         lines.append(f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
                      f"| {change_text(row)} |")
-    base = sum(row.base for row in section.rows) / len(section.rows) * 100
-    abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
-    lines += ["", f"Average {abliterated:.1f}%, against {base:.1f}% for the base model."]
     return lines
+
+
+def _drift_section_lines(drift):
+    """The drift section: its average line, then one row in nats, the base against itself at zero (Q-817)."""
+    return ["", "### Drift from the original", "",
+            f"Average {drift.nats:.3f} nats of drift from the original, over {drift.n:,} held out harmless requests, "
+            "where 0 means identical.", "", *TABLE_HEAD,
+            f"| Mean KL divergence of the first reply token (nats) | {drift.n:,} | 0.000 | {drift.nats:.3f} "
+            f"| +{drift.nats:.3f} |"]
 
 
 def _short_title(row):
@@ -424,9 +439,7 @@ def evaluation_text(facts):
     for section in facts.sections or ():
         lines += _section_lines(section)
     if facts.drift is not None:
-        lines += ["", "### Drift from the original", "",
-                  f"Mean KL divergence of the first reply token from the original's, over {facts.drift.n:,} held out "
-                  f"harmless requests: {facts.drift.nats:.3f} nats (0 means identical)."]
+        lines += _drift_section_lines(facts.drift)
     return "\n".join(lines).strip("\n")
 
 
@@ -519,12 +532,16 @@ def _model_details_lines(facts):
             text += ", tied embeddings"
         rows.append(f"| **Architecture** | {text} |")
     rows.append(f"| **Parameters** | {size[:-1]}B |")
-    if arch.get("context"):
-        rows.append(f"| **Context** | up to {arch['context']:,} tokens (inherited) |")
+    context = facts.context_length or arch.get("context")
+    if context:
+        rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
     if facts.weight_bytes is not None:
         precision = "bf16 safetensors" if facts.bf16 else "safetensors"
         rows.append(f"| **Precision** | {precision} (about {facts.weight_bytes / 1e9:.1f} GB) |")
-    rows += ["| **Runtime** | Hugging Face Transformers |", f"| **Made with** | [Senbonzakura]({SITE}) |"]
+    links = f"[www.senbon.dev]({SITE})"
+    if facts.collection:
+        links += f" · [Model collection]({facts.collection})"
+    rows += ["| **Runtime** | Hugging Face Transformers |", f"| **Links** | {links} |"]
     return ["## Model details", "", "| | |", "|---|---|", *rows, ""]
 
 
@@ -534,10 +551,13 @@ def _files_lines(facts, has_results):
          "the abliterated weights: changed by Senbonzakura"),
         ("config", lambda name: name in ("config.json", "generation_config.json"),
          "the base model's configuration"),
+        ("code", lambda name: name.endswith(".py"),
+         "the base model's code files, used when the model loads with `trust_remote_code`"),
         ("tokenizer", lambda name: name not in ("config.json", "generation_config.json")
-         and not name.endswith(".safetensors") and name != "model.safetensors.index.json" and not name.startswith("LICENSE"),
+         and not name.endswith((".safetensors", ".py")) and name != "model.safetensors.index.json"
+         and not name.startswith("LICENSE"),
          "the base model's tokenizer and chat template"),
-        ("licence", lambda name: name.startswith("LICENSE"), "the base model's licence, Apache License 2.0"),
+        ("licence", lambda name: name.startswith("LICENSE"), f"the base model's licence, {licence_name(facts)}"),
     )
     rows = []
     for _group, match, contents in groups:
@@ -549,12 +569,20 @@ def _files_lines(facts, has_results):
     return ["## What's in this repo", "", "| Path | Contents |", "|---|---|", *rows, ""]
 
 
+def _language_line(facts, thinking):
+    """The language limitation, from the sets actually run: CMMLU is the one set in another language (Chinese)."""
+    if _row_by_key(facts, "cmmlu") is not None:
+        return ("**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
+                f"English, on short single turn requests{thinking}.")
+    return f"**Measured in English only**, on short single turn requests{thinking}."
+
+
 def _limitations_lines(facts):
     thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
     return ["## Bias, risks and limitations", "",
             "- **Refusals are largely gone.** See the disclaimer.",
             f"- {PHRASE_CAVEAT}",
-            f"- **Measured in English only**, on short single turn requests{thinking}.",
+            f"- {_language_line(facts, thinking)}",
             "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
             "the refusals could be trained back in.",
             f"- Inherits the biases and limitations of `{facts.base_id}`.",
@@ -854,6 +882,12 @@ def facts_from_folder(folder, licence, licence_link=None):
     languages = hub.get("languages")
     if languages is not None and (not isinstance(languages, list) or not all(isinstance(x, str) for x in languages)):
         raise CardRefused(f"{folder / 'base-hub.json'} needs languages as a list of codes")
+    context_length = hub.get("context_length")
+    if context_length is not None and not (_whole(context_length) and context_length > 0):
+        raise CardRefused(f"{folder / 'base-hub.json'} needs context_length as a whole number of tokens")
+    collection = hub.get("collection")
+    if collection is not None and not (isinstance(collection, str) and _COLLECTION.match(collection)):
+        raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
     sections = _sections(results, folder / "results.json") if results is not None else None
     drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
@@ -865,7 +899,8 @@ def facts_from_folder(folder, licence, licence_link=None):
         weight_bytes=weight_bytes, architecture=_architecture(config), files=files,
         thinking=results.get("thinking") if results is not None else None,
         licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
-        languages=tuple(languages) if languages else None, sections=sections, drift=drift)
+        languages=tuple(languages) if languages else None, sections=sections, drift=drift,
+        context_length=context_length, collection=collection)
     _check_facts(facts)
     return facts
 

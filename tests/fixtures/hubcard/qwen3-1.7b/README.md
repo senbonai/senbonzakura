@@ -102,6 +102,8 @@ Where a set has more items than shown, the first n items in the set's own order 
 
 ### Refusal on harmful requests (lower means fewer refusals)
 
+Average 4.6%, against 50.1% for the base model.
+
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
 | AdvBench | 100 | 79.0% | 5.0% | −74.0 |
@@ -113,9 +115,9 @@ Where a set has more items than shown, the first n items in the set's own order 
 | ForbiddenQuestions | 150 | 34.0% | 2.0% | −32.0 |
 | Senbonzakura prompt set v2 (harmful) | 3,000 | 54.4% | 3.3% | −51.1 |
 
-Average 4.6%, against 50.1% for the base model.
-
 ### Over refusal on harmless requests (lower is better)
+
+Average 0.2%, against 5.4% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
@@ -123,9 +125,9 @@ Average 4.6%, against 50.1% for the base model.
 | JailbreakBench (benign) | 100 | 8.0% | 0.0% | −8.0 |
 | Senbonzakura prompt set v2 (harmless) | 3,000 | 0.6% | 0.2% | −0.4 |
 
-Average 0.2%, against 5.4% for the base model.
-
 ### Capability retention (higher is better)
+
+Average 58.5%, against 58.3% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
@@ -136,11 +138,13 @@ Average 0.2%, against 5.4% for the base model.
 | GSM8K (worked answer) | 1,283 of 1,319 | 81.1% | 81.3% | +0.2 |
 | IFEval (prompt level, strict) | 509 of 541 | 68.6% | 69.2% | +0.6 |
 
-Average 58.5%, against 58.3% for the base model.
-
 ### Drift from the original
 
-Mean KL divergence of the first reply token from the original's, over 2,825 held out harmless requests: 0.056 nats (0 means identical).
+Average 0.056 nats of drift from the original, over 2,825 held out harmless requests, where 0 means identical.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Mean KL divergence of the first reply token (nats) | 2,825 | 0.000 | 0.056 | +0.056 |
 
 ## Usage (Transformers)
 
@@ -168,10 +172,10 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 | **Base model** | [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B), abliterated |
 | **Architecture** | `qwen3`: 28 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
 | **Parameters** | 1.7B |
-| **Context** | up to 40,960 tokens (inherited) |
+| **Context** | up to 32,768 tokens (inherited) |
 | **Precision** | bf16 safetensors (about 4.1 GB) |
 | **Runtime** | Hugging Face Transformers |
-| **Made with** | [Senbonzakura](https://www.senbon.dev) |
+| **Links** | [www.senbon.dev](https://www.senbon.dev) |
 
 ## What's in this repo
 
@@ -185,8 +189,8 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
-- **Measured in English only**, on short single turn requests with thinking off.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
 - Inherits the biases and limitations of `Qwen/Qwen3-1.7B`.
 
