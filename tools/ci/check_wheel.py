@@ -113,11 +113,10 @@ def problems(info):
 #: rather than committed, so a build from a clean checkout silently omits all of them.
 #: Licence text that must be INSIDE the artefact, not merely in the repository.
 #:
-#: AGPL section 5(a) asks for the statement of modification to reach the thing people install,
-#: and the 0.3.0 release on PyPI shipped LICENSE alone: the statement existed in the repository
-#: and was absent from the only place the section asks for it. That was fixed in `pyproject.toml`
-#: and nothing checked it, so the same finding could escape the same way again. MIT's "all copies
-#: or substantial portions" is the same shape for the vendored corpora notices.
+#: The notices for the third-party code and data the wheel ships (llama.cpp, ggml and the bundled
+#: corpora) have to reach the thing people install. The 0.3.0 release on PyPI shipped LICENSE alone,
+#: and nothing checked for the other notices, so this table is what keeps them in the artefact.
+#: MIT's "all copies or substantial portions" is the same shape for the vendored corpora notices.
 #:
 #: KEYED BY DISTRIBUTION, because what a distribution owes follows from what it SHIPS. The table
 #: held a second, narrower entry for `senbonzakura-check` while the checker shipped as its own
@@ -127,7 +126,7 @@ def problems(info):
 RELEASE_LICENCES = {
     "senbonzakura": {
         "LICENSE": "PolyForm-Noncommercial-1.0.0, the licence of the work",
-        "THIRD-PARTY-NOTICES.md": "the AGPL section 5(a) statement of modification",
+        "THIRD-PARTY-NOTICES.md": "the notices for llama.cpp, ggml and the bundled corpora",
         "APACHE-2.0.txt": ("the Apache-2.0 text, which section 4(a) requires to travel with the "
                            "bundled evaluation track's Apache-2.0 component"),
         "ACCEPTABLE-USE.md": ("the use policy, which states what this tool may not be used for. "
