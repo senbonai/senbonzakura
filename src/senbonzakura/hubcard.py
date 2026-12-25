@@ -154,7 +154,9 @@ TABLE_HEAD = ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:
 
 PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
-_SIZE = re.compile(r"(?<![A-Za-z0-9])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])")
+# The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
+# models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
+_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[Bb])(?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
@@ -302,7 +304,12 @@ def size_tag(base_id):
     if not found:
         raise CardRefused(f"the size is not written in the base model's name {name!r}, so the size tag cannot be "
                           "derived from it")
-    return found.group(1).lower() + "b"
+    return found.group(1).lower()
+
+
+def size_value(size):
+    """The number of billions in a size tag: `1.7b` gives 1.7, and an effective `e4b` gives 4."""
+    return float(size[:-1].lstrip("e"))
 
 
 def family_brand(base_id):
@@ -349,7 +356,7 @@ def tags_for(facts, gguf=False):
     if facts.chat_template:
         tags.append("chat")
     tags.append("llm")
-    if float(size[:-1]) <= SMALL_LIMIT_B:
+    if size_value(size) <= SMALL_LIMIT_B:
         tags.append("small")
     if facts.bf16 and not gguf:
         tags.append("bf16")
@@ -610,7 +617,7 @@ def _model_details_lines(facts):
     arch = facts.architecture or {}
     if arch:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
     context = facts.context_length or arch.get("context")
     if context:
         rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
@@ -1301,7 +1308,7 @@ def _gguf_details_lines(facts, safetensors_repo):
     rows = [f"| **Base model** | [`{safetensors_repo}`]({link}), the edited safetensors model |"]
     if facts.architecture:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows.append(f"| **Parameters** | {size[:-1].upper()}B |")
     rows.append(f"| **Quantisations** | {', '.join(quant.quant for quant in facts.quants)} |")
     context = facts.context_length or (facts.architecture or {}).get("context")
     if context:

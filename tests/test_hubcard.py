@@ -182,6 +182,27 @@ def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
 
 
+@pytest.mark.parametrize(("base", "tag"), [
+    ("google/medgemma-2-E4B-it", "e4b"),
+    ("google/gemma-3n-E2B-it", "e2b"),
+    ("google/gemma-4-E4B", "e4b"),
+])
+def test_an_effective_size_keeps_its_e_because_the_name_writes_it(base, tag):
+    assert hubcard.size_tag(base) == tag
+
+
+@pytest.mark.parametrize("base", ["org/Model-E-it", "org/Model-Ex4B", "org/Model-E4"])
+def test_an_e_that_is_not_a_size_prefix_is_refused(base):
+    with pytest.raises(CardRefused, match="the size is not written"):
+        hubcard.size_tag(base)
+
+
+def test_the_size_value_reads_an_effective_size_as_its_billions():
+    assert hubcard.size_value("e4b") == 4.0
+    assert hubcard.size_value("1.7b") == 1.7
+    assert hubcard.size_value("e2b") <= hubcard.SMALL_LIMIT_B
+
+
 # ---------------------------------------------------------------- front matter and scalars
 
 def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
