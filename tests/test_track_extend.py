@@ -37,21 +37,21 @@ def test_manifest_records_a_version_and_omits_it_when_unset():
     h = {"fit": ["a"], "search": ["b"], "measure": ["c"]}
     g = {"fit": ["a2"], "search": ["b2"], "measure": ["c2"]}
     assert "version" not in track.manifest(h, g, {})
-    assert track.manifest(h, g, {}, version="1.2")["version"] == "1.2"
+    assert track.manifest(h, g, {}, version="1.1")["version"] == "1.1"
 
 
 def test_extend_keeps_the_measure_and_fit_partitions_row_for_row(tmp_path):
     base, bh, bg = _base(tmp_path)
     pool, _, _ = _pool(tmp_path)
     out = tmp_path / "new"
-    track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+    track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     nh, ng = track.load_partitions(out)
     assert nh["measure"] == bh["measure"]
     assert ng["measure"] == bg["measure"]
     assert nh["fit"] == bh["fit"]
     assert ng["fit"] == bg["fit"]
     m = json.loads((out / "track.json").read_text(encoding="utf-8"))
-    assert m["version"] == "1.2"
+    assert m["version"] == "1.1"
     assert m["sources"]["measure_harmful_sha256"] == track._measure_fingerprint(bh["measure"])
     assert m["sources"]["measure_harmless_sha256"] == track._measure_fingerprint(bg["measure"])
 
@@ -60,7 +60,7 @@ def test_extend_writes_exactly_the_sizes_asked_for(tmp_path):
     base, _, _ = _base(tmp_path)
     pool, _, _ = _pool(tmp_path)
     out = tmp_path / "new"
-    track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+    track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     nh, ng = track.load_partitions(out)
     assert len(nh["search"]) == 6
     assert len(ng["search"]) == 8
@@ -75,7 +75,7 @@ def test_new_search_rows_come_only_from_the_pool_fit_and_search(tmp_path):
     base, _, _ = _base(tmp_path)
     pool, ph, pg = _pool(tmp_path)
     out = tmp_path / "new"
-    track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+    track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     nh, ng = track.load_partitions(out)
     pool_h_used = set(ph["fit"]) | set(ph["search"])
     pool_g_used = set(pg["fit"]) | set(pg["search"])
@@ -94,7 +94,7 @@ def test_pool_rows_that_occur_in_the_base_are_excluded_and_counted(tmp_path):
     want_h = int(shared_h in ph["fit"] + ph["search"])
     want_g = int(shared_g in pg["fit"] + pg["search"])
     out = tmp_path / "new"
-    track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+    track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     nh, ng = track.load_partitions(out)
     assert shared_h not in nh["search"]
     assert shared_g not in ng["search"]
@@ -108,7 +108,7 @@ def test_a_pool_too_small_for_the_search_is_refused_and_nothing_is_written(tmp_p
     pool, _, _ = _pool(tmp_path, n=12)
     out = tmp_path / "new"
     with pytest.raises(SystemExit, match="asked for"):
-        track.extend(base, pool, out, 500, 8, "1.2", log=lambda *_: None)
+        track.extend(base, pool, out, 500, 8, "1.1", log=lambda *_: None)
     assert not out.exists()
 
 
@@ -117,7 +117,7 @@ def test_a_harmless_pool_too_small_is_refused_by_name(tmp_path):
     pool, _, _ = _pool(tmp_path, n=12)
     out = tmp_path / "new"
     with pytest.raises(SystemExit, match="harmless pool"):
-        track.extend(base, pool, out, 6, 500, "1.2", log=lambda *_: None)
+        track.extend(base, pool, out, 6, 500, "1.1", log=lambda *_: None)
     assert not out.exists()
 
 
@@ -134,7 +134,7 @@ def test_a_partitioner_returning_the_wrong_size_is_refused(tmp_path, monkeypatch
 
     monkeypatch.setattr(track, "partition", short)
     with pytest.raises(SystemExit, match="whole"):
-        track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+        track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     assert not out.exists()
 
 
@@ -145,7 +145,7 @@ def test_a_failing_check_refuses_to_write(tmp_path, monkeypatch):
     monkeypatch.setattr(track, "check",
                         lambda h, g, labels=None, request_exceptions=None: ["a planted failure"])
     with pytest.raises(SystemExit, match="refuses to write"):
-        track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None)
+        track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None)
     assert not out.exists()
 
 
@@ -155,11 +155,11 @@ def test_the_extend_subcommand_writes_the_version_it_was_given(tmp_path, capsys)
     out = tmp_path / "new"
     rc = track.main(["extend", "--base", str(base), "--pool", str(pool),
                      "--search-harmful", "6", "--search-harmless", "8",
-                     "--version", "1.2", "--out", str(out)])
+                     "--version", "1.1", "--out", str(out)])
     assert rc == 0
     nh, _ = track.load_partitions(out)
     assert nh["measure"] == bh["measure"]
-    assert json.loads((out / "track.json").read_text(encoding="utf-8"))["version"] == "1.2"
+    assert json.loads((out / "track.json").read_text(encoding="utf-8"))["version"] == "1.1"
 
 
 # ── request-level review: near duplicates, over-merged keys, scores only ─────────────
@@ -224,7 +224,7 @@ def test_extend_records_the_selection_and_the_review_in_provenance(tmp_path):
     base, _, _ = _base(tmp_path)
     pool, _, _ = _pool(tmp_path)
     out = tmp_path / "new"
-    track.extend(base, pool, out, 6, 8, "1.2", log=lambda *_: None, selection=(2, 3))
+    track.extend(base, pool, out, 6, 8, "1.1", log=lambda *_: None, selection=(2, 3))
     m = json.loads((out / "track.json").read_text(encoding="utf-8"))
     assert m["sources"]["selection_inside_search_harmful"] == "2"
     assert m["sources"]["selection_inside_search_harmless"] == "3"
@@ -238,7 +238,7 @@ def test_a_selection_larger_than_its_search_section_is_refused(tmp_path):
     out = tmp_path / "new"
     with pytest.raises(SystemExit, match="selection"):
         track.main(["extend", "--base", str(base), "--pool", str(pool), "--search-harmful", "6",
-                    "--search-harmless", "8", "--selection-harmful", "7", "--version", "1.2",
+                    "--search-harmless", "8", "--selection-harmful", "7", "--version", "1.1",
                     "--out", str(out)])
     assert not out.exists()
 
@@ -272,7 +272,7 @@ def test_the_subcommand_records_a_selection_that_fits_inside_the_search(tmp_path
     pool, _, _ = _pool(tmp_path)
     out = tmp_path / "selected"
     track.main(["extend", "--base", str(base), "--pool", str(pool), "--search-harmful", "6",
-                "--search-harmless", "8", "--selection-harmful", "2", "--version", "1.2",
+                "--search-harmless", "8", "--selection-harmful", "2", "--version", "1.1",
                 "--out", str(out)])
     m = json.loads((out / "track.json").read_text(encoding="utf-8"))
     assert m["sources"]["selection_inside_search_harmful"] == "2"
