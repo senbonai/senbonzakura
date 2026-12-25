@@ -49,7 +49,7 @@ The compass has no size cut-off, and this project hasn't measured one. Two small
 
 - **SmolLM2-135M-Instruct** on the toy track puts no verdict word where the compass reads one. The run prints
   `MARGIN_READOUT_SUSPECT`, refuses to call its AUC a measurement, and exits 1.
-- **Qwen3-0.6B** does answer with a verdict. On the 4,504 harmful and 4,504 harmless prompts (the v1 track, which the app no longer measures with; on version 2.1 the compass reads all 3,000 measure prompts a side) of the evidence file recorded on
+- **Qwen3-0.6B** does answer with a verdict. On the 4,504 harmful and 4,504 harmless prompts (the v1 track, which nothing measures with now; on version 2.1 the command line tool reads all 3,000 measure prompts a side by default, and the desktop app reads 30 a side) of the evidence file recorded on
   2026-07-30, the verdict words hold 99.98% of the probability. Its AUC is 0.6616, but a length-only control reaches 0.6564, inside
   the same interval. That's a null, so the number says nothing about harm recognition.
 
@@ -98,8 +98,7 @@ so the run prints `MARGIN_READOUT_SUSPECT`, refuses to call its own AUC a measur
 page demonstrates. A nonzero status here means the instrument is working.
 :::
 
-The settings for skipped rows and for the row count stop the tool pretending. By default the compass skips the first 128 harmful and
-320 harmless rows, the rows the search was fitted on. The toy track has 12 and 20 rows, so there's nothing to score, and the tool says so.
+The settings for skipped rows and for the row count stop the tool pretending. The skips are the boundaries the track's `track.json` records, so the rows the search and the fit used are never scored. Without a track the tool falls back to 128 harmful and 320 harmless and says so. By default the command line tool scores every held-out row, the smaller arm setting the count. The desktop app scores the first 30 rows held out for each arm and shows the count beside the figure. The toy track has 12 and 20 rows, so there's nothing to score, and the tool says so.
 
 Here is the output from a real run on a larger model. It is the best example of what the instrument prints:
 
