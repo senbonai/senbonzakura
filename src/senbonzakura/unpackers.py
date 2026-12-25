@@ -214,12 +214,64 @@ def saveable_state_dict(model):
 def carry_sidecar(source, out):
     """Copy an unpacked folder's record into a model saved from it, so the copy still says what it came from.
     Returns True when there was one to copy.
+
+    It also carries the custom code files the saved config names in `auto_map`, because a saved folder
+    whose config points at code it does not contain fails for anyone who loads it with `trust_remote_code`.
     """
+    carry_custom_code(source, out)
     record = read_sidecar(source) if source else None
     if record is None:
         return False
     write_sidecar(out, {**record, "derived": True})
     return True
+
+
+def carry_custom_code(source, out):
+    """Copy the `.py` files a saved config's `auto_map` names from the source model, and return their names.
+
+    `source` is a folder, or a Hub id whose cached snapshot holds the code. A named file the source does not
+    hold is refused by name, because the folder would otherwise be saved with a config that cannot load it.
+    """
+    config_path = Path(out) / "config.json"
+    if not config_path.is_file():
+        return []
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    names = _custom_code_names(config.get("auto_map") or {})
+    if not names:
+        return []
+    folder = _source_folder(source)
+    for name in names:
+        if folder is None or not (folder / name).is_file():
+            raise UnpackError(
+                f"the saved config names custom code in {name}, which the source ({source}) does not hold, "
+                f"so {out} would not load with trust_remote_code. Copy {name} from the model's repository "
+                f"into {out}.")
+        shutil.copyfile(folder / name, Path(out) / name)
+    return names
+
+
+def _custom_code_names(auto_map):
+    """The module file each `auto_map` value names: `module.Class` is `module.py`, and a repository reference keeps only its module."""
+    names = set()
+    for ref in auto_map.values():
+        for value in (ref if isinstance(ref, list) else [ref]):
+            if isinstance(value, str) and value:
+                names.add(value.split("--")[-1].split(".")[0] + ".py")
+    return sorted(names)
+
+
+def _source_folder(source):
+    """The folder holding a model's files: the folder itself, or the cached snapshot of a Hub id. None when neither exists."""
+    if not isinstance(source, str) or not source:
+        return None
+    if os.path.isdir(source):
+        return Path(source)
+    # A Hub id is `namespace/name`, one slash and no path shape. Anything else that is not a folder has no snapshot.
+    if source.count("/") != 1 or source.startswith((".", "/", "~")) or "\\" in source:
+        return None
+    from huggingface_hub import try_to_load_from_cache
+    cached = try_to_load_from_cache(repo_id=source, filename="config.json")
+    return Path(cached).parent if isinstance(cached, str) else None
 
 
 def _numel(shape):
