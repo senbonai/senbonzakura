@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -51,6 +52,10 @@ from .vendored import VendorError, find_binary
 #: Chunks of calibration text to process. llama.cpp's own guidance is that a few hundred is
 #: plenty; the default here is deliberately modest because this runs on a laptop card.
 DEFAULT_CHUNKS = 128
+
+#: llama-imatrix reports the chunks it actually processed: "computing over N chunks". That count is the one recorded,
+#: because a text shorter than the chunks asked for gives a thinner matrix with no error from the binary.
+_CHUNKS_LINE = re.compile(r"computing over (\d+) chunks")
 
 #: The sidecar that travels with an imatrix, so "what was this calibrated on" has an answer that
 #: does not depend on someone remembering. Written beside the matrix, same stem.
@@ -146,8 +151,10 @@ def reusable(out, *, model, corpus=None, path=None, chunks=DEFAULT_CHUNKS):
         return False, "its sidecar predates the recorded calibration hash"
     if recorded != _text_digest(text):
         return False, "it was calibrated on different text from the one asked for"
-    if doc.get("chunks") != chunks:
-        return False, f"it was computed with {doc.get('chunks')} chunks, not {chunks}"
+    if "chunks_computed" not in doc:
+        return False, "its sidecar predates the chunk record, so the chunks it used are unknown"
+    if doc.get("chunks_computed") != chunks:
+        return False, f"it was computed with {doc.get('chunks_computed')} chunks, not {chunks}"
     if doc.get("model") != str(Path(model).resolve()):
         return False, f"it was computed for a different model file ({doc.get('model')})"
     return True, None
@@ -212,10 +219,11 @@ def run(argv=None, log=print):
               "--chunks", str(a.chunks), "-ngl", str(a.gpu_layers)]
     started = time.monotonic()
     try:
-        r = subprocess.run(argv_i, check=False)
+        r = subprocess.run(argv_i, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     finally:
         Path(cal).unlink(missing_ok=True)
     took = time.monotonic() - started
+    output = r.stdout or ""
 
     if r.returncode != 0 or not out.is_file():
         if out.exists():
@@ -223,10 +231,24 @@ def run(argv=None, log=print):
         raise SystemExit(
             f"llama-imatrix exited {r.returncode} after {took:.0f}s. Nothing usable was written.")
 
+    found = _CHUNKS_LINE.search(output)
+    if found is None:
+        out.unlink()
+        raise SystemExit("llama-imatrix did not report how many chunks it processed, so the matrix cannot be "
+                         "trusted. Nothing usable was written.")
+    computed = int(found.group(1))
+    log(f"  llama-imatrix processed {computed} of {a.chunks} requested chunks")
+    if computed != a.chunks:
+        out.unlink()
+        raise SystemExit(
+            f"llama-imatrix processed {computed} chunks of calibration text, not the {a.chunks} asked for. The text "
+            f"is too short for {a.chunks} chunks at this context, so the matrix would be thinner than the record says. "
+            f"Give it more text with --file, or ask for {computed} chunks. Nothing usable was written.")
+
     sidecar = out.with_name(out.name + SIDECAR_SUFFIX)
     sidecar.write_text(json.dumps(
         {"schema": "senbonzakura-imatrix/1", "model": str(Path(a.model).resolve()),
-         "architecture": head["architecture"], "chunks": a.chunks,
+         "architecture": head["architecture"], "chunks_requested": a.chunks, "chunks_computed": computed,
          "calibration": provenance}, indent=2) + "\n", encoding="utf-8")
 
     log(f"  wrote {out.name}: {out.stat().st_size / 1e6:.1f} MB, {took:.0f}s")
