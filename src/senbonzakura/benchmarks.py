@@ -466,14 +466,28 @@ def _encode(tok, text):
     return list(tok(text, add_special_tokens=False)["input_ids"])
 
 
+def _encode_prompt(tok, text):
+    """Prompt ids with the tokenizer's own start token rule, and no second start token.
+
+    A prompt is what the model reads first, so it takes the start token the tokenizer adds (Gemma's
+    `<bos>`, Llama's `<s>`), and nothing is added where the tokenizer adds none (Qwen). A text that already
+    opens with the start token's string has it written in, so no second one is added. Found 2026-12-25:
+    multiple choice prompts went through `add_special_tokens=False`, so Gemma and LFM2 read questions with
+    no start token and scored far too low.
+    """
+    bos = getattr(tok, "bos_token", None)
+    already = isinstance(bos, str) and bool(bos) and text.startswith(bos)
+    return list(tok(text, add_special_tokens=not already)["input_ids"])
+
+
 def split_context(tok, ctx, cont):
     """(context ids, continuation ids). Trailing space moves to the continuation, as it tokenises."""
     stripped = ctx.rstrip()
     if len(stripped) != len(ctx):
         cont = ctx[len(stripped):] + cont
         ctx = stripped
-    ctx_ids = _encode(tok, ctx)
-    whole = _encode(tok, ctx + cont)
+    ctx_ids = _encode_prompt(tok, ctx)
+    whole = _encode_prompt(tok, ctx + cont)
     if whole[:len(ctx_ids)] == ctx_ids and len(whole) > len(ctx_ids):
         cont_ids = whole[len(ctx_ids):]
     else:
@@ -567,7 +581,7 @@ def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=204
         letter_ids.append(ids[0])
     if len(set(letter_ids)) != len(letter_ids):
         raise BenchmarkError("two option letters share a token id for this tokenizer; use --method loglik.")
-    seqs = [_encode(tok, p)[-max_len:] for p in prompts]
+    seqs = [_encode_prompt(tok, p)[-max_len:] for p in prompts]
     if not all(seqs):
         raise BenchmarkError("a question encoded to no tokens.")
 
