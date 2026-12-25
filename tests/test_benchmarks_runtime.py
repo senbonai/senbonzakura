@@ -101,11 +101,12 @@ def test_a_namespace_without_the_flag_uses_continuous(monkeypatch, tmp_path):
 def test_vllm_is_refused_before_the_model_is_loaded(monkeypatch, tmp_path):
     _set_up(monkeypatch, tmp_path)
     _record_generation(monkeypatch)
+    monkeypatch.delenv("SBZ_VLLM_PYTHON", raising=False)
 
     def never_load(a):
-        pytest.fail("the model was loaded for a runtime that is not installed")
+        pytest.fail("the model was loaded for a runtime whose environment is not set up")
 
-    with pytest.raises(BenchmarkError, match="vllm runtime is not installed"):
+    with pytest.raises(BenchmarkError, match="vllm runtime is not available"):
         benchmarks.run_set("s", _args(runtime="vllm"), log=lambda m: None, model_loader=never_load)
 
 

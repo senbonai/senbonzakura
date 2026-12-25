@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 import random
+import sys
 import types
 
 import pytest
@@ -109,9 +110,54 @@ def test_an_unknown_runtime_is_refused_with_the_names_it_accepts(model, tok):
         R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=4, runtime="turbo")
 
 
-def test_the_vllm_runtime_is_refused_as_not_installed_and_generates_nothing(model, tok):
-    with pytest.raises(R.RuntimeNotInstalledError, match="vllm runtime is not installed"):
+def test_the_vllm_runtime_is_refused_before_loading_when_no_environment_is_set(model, tok, monkeypatch):
+    monkeypatch.delenv("SBZ_VLLM_PYTHON", raising=False)
+    with pytest.raises(R.RuntimeNotInstalledError, match="vllm runtime is not available") as caught:
         R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=4, runtime="vllm")
+    assert "SBZ_VLLM_PYTHON" in str(caught.value)
+
+
+def test_the_vllm_check_passes_when_the_environment_names_an_executable(monkeypatch):
+    monkeypatch.setenv("SBZ_VLLM_PYTHON", sys.executable)
+    R.check_runtime("vllm")  # no exception: the Python exists and the worker script is in this checkout
+
+
+def test_the_vllm_runtime_sends_the_replies_to_the_worker_with_the_model_path(model, tok, monkeypatch):
+    monkeypatch.setenv("SBZ_VLLM_PYTHON", sys.executable)
+    calls = []
+
+    def fake_worker(path, tok_arg, prompts, **kwargs):
+        calls.append((path, tok_arg, prompts, kwargs))
+        return ["worker reply"], [True]
+
+    monkeypatch.setattr(R.vllm_backend, "generate_with_vllm", fake_worker)
+    result = R.generate(model, tok, PROMPTS[:1], "cpu", batch=2, max_new=4, runtime="vllm",
+                        model_path="/models/tiny", log=None, heartbeat=5.0)
+    assert result == (["worker reply"], [True])
+    path, tok_arg, prompts, kwargs = calls[0]
+    assert (path, tok_arg, prompts) == ("/models/tiny", tok, PROMPTS[:1])
+    assert kwargs == {"max_new": 4, "log": None, "heartbeat": 5.0}
+
+
+def test_the_vllm_path_falls_back_to_the_path_the_model_says_it_came_from(monkeypatch):
+    seen = {}
+
+    def fake_worker(path, tok, prompts, **kwargs):
+        seen["path"] = path
+        return [], []
+
+    monkeypatch.setattr(R.vllm_backend, "generate_with_vllm", fake_worker)
+    model_from_path = types.SimpleNamespace(config=types.SimpleNamespace(_name_or_path="/models/from-config"))
+    R._vllm(model_from_path, None, [], max_new=4, log=None, heartbeat=1.0, model_path=None)
+    assert seen["path"] == "/models/from-config"
+
+
+def test_the_vllm_path_says_plainly_when_no_path_is_known():
+    no_path = types.SimpleNamespace(config=types.SimpleNamespace(_name_or_path=""))
+    with pytest.raises(ValueError, match="needs the path the model was loaded from"):
+        R._vllm(no_path, None, [], max_new=4, log=None, heartbeat=1.0, model_path=None)
+    with pytest.raises(ValueError, match="needs the path the model was loaded from"):
+        R._vllm(types.SimpleNamespace(), None, [], max_new=4, log=None, heartbeat=1.0, model_path=None)
 
 
 def test_model_path_is_accepted_and_ignored_by_static_and_continuous(model, tok, cuda_like):

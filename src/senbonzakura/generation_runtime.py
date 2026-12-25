@@ -26,8 +26,10 @@ continuous runtimes ignore it, and a runtime that needs it and is not given it m
 
 RUNTIMES. `static` is the old padded batch loop, kept so old rows can be reproduced and compared. `continuous`
 is the default. It runs `greedy.py`'s continuous batching where the card allows and falls back to the padded
-loop, with the reason logged, where it does not (a CPU, a Mac, a processor, quantised weights). `vllm` is the
-seam for a vLLM backend. Until that backend is installed it raises `RuntimeNotInstalledError` with a plain reason.
+loop, with the reason logged, where it does not (a CPU, a Mac, a processor, quantised weights). `vllm` runs the
+replies in a worker process from the vLLM environment named by `SBZ_VLLM_PYTHON` (see `vllm_backend.py` and
+docs/guide/vllm-worker.md). When that environment is not set up it raises `RuntimeNotInstalledError` before any model
+loads, with the reason.
 
 A FAILED REQUEST DOES NOT DROP THE OTHERS. On the continuous runtime a reply that fails is reported through
 `on_failure`, logged with its item number and reason, and marked indeterminate (truncated, empty text). Every
@@ -45,7 +47,7 @@ from __future__ import annotations
 
 import time
 
-from . import firsttoken, greedy
+from . import firsttoken, greedy, vllm_backend
 
 #: The three runtimes the seam offers.
 RUNTIME_STATIC = "static"
@@ -63,23 +65,48 @@ class RuntimeNotInstalledError(RuntimeError):
 
 
 def check_runtime(runtime):
-    """Raise before any model is loaded when the runtime is unknown or not installed in this build."""
+    """Raise before any model is loaded when the runtime is unknown or its environment is not set up.
+
+    For vllm this checks the worker's Python and script exist. It does not import vLLM: that happens in the
+    worker, in its own environment.
+    """
     if runtime not in RUNTIMES:
         raise ValueError(f"{runtime!r} is not a generation runtime; the runtimes are {list(RUNTIMES)}")
     if runtime == RUNTIME_VLLM:
-        raise RuntimeNotInstalledError("the vllm runtime is not installed in this build, so nothing was generated; "
-                                       "use --runtime continuous or --runtime static")
+        try:
+            vllm_backend.resolve_python()
+            vllm_backend.resolve_worker()
+        except vllm_backend.VllmUnavailableError as exc:
+            raise RuntimeNotInstalledError(
+                f"the vllm runtime is not available in this build, so nothing was generated: {exc} "
+                f"Use --runtime continuous or --runtime static to run without it.") from exc
 
 
 def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUNTIME, log=None, heartbeat=30.0,
              model_path=None):
     """The seam. See the module docstring for the signature's contract."""
     check_runtime(runtime)
+    if runtime == RUNTIME_VLLM:
+        return _vllm(model, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat, model_path=model_path)
     if runtime == RUNTIME_STATIC:
         tokens = _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
                                 heartbeat=heartbeat)
         return _finish(model, tok, tokens)
     return _continuous(model, tok, prompts, device, batch=batch, max_new=max_new, log=log, heartbeat=heartbeat)
+
+
+def _vllm(model, tok, prompts, *, max_new, log, heartbeat, model_path):
+    """Replies from the vLLM worker. vLLM loads the weights from a path, so the path is needed.
+
+    Given explicitly, or else the path the model's config says it was loaded from. A model that says neither
+    cannot be handed to vLLM, and the error says so rather than guessing.
+    """
+    path = model_path or getattr(getattr(model, "config", None), "_name_or_path", None)
+    if not path:
+        raise ValueError(
+            "the vllm runtime loads the weights itself, so it needs the path the model was loaded from; this model "
+            "does not say where it came from. Pass model_path, or use --runtime continuous or --runtime static.")
+    return vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat)
 
 
 def engine_record(model):
