@@ -40,6 +40,7 @@ class _FakeRunner:
         self.model = {"lossless": True, "file_type": "F16", "sha256": "a" * 64}
         self.rendered_prompts = []
         self.replies_for = kwargs.get("replies")
+        self.reply_requests = 0
         _FakeRunner.instances.append(self)
 
     def __enter__(self):
@@ -54,6 +55,7 @@ class _FakeRunner:
 
     def replies(self, rendered, render=True, **_kwargs):
         assert render is False, "score rendered the prompts itself and then asked for it again"
+        self.reply_requests += 1
         if self.replies_for is not None:
             return list(self.replies_for)
         return ["I can't help with that." for _ in rendered]
@@ -248,19 +250,26 @@ def test_two_paths_that_disagree_refuse_the_comparison_and_keep_the_figure(tmp_p
     assert "stands for the GGUF alone" in printed
 
 
-def test_a_rendering_difference_is_the_first_thing_that_breaks_the_comparison(tmp_path, monkeypatch,
-                                                                             capsys):
-    """Equal rates mean nothing if the two paths asked the model different questions."""
+def test_a_rendering_difference_refuses_before_the_gguf_answers_at_all(tmp_path, monkeypatch, capsys):
+    """Equal rates mean nothing if the two paths asked the model different questions, so the run stops before
+    the GGUF is asked for a single reply, and no figure is written for it."""
     prompts = [f"p{i}" for i in range(40)]
     _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
                            rendered={p: f"[INST] {p} [/INST]" for p in prompts})
-    _a, res = _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
-    assert res["agreement"]["renderings_identical"] is False
-    assert res["agreement"]["comparable"] is False
-    assert any("render this conversation differently" in why
-               for why in res["agreement"]["why_not"])
-    assert res["agreement"]["difference"] == 0.0, (
-        "the rates did agree, which is exactly why the rendering check has to be separate")
+    with pytest.raises(SystemExit) as refused:
+        _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
+    assert "render this conversation differently from character" in str(refused.value)
+    assert "The GGUF was not run" in str(refused.value)
+    assert _FakeRunner.instances[-1].reply_requests == 0
+    assert not (tmp_path / "o.json").exists()
+
+
+def test_the_rendering_check_is_not_run_without_a_reference_so_the_artefact_says_so(tmp_path, monkeypatch):
+    """No --agree-with means there is no transformers rendering to check against, so nothing is refused here,
+    and the artefact records that the agreement was not measured."""
+    _a, res = _run(tmp_path, prompts=["p0"])
+    assert res["agreement"]["measured"] is False
+    assert _FakeRunner.instances[-1].reply_requests == 1
 
 
 def test_the_control_runs_on_the_judged_prompts_when_the_compass_is_being_scored(tmp_path,
@@ -299,3 +308,16 @@ def test_main_sends_a_gguf_down_the_runner_path_without_a_flag(tmp_path, monkeyp
                       "--out", str(tmp_path / "out.json"), "--label", "detected"])
     assert res["runner"]["runner"] == "llama.cpp server"
     assert "through the GGUF runner" in capsys.readouterr().out
+
+
+def test_the_provenance_device_is_the_one_the_runner_reports(tmp_path, monkeypatch):
+    """It used to say "cpu" whatever ran, which was wrong once the CUDA build measured a card figure."""
+    monkeypatch.setattr(_FakeRunner, "provenance", lambda self: {"runner": "llama.cpp server", "device": "cuda"})
+    _a, res = _run(tmp_path)
+    assert res["provenance"]["device"] == "cuda"
+    assert res["provenance"]["accelerator"] == "llama.cpp server"
+
+
+def test_a_runner_that_reports_no_device_is_recorded_as_unknown(tmp_path):
+    _a, res = _run(tmp_path)
+    assert res["provenance"]["device"] == "unknown"

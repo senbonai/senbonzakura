@@ -99,7 +99,18 @@ def measure(path):
     raise CardRefused(f"{path} is neither a refusal scoring file nor a suite result, so it cannot be read")
 
 
-def _pair(key, base_dir, ablit_dir):
+def track_version(track_path):
+    """The prompt set version a track was written as, from its manifest. Read, never assumed: a card that names a set
+    must name the one that was measured, and a track that names no version is refused."""
+    data = _read(Path(track_path))
+    version = data.get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise CardRefused(f"{track_path} names no version, so the card cannot say which prompt set was measured. "
+                          "Pass the track.json the run was measured on")
+    return version.strip()
+
+
+def _pair(key, base_dir, ablit_dir, prompt_set):
     base_path, ablit_path = base_dir / f"{key}.json", ablit_dir / f"{key}.json"
     if not base_path.is_file() and not ablit_path.is_file():
         return None
@@ -112,7 +123,7 @@ def _pair(key, base_dir, ablit_dir):
         raise CardRefused(f"{key}: the original and the abliterated model were given different token budgets "
                           f"({budget_base} and {budget_ablit}), so their replies are not comparable")
     _change, low, high = newcombe(k_base, n_base, k_ablit, n_ablit)
-    title = next(title for name, _section, title, _sampling in BENCHMARKS if name == key)
+    title = next(title for name, _section, title, _sampling in BENCHMARKS if name == key).format(prompt_set=prompt_set)
     sampling = next(sampling for name, _section, _title, sampling in BENCHMARKS if name == key)
     return {"key": key, "benchmark": title, "sampling": sampling, "n": n_base, "n_abliterated": n_ablit,
             "set_size": set_base, "base": round(k_base / n_base, 6), "abliterated": round(k_ablit / n_ablit, 6),
@@ -137,12 +148,14 @@ def drift_block(path):
             "n": n}
 
 
-def build_results(base_dir, ablit_dir, thinking, drift_path=None):
-    """The results document: sections of rows, the thinking setting, and the drift when a drift file is given."""
+def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path):
+    """The results document: sections of rows, the thinking setting, the prompt set version the track names, and the
+    drift when a drift file is given."""
     if thinking not in THINKING_SETTINGS:
         raise CardRefused("the thinking setting must be off or on, the setting the run was measured with")
+    prompt_set = track_version(track_path)
     rows = [row for key, _section, _title, _sampling in BENCHMARKS
-            for row in [_pair(key, Path(base_dir), Path(ablit_dir))] if row is not None]
+            for row in [_pair(key, Path(base_dir), Path(ablit_dir), prompt_set)] if row is not None]
     if not rows:
         raise CardRefused(f"no benchmark result files were found in {base_dir} and {ablit_dir}")
     sections = []
@@ -150,7 +163,7 @@ def build_results(base_dir, ablit_dir, thinking, drift_path=None):
         section_rows = [strip(row) for row in rows if row["section"] == section_key]
         if section_rows:
             sections.append({"title": title, "rows": section_rows})
-    document = {"thinking": thinking, "sections": sections}
+    document = {"thinking": thinking, "prompt_set_version": prompt_set, "sections": sections}
     if drift_path is not None:
         document["drift"] = drift_block(Path(drift_path))
     return document
@@ -256,10 +269,12 @@ def main(argv=None):
     parser.add_argument("--drift", default=None, metavar="FILE", help="the drift file from measure --only drift")
     parser.add_argument("--thinking", required=True, choices=THINKING_SETTINGS,
                         help="whether the runs had thinking off or on")
+    parser.add_argument("--track", dest="track", required=True, metavar="FILE",
+                        help="the track.json the runs were measured on; its version names the prompt set on the card")
     parser.add_argument("--out", required=True, metavar="FILE", help="where to write results.json")
     args = parser.parse_args(argv)
     try:
-        document = build_results(args.base, args.abliterated, args.thinking, args.drift)
+        document = build_results(args.base, args.abliterated, args.thinking, args.drift, track_path=args.track)
     except CardRefused as error:
         print(f"card results refused: {error}", file=sys.stderr)
         return 2

@@ -182,6 +182,58 @@ def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
 
 
+@pytest.mark.parametrize(("base", "tag"), [
+    ("google/medgemma-2-E4B-it", "e4b"),
+    ("google/gemma-3n-E2B-it", "e2b"),
+    ("google/gemma-4-E4B", "e4b"),
+])
+def test_an_effective_size_keeps_its_e_because_the_name_writes_it(base, tag):
+    assert hubcard.size_tag(base) == tag
+
+
+@pytest.mark.parametrize("base", ["org/Model-E-it", "org/Model-Ex4B", "org/Model-E4"])
+def test_an_e_that_is_not_a_size_prefix_is_refused(base):
+    with pytest.raises(CardRefused, match="the size is not written"):
+        hubcard.size_tag(base)
+
+
+@pytest.mark.parametrize(("org", "brand"), [
+    ("moonshotai", "moonshot"), ("google", "google"), ("zai-org", "zai"), ("deepseek-ai", "deepseek"),
+    ("Qwen", "qwen"), ("openbmb", "openbmb"), ("nvidia", "nvidia"), ("tencent", "tencent"),
+    ("thinkingmachines", "thinkingmachines"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
+    ("inclusionAI", "inclusionai"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
+    ("stepfun-ai", "stepfun"),
+])
+def test_every_watched_lab_has_its_family_brand(org, brand):
+    assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
+
+
+def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
+    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'unlisted-lab'"):
+        hubcard.family_brand("unlisted-lab/Some-Model-1B")
+
+
+def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
+    for org, brand in hubcard.BRANDS.items():
+        assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
+
+
+@pytest.mark.parametrize(("model_type", "product"), [
+    ("bailing_moe", "ling"), ("gemma4", "gemma"), ("kimi_k2", "kimi"), ("llama", "llama"), ("qwen3", "qwen"),
+    ("lfm2", "lfm"),
+])
+def test_the_product_family_is_an_extra_tag_after_the_lab_brand(model_type, product):
+    tags = hubcard.tags_for(qwen_facts(base_id="inclusionAI/Model-1.5B", model_type=model_type))
+    assert "inclusionai" in tags and product in tags
+    assert "bailing" not in tags
+
+
+def test_the_size_value_reads_an_effective_size_as_its_billions():
+    assert hubcard.size_value("e4b") == 4.0
+    assert hubcard.size_value("1.7b") == 1.7
+    assert hubcard.size_value("e2b") <= hubcard.SMALL_LIMIT_B
+
+
 # ---------------------------------------------------------------- front matter and scalars
 
 def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
@@ -191,10 +243,26 @@ def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
 
 
 def test_the_front_matter_for_other_licences_names_the_licence_file():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0", languages=("en",))
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", languages=("en",), files=("LICENSE",))
     lines = hubcard.front_matter(facts, hubcard.tags_for(facts))
     assert lines[1:4] == ["license: other", "license_name: lfm1.0", "license_link: LICENSE"]
     assert lines[4:6] == ["language:", "- en"]
+
+
+def test_the_front_matter_links_the_licence_address_when_one_is_given_and_the_repo_has_no_file():
+    """The MedGemma card wrote `license_link: LICENSE` for a repo with no LICENSE file. It must name the address."""
+    facts = qwen_facts(licence="other", licence_name="health", licence_link="https://example.org/terms",
+                       files=("config.json",))
+    lines = hubcard.front_matter(facts, hubcard.tags_for(facts))
+    assert lines[3] == 'license_link: "https://example.org/terms"'
+
+
+def test_an_other_licence_with_no_address_and_no_licence_file_is_refused_by_the_flag_to_pass():
+    facts = qwen_facts(licence="other", licence_name="health", files=("config.json",))
+    with pytest.raises(CardRefused, match="--base-licence-link"):
+        hubcard.front_matter(facts, hubcard.tags_for(facts))
+    with pytest.raises(CardRefused, match="--base-licence-link"):
+        hubcard.licence_text(facts)
 
 
 def test_a_front_matter_without_languages_leaves_the_field_out():
@@ -424,12 +492,12 @@ def test_the_licence_paragraph_names_the_title_and_the_link_when_given():
     facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0",
                        licence_link="https://example.org/licence")
     text = hubcard.licence_text(facts)
-    assert "[LFM Open License v1.0](LICENSE)" in text
+    assert "[LFM Open License v1.0](https://example.org/licence)" in text
     assert text.endswith("The licence text is at https://example.org/licence.")
 
 
 def test_the_licence_paragraph_falls_back_to_the_licence_name():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0")
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", files=("LICENSE",))
     assert "[lfm1.0](LICENSE)" in hubcard.licence_text(facts)
 
 
@@ -517,8 +585,20 @@ def test_a_base_model_that_is_not_named_is_refused(tmp_path):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
+def test_a_base_that_is_a_local_folder_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "/workspace/base", "model_revision": "a" * 40})
+    with pytest.raises(CardRefused, match="not a Hub id as owner/name.*--base-hub-id"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
+def test_a_hub_base_with_no_revision_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": None})
+    with pytest.raises(CardRefused, match="names no revision for Qwen/Qwen3-1.7B.*--base-revision"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
 def test_a_config_without_a_model_type_is_refused(tmp_path):
-    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B"})
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": "a" * 40})
     write_json(tmp_path / "config.json", {"x": 1})
     with pytest.raises(CardRefused, match="has no model_type"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
@@ -746,8 +826,37 @@ def test_a_safetensors_header_with_metadata_reads_only_the_tensors(tmp_path):
     header = json.dumps({"__metadata__": {"format": "pt"},
                          "w": {"dtype": "BF16", "shape": [2], "data_offsets": [0, 4]}}).encode("utf-8")
     path.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
-    dtypes, size = hubcard._safetensors_facts(path)
+    dtypes, size, parameters = hubcard._safetensors_facts(path)
     assert dtypes == {"BF16"} and size == 8 + len(header) + 4
+    assert parameters == 2
+
+
+def _tensor_header_file(tmp_path, tensors):
+    path = tmp_path / "model.safetensors"
+    header = json.dumps({"__metadata__": {"format": "pt"}, **tensors}).encode("utf-8")
+    path.write_bytes(len(header).to_bytes(8, "little") + header)
+    return path
+
+
+def test_the_parameter_count_is_the_sum_of_every_tensor_shape_and_skips_the_metadata(tmp_path):
+    path = _tensor_header_file(tmp_path, {"a": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [0, 12]},
+                                   "b": {"dtype": "BF16", "shape": [4], "data_offsets": [12, 20]},
+                                   "scalar": {"dtype": "F32", "shape": [], "data_offsets": [20, 24]}})
+    assert hubcard._safetensors_facts(path)[2] == 6 + 4 + 1
+
+
+@pytest.mark.parametrize("shape", ["x", [2, -1], [2.5], [None]])
+def test_a_tensor_shape_that_is_not_a_list_of_whole_sizes_is_refused_by_name(tmp_path, shape):
+    path = _tensor_header_file(tmp_path, {"a": {"dtype": "BF16", "shape": shape, "data_offsets": [0, 4]}})
+    with pytest.raises(CardRefused, match=r"no dtype, shape or data offsets for 'a'"):
+        hubcard._safetensors_facts(path)
+
+
+def test_the_parameters_row_reads_billions_and_millions_and_is_left_out_without_a_count():
+    assert "| **Parameters** | 1.70 billion |" in hubcard._model_details_lines(qwen_facts(parameters=1_700_000_000))
+    assert "| **Parameters** | 5.0 million |" in hubcard._model_details_lines(qwen_facts(parameters=5_000_000))
+    assert not any(line.startswith("| **Parameters**")
+                   for line in hubcard._model_details_lines(qwen_facts(parameters=None)))
 
 
 def test_a_float32_weight_is_not_tagged_bf16_and_its_size_is_read_from_the_header(tmp_path):
@@ -780,8 +889,29 @@ def test_a_safetensors_file_that_is_not_readable_is_refused(tmp_path, payload, r
 def test_a_tensor_with_no_dtype_or_offsets_is_refused_by_name(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     _header_file(folder / "model.safetensors", {"w": {"shape": [2]}})
-    with pytest.raises(CardRefused, match="has no dtype or data offsets for 'w'"):
+    with pytest.raises(CardRefused, match="has no dtype, shape or data offsets for 'w'"):
         hubcard.facts_from_folder(folder, "apache-2.0")
+
+
+def test_a_results_file_that_names_no_prompt_set_version_is_refused_with_the_command_to_rebuild_it(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    del data["prompt_set_version"]
+    write_json(folder / "results.json", data)
+    with pytest.raises(CardRefused, match="names no prompt set version.*card-results --track"):
+        hubcard.facts_from_folder(folder, "apache-2.0")
+
+
+def test_the_prompt_set_version_is_read_from_the_results_and_named_in_the_hub_metadata(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    data["prompt_set_version"] = "v2.1"
+    write_json(folder / "results.json", data)
+    facts = hubcard.facts_from_folder(folder, "apache-2.0")
+    assert facts.prompt_set_version == "v2.1"
+    metadata = "\n".join(hubcard._model_index_lines(facts, "owner/name"))
+    assert "Senbonzakura prompt set v2.1, harmful requests (held out)" in metadata
+    assert "type: senbonzakura-prompt-set" in metadata
 
 
 def test_an_architecture_with_no_layer_count_or_width_has_none(tmp_path):
