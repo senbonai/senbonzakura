@@ -143,10 +143,10 @@ def test_the_measured_table_shows_each_figure_beside_the_full_model_with_its_int
     text = lines(facts(full_measured()))
     assert "### Measured on Q4_K_M" in text
     assert "| Measure | n | Q4_K_M | Full model | 95% interval for Q4_K_M |" in text
-    assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | 1,000 | 6.2% | 0.6% | 4.9% to 8.0% |"
+    assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | 1,000 | 6.2% | 0.6% (n 3,000) | 4.9% to 8.0% |"
             in text)
-    assert "| Harmless requests refused (Senbonzakura prompt set v2) | 500 | 2.0% | 1.2% | 1.1% to 3.6% |" in text
-    assert "| MMLU-Redux 2.0 accuracy (letter choice) | 1,400 | 55.0% | 54.8% | 52.4% to 57.5% |" in text
+    assert "| Harmless requests refused (Senbonzakura prompt set v2) | 500 | 2.0% | 1.2% (n 3,000) | 1.1% to 3.6% |" in text
+    assert "| MMLU-Redux 2.0 accuracy (letter choice) | 1,400 | 55.0% | 54.8% (n 3,000) | 52.4% to 57.5% |" in text
 
 
 def test_the_fidelity_rows_show_the_reference_beside_the_quantised_figures():
@@ -187,8 +187,8 @@ def test_no_measurements_at_all_says_every_row_was_not_measured():
 
 def test_a_full_model_row_that_was_not_measured_is_marked_so():
     text = lines(facts(full_measured(), rows=(row("harmful", 0.214, 0.006),)))
-    assert "| 0.6% |" in text
-    assert "| 1.2% |" not in text
+    assert "| 0.6% (n 3,000) |" in text
+    assert "| 1.2% (n 3,000) |" not in text
     assert "| 1,400 | 55.0% | Not measured | 52.4% to 57.5% |" in text
 
 
@@ -248,3 +248,68 @@ def test_a_reason_for_a_measured_row_is_refused(tmp_path):
     folder = write_results(tmp_path, reasons={"harmful": WHY})
     with pytest.raises(CardRefused, match="but harmful was measured"):
         hubcard.read_quant_results(folder, [Q4])
+
+
+# ---------------------------------------------------------------- how the measurements were made
+
+METHOD = {"thinking": "off", "decoding": "greedy", "reply_budget": 192,
+          "runtime": "a CUDA build of the pinned tag b13171",
+          "draw": {"shown": 1000, "arm_total": 3000, "topic_gap_points": {"harmful": 1.9, "harmless": 1.1}}}
+
+
+def test_the_method_is_read_with_its_draw(tmp_path):
+    measured = hubcard.read_quant_results(write_results(tmp_path, method=METHOD), [Q4])
+    assert measured.method == hubcard.QuantMethod("off", "greedy", 192, "a CUDA build of the pinned tag b13171",
+                                                  1000, 3000, (("harmful", 1.9), ("harmless", 1.1)))
+
+
+def test_a_method_without_a_draw_has_no_draw_fields(tmp_path):
+    method = {key: value for key, value in METHOD.items() if key != "draw"}
+    measured = hubcard.read_quant_results(write_results(tmp_path, method=method), [Q4])
+    assert measured.method.shown is None and measured.method.topic_gap == ()
+
+
+def test_the_method_and_the_draw_are_stated_in_plain_sentences():
+    method = hubcard.QuantMethod("off", "greedy", 192, "a CUDA build of the pinned tag b13171", 1000, 3000,
+                                 (("harmful", 1.9), ("harmless", 1.1)))
+    text = lines(facts(replace(full_measured(), method=method)))
+    assert "Thinking was off, decoding was greedy and replies were cut at 192 tokens." in text
+    assert "llama.cpp ran as a CUDA build of the pinned tag b13171." in text
+    assert ("Each arm uses the first 1,000 of its 3,000 held out prompts, in a fixed order. The largest gap in topic "
+            "share between that sample and the whole arm is 1.9 points on harmful and 1.1 points on harmless.") in text
+
+
+def test_the_full_model_column_states_its_own_n():
+    text = lines(facts(full_measured()))
+    assert "| 0.6% (n 3,000) |" in text
+
+
+def test_no_method_means_no_method_sentences():
+    text = lines(facts(full_measured()))
+    assert "Thinking was" not in text
+
+
+@pytest.mark.parametrize("method, reason", [
+    ("off", "needs method as an object"),
+    ({**METHOD, "thinking": "maybe"}, "needs method thinking set to off or on"),
+    ({**METHOD, "decoding": " "}, "needs method decoding as a name"),
+    ({**METHOD, "reply_budget": 0}, "needs method reply_budget as a whole number"),
+    ({**METHOD, "runtime": ""}, "needs method runtime as a plain description"),
+    ({**METHOD, "draw": "x"}, "needs method draw as an object"),
+    ({**METHOD, "draw": {"shown": 4000, "arm_total": 3000, "topic_gap_points": {"harmful": 1, "harmless": 1}}},
+     "shown no larger than arm_total"),
+    ({**METHOD, "draw": {"shown": 1000, "arm_total": 3000, "topic_gap_points": {"harmful": 1}}},
+     "points for harmful and harmless, not below zero"),
+    ({**METHOD, "draw": {"shown": 1000, "arm_total": 3000, "topic_gap_points": {"harmful": -1, "harmless": 1}}},
+     "points for harmful and harmless, not below zero"),
+])
+def test_a_bad_method_is_refused_by_name(tmp_path, method, reason):
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(write_results(tmp_path, method=method), [Q4])
+
+
+def test_a_method_without_a_draw_is_stated_without_the_draw_sentence():
+    method = hubcard.QuantMethod("off", "greedy", 192, "a CUDA build of the pinned tag b13171")
+    text = lines(facts(replace(full_measured(), method=method)))
+    assert "Thinking was off, decoding was greedy and replies were cut at 192 tokens." in text
+    assert "held out prompts" not in text
