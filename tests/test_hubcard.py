@@ -89,6 +89,16 @@ def test_optional_tags_appear_only_when_their_fact_does():
         "1.7b", "custom_code"]
 
 
+def test_a_gguf_companion_repo_carries_gguf_and_llama_cpp_in_place_of_the_safetensors_tags():
+    facts = qwen_facts()
+    assert hubcard.tags_for(facts, gguf=True) == [
+        "abliterated", "uncensored", "senbonzakura", "text-generation", "conversational", "gguf", "llama-cpp",
+        "qwen3", "1.7b", "reasoning"]
+    assert hubcard.tag_problems(hubcard.tags_for(facts, gguf=True), facts, gguf=True) == []
+    assert "transformers" in hubcard.tag_problems(hubcard.tags_for(facts, gguf=True) + ["transformers"], facts,
+                                                  gguf=True)[0]
+
+
 def test_a_mixture_of_experts_gets_the_moe_tag():
     assert "moe" in hubcard.tags_for(qwen_facts(experts=8))
 
