@@ -48,11 +48,11 @@ The scorer is checked against a baseline that only looks at prompt length. On th
 ## Credit
 
 - Arditi, Obeso, et al. [*Refusal in Language Models Is Mediated by a Single Direction*](https://arxiv.org/abs/2406.11717) (2024). The direction method this builds on.
-- [Heretic](https://github.com/p-e-w/heretic) by p-e-w (Philipp Emanuel Weidmann), AGPL-3.0. The automated search this builds on, which keeps the edited model close to the original, measured by KL divergence.
+- [Heretic](https://github.com/p-e-w/heretic) by `p-e-w` (Philipp Emanuel Weidmann), AGPL-3.0. The automated search this builds on, which keeps the edited model close to the original, measured by KL divergence.
 - Maxime Labonne's [abliteration tutorial](https://huggingface.co/blog/mlabonne/abliteration), which popularised the technique.
 
 ## Licence
 
 Copyright (C) 2026 Daniel Iwugo.
 
-**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under AGPL-3.0-or-later stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The evaluation track that ships inside the app is CC BY-NC 4.0 (noncommercial), so for commercial use supply your own corpus in its place. It isn't in this repository; the engine's track builder rebuilds a set of the same shape from the public sources. A model you uncensor keeps its base model's licence.
+**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under `AGPL-3.0-or-later` stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The evaluation track that ships inside the app is `CC BY-NC 4.0` (noncommercial), so for commercial use supply your own corpus in its place. It isn't in this repository; the engine's track builder rebuilds a set of the same shape from the public sources. A model you uncensor keeps its base model's licence.
