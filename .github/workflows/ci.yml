@@ -511,10 +511,10 @@ jobs:
           python-version: "3.12"
       - name: Every author of the pushed commits has agreed to the CLA
         # `CLA.md` clause 2 is the only thing that would ever allow this code to be offered under
-        # terms other than the AGPL, and that permission can only come from whoever wrote each
-        # contribution. Asking later is the part that fails: people change jobs and addresses, and
-        # a contributor who cannot be found cannot be asked, so one unagreed commit closes the
-        # option for the code it touched for good.
+        # terms other than the PolyForm Noncommercial licence, and that permission can only come
+        # from whoever wrote each contribution. Asking later is the part that fails: people change
+        # jobs and addresses, and a contributor who cannot be found cannot be asked, so one unagreed
+        # commit closes the option for the code it touched for good.
         #
         # `CONTRIBUTING.md` already asks for the line. This makes it a gate rather than an honour
         # system, which is the difference between "we had a CLA" and a record somebody can audit.
