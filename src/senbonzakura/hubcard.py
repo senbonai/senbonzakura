@@ -153,7 +153,10 @@ _REPO_FILE = re.compile(r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.in
                         r"generation_config\.json|tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
                         r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
                         r"LICENSE.*)$")
-_COLLECTION = re.compile(r"^https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_COLLECTION_PATTERN = r"https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+_COLLECTION = re.compile(rf"^{_COLLECTION_PATTERN}$")
+#: A Hub collection address ends in a hexadecimal id, so the engine-hash check skips these addresses only.
+_COLLECTION_IN_TEXT = re.compile(_COLLECTION_PATTERN)
 #: The most header bytes a safetensors file may claim before it is refused as not a safetensors file.
 _HEADER_LIMIT = 100 * 1024 * 1024
 
@@ -682,7 +685,7 @@ def prose_problems(text):
         problems.append("a command flag (`--`) is on the card; cards carry no commands or flags (Q-818)")
     for found in sorted({m.group(0).lower() for m in _METHOD_WORD.finditer(text)}):
         problems.append(f"the word {found!r} names a method detail; cards carry none (Q-818)")
-    if _HASH.search(text):
+    if _HASH.search(_COLLECTION_IN_TEXT.sub(" ", text)):
         problems.append("a hexadecimal string that looks like an engine hash is on the card (Q-818)")
     if _MACHINE_PATH.search(text):
         problems.append("a machine path is on the card (Q-820)")

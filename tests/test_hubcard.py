@@ -365,6 +365,14 @@ def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs
     assert "| **Context** | up to 40,960 tokens (inherited) |" in configured
 
 
+def test_a_collection_address_with_its_hub_hex_id_is_not_an_engine_hash():
+    url = "https://huggingface.co/collections/senbonzakura-ai/qwen-6b2e6a632bed9fe506253d46"
+    text = hubcard.build(qwen_facts(collection=url))
+    assert url in text
+    problems = hubcard.prose_problems("Commit 6b2e6a632bed9fe506253d46 here, and " + url)
+    assert len(problems) == 1 and "hexadecimal" in problems[0]
+
+
 def test_the_links_row_has_the_site_and_the_collection_when_known():
     plain = "\n".join(hubcard._model_details_lines(qwen_facts()))
     assert "| **Links** | [www.senbon.dev](https://www.senbon.dev) |" in plain
