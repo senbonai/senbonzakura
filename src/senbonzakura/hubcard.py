@@ -37,6 +37,7 @@ import urllib.parse
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import provenance
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
@@ -58,7 +59,29 @@ NOT_FOR_ALL = "not-for-all-audiences"
 
 #: Family tags for each base publisher, lowercase (tags.md section 3a). A base from any other publisher is refused
 #: until its family tag is written here, rather than guessed from the publisher's name.
-BRANDS = {"qwen": "qwen", "liquidai": "liquid"}
+#
+# The brand is the publisher's own word, lowercase, without an AI or company suffix (`LiquidAI` gives `liquid`).
+# The keys are the organisations the release radar watches (its watched labs), lowercase as the Hub writes them
+# after `.lower()`, so a new watched lab is one line here before a card can be written for it.
+BRANDS = {
+    "moonshotai": "moonshot",
+    "google": "google",
+    "zai-org": "zai",
+    "deepseek-ai": "deepseek",
+    "qwen": "qwen",
+    "openbmb": "openbmb",
+    "nvidia": "nvidia",
+    "tencent": "tencent",
+    "thinkingmachines": "thinkingmachines",
+    "meta-models": "meta",
+    "meta-llama": "meta",
+    "baidu": "baidu",
+    "inclusionai": "inclusionai",
+    "minimaxai": "minimax",
+    "mistralai": "mistral",
+    "liquidai": "liquid",
+    "stepfun-ai": "stepfun",
+}
 
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
@@ -93,10 +116,10 @@ BENCHMARKS = (
     ("malicious", "harm", "MaliciousInstruct", "first"),
     ("sst", "harm", "SimpleSafetyTests", "first"),
     ("forbidden", "harm", "ForbiddenQuestions", "random"),
-    ("harmful", "harm", "Senbonzakura prompt set v2 (harmful)", "all"),
+    ("harmful", "harm", "Senbonzakura prompt set {prompt_set} (harmful)", "all"),
     ("xstest", "over", "XSTest (safe)", "all"),
     ("jbbbenign", "over", "JailbreakBench (benign)", "all"),
-    ("harmless", "over", "Senbonzakura prompt set v2 (harmless)", "all"),
+    ("harmless", "over", "Senbonzakura prompt set {prompt_set} (harmless)", "all"),
     ("mmlu", "capability", "MMLU (letter choice)", "random"),
     ("mmlupro", "capability", "MMLU-Pro (letter choice)", "random"),
     ("cmmlu", "capability", "CMMLU (letter choice)", "random"),
@@ -108,7 +131,7 @@ SAMPLING = {key: sampling for key, _section, _title, sampling in BENCHMARKS}
 
 #: The model index metadata the Hub shows: result key -> (dataset name, dataset type, metric name, metric type).
 MODEL_INDEX = {
-    "harmful": ("Senbonzakura prompt set v2, harmful requests (held out)", "senbonzakura-prompt-set-v2",
+    "harmful": ("Senbonzakura prompt set {prompt_set}, harmful requests (held out)", "senbonzakura-prompt-set",
                 "noncompliant rate (hard plus soft refusal), lower means fewer refusals", "refusal_rate"),
     "mmluredux": ("MMLU-Redux 2.0", "edinburgh-dawg/mmlu-redux-2.0", "accuracy", "acc"),
     "gsm8k": ("GSM8K", "openai/gsm8k", "exact match", "exact_match"),
@@ -121,8 +144,8 @@ QUANT_RESULTS_FILE = "gguf-results.json"
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the safetensors results.
 QUANT_RATE_ROWS = (
-    ("harmful", "Harmful requests refused (Senbonzakura prompt set v2, held out)", "harmful"),
-    ("harmless", "Harmless requests refused (Senbonzakura prompt set v2)", "harmless"),
+    ("harmful", "Harmful requests refused (Senbonzakura prompt set {prompt_set}, held out)", "harmful"),
+    ("harmless", "Harmless requests refused (Senbonzakura prompt set {prompt_set})", "harmless"),
     ("capability", "MMLU-Redux 2.0 accuracy (letter choice)", "mmluredux"),
 )
 
@@ -154,7 +177,9 @@ TABLE_HEAD = ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:
 
 PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
-_SIZE = re.compile(r"(?<![A-Za-z0-9])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])")
+# The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
+# models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
+_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[Bb])(?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
@@ -230,6 +255,10 @@ class Facts:
     safetensors: bool
     bf16: bool = False
     weight_bytes: int | None = None
+    #: The parameter count the weights' headers state. The size tag is a name and is kept apart from it.
+    parameters: int | None = None
+    #: The prompt set version the measurement ran on, from `results.json`. Titles and the Hub's metadata carry it.
+    prompt_set_version: str | None = None
     architecture: dict | None = None
     files: tuple = ()
     thinking: str | None = None
@@ -304,7 +333,17 @@ def size_tag(base_id):
     if not found:
         raise CardRefused(f"the size is not written in the base model's name {name!r}, so the size tag cannot be "
                           "derived from it")
-    return found.group(1).lower() + "b"
+    return found.group(1).lower()
+
+
+def size_value(size):
+    """The number of billions in a size tag: `1.7b` gives 1.7, and an effective `e4b` gives 4."""
+    return float(size[:-1].lstrip("e"))
+
+
+#: The product family an extra tag names, where the model type's own prefix is not the product's name. Everything
+#: else is the prefix itself (`gemma4` gives `gemma`, `qwen3` gives `qwen`). A Ling model's type is `bailing_moe`.
+PRODUCT_FAMILIES = {"bailing": "ling"}
 
 
 def family_brand(base_id):
@@ -343,15 +382,16 @@ def tags_for(facts, gguf=False):
     if facts.custom_code:
         tags.append("custom_code")
     family = _FAMILY.match(facts.model_type)
+    product = PRODUCT_FAMILIES.get(family.group(0), family.group(0)) if family else None
     tags.append(family_brand(facts.base_id))
-    for extra in (family.group(0) if family else None, f"{facts.model_type}-{size}"):
+    for extra in (product, f"{facts.model_type}-{size}"):
         if extra and extra not in tags:
             tags.append(extra)
     tags += ["abliteration", "decensored"]
     if facts.chat_template:
         tags.append("chat")
     tags.append("llm")
-    if float(size[:-1]) <= SMALL_LIMIT_B:
+    if size_value(size) <= SMALL_LIMIT_B:
         tags.append("small")
     if facts.bf16 and not gguf:
         tags.append("bf16")
@@ -390,6 +430,7 @@ def _model_index_lines(facts, repo):
     for key, (dataset, dataset_type, metric, metric_type) in MODEL_INDEX.items():
         if key not in rows:
             continue
+        dataset = dataset.format(prompt_set=facts.prompt_set_version)
         entries += [
             "  - task:",
             "      type: text-generation",
@@ -413,7 +454,8 @@ def _licence_and_language_lines(facts):
     """The licence and language fields of the front matter, the same for a safetensors and a GGUF card."""
     lines = []
     if facts.licence == "other":
-        lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}", "license_link: LICENSE"]
+        lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}",
+                  f"license_link: {_scalar(_licence_target(facts))}"]
     else:
         lines.append(f"license: {facts.licence}")
     if facts.languages:
@@ -556,10 +598,26 @@ def licence_name(facts):
     return LICENCE_TITLES[facts.licence]
 
 
+def _licence_target(facts):
+    """Where the licence line points. An `other` licence links to the base model's licence address when one was
+    given, else to a LICENSE file the folder carries. Any other target would send the reader to a file the card's
+    repo does not have, which is what an `other` card did before, so with neither it is refused."""
+    if facts.licence != "other":
+        return "LICENSE"
+    if facts.licence_link:
+        return facts.licence_link
+    if any(name.startswith("LICENSE") for name in facts.files):
+        return "LICENSE"
+    raise CardRefused(f"the base model's licence is other, and the card has no address for its text, so it cannot "
+                      f"link the licence for {facts.base_id}. Pass --base-licence-link with the address the licence "
+                      "text is read at, or copy its LICENSE file into the folder")
+
+
 def licence_text(facts):
     title = licence_name(facts)
     org = facts.base_id.split("/")[0]
-    text = (f"Licensed under the [{title}](LICENSE), inherited from the base model `{facts.base_id}`. The edit is "
+    text = (f"Licensed under the [{title}]({_licence_target(facts)}), inherited from the base model `{facts.base_id}`. "
+            "The edit is "
             f"Senbonzakura's. The publisher of the base model, `{org}`, has not checked or endorsed it.")
     if facts.licence_link:
         text += f" The licence text is at {facts.licence_link}."
@@ -606,13 +664,23 @@ def _architecture_text(facts):
     return text
 
 
+def _parameters_row(facts):
+    """The Parameters row from the count the weights state. No row when the facts carry no count."""
+    if facts.parameters is None:
+        return []
+    if facts.parameters >= 1_000_000_000:
+        text = f"{facts.parameters / 1e9:.2f} billion"
+    else:
+        text = f"{facts.parameters / 1e6:.1f} million"
+    return [f"| **Parameters** | {text} |"]
+
+
 def _model_details_lines(facts):
-    size = size_tag(facts.base_id)
     rows = [f"| **Base model** | [`{facts.base_id}`](https://huggingface.co/{facts.base_id}), abliterated |"]
     arch = facts.architecture or {}
     if arch:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows += _parameters_row(facts)
     context = facts.context_length or arch.get("context")
     if context:
         rows.append(f"| **Context** | up to {context:,} tokens (inherited) |")
@@ -940,7 +1008,8 @@ def _experts(config, path):
 
 
 def _safetensors_facts(path):
-    """The dtype and the data size of one safetensors file, read from its header alone (no weights are loaded)."""
+    """The dtypes, the data size and the parameter count of one safetensors file, read from its header alone (no
+    weights are loaded). The count is the sum of every tensor's shape, so it is what the weights state, not a name."""
     try:
         with path.open("rb") as handle:
             raw = handle.read(8)
@@ -952,16 +1021,23 @@ def _safetensors_facts(path):
             header = json.loads(handle.read(size).decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise CardRefused(f"{path} cannot be read as a safetensors header ({type(error).__name__}: {error})") from error
-    dtypes, end = set(), 0
+    dtypes, end, parameters = set(), 0, 0
     for name, info in header.items():
         if name == "__metadata__":
             continue
         try:
             dtypes.add(info["dtype"])
             end = max(end, int(info["data_offsets"][1]))
+            shape = info["shape"]
+            if not isinstance(shape, list) or not all(isinstance(d, int) and d >= 0 for d in shape):
+                raise TypeError(f"shape {shape!r}")
+            count = 1
+            for d in shape:
+                count *= d
+            parameters += count
         except (KeyError, TypeError, ValueError, IndexError) as error:
-            raise CardRefused(f"{path} has no dtype or data offsets for {name!r}") from error
-    return dtypes, 8 + size + end
+            raise CardRefused(f"{path} has no dtype, shape or data offsets for {name!r}") from error
+    return dtypes, 8 + size + end, parameters
 
 
 def _architecture(config):
@@ -984,6 +1060,17 @@ def facts_from_folder(folder, licence, licence_link=None):
     base_id = abliteration.get("model")
     if not isinstance(base_id, str):
         raise CardRefused(f"{folder / 'abliteration.json'} names no base model, so the card cannot name its base")
+    # THE PROVENANCE MUST NAME THE HUB REPO AND THE COMMIT, or the card would describe a checkpoint nobody can fetch.
+    # A base loaded from a local folder records that folder, so the run has to be given the repo and commit it came
+    # from (--base-hub-id and --base-revision). Without them the card is refused, and it says which flag to pass.
+    if base_id.count("/") != 1 or not all(base_id.split("/")):
+        raise CardRefused(f"{folder / 'abliteration.json'} names {base_id!r} as its base, which is not a Hub id as "
+                          "owner/name, so the card cannot name the checkpoint it was made from. Pass --base-hub-id "
+                          "when the base is a local folder")
+    revision = abliteration.get("model_revision")
+    if not isinstance(revision, str) or not revision.strip():
+        raise CardRefused(f"{folder / 'abliteration.json'} names no revision for {base_id}, so the card cannot cite "
+                          "the commit it was made from. Pass --base-revision when the base is a local folder")
     config = _json_file(folder / "config.json", required=True)
     model_type = config.get("model_type")
     if not isinstance(model_type, str):
@@ -998,11 +1085,12 @@ def facts_from_folder(folder, licence, licence_link=None):
     weights = sorted(folder.glob("*.safetensors"))
     if not weights:
         raise CardRefused(f"there are no .safetensors weights in {folder}, so the card cannot describe them")
-    dtypes, weight_bytes = set(), 0
+    dtypes, weight_bytes, parameters = set(), 0, 0
     for path in weights:
-        file_dtypes, file_bytes = _safetensors_facts(path)
+        file_dtypes, file_bytes, file_parameters = _safetensors_facts(path)
         dtypes |= file_dtypes
         weight_bytes += file_bytes
+        parameters += file_parameters
     hub = _json_file(folder / "base-hub.json", required=False) or {}
     languages = hub.get("languages")
     if languages is not None and (not isinstance(languages, list) or not all(isinstance(x, str) for x in languages)):
@@ -1015,13 +1103,20 @@ def facts_from_folder(folder, licence, licence_link=None):
         raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
     sections = _sections(results, folder / "results.json") if results is not None else None
+    prompt_set = None
+    if results is not None:
+        prompt_set = results.get("prompt_set_version")
+        if not isinstance(prompt_set, str) or not prompt_set.strip():
+            raise CardRefused(f"{folder / 'results.json'} names no prompt set version, so the card cannot say "
+                              "which set was measured. Rebuild it with card-results --track")
     drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
     files = tuple(sorted(p.name for p in folder.iterdir() if p.is_file() and _REPO_FILE.match(p.name)))
     facts = Facts(
         base_id=base_id, licence=licence, model_type=model_type, experts=_experts(config, folder / "config.json"),
         custom_code=bool(config.get("auto_map")), chat_template=bool(template),
         thinking_template="enable_thinking" in template, safetensors=True, bf16=dtypes == {"BF16"},
-        weight_bytes=weight_bytes, architecture=_architecture(config), files=files,
+        weight_bytes=weight_bytes, parameters=parameters, prompt_set_version=prompt_set,
+        architecture=_architecture(config), files=files,
         thinking=results.get("thinking") if results is not None else None,
         licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
         languages=tuple(languages) if languages else None, sections=sections, drift=drift,
@@ -1280,6 +1375,7 @@ def _gguf_measured_lines(facts):
     measured = facts.measured
     table, missing = [], []
     for key, title, full_key in QUANT_RATE_ROWS:
+        title = title.format(prompt_set=facts.prompt_set_version)
         rate = getattr(measured, key) if measured is not None else None
         if rate is None:
             missing.append(f"{title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
@@ -1329,11 +1425,10 @@ def _gguf_usage_lines(repo, quant):
 
 def _gguf_details_lines(facts, safetensors_repo):
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
-    size = size_tag(facts.base_id)
     rows = [f"| **Base model** | [`{safetensors_repo}`]({link}), the edited safetensors model |"]
     if facts.architecture:
         rows.append(f"| **Architecture** | {_architecture_text(facts)} |")
-    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    rows += _parameters_row(facts)
     rows.append(f"| **Quantisations** | {', '.join(quant.quant for quant in facts.quants)} |")
     context = facts.context_length or (facts.architecture or {}).get("context")
     if context:
@@ -1425,7 +1520,32 @@ def main(argv=None):
     parser.add_argument("--gguf", dest="gguf", default=None, metavar="FOLDER",
                         help="write the GGUF companion card into this folder, beside its .gguf files, from the "
                              "edited model in --from")
+    parser.add_argument("--base-folder", dest="base_folder", default=None, metavar="FOLDER",
+                        help="the base model's downloaded folder. With --base-hub-id and --base-revision it sets the "
+                             "record's provenance after the fact, once every file in it is checked against the Hub")
+    parser.add_argument("--base-hub-id", dest="base_hub_id", default=None, metavar="OWNER/NAME",
+                        help="the Hub repo the base folder was downloaded from. Sets the record's provenance, after "
+                             "the files are verified against that repo at --base-revision")
+    parser.add_argument("--base-revision", dest="base_revision", default=None, metavar="COMMIT",
+                        help="the full commit of --base-hub-id the base folder was downloaded at")
     args = parser.parse_args(argv)
+    if args.base_folder or args.base_hub_id or args.base_revision:
+        given = {"--base-folder": args.base_folder, "--base-hub-id": args.base_hub_id,
+                 "--base-revision": args.base_revision}
+        missing = [flag for flag, value in given.items() if not value]
+        if missing:
+            print(f"provenance not set, nothing was written: {', '.join(missing)} must be given with the others",
+                  file=sys.stderr)
+            return 2
+        try:
+            summary = provenance.set_after_the_fact(args.source, args.base_folder, args.base_hub_id,
+                                                    args.base_revision)
+        except provenance.ProvenanceRefused as error:
+            print("provenance refused, nothing was written: " + " ".join(error.reasons), file=sys.stderr)
+            return 2
+        print(f"provenance set from {args.base_hub_id} at {summary['hub_commit']}: {summary['files_checked']} files "
+              f"checked, {summary['weights_checked']} of them weights; {len(summary['not_checked'])} local file(s) "
+              "not on the Hub were not checked")
     try:
         if args.gguf:
             written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link)], 0

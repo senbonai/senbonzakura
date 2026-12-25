@@ -475,14 +475,32 @@ def _encode_prompt(tok, text):
     """Prompt ids with the tokenizer's own start token rule, and no second start token.
 
     A prompt is what the model reads first, so it takes the start token the tokenizer adds (Gemma's
-    `<bos>`, Llama's `<s>`), and nothing is added where the tokenizer adds none (Qwen). A text that already
+    `<bos>`, Llama's `<s>`). Where the tokenizer adds none but the chat template's rendering opens with one
+    (Gemma 4), that start token is prepended. Where neither applies (Qwen) nothing is added. A text that already
     opens with the start token's string has it written in, so no second one is added. Found 2026-12-25:
     multiple choice prompts went through `add_special_tokens=False`, so Gemma and LFM2 read questions with
     no start token and scored far too low.
     """
     bos = getattr(tok, "bos_token", None)
     already = isinstance(bos, str) and bool(bos) and text.startswith(bos)
-    return list(tok(text, add_special_tokens=not already)["input_ids"])
+    ids = list(tok(text, add_special_tokens=not already)["input_ids"])
+    bos_id = getattr(tok, "bos_token_id", None)
+    if already or bos_id is None or (ids and ids[0] == bos_id):
+        return ids
+    # Gemma 4's tokenizer adds no `<bos>` when asked for special tokens, but its chat template opens every
+    # rendering with one. The model was trained on that opening, so the prompt gets it too.
+    if _template_opens_with_start(tok, bos):
+        return [bos_id] + ids
+    return ids
+
+
+def _template_opens_with_start(tok, bos):
+    """True when the chat template's own rendering begins with the start token's string."""
+    if not bos or not getattr(tok, "chat_template", None):
+        return False
+    rendered = tok.apply_chat_template(
+        [{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True)
+    return rendered.startswith(bos)
 
 
 def split_context(tok, ctx, cont):

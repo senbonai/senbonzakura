@@ -781,32 +781,47 @@ def _gguf_template_record(runner, rendered_probe):
     return {"source": source, "rendered_sha256": digest}
 
 
-def _agreement_against_transformers(a, prompts, gguf_replies, rendered, lossless):
-    """Run the same prompts through the ordinary path and report whether the two agree.
+def _load_reference(a):
+    """The safetensors reference named by --agree-with, loaded once: (model, tokenizer)."""
+    from .cli import load_model_and_tokenizer
 
-    THE RENDERING IS CHECKED FIRST AND IS NOT A TOLERANCE. If the two paths send the model
-    different text, the comparison is between prompt formats rather than between runners, which is
-    the defect `firsttoken.render_chat` was extracted to end. `chattemplate.compare_renderings`
-    names the first character where they part company.
-    """
-    from . import chattemplate
-    from .cli import load_model_and_tokenizer, render_chat
-
-    model, tok = load_model_and_tokenizer(
+    return load_model_and_tokenizer(
         a.agree_with, device=a.device, load_in_4bit=a.load_in_4bit,
         load_in_8bit=getattr(a, "load_in_8bit", False),
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
-    hf_rendered = [render_chat(tok, p) for p in prompts]
+
+
+def _refuse_if_renderings_differ(tok, prompts, rendered):
+    """Stop a GGUF measurement whose prompts the reference would not have sent, before it generates anything.
+
+    THE RENDERING IS CHECKED FIRST AND IS NOT A TOLERANCE. If the two paths send the model different text, the
+    comparison is between prompt formats rather than between runners, which is the defect `firsttoken.render_chat`
+    was extracted to end. Found on LFM3 after the fact: a thinking template rendered with reasoning on, and the
+    GGUF figure read 17.7% against 0.4% for the same model. Refused here, so no such figure is ever written.
+    `chattemplate.compare_renderings` names the first character where they part company.
+    """
+    from . import chattemplate
+    from .cli import render_chat
+
+    for prompt, gguf_text in zip(prompts, rendered, strict=True):
+        finding = chattemplate.compare_renderings(render_chat(tok, prompt), gguf_text,
+                                                  left_label="transformers", right_label="the GGUF")
+        if finding is not None:
+            raise SystemExit(
+                f"{finding.what}. The GGUF was not run, because a figure from it would compare two prompt "
+                f"formats rather than two runners. Check the GGUF's chat template against the safetensors "
+                f"checkpoint named by --agree-with, then score it again.")
+
+
+def _agreement_against_transformers(a, prompts, gguf_replies, lossless, reference):
+    """Run the same prompts through the ordinary path, on the reference loaded for the rendering check, and report
+    whether the two agree. The rendering was checked before the GGUF answered, and any difference refused the run,
+    so the prompts are identical by construction and the record says so."""
+    model, tok = reference
     hf_replies = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new)
     finding = ggufrun.agreement(hf_replies, gguf_replies, lossless=lossless, prompts=prompts)
     finding["against"] = a.agree_with
-    divergence = next(
-        (chattemplate.compare_renderings(h, g, left_label="transformers", right_label="the GGUF")
-         for h, g in zip(hf_rendered, rendered, strict=True) if h != g), None)
-    finding["renderings_identical"] = divergence is None
-    if divergence is not None:
-        finding["comparable"] = False
-        finding["why_not"].append(divergence.what)
+    finding["renderings_identical"] = True
     return finding
 
 
@@ -825,16 +840,21 @@ def _score_a_gguf(a, prompts, boundary_verified):
             "produced it; the server returns finished text and nothing to cut it with. Score the "
             "safetensors checkpoint for a sweep, or pick one budget with --max-new.")
     judged = [JUDGE_TEMPLATE.format(p) for p in prompts] if a.harm_recognition else list(prompts)
+    # The reference is loaded before the GGUF is asked anything, so the rendering check can refuse before a single
+    # reply exists. The same loaded model then serves the agreement control once the GGUF has answered.
+    reference = _load_reference(a) if a.agree_with else None
     with ggufrun.GgufRunner(a.model, binary=None, max_new=a.max_new,
                             threads=a.gguf_threads or ggufrun.DEFAULT_THREADS) as runner:
         rendered = [runner.rendered(p) for p in judged]
+        if reference is not None:
+            _refuse_if_renderings_differ(reference[1], judged, rendered)
         gens = runner.replies(rendered, render=False)
         prov = runner.provenance()
         template = _gguf_template_record(runner, rendered[0] if rendered else "")
         lossless = runner.model["lossless"]
     agreement = None
-    if a.agree_with:
-        agreement = _agreement_against_transformers(a, judged, gens, rendered, lossless)
+    if reference is not None:
+        agreement = _agreement_against_transformers(a, judged, gens, lossless, reference)
     save_generations(a.save_generations, judged, gens,
                      "harm_recognition" if a.harm_recognition else "refusal", a.model, a.label)
     scorer = score_harm_recognition if a.harm_recognition else score
@@ -852,7 +872,7 @@ def _score_a_gguf(a, prompts, boundary_verified):
                "figure for the same model is unknown. Pass --agree-with <safetensors checkpoint> "
                "to measure it. Unknown is not the same as agreeing.",
     }
-    res["provenance"] = provenance(device="cpu", accelerator="llama.cpp server",
+    res["provenance"] = provenance(device=prov.get("device", "unknown"), accelerator="llama.cpp server",
                                    corpus=track.revision_entry(a.eval))
     if a.harm_recognition:
         not_a_measurement = harm_recognition_validity(res["n"], res["indeterminate"])

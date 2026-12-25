@@ -242,6 +242,15 @@ def loader_parser(*, model_help="HF model id or local path", four_bit_help=None,
     # model at all; the check just moves from argparse to `resolve_model`, where it can say which
     # of the two ways to give it you meant to use. Every other command keeps the flag required.
     ap.add_argument("--model", required=model_required, default=None, help=model_help)
+    if edits_weights:
+        # Only the abliterate command edits weights, and only it names the base it came from. A local folder
+        # is a copy somewhere else, so the record needs the Hub repo and commit it was downloaded from.
+        ap.add_argument("--base-hub-id", dest="base_hub_id", default=None,
+                        help="the Hub repo the MODEL folder was downloaded from, as owner/name, for example "
+                             "Qwen/Qwen3-1.7B. Needed when MODEL is a local folder, so the saved model names its base.")
+        ap.add_argument("--base-revision", dest="base_revision", default=None,
+                        help="the commit of --base-hub-id the folder was downloaded at. Needed with --base-hub-id, "
+                             "so the saved model names the exact checkpoint it was made from.")
     ap.add_argument("--device", default="cuda",
                     help="cuda, cuda:N, or cpu (default: cuda). A machine with no card needs "
                          f"--device cpu; `{PROG} doctor` says what this one has.")

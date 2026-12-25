@@ -30,7 +30,7 @@ model-index:
       type: text-generation
     dataset:
       name: "Senbonzakura prompt set v2, harmful requests (held out)"
-      type: senbonzakura-prompt-set-v2
+      type: senbonzakura-prompt-set
     metrics:
     - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
       type: refusal_rate
@@ -194,7 +194,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 |---|---|
 | **Base model** | [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B), abliterated |
 | **Architecture** | `qwen3`: 28 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 1.7B |
+| **Parameters** | 2.03 billion |
 | **Context** | up to 32,768 tokens (inherited) |
 | **Precision** | bf16 safetensors (about 4.1 GB) |
 | **Runtime** | Hugging Face Transformers |
