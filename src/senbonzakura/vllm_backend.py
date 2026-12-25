@@ -336,6 +336,19 @@ def collect(outputs, tok, expected):
     return gens, truncated
 
 
+def worker_version(python=None, worker=None):
+    """The vLLM version the worker environment reports. Starts a worker, which loads no model."""
+    python_path = resolve_python(python)
+    script = resolve_worker(worker)
+    with VllmWorker(python_path, script) as worker_proc:
+        reply = worker_proc.call({"op": "version", "id": "version"}, timeout=LOAD_TIMEOUT,
+                                 label="reading the vLLM version")
+    version = reply.get("vllm")
+    if not isinstance(version, str) or not version:
+        raise VllmGenerationError("the vLLM worker did not report a version, so the run record cannot name vLLM")
+    return version
+
+
 def generate_with_vllm(
     model_path,
     tok,

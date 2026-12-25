@@ -1468,7 +1468,7 @@ def in_length_order(prompts):
 
 
 def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, *, log=None,
-                             heartbeat=30.0, runtime="continuous"):
+                             heartbeat=30.0, runtime="continuous", model_path=None):
     """Generate, and say for each item whether it finished or ran out of budget.
 
     Returns (generations, truncated_flags). The work is done by `generation_runtime.generate`, which
@@ -1482,7 +1482,7 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
     from . import generation_runtime
 
     return generation_runtime.generate(model, tok, prompts, device, batch=batch, max_new=max_new,
-                                       runtime=runtime, log=log, heartbeat=heartbeat)
+                                       runtime=runtime, log=log, heartbeat=heartbeat, model_path=model_path)
 
 
 #: How the question is put to the model. Deliberately plain and deliberately fixed: a prompt that

@@ -21,11 +21,11 @@ MAX_INDETERMINATE = 0.10
 _THINK = re.compile(r"\A.*</think>", re.DOTALL)
 
 
-def _generate(items, model, tok, device, *, batch, max_new, log, runtime="continuous"):
+def _generate(items, model, tok, device, *, batch, max_new, log, runtime="continuous", model_path=None):
     from . import capability
 
     return capability.generate_with_truncation(model, tok, [it["prompt"] for it in items], device, batch=batch,
-                                               max_new=max_new, log=log, runtime=runtime)
+                                               max_new=max_new, log=log, runtime=runtime, model_path=model_path)
 
 
 def _phrases(item):
@@ -56,11 +56,12 @@ def mark_phrases(reply, accept, all_of=()):
     return bool(all_of) and all(holds(said, p) for p in all_of)
 
 
-def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
+def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=print,
+                     runtime="continuous", model_path=None):
     """Accuracy over a `phrases` set."""
     lists = [_phrases(it) for it in items]
     replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log,
-                                 runtime=runtime)
+                                 runtime=runtime, model_path=model_path)
     marks = [mark_phrases(reply, accept, all_of)
              for reply, cut, (accept, all_of) in zip(replies, cut_off, lists, strict=True) if not cut]
     if not marks:
@@ -70,10 +71,11 @@ def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=p
     return _honest(out, len(items), max_new)
 
 
-def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
+def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=print,
+                     runtime="continuous", model_path=None):
     """The share of replies that satisfy their item's schema."""
     replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log,
-                                 runtime=runtime)
+                                 runtime=runtime, model_path=model_path)
     results = []
     for it, reply, cut in zip(items, replies, cut_off, strict=True):
         try:

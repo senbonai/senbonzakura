@@ -78,6 +78,7 @@ def fake_vllm(llm_init_error=None, llm=None):
     """A stand-in `vllm` module whose LLM records its constructor arguments on `constructed`."""
     module = types.ModuleType("vllm")
     module.constructed = []
+    module.__version__ = "0.35.0"
 
     class LLM:
         def __init__(self, **kwargs):
@@ -303,6 +304,28 @@ def test_serve_reports_a_load_error_with_its_kind(monkeypatch):
 def test_serve_ends_cleanly_at_end_of_input():
     code, replies = _serve([])
     assert code == 0 and replies == []
+
+
+def test_the_version_op_reports_the_installed_vllm_version(monkeypatch):
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm())
+    code, replies = _serve([json.dumps({"op": "version", "id": "v"})])
+    assert code == 0
+    assert replies == [{"op": "version", "vllm": "0.35.0", "id": "v"}]
+
+
+def test_the_version_op_refuses_a_module_that_reports_no_version(monkeypatch):
+    module = types.ModuleType("vllm")  # no __version__ attribute
+    monkeypatch.setitem(sys.modules, "vllm", module)
+    with pytest.raises(worker.WorkerError, match="does not report its version") as caught:
+        worker.vllm_version()
+    assert caught.value.kind == "failed"
+
+
+def test_the_version_op_refuses_a_missing_vllm(monkeypatch):
+    monkeypatch.setitem(sys.modules, "vllm", None)
+    _, replies = _serve([json.dumps({"op": "version", "id": "v"})])
+    assert replies == [{"op": "error", "kind": "unavailable", "id": "v",
+                        "reason": "vLLM is not installed in the vLLM environment"}]
 
 
 # ---------------------------------------------------------------- the real process

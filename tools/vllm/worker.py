@@ -15,6 +15,7 @@ request carries an `id`, and the reply echoes it.
      "gpu_memory_utilization": ...}                    -> {"op": "ready", "id": ...}
     {"op": "generate", "id": ..., "prompts": [[token ids], ...], "max_new": ...,
      "stop_ids": [...], "seed": ...}                   -> {"op": "result", "id": ..., "outputs": [...]}
+    {"op": "version", "id": ...}                       -> {"op": "version", "id": ..., "vllm": "x.y.z"}
     {"op": "quit", "id": ...}                          -> exits, no reply
 
 Each output is `{"request_id": str, "token_ids": [...], "truncated": bool}`, in the order the prompts
@@ -46,14 +47,8 @@ class WorkerError(Exception):
         self.reason = reason
 
 
-def load(req):
-    """Load the model under vLLM, or raise `WorkerError` saying what is missing."""
-    try:
-        import torch
-    except ImportError as exc:
-        raise WorkerError("unavailable", "torch is not installed in the vLLM environment") from exc
-    if not torch.cuda.is_available():
-        raise WorkerError("unavailable", "torch sees no CUDA device on this machine")
+def import_vllm():
+    """The vLLM package, or a `WorkerError` that says it is missing or broken."""
     try:
         import vllm
     except ImportError as exc:
@@ -62,6 +57,26 @@ def load(req):
         raise WorkerError(
             "unavailable", f"vLLM is installed but failed to import ({type(exc).__name__}: {exc})"
         ) from exc
+    return vllm
+
+
+def vllm_version():
+    """The vLLM version this environment has, which a run record names."""
+    version = getattr(import_vllm(), "__version__", None)
+    if not isinstance(version, str) or not version:
+        raise WorkerError("failed", "vLLM does not report its version")
+    return version
+
+
+def load(req):
+    """Load the model under vLLM, or raise `WorkerError` saying what is missing."""
+    try:
+        import torch
+    except ImportError as exc:
+        raise WorkerError("unavailable", "torch is not installed in the vLLM environment") from exc
+    if not torch.cuda.is_available():
+        raise WorkerError("unavailable", "torch sees no CUDA device on this machine")
+    vllm = import_vllm()
     try:
         return vllm.LLM(
             model=req["model"],
@@ -149,6 +164,8 @@ def parse_request(raw):
 def answer(req, llm):
     """The reply to one request, and the model that stays loaded after it."""
     op = req.get("op")
+    if op == "version":
+        return {"op": "version", "vllm": vllm_version()}, llm
     if op == "load":
         return {"op": "ready"}, load(req)
     if op == "generate":

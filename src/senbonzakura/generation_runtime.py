@@ -109,10 +109,15 @@ def _vllm(model, tok, prompts, *, max_new, log, heartbeat, model_path):
     return vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat)
 
 
-def engine_record(model):
+def engine_record(model, runtime=DEFAULT_RUNTIME):
     """What a run record says about how this model's replies were generated: the engine, and for a padded run the
     plain reason. A benchmark run record writes this next to its numbers, so a run that fell back is visible.
+
+    A vllm run names vLLM and the version its worker reports, and has no fallback, so its `why_padded` is None.
+    The model object is not read for a vllm run, because that run does not load one.
     """
+    if runtime == RUNTIME_VLLM:
+        return {"engine": "vllm", "vllm_version": vllm_backend.worker_version(), "why_padded": None}
     return greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).record()
 
 

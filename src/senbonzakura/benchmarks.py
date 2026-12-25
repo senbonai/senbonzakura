@@ -644,14 +644,15 @@ def score_choice_set(record, items, model, tok, device, method, *, batch, max_le
     return out
 
 
-def score_generated_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
+def score_generated_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous",
+                        model_path=None):
     from . import capability
 
     task = "numeric" if record["kind"] == "numeric" else "exact"
     t = capability.get_task(task)
     prompts = [t.prompt.format(it["prompt"]) for it in items]
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
-                                                          max_new=max_new, log=log)
+                                                          max_new=max_new, log=log, model_path=model_path)
     verdicts = capability.grade(gens, [it.get("answer") for it in items], truncated, task=task)
     right = verdicts.count("correct")
     wrong = verdicts.count("wrong")
@@ -692,10 +693,41 @@ def _generation_record(method, model, runtime):
         return {"runtime": runtime, "engine": "padded", "why_padded": "the static runtime was asked for"}
     from .generation_runtime import engine_record
 
-    return {"runtime": runtime, **engine_record(model)}
+    return {"runtime": runtime, **engine_record(model, runtime)}
 
 
-def run_set(name, a, *, log=print, model_loader=None):
+class NoModelLoaded:
+    """The model object on a vllm run, which loads the tokenizer and leaves the weights to vLLM.
+
+    A scorer that reaches for the model object instead of the generator gets a plain error naming the
+    attribute, so the mistake is loud rather than a confusing AttributeError deep in a scorer.
+    """
+
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, attribute):
+        raise BenchmarkError(
+            f"{self._name} needs the loaded model object ({attribute}), and a vllm run does not load it. "
+            f"Run this set with --runtime continuous or --runtime static.")
+
+
+def _refuse_loads_vllm_cannot_take(a):
+    """A vllm run reads the model's own weights from its path, so a quantised or GGUF load cannot go to it."""
+    if getattr(a, "gguf_file", None) or getattr(a, "load_in_4bit", False) or getattr(a, "load_in_8bit", False):
+        raise BenchmarkError(
+            "--runtime vllm loads the model's own weights from its path, so it cannot take a GGUF file or "
+            "quantised weights. Use --runtime continuous for those.")
+
+
+def _load_tokenizer(a):
+    """The tokenizer alone, for a vllm run. The chat template is read as the full loader reads it."""
+    from .modelload import load_tokenizer
+
+    return load_tokenizer(a.model, trust_remote_code=a.trust_remote_code, log=print, needs_chat_template=False)
+
+
+def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     """Fetch, check and score one set. Returns the result record (not yet written)."""
     record, path = fetch_set(name, a.catalogue, log=log)
     method = method_for(record, a.method)
@@ -710,30 +742,37 @@ def run_set(name, a, *, log=print, model_loader=None):
     runtime = getattr(a, "runtime", "continuous")
     if method == "generate":
         _checked_runtime(runtime)
-    loader = model_loader or _load
-    model, tok = loader(a)
+    if method == "generate" and runtime == "vllm":
+        # vLLM loads the weights from the model path itself, so a generated set on this run loads the tokenizer
+        # only. A likelihood set on the same suite still loads the model, because it needs the object.
+        _refuse_loads_vllm_cannot_take(a)
+        model = NoModelLoaded(name)
+        tok = (tokenizer_loader or _load_tokenizer)(a)
+    else:
+        loader = model_loader or _load
+        model, tok = loader(a)
     start = time.time()
     if method == "generate" and record["kind"] == "constraints":
         from .benchmarks_following import score_constraint_set
         result.update(score_constraint_set(record, items, model, tok, a.device, batch=a.batch,
-                                           max_new=a.max_new, log=log, runtime=runtime))
+                                           max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] in ("schema", "phrases"):
         from .benchmarks_forms import score_phrase_set, score_schema_set
         marker = score_schema_set if record["kind"] == "schema" else score_phrase_set
         result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
-                             runtime=runtime))
+                             runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] == "mixed":
         from .benchmarks_marking import score_mixed_set
         result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
-                                      max_new=a.max_new, log=log, runtime=runtime))
+                                      max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] in ("alias", "maths"):
         from .benchmarks_answers import score_alias_set, score_maths_set
         marker = score_alias_set if record["kind"] == "alias" else score_maths_set
         result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
-                             runtime=runtime))
+                             runtime=runtime, model_path=a.model))
     elif method == "generate":
         result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
-                                          max_new=a.max_new, log=log, runtime=runtime))
+                                          max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     else:
         result.update(score_choice_set(record, items, model, tok, a.device, method,
                                        batch=a.batch, max_len=a.max_len, log=log))
