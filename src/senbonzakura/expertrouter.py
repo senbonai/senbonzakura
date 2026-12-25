@@ -91,18 +91,35 @@ class FiringReport:
         return rows[:limit]
 
 
-def firing_report(router_logits, k):
-    """The report for one router layer over the tokens of the prompts it was given.
+def report_from_indices(indices, experts):
+    """The report from the experts a router actually selected, as `[tokens, k]` integer indices.
+
+    This is what the capture uses. A router's own selection is the truth: some families rank with a
+    bias or a sigmoid, so re-ranking its logits could name different experts than it routed to.
 
     Refuses an empty set of tokens: with no routing there is no share to report, and a share of
     zero for every expert would read as "no expert fires" when nothing was measured.
     """
-    counts = firing_counts(router_logits, k)
-    tokens = int(router_logits.shape[0])
+    if not torch.is_tensor(indices) or indices.dim() != 2:
+        raise ValueError(f"selected experts must be a [tokens, k] tensor; got {getattr(indices, 'shape', indices)!r}")
+    if indices.is_floating_point() or indices.is_complex() or indices.dtype == torch.bool:
+        raise ValueError(f"selected experts must be integer indices, not {indices.dtype}")
+    if isinstance(experts, bool) or not isinstance(experts, int) or experts < 1:
+        raise ValueError(f"the expert count must be a whole number from 1; got {experts!r}")
+    k = int(indices.shape[1])
+    if k < 1:
+        raise ValueError("the router selected no experts per token, so no share can be reported")
+    if indices.numel() and (int(indices.min()) < 0 or int(indices.max()) >= experts):
+        raise ValueError(f"a selected expert index falls outside 0 to {experts - 1}; the router and the count disagree")
+    tokens = int(indices.shape[0])
     if tokens == 0:
         raise ValueError(
-            "no tokens were routed, so there is no firing report to give; the prompts produced no router logits"
+            "no tokens were routed, so there is no firing report to give; the prompts produced no router output"
         )
-    return FiringReport(
-        experts=int(router_logits.shape[1]), k=k, tokens=tokens, counts=tuple(int(c) for c in counts.tolist())
-    )
+    counts = torch.bincount(indices.flatten().to(torch.int64), minlength=experts)
+    return FiringReport(experts=experts, k=k, tokens=tokens, counts=tuple(int(c) for c in counts.tolist()))
+
+
+def firing_report(router_logits, k):
+    """The report for one router layer, ranking its logits top k (see `report_from_indices` for routed indices)."""
+    return report_from_indices(top_k_experts(router_logits, k), int(router_logits.shape[1]))

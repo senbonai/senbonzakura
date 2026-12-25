@@ -165,3 +165,38 @@ def test_the_report_is_immutable():
     report = er.firing_report(LOGITS, 2)
     with pytest.raises(AttributeError):
         report.k = 3
+
+
+def test_report_from_selected_indices_counts_the_routers_own_picks():
+    picks = torch.tensor([[0, 3], [0, 1], [2, 3]])
+    report = er.report_from_indices(picks, experts=4)
+    assert report.counts == (2, 1, 1, 2)
+    assert report.tokens == 3 and report.k == 2 and report.experts == 4
+
+
+@pytest.mark.parametrize(
+    ("indices", "message"),
+    [
+        (torch.tensor([0, 1]), "must be a \\[tokens, k\\] tensor"),
+        ("picks", "must be a \\[tokens, k\\] tensor"),
+        (torch.tensor([[0.0, 1.0]]), "must be integer indices"),
+        (torch.tensor([[True, False]]), "must be integer indices"),
+        (torch.zeros(2, 0, dtype=torch.int64), "selected no experts per token"),
+        (torch.tensor([[0, 4]]), "falls outside 0 to 3"),
+        (torch.tensor([[-1, 0]]), "falls outside 0 to 3"),
+    ],
+)
+def test_report_from_indices_refuses_what_is_not_a_selection(indices, message):
+    with pytest.raises(ValueError, match=message):
+        er.report_from_indices(indices, experts=4)
+
+
+@pytest.mark.parametrize("experts", [0, True, 2.0, None])
+def test_report_from_indices_refuses_an_expert_count_that_is_not_a_whole_number(experts):
+    with pytest.raises(ValueError, match="the expert count must be a whole number from 1"):
+        er.report_from_indices(torch.tensor([[0]]), experts=experts)
+
+
+def test_report_from_indices_refuses_zero_tokens():
+    with pytest.raises(ValueError, match="no tokens were routed"):
+        er.report_from_indices(torch.zeros(0, 2, dtype=torch.int64), experts=4)
