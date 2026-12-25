@@ -30,9 +30,18 @@ def row(**changes):
     return Row(**base)
 
 
+#: The weights each golden stands for: the dtype and the data size its header states. The weights themselves are
+#: never committed (`*.safetensors` is ignored), so the test writes a header-only file with these numbers.
+FIXTURE_WEIGHTS = {"qwen3-1.7b": ("BF16", 4_060_000_000), "lfm3-1.7b": ("BF16", 3_400_000_000)}
+
+
 def folder_copy(name, tmp_path):
     target = tmp_path / name
     shutil.copytree(FIXTURES / name, target)
+    dtype, data_bytes = FIXTURE_WEIGHTS[name]
+    header = json.dumps({"weight": {"dtype": dtype, "shape": [data_bytes // 2], "data_offsets": [0, data_bytes]}})
+    body = header.encode("utf-8")
+    (target / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
     return target
 
 
