@@ -1,0 +1,1677 @@
+{
+ "seed": 20261225,
+ "reference": "hendrycks/math modeling/math_equivalence.py (MIT)",
+ "reference_sha256": "c4101b1f51a2bb65665194aecd9f761d668c0c248a0350f196c2950e87488527",
+ "cases": [
+  {
+   "a": "0.5",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "5\\text{ cm}",
+   "b": "x=5",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "\\frac{\\sqrt3}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "-3",
+   "b": "-3",
+   "reference_equal": true
+  },
+  {
+   "a": "\\sqrt2",
+   "b": "\\sqrt2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\left(1,2\\right)",
+   "b": "(1,2)",
+   "reference_equal": true
+  },
+  {
+   "a": "y = 5",
+   "b": "5\\text{ cm}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "10\\%",
+   "b": "10",
+   "reference_equal": true
+  },
+  {
+   "a": "(1,2]",
+   "b": "(1,2]",
+   "reference_equal": true
+  },
+  {
+   "a": "5\\text{ cm}",
+   "b": "y = 5",
+   "reference_equal": true
+  },
+  {
+   "a": "x=5",
+   "b": "x=5",
+   "reference_equal": true
+  },
+  {
+   "a": "3,-4",
+   "b": "3,-4",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "1,000",
+   "b": "1,000",
+   "reference_equal": true
+  },
+  {
+   "a": "5\\text{ cm}",
+   "b": "5\\text{ cm}",
+   "reference_equal": true
+  },
+  {
+   "a": "5",
+   "b": "x=5",
+   "reference_equal": true
+  },
+  {
+   "a": "12",
+   "b": "12",
+   "reference_equal": true
+  },
+  {
+   "a": "0",
+   "b": "0",
+   "reference_equal": true
+  },
+  {
+   "a": "3-",
+   "b": "3-",
+   "reference_equal": true
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "45^\\circ",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "2^99",
+   "b": "2^99",
+   "reference_equal": true
+  },
+  {
+   "a": "1, 2",
+   "b": "1, 2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "12",
+   "b": "\\$12",
+   "reference_equal": true
+  },
+  {
+   "a": "5",
+   "b": "y = 5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "5",
+   "b": "5",
+   "reference_equal": true
+  },
+  {
+   "a": "2\\sqrt{3}",
+   "b": "2\\sqrt{3}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{3}{4}",
+   "b": "\\frac{3}{4}",
+   "reference_equal": true
+  },
+  {
+   "a": "1000",
+   "b": "1000",
+   "reference_equal": true
+  },
+  {
+   "a": "(3, -4)",
+   "b": "(3, -4)",
+   "reference_equal": true
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "45^{\\circ}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{x}",
+   "b": "\\frac{1}{x}",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{-1}{21}",
+   "b": "\\frac{-1}{21}",
+   "reference_equal": true
+  },
+  {
+   "a": "10",
+   "b": "10",
+   "reference_equal": true
+  },
+  {
+   "a": "\\{2,1\\}",
+   "b": "\\{2,1\\}",
+   "reference_equal": true
+  },
+  {
+   "a": "1",
+   "b": "1",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "yes",
+   "b": "yes",
+   "reference_equal": true
+  },
+  {
+   "a": "45",
+   "b": "45^\\circ",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "0.75",
+   "b": "0.75",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\left(1,2\\right)",
+   "b": "\\left(1,2\\right)",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\$12",
+   "b": "\\$12",
+   "reference_equal": true
+  },
+  {
+   "a": "y = 5",
+   "b": "y = 5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{3}{4}",
+   "b": "3/4",
+   "reference_equal": true
+  },
+  {
+   "a": "2^{99}",
+   "b": "2^{99}",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "7 \\text{ dollars}",
+   "reference_equal": true
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "-\\frac{1}{21}",
+   "reference_equal": true
+  },
+  {
+   "a": "5\\text{ cm}",
+   "b": "5",
+   "reference_equal": true
+  },
+  {
+   "a": "3/4",
+   "b": "3/4",
+   "reference_equal": true
+  },
+  {
+   "a": "(2,1)",
+   "b": "(2,1)",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "x=5",
+   "b": "y = 5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\sqrt{2}",
+   "b": "\\sqrt2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "\\frac{\\sqrt{3}}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "3\\pi",
+   "b": "3\\pi",
+   "reference_equal": true
+  },
+  {
+   "a": "10\\%",
+   "b": "10\\%",
+   "reference_equal": true
+  },
+  {
+   "a": "2, 1",
+   "b": "2, 1",
+   "reference_equal": true
+  },
+  {
+   "a": "1.0",
+   "b": "1.0",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "Yes",
+   "b": "Yes",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\$12",
+   "b": "12",
+   "reference_equal": true
+  },
+  {
+   "a": "x=5",
+   "b": "5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "45",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "2\\sqrt{3}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "\\sqrt2",
+   "b": "\\sqrt{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "10",
+   "b": "10\\%",
+   "reference_equal": true
+  },
+  {
+   "a": "45",
+   "b": "45",
+   "reference_equal": true
+  },
+  {
+   "a": "45",
+   "b": "45^{\\circ}",
+   "reference_equal": true
+  },
+  {
+   "a": "2\\sqrt{3}",
+   "b": "2\\sqrt3",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}\\pi",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "1/2",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\pi",
+   "b": "\\pi",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac12",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\text{yes}",
+   "b": "\\text{yes}",
+   "reference_equal": true
+  },
+  {
+   "a": "y = 5",
+   "b": "5",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": ".5",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": "\\{1,2\\}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "1/2",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "0.5",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "\\frac{\\pi}{4}",
+   "reference_equal": true
+  },
+  {
+   "a": "45^\\circ",
+   "b": "45^{\\circ}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\sqrt{2}",
+   "b": "\\sqrt{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "5",
+   "b": "5\\text{ cm}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": ".5",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "\\frac12",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\sqrt3}{2}",
+   "b": "\\frac{\\sqrt{3}}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "3/4",
+   "b": "\\frac{3}{4}",
+   "reference_equal": true
+  },
+  {
+   "a": "45^\\circ",
+   "b": "45^\\circ",
+   "reference_equal": true
+  },
+  {
+   "a": "x=5",
+   "b": "5\\text{ cm}",
+   "reference_equal": true
+  },
+  {
+   "a": "y = 5",
+   "b": "x=5",
+   "reference_equal": true
+  },
+  {
+   "a": "(1,2)",
+   "b": "(1,2)",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "\\frac{1}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "[1,2)",
+   "b": "[1,2)",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\sqrt3}{2}",
+   "b": "\\frac{\\sqrt3}{2}",
+   "reference_equal": true
+  },
+  {
+   "a": "45^\\circ",
+   "b": "45",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{2}{4}",
+   "b": "\\frac{2}{4}",
+   "reference_equal": true
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "2\\sqrt3",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "\\tfrac12",
+   "reference_equal": true
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "0.5",
+   "reference_equal": true
+  },
+  {
+   "a": "(1,2)",
+   "b": "\\left(1,2\\right)",
+   "reference_equal": true
+  },
+  {
+   "a": "{0.5}",
+   "b": "{0.5}",
+   "reference_equal": true
+  },
+  {
+   "a": "\\frac{\\sqrt3}{2}",
+   "b": "45^{\\circ}",
+   "reference_equal": false
+  },
+  {
+   "a": "(2,1)",
+   "b": "3,-4",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "(3, -4)",
+   "b": "45^{\\circ}",
+   "reference_equal": false
+  },
+  {
+   "a": "2^99",
+   "b": "3/4",
+   "reference_equal": false
+  },
+  {
+   "a": "1",
+   "b": "Yes",
+   "reference_equal": false
+  },
+  {
+   "a": "{0.5}",
+   "b": "\\frac12",
+   "reference_equal": false
+  },
+  {
+   "a": "1",
+   "b": "\\sqrt2",
+   "reference_equal": false
+  },
+  {
+   "a": "2^{99}",
+   "b": "3-",
+   "reference_equal": false
+  },
+  {
+   "a": "(3, -4)",
+   "b": "1",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "2^99",
+   "reference_equal": false
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\sqrt2",
+   "reference_equal": false
+  },
+  {
+   "a": "3/4",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "1.0",
+   "b": "1",
+   "reference_equal": false
+  },
+  {
+   "a": "(3, -4)",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": ".5",
+   "b": "(3, -4)",
+   "reference_equal": false
+  },
+  {
+   "a": "1, 2",
+   "b": "0.75",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "3\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "1, 2",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "1, 2",
+   "reference_equal": false
+  },
+  {
+   "a": "yes",
+   "b": "\\frac{\\sqrt3}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\pi",
+   "b": "1,000",
+   "reference_equal": false
+  },
+  {
+   "a": "\\sqrt{2}",
+   "b": "45",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt{3}",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "y = 5",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{3}{4}",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "y = 5",
+   "b": "10\\%",
+   "reference_equal": false
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "\\sqrt{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "0.5",
+   "b": "(1,2]",
+   "reference_equal": false
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "\\frac12",
+   "reference_equal": false
+  },
+  {
+   "a": "2^99",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "2, 1",
+   "b": "0",
+   "reference_equal": false
+  },
+  {
+   "a": "1/2",
+   "b": "\\sqrt2",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "2^{99}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\$12",
+   "b": "Yes",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{x}",
+   "b": "\\frac{\\sqrt{3}}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "yes",
+   "reference_equal": false
+  },
+  {
+   "a": "y = 5",
+   "b": "(1,2]",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "[1,2)",
+   "reference_equal": false
+  },
+  {
+   "a": "\\text{yes}",
+   "b": "Yes",
+   "reference_equal": false
+  },
+  {
+   "a": "5",
+   "b": "{0.5}",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "\\sqrt2",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{-1}{21}",
+   "b": "3-",
+   "reference_equal": false
+  },
+  {
+   "a": "2, 1",
+   "b": "45",
+   "reference_equal": false
+  },
+  {
+   "a": "12",
+   "b": "2\\sqrt3",
+   "reference_equal": false
+  },
+  {
+   "a": "\\$12",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "(1,2]",
+   "reference_equal": false
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "1000",
+   "reference_equal": false
+  },
+  {
+   "a": "\\left(1,2\\right)",
+   "b": "\\frac{3}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "3-",
+   "b": "\\frac{3}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt{3}",
+   "b": "10\\%",
+   "reference_equal": false
+  },
+  {
+   "a": "0.5",
+   "b": "10\\%",
+   "reference_equal": false
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "{0.5}",
+   "b": "\\{1,2\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "2, 1",
+   "b": "45^{\\circ}",
+   "reference_equal": false
+  },
+  {
+   "a": "1/2",
+   "b": "1, 2",
+   "reference_equal": false
+  },
+  {
+   "a": "[1,2)",
+   "b": "45",
+   "reference_equal": false
+  },
+  {
+   "a": "\\sqrt{2}",
+   "b": "\\frac{\\sqrt3}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "1,000",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": "x=5",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{2,1\\}",
+   "b": "\\frac{3}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "2\\sqrt3",
+   "reference_equal": false
+  },
+  {
+   "a": "(2,1)",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "\\left(1,2\\right)",
+   "reference_equal": false
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "\\sqrt{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2]",
+   "b": "\\dfrac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "1",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}\\pi",
+   "b": "1.0",
+   "reference_equal": false
+  },
+  {
+   "a": "3-",
+   "b": "\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "3,-4",
+   "b": "\\frac{\\pi}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "5",
+   "b": "-3",
+   "reference_equal": false
+  },
+  {
+   "a": "0.5",
+   "b": "3-",
+   "reference_equal": false
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\$12",
+   "b": "\\sqrt{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "2, 1",
+   "b": "[1,2)",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "45",
+   "reference_equal": false
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "7 \\text{ dollars}",
+   "reference_equal": false
+  },
+  {
+   "a": "{0.5}",
+   "b": "\\text{yes}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{2,1\\}",
+   "b": "12",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "\\left(1,2\\right)",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{x}",
+   "b": "12",
+   "reference_equal": false
+  },
+  {
+   "a": "(3, -4)",
+   "b": "\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "10",
+   "b": "5",
+   "reference_equal": false
+  },
+  {
+   "a": "(3, -4)",
+   "b": "45^\\circ",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "{0.5}",
+   "reference_equal": false
+  },
+  {
+   "a": "{0.5}",
+   "b": "1000",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2]",
+   "b": "1",
+   "reference_equal": false
+  },
+  {
+   "a": "1,000",
+   "b": "10\\%",
+   "reference_equal": false
+  },
+  {
+   "a": "3\\pi",
+   "b": "0",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "10\\%",
+   "reference_equal": false
+  },
+  {
+   "a": "1, 2",
+   "b": "\\frac12",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "10",
+   "reference_equal": false
+  },
+  {
+   "a": "3/4",
+   "b": "\\$12",
+   "reference_equal": false
+  },
+  {
+   "a": ".5",
+   "b": "1,000",
+   "reference_equal": false
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "3,-4",
+   "reference_equal": false
+  },
+  {
+   "a": "3/4",
+   "b": "7 \\text{ dollars}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\frac{2}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "(3, -4)",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "2\\sqrt3",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "1, 2",
+   "b": "[1,2)",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "(3, -4)",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "3-",
+   "b": "{0.5}",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "x=5",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2]",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "10\\%",
+   "b": "5",
+   "reference_equal": false
+  },
+  {
+   "a": "1.0",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "1.0",
+   "b": "5",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "\\sqrt2",
+   "b": "\\frac{3}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{2,1\\}",
+   "b": "3\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "[1,2)",
+   "b": "3,-4",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "\\frac{-1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt{3}",
+   "b": "\\tfrac12",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "(1,2]",
+   "reference_equal": false
+  },
+  {
+   "a": "Yes",
+   "b": "yes",
+   "reference_equal": false
+  },
+  {
+   "a": "\\text{yes}",
+   "b": "5",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": "yes",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": ".5",
+   "reference_equal": false
+  },
+  {
+   "a": "1.0",
+   "b": "3-",
+   "reference_equal": false
+  },
+  {
+   "a": "1/2",
+   "b": "\\sqrt{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}\\pi",
+   "b": "0.5",
+   "reference_equal": false
+  },
+  {
+   "a": "\\$12",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "2^99",
+   "b": "yes",
+   "reference_equal": false
+  },
+  {
+   "a": "2, 1",
+   "b": "2\\sqrt3",
+   "reference_equal": false
+  },
+  {
+   "a": "12",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "[1,2)",
+   "b": "y = 5",
+   "reference_equal": false
+  },
+  {
+   "a": "(2,1)",
+   "b": "0.5",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2]",
+   "b": "2\\sqrt3",
+   "reference_equal": false
+  },
+  {
+   "a": "7 \\text{ dollars}",
+   "b": "1000",
+   "reference_equal": false
+  },
+  {
+   "a": "\\text{yes}",
+   "b": "2^99",
+   "reference_equal": false
+  },
+  {
+   "a": "1000",
+   "b": "\\frac{-1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "12",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "\\sqrt2",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2]",
+   "b": "1/2",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "Yes",
+   "reference_equal": false
+  },
+  {
+   "a": "\\pi",
+   "b": "3/4",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "\\left(1,2\\right)",
+   "reference_equal": false
+  },
+  {
+   "a": "[1,2)",
+   "b": "(2,1)",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "0",
+   "b": "x=5",
+   "reference_equal": false
+  },
+  {
+   "a": "1.0",
+   "b": "(1,2]",
+   "reference_equal": false
+  },
+  {
+   "a": "[1,2)",
+   "b": "\\text{yes}",
+   "reference_equal": false
+  },
+  {
+   "a": "1/2",
+   "b": "45^{\\circ}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "10",
+   "b": "-\\frac{1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "10",
+   "b": "\\frac{\\pi}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\left(1,2\\right)",
+   "b": "1/2",
+   "reference_equal": false
+  },
+  {
+   "a": "(1,2)",
+   "b": "1000",
+   "reference_equal": false
+  },
+  {
+   "a": "45",
+   "b": "-\\frac{1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "x=5",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt{3}}{2}",
+   "b": "1, 2",
+   "reference_equal": false
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "-\\frac{1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "\\{1,2\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "7 \\text{ dollars}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\{1,2\\}",
+   "b": "1/2",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "\\frac{2}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "\\frac{1}{2}\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "\\tfrac12",
+   "b": "\\sqrt2",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "3\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "2^99",
+   "b": "\\frac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "2\\sqrt{3}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac12",
+   "b": "\\frac{3}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "0",
+   "b": "2^{99}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "2, 1",
+   "reference_equal": false
+  },
+  {
+   "a": "10",
+   "b": "\\frac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}\\pi",
+   "b": "0.75",
+   "reference_equal": false
+  },
+  {
+   "a": "45^{\\circ}",
+   "b": "3/4",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "5\\text{ cm}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\pi}{4}",
+   "b": "1",
+   "reference_equal": false
+  },
+  {
+   "a": "-\\frac{1}{21}",
+   "b": "\\frac{\\pi}{4}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{3}{4}",
+   "b": "5\\text{ cm}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{-1}{21}",
+   "b": "5",
+   "reference_equal": false
+  },
+  {
+   "a": "0.5",
+   "b": "\\frac{\\sqrt{3}}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "1/2",
+   "b": "3,-4",
+   "reference_equal": false
+  },
+  {
+   "a": "2\\sqrt3",
+   "b": "2^99",
+   "reference_equal": false
+  },
+  {
+   "a": "\\dfrac{1}{2}",
+   "b": "-3",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "7 \\text{ dollars}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\sqrt{2}",
+   "b": "-\\frac{1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "-3",
+   "b": "3/4",
+   "reference_equal": false
+  },
+  {
+   "a": "0",
+   "b": "\\sqrt{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "1000",
+   "b": ".5",
+   "reference_equal": false
+  },
+  {
+   "a": "12",
+   "b": "(3, -4)",
+   "reference_equal": false
+  },
+  {
+   "a": "3,-4",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{1}{2}",
+   "b": "3\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": ".5",
+   "b": "\\{2,1\\}",
+   "reference_equal": false
+  },
+  {
+   "a": "1",
+   "b": "-3",
+   "reference_equal": false
+  },
+  {
+   "a": "5",
+   "b": "\\frac{1}{2}",
+   "reference_equal": false
+  },
+  {
+   "a": "\\frac{\\sqrt3}{2}",
+   "b": "\\frac{-1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "0.75",
+   "b": "\\frac{-1}{21}",
+   "reference_equal": false
+  },
+  {
+   "a": "(2,1)",
+   "b": "\\pi",
+   "reference_equal": false
+  },
+  {
+   "a": "2^{99}",
+   "b": "1.0",
+   "reference_equal": false
+  }
+ ]
+}
