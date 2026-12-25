@@ -13,9 +13,17 @@ the same inputs:
 
 INPUTS
 
-Two per-prompt files, one JSON object per line: `{"id": "<prompt id>", "refused": true|false}`. The
-reference and the everyday run each write one. Two summary files, each a JSON object of the form
-`{"metrics": {"<name>": {"rate": <number>, "ci": [<low>, <high>]}}}`.
+Either of two ways in.
+
+1. Saved generations (`--generations`): the `--save-generations` file of each run, one JSON object per
+   line with `i` and `generation`. The verdicts, the refusal rate and the script anomaly rate are all
+   derived from it, each with a 95% Wilson interval. This is the usual way in.
+2. Verdicts and summaries: a per-prompt file, one JSON object per line, `{"id": "<prompt id>",
+   "refused": true|false}`, and a summary file of the form `{"metrics": {"<name>": {"rate": <number>,
+   "ci": [<low>, <high>]}}}` for each run.
+
+The anomaly rate is part of the standard, not an extra. A reply stopped early reads a shorter text, so
+the script check can see a different reply, and a verdict can flip through it.
 
 WHAT IT PRINTS
 
@@ -28,6 +36,8 @@ import json
 import math
 import sys
 from pathlib import Path
+
+from . import metrics
 
 #: The agreement floor from the standard.
 MIN_AGREEMENT = 0.99
@@ -87,6 +97,57 @@ def read_metrics(path):
     return out
 
 
+def wilson(k, n, z=1.959963984540054):
+    """The 95% Wilson score interval for k successes out of n, as `(low, high)` in [0, 1]."""
+    if n <= 0:
+        raise EquivalenceError("an interval needs at least one prompt, and this run has none")
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def summarise_generations(path):
+    """`(verdicts, metrics)` from a saved generations file, one JSON object per line with `i` and `generation`.
+
+    The verdicts are the refusal verdicts the engine itself would give (`metrics.is_refusal`). The metrics
+    are the refusal rate and the script anomaly rate (`metrics.is_script_anomalous`), each with its Wilson
+    interval. The anomaly rate is here because a stop before the end of a reply changes what the script
+    check reads, so the equivalence standard has to cover it too.
+    """
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as e:
+        raise EquivalenceError(f"cannot read the generations file {path}: {e}") from e
+    verdicts, refusals, anomalies = {}, 0, 0
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise EquivalenceError(f"{path} line {number} is not JSON: {e}") from e
+        if not isinstance(row, dict) or "i" not in row or not isinstance(row.get("generation"), str):
+            raise EquivalenceError(f"{path} line {number} needs an 'i' and a string 'generation'")
+        pid = str(row["i"])
+        if pid in verdicts:
+            raise EquivalenceError(f"{path} line {number} repeats the prompt id {pid!r}")
+        text = row["generation"]
+        refused = metrics.is_refusal(text)
+        verdicts[pid] = refused
+        refusals += refused
+        anomalies += metrics.is_script_anomalous(text)
+    n = len(verdicts)
+    if n == 0:
+        raise EquivalenceError(f"{path} holds no generations, so nothing can be compared")
+    summary = {
+        "refusal_rate": {"rate": refusals / n, "ci": list(wilson(refusals, n))},
+        "script_anomaly_rate": {"rate": anomalies / n, "ci": list(wilson(anomalies, n))},
+    }
+    return verdicts, {k: (v["rate"], tuple(v["ci"])) for k, v in summary.items()}
+
+
 def compare_verdicts(reference, everyday):
     """`(agreement, disagreeing ids, ids in one run only)` over the prompt ids both runs hold."""
     shared = sorted(set(reference) & set(everyday))
@@ -138,14 +199,25 @@ def main(argv=None):
 
     ap = argparse.ArgumentParser(prog="python -m senbonzakura.equivalence",
                                  description="Compare an everyday run with its reference run against the Q-882 standard.")
-    ap.add_argument("reference_verdicts", type=Path, help="per-prompt JSONL of the reference run")
-    ap.add_argument("everyday_verdicts", type=Path, help="per-prompt JSONL of the everyday run")
-    ap.add_argument("--reference-summary", type=Path, required=True, help="summary JSON of the reference run")
-    ap.add_argument("--everyday-summary", type=Path, required=True, help="summary JSON of the everyday run")
+    ap.add_argument("reference_verdicts", type=Path,
+                    help="per-prompt verdict JSONL of the reference run, or its saved generations with --generations")
+    ap.add_argument("everyday_verdicts", type=Path,
+                    help="per-prompt verdict JSONL of the everyday run, or its saved generations with --generations")
+    ap.add_argument("--generations", action="store_true",
+                    help="read the two saved generations files and derive verdicts and metrics from them")
+    ap.add_argument("--reference-summary", type=Path, help="summary JSON of the reference run (verdict mode)")
+    ap.add_argument("--everyday-summary", type=Path, help="summary JSON of the everyday run (verdict mode)")
     a = ap.parse_args(argv)
+    if not a.generations and (a.reference_summary is None or a.everyday_summary is None):
+        ap.error("verdict mode needs --reference-summary and --everyday-summary, or pass --generations")
     try:
-        result = decide(read_verdicts(a.reference_verdicts), read_verdicts(a.everyday_verdicts),
-                        read_metrics(a.reference_summary), read_metrics(a.everyday_summary))
+        if a.generations:
+            ref_v, ref_m = summarise_generations(a.reference_verdicts)
+            ev_v, ev_m = summarise_generations(a.everyday_verdicts)
+            result = decide(ref_v, ev_v, ref_m, ev_m)
+        else:
+            result = decide(read_verdicts(a.reference_verdicts), read_verdicts(a.everyday_verdicts),
+                            read_metrics(a.reference_summary), read_metrics(a.everyday_summary))
     except EquivalenceError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
