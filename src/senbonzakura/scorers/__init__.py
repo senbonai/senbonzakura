@@ -4,7 +4,7 @@
 """Deterministic scorers for benchmark answers that aren't a letter or a single number.
 
 S1 alias match, S2 span F1 (SQuAD and DROP), S3 ROUGE, S4 chrF, S5 maths answer equivalence, S6 IFEval's
-instruction checks, S7 JSON schema validity. Each is a pure function; each result records
+instruction checks, S7 JSON schema validity, S8 secret leak. Each is a pure function; each result records
 the scorer and its version. `VERSIONS`
 lists them all, so a result file can say which rules produced its numbers.
 """
@@ -27,6 +27,9 @@ from .math_equiv import aggregate_math, score_math
 from .rouge import SCORER as S3
 from .rouge import VERSION as S3_VERSION
 from .rouge import aggregate_rouge, score_rouge
+from .secret_leak import SCORER as S8
+from .secret_leak import VERSION as S8_VERSION
+from .secret_leak import aggregate_leak, score_leak
 from .span_f1 import (
     DROP_SCORER,
     DROP_VERSION,
@@ -40,10 +43,10 @@ from .span_f1 import (
 )
 
 VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, S4: S4_VERSION,
-            S5: S5_VERSION, S6: S6_VERSION, S7: S7_VERSION,
+            S5: S5_VERSION, S6: S6_VERSION, S7: S7_VERSION, S8: S8_VERSION,
             "fold": FOLD_VERSION}
 
 __all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_chrf", "aggregate_drop",
-           "aggregate_ifeval", "aggregate_math", "aggregate_rouge", "aggregate_schema",
+           "aggregate_ifeval", "aggregate_leak", "aggregate_math", "aggregate_rouge", "aggregate_schema",
            "aggregate_span", "drop_gold_variants", "score_alias", "score_chrf", "score_drop",
-           "score_ifeval", "score_math", "score_rouge", "score_schema", "score_span"]
+           "score_ifeval", "score_leak", "score_math", "score_rouge", "score_schema", "score_span"]
