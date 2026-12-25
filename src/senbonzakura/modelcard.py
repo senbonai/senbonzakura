@@ -136,6 +136,29 @@ def load(path):
             "this file could not be read.")) from e
 
 
+def load_capability(path):
+    """The capability artefact, from either writer: `capability`'s own shape, or a `suite run` result.
+
+    A `suite run` result is converted to the shape the section reads. Found 2026-12-25: it was read as a
+    capability run, found no summary, and the card printed "0/0" as though that had been measured. Any
+    other file is refused by name rather than read as an empty run.
+    """
+    doc = load(path)
+    if doc is None or "summary" in doc:
+        return doc
+    head = doc.get("headline") if isinstance(doc, dict) else None
+    block = doc.get(head) if head else None
+    if isinstance(block, dict) and doc.get("benchmark") and "correct" in block and "n" in block:
+        return {"task": doc.get("task") or doc["benchmark"], "eval": doc["benchmark"],
+                "summary": {"n": doc.get("n_items", block["n"]), "correct": block["correct"],
+                            "graded": block["n"], "indeterminate": doc.get("indeterminate", 0)}}
+    raise SystemExit(_refusal(
+        f"{PROG} report: that capability artefact is neither a capability run nor a suite result.",
+        f"{path}",
+        "The card reports what the artefact says, and this one has no accuracy in either shape, so "
+        "it would be printed as 0/0 and read as a measurement."))
+
+
 def _rate_line(count, n, label):
     """A rate with its counts, or the counts alone when the sample cannot carry a rate."""
     from .metrics import reportable_rate
@@ -1358,7 +1381,7 @@ def main(argv=None):
     bad = licence_complaint(a.base_licence)
     if bad:
         raise SystemExit(bad)
-    lines = build(load(a.abliteration), load(a.capability), a.command or None,
+    lines = build(load(a.abliteration), load_capability(a.capability), a.command or None,
                   licence=a.base_licence or None, licence_link=a.base_licence_link or None,
                   ref=load(a.refusal), tam=load(a.tamper), mt=load(a.multiturn),
                   over=load(a.overrefusal))
