@@ -4,7 +4,7 @@
      alt="Senbonzakura: the lotus mark and wordmark between two cherry blossom branches">
 
 <p>
-  <a href="https://github.com/senbonai/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-14236-5E2D91?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="14236 tests" /></a>
+  <a href="https://github.com/senbonai/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-14250-5E2D91?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="14250 tests" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%20to%203.14-5E2D91?logo=python&amp;logoColor=white&amp;labelColor=24292f" alt="Python 3.11 to 3.14" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-5E2D91?labelColor=24292f" alt="Licence: PolyForm Noncommercial 1.0.0" /></a>
 </p>
