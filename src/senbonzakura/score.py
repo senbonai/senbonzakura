@@ -523,7 +523,7 @@ def _stamp_refusal(res, pinned=None):
     The refusal estimator is stamped, keyed `refusal_rate.<estimator>`, which is the shape the
     senbonzakura adapter already normalises the older artefacts into, so a stamped file and an
     unstamped one read the same way. Older files also carry a second estimator, a keyword rate
-    from another tool's scorer; it was removed from this package on 2026-10-18 and is still read
+    from another tool's scorer; an earlier version of this package used it, and it is still read
     where a committed artefact has it.
     """
     from senbonzakura.checker import measurement

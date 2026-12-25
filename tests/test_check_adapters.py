@@ -369,7 +369,7 @@ def test_a_refusal_arm_carries_both_rulers_as_separate_estimators():
 
     Our ruler and Heretic's keyword metric sit side by side in one file. Collapsing them would
     destroy the only like-for-like figure this project has with another tool, which is exactly
-    why the keyword metric is kept byte-identical.
+    why the keyword metric keeps Heretic's name.
     """
     path = next((p for p in _published() if p.name.startswith("refusal-")), None) or pytest.skip(_GONE)
     got = normalise(json.loads(path.read_text(encoding="utf-8")))["metrics"]

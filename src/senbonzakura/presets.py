@@ -51,9 +51,10 @@ no further: what it hands back is validated at the boundary below.
 
 NO DEPENDENCE ON THE BORROWED METRIC
 
-This module does not import `metrics`. That rule was written while `metrics` carried code copied
-from Heretic under AGPL-3.0-or-later so anything a pack was sold with had to
-stand clear of it. The copied code was removed on 2026-10-18; the rule stays because a pack's
+This module does not import `metrics`. That rule was written while an earlier version of
+`metrics` used Heretic's refusal phrase list under AGPL-3.0-or-later, so anything a pack was
+sold with had to stand clear of it. The current tree uses its own list; the rule stays because
+a pack's
 interface has no reason to reach the rulers.
 `tests/test_a_preset_pack_resolves_or_says_why.py` imports this module with `metrics` made
 unimportable and fails if it needs it.
