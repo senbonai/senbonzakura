@@ -166,7 +166,7 @@ def model_precision(model, load_in_4bit) -> str:
     return str(dtype).removeprefix("torch.") if dtype is not None else "unknown"
 
 
-def model_identity(model, given):
+def model_identity(model, given, *, hub_id=None, hub_revision=None):
     """Which checkpoint a number came from: the string typed, the name it calls itself, and the pin.
 
     THREE FIELDS BECAUSE THEY ANSWER THREE QUESTIONS AND ONLY ONE OF THEM IS AN IDENTITY. `given`
@@ -184,12 +184,19 @@ def model_identity(model, given):
     `getattr` throughout because a fake, a wrapped or a locally loaded model may carry none of
     these, and an absent revision must read as unknown rather than crash a measurement that has
     already been paid for.
+
+    A LOCAL FOLDER IS NOT AN IDENTITY. A base downloaded to a pod folder is loaded from that path, so
+    the checkpoint calls itself `/workspace/base` and the Hub commit is unknown to transformers. When
+    the caller says which Hub repo and commit the folder was downloaded from, those are the identity,
+    and they are passed through unchanged rather than looked up. Nothing is guessed: an absent hub id
+    leaves the local path, and an absent revision leaves the commit the load itself recorded.
     """
     config = getattr(model, "config", None)
+    loaded = getattr(config, "_name_or_path", None)
     return {
         "given": given,
-        "id": getattr(config, "_name_or_path", None),
-        "revision": _loaded_commit(model),
+        "id": hub_id if hub_id is not None else loaded,
+        "revision": hub_revision if hub_revision is not None else _loaded_commit(model),
     }
 
 

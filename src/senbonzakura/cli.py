@@ -5233,9 +5233,15 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
             # Derived in `stamps` since 2026-10-05, because the jailbreak and multi-turn
             # commands need the same three fields and a second copy of this derivation is
             # how two artefacts come to disagree about one checkpoint.
-            "model": args.model,
+            # A base downloaded to a local folder names its Hub repo and commit with `--base-hub-id` and
+            # `--base-revision`, and those are what the record calls the checkpoint. Without them the
+            # record keeps the path as given and the commit the load recorded, and the card refuses it.
+            "model": getattr(args, "base_hub_id", None) or args.model,
             **{f"model_{k}": v for k, v in
-               stamps.model_identity(run.model, args.model).items() if k != "given"},
+               stamps.model_identity(run.model, args.model,
+                                     hub_id=getattr(args, "base_hub_id", None),
+                                     hub_revision=getattr(args, "base_revision", None)).items()
+               if k != "given"},
             # And WHICH corpus. `--track` is recorded as a path, which is a fact about
             # somebody else's disk; the digest is the part that can be checked from
             # anywhere. The function already exists and stamps track promotion.

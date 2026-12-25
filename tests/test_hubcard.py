@@ -559,8 +559,20 @@ def test_a_base_model_that_is_not_named_is_refused(tmp_path):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
+def test_a_base_that_is_a_local_folder_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "/workspace/base", "model_revision": "a" * 40})
+    with pytest.raises(CardRefused, match="not a Hub id as owner/name.*--base-hub-id"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
+def test_a_hub_base_with_no_revision_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": None})
+    with pytest.raises(CardRefused, match="names no revision for Qwen/Qwen3-1.7B.*--base-revision"):
+        hubcard.facts_from_folder(tmp_path, "apache-2.0")
+
+
 def test_a_config_without_a_model_type_is_refused(tmp_path):
-    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B"})
+    write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": "a" * 40})
     write_json(tmp_path / "config.json", {"x": 1})
     with pytest.raises(CardRefused, match="has no model_type"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")

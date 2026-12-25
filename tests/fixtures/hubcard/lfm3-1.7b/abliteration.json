@@ -1,3 +1,5 @@
 {
-  "model": "LiquidAI/LFM3-1.7B"
+  "model": "LiquidAI/LFM3-1.7B",
+  "model_id": "LiquidAI/LFM3-1.7B",
+  "model_revision": "0123456789abcdef0123456789abcdef01234567"
 }
