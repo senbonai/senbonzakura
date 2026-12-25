@@ -425,6 +425,26 @@ def test_the_file_table_names_the_base_licence_and_lists_its_code_files():
     assert "tokenizer and chat template" not in text
 
 
+def test_the_processor_and_preprocessor_configs_sit_in_the_configuration_row_not_the_tokenizer_row():
+    files = ("config.json", "preprocessor_config.json", "processor_config.json", "tokenizer.json", "model.safetensors")
+    facts = qwen_facts(files=files)
+    text = "\n".join(hubcard._files_lines(facts, False))
+    assert ("| `config.json`, `preprocessor_config.json`, `processor_config.json` | the base model's configuration |"
+            in text)
+    assert "| `tokenizer.json` | the base model's tokenizer and chat template |" in text
+    assert text.count("processor_config.json") == 1 and text.count("preprocessor_config.json") == 1
+
+
+def test_a_folder_scan_keeps_the_processor_and_preprocessor_configs_for_the_file_table(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    write_json(folder / "processor_config.json", {"image_size": 224})
+    write_json(folder / "preprocessor_config.json", {"do_resize": True})
+    facts = hubcard.facts_from_folder(folder, "apache-2.0")
+    assert "processor_config.json" in facts.files and "preprocessor_config.json" in facts.files
+    text = "\n".join(hubcard._files_lines(facts, False))
+    assert "`processor_config.json`" in text and "`preprocessor_config.json`" in text
+
+
 def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs_otherwise():
     architecture = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied": True, "context": 40960}
     stated = "\n".join(hubcard._model_details_lines(qwen_facts(architecture=architecture, context_length=32768)))
