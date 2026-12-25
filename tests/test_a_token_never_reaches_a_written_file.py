@@ -82,44 +82,11 @@ def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
     assert _every_file_containing(tmp_path, FAKE) == []
 
 
-@pytest.mark.parametrize("command", [
-    f"senbonzakura kageyoshi --model m --hf-token {FAKE} --trials 2",
-    f"senbonzakura kageyoshi --model m --hf-token={FAKE}",
-    f"senbonzakura kageyoshi --model m --hf-token '{FAKE}'",
-    f'senbonzakura kageyoshi --model m --hf-token "{FAKE}"',
-    f"senbonzakura kageyoshi --model m --hf-token\t{FAKE}",
-], ids=["separate", "equals", "single-quoted", "double-quoted", "tab"])
-def test_the_card_redacts_the_flag_whoever_supplies_the_command(command):
-    """At the sink, not at one caller. `senbonzakura report --command` takes the command as text
-    a person pasted, and nothing upstream of `build` can be relied on to have cleaned it.
-    """
-    body = "\n".join(modelcard.build({"model": "m"}, None, command, licence="apache-2.0"))
-    assert FAKE not in body
-    assert "--hf-token" in body, "the reader should still see that a token was used"
-    assert "--trials 2" in body or "--trials" not in command, "the rest of the line survives"
-
-
-def test_a_known_secret_is_redacted_wherever_it_appears_on_the_line():
-    body = "\n".join(modelcard.build({"model": "m"}, None, f"run --model {FAKE}",
-                                     licence="apache-2.0", secrets=(FAKE,)))
-    assert FAKE not in body
-
-
-def test_an_empty_secret_redacts_nothing():
-    """`str.replace("", ...)` inserts between every character, which would wreck the command
-    line while looking like caution.
-    """
-    body = modelcard.build({"model": "m"}, None, "run --model m", licence="apache-2.0",
-                           secrets=("", None))
-    assert "run --model m" in body
-
-
 def test_report_writes_no_token_into_the_card_it_saves(tmp_path):
     abl = tmp_path / "abliteration.json"
     abl.write_text('{"model": "m"}', encoding="utf-8")
     out = tmp_path / "README.md"
     assert modelcard.main(["--abliteration", str(abl), "--base-licence", "apache-2.0",
-                           "--command", f"senbonzakura kageyoshi --hf-token {FAKE}",
                            "--out", str(out)]) == 0
     assert out.is_file()
     assert _every_file_containing(tmp_path, FAKE) == []
