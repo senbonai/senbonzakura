@@ -49,6 +49,7 @@ rebaseline and should say so.
 """
 from __future__ import annotations
 
+import sys
 import time
 import weakref
 
@@ -196,6 +197,9 @@ def _beat(log, done, total, elapsed, batch):
     rest = (elapsed / done) * (total - done) if done else 0.0
     eta = f", about {rest:.0f}s left" if done < total and done > batch else ""
     log(f"  capability probe: {done}/{total} items, {elapsed:.0f}s elapsed{eta}")
+    # A heartbeat exists for someone watching the run. Redirected to a file, stdout is block buffered,
+    # so every line arrived at the end: a 21 minute run looked hung until it had finished.
+    sys.stdout.flush()
 
 
 def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
