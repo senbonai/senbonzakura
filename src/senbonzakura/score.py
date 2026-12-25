@@ -852,7 +852,7 @@ def _score_a_gguf(a, prompts, boundary_verified):
                "figure for the same model is unknown. Pass --agree-with <safetensors checkpoint> "
                "to measure it. Unknown is not the same as agreeing.",
     }
-    res["provenance"] = provenance(device="cpu", accelerator="llama.cpp server",
+    res["provenance"] = provenance(device=prov.get("device", "unknown"), accelerator="llama.cpp server",
                                    corpus=track.revision_entry(a.eval))
     if a.harm_recognition:
         not_a_measurement = harm_recognition_validity(res["n"], res["indeterminate"])
