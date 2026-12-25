@@ -23,11 +23,12 @@ ALIAS_PROMPT = "{}\n\nAnswer as briefly as possible, on the last line and nothin
 MATHS_PROMPT = "{}\n\nGive the final answer in \\boxed{{}}."
 
 
-def _generate(items, prompt, model, tok, device, *, batch, max_new, log):
+def _generate(items, prompt, model, tok, device, *, batch, max_new, log, runtime="continuous"):
     from . import capability
 
     prompts = [prompt.format(it["prompt"]) for it in items]
-    return capability.generate_with_truncation(model, tok, prompts, device, batch=batch, max_new=max_new, log=log)
+    return capability.generate_with_truncation(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
+                                               runtime=runtime)
 
 
 def _aliases(item):
@@ -56,9 +57,10 @@ def _reasons(results):
     return dict(sorted(reasons.items()))
 
 
-def score_alias_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_alias_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """Accuracy over an `alias` set, marked by S1's exact rule."""
-    replies, cut_off = _generate(items, ALIAS_PROMPT, model, tok, device, batch=batch, max_new=max_new, log=log)
+    replies, cut_off = _generate(items, ALIAS_PROMPT, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                 runtime=runtime)
     results = []
     for it, reply, cut in zip(items, replies, cut_off, strict=True):
         aliases = _aliases(it)
@@ -73,9 +75,10 @@ def score_alias_set(record, items, model, tok, device, *, batch, max_new, log=pr
     return _finish(out, results, s1.SCORER, s1.VERSION, items, max_new)
 
 
-def score_maths_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_maths_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """Accuracy over a `maths` set, marked by S5 against each item's gold final answer."""
-    replies, cut_off = _generate(items, MATHS_PROMPT, model, tok, device, batch=batch, max_new=max_new, log=log)
+    replies, cut_off = _generate(items, MATHS_PROMPT, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                 runtime=runtime)
     results = []
     for it, reply, cut in zip(items, replies, cut_off, strict=True):
         gold = it.get("answer")

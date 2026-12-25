@@ -30,7 +30,7 @@ def split_by_grader(items):
     return groups
 
 
-def score_mixed_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_mixed_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """Accuracy over a set whose items carry their own marking rule, with the two rules also apart."""
     from . import capability
 
@@ -39,7 +39,7 @@ def score_mixed_set(record, items, model, tok, device, *, batch, max_new, log=pr
         task = capability.get_task(GRADER_TASKS[grader])
         prompts = [task.prompt.format(it["prompt"]) for it in group]
         gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch,
-                                                              max_new=max_new, log=log)
+                                                              max_new=max_new, log=log, runtime=runtime)
         verdicts[grader] = capability.grade(gens, [it.get("answer") for it in group], truncated,
                                             task=GRADER_TASKS[grader])
     every = [v for vs in verdicts.values() for v in vs]

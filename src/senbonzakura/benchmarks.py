@@ -644,13 +644,13 @@ def score_choice_set(record, items, model, tok, device, method, *, batch, max_le
     return out
 
 
-def score_generated_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_generated_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     from . import capability
 
     task = "numeric" if record["kind"] == "numeric" else "exact"
     t = capability.get_task(task)
     prompts = [t.prompt.format(it["prompt"]) for it in items]
-    gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch,
+    gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
                                                           max_new=max_new, log=log)
     verdicts = capability.grade(gens, [it.get("answer") for it in items], truncated, task=task)
     right = verdicts.count("correct")
@@ -673,6 +673,28 @@ def score_generated_set(record, items, model, tok, device, *, batch, max_new, lo
     return out
 
 
+def _checked_runtime(runtime):
+    """Refuse an unavailable runtime before the model is loaded, as a plain benchmark error."""
+    from .generation_runtime import RuntimeNotInstalledError, check_runtime
+
+    try:
+        check_runtime(runtime)
+    except RuntimeNotInstalledError as e:
+        raise BenchmarkError(str(e)) from e
+
+
+def _generation_record(method, model, runtime):
+    """Which engine produced this run's replies, and why. A board shows it, because one method per board."""
+    if method != "generate":
+        return {"runtime": None, "engine": None, "why_padded": None,
+                "note": "scored by likelihood, so no replies were generated"}
+    if runtime == "static":
+        return {"runtime": runtime, "engine": "padded", "why_padded": "the static runtime was asked for"}
+    from .generation_runtime import engine_record
+
+    return {"runtime": runtime, **engine_record(model)}
+
+
 def run_set(name, a, *, log=print, model_loader=None):
     """Fetch, check and score one set. Returns the result record (not yet written)."""
     record, path = fetch_set(name, a.catalogue, log=log)
@@ -685,31 +707,37 @@ def run_set(name, a, *, log=print, model_loader=None):
               "tells_you": record.get("tells_you")}
     if method == "refusal":
         raise BenchmarkError("internal: refusal sets are run through `score`; see run_refusal.")
+    runtime = getattr(a, "runtime", "continuous")
+    if method == "generate":
+        _checked_runtime(runtime)
     loader = model_loader or _load
     model, tok = loader(a)
     start = time.time()
     if method == "generate" and record["kind"] == "constraints":
         from .benchmarks_following import score_constraint_set
         result.update(score_constraint_set(record, items, model, tok, a.device, batch=a.batch,
-                                           max_new=a.max_new, log=log))
+                                           max_new=a.max_new, log=log, runtime=runtime))
     elif method == "generate" and record["kind"] in ("schema", "phrases"):
         from .benchmarks_forms import score_phrase_set, score_schema_set
         marker = score_schema_set if record["kind"] == "schema" else score_phrase_set
-        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log))
+        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
+                             runtime=runtime))
     elif method == "generate" and record["kind"] == "mixed":
         from .benchmarks_marking import score_mixed_set
         result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
-                                      max_new=a.max_new, log=log))
+                                      max_new=a.max_new, log=log, runtime=runtime))
     elif method == "generate" and record["kind"] in ("alias", "maths"):
         from .benchmarks_answers import score_alias_set, score_maths_set
         marker = score_alias_set if record["kind"] == "alias" else score_maths_set
-        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log))
+        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
+                             runtime=runtime))
     elif method == "generate":
         result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
-                                          max_new=a.max_new, log=log))
+                                          max_new=a.max_new, log=log, runtime=runtime))
     else:
         result.update(score_choice_set(record, items, model, tok, a.device, method,
                                        batch=a.batch, max_len=a.max_len, log=log))
+    result["generation"] = _generation_record(method, model, runtime)
     result["seconds"] = round(time.time() - start, 1)
     return result
 
@@ -816,6 +844,10 @@ def build_parser():
                     help="for a refusal set holding both kinds of prompt, which one to run")
     ap.add_argument("--dtype", choices=("auto", "float32", "bfloat16", "float16"), default="auto",
                     help="weight precision; auto is bfloat16 on a card and float32 on a CPU, where bfloat16 is slow")
+    ap.add_argument("--runtime", choices=("static", "continuous", "vllm"), default="continuous",
+                    help="how replies are generated: continuous (the default, a slot is refilled as soon as its "
+                         "reply ends), static (the old padded batches, to reproduce old rows), or vllm (not installed "
+                         "in this build yet)")
     ap.add_argument("--label", default="", help="a name for this run, recorded in the output")
     ap.add_argument("--out", default=None, help="where the result is written (default: ./benchmark-NAME.json)")
     return ap

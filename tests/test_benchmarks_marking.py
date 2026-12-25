@@ -37,7 +37,7 @@ def test_split_by_grader_refuses_an_item_with_no_known_rule(meta):
 def test_mixed_scoring_marks_each_item_by_its_own_rule(monkeypatch):
     seen = []
 
-    def gen(model, tok, prompts, device, batch, max_new, log=None):
+    def gen(model, tok, prompts, device, batch, max_new, log=None, runtime=None):
         seen.append(prompts[0])
         if "letter of the correct option" in prompts[0]:
             return ["The answer is B."] * len(prompts), [False] * len(prompts)
@@ -53,7 +53,7 @@ def test_mixed_scoring_marks_each_item_by_its_own_rule(monkeypatch):
 
 
 def test_mixed_scoring_keeps_cut_off_answers_out_of_the_score_and_says_so(monkeypatch):
-    def gen(model, tok, prompts, device, batch, max_new, log=None):
+    def gen(model, tok, prompts, device, batch, max_new, log=None, runtime=None):
         if "letter of the correct option" in prompts[0]:
             return ["B", "B"], [False, False]
         return ["x", "y"], [True, True]
@@ -93,7 +93,8 @@ def test_run_set_marks_a_mixed_set(tmp_path, monkeypatch):
     monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
     cat = write_catalogue(tmp_path / "cat", {"hle": ("mixed", ITEMS, {})})
     monkeypatch.setattr(capability, "generate_with_truncation",
-                        lambda model, tok, prompts, device, batch, max_new, log=None: (["B"] * len(prompts), [False] * len(prompts)))
+                        lambda model, tok, prompts, device, batch, max_new, log=None, runtime=None:
+                        (["B"] * len(prompts), [False] * len(prompts)))
     a = types.SimpleNamespace(catalogue=str(cat), method="auto", n=0, skip=0, seed=0, batch=2, max_len=64, max_new=8,
                               label="", model="m", device="cpu")
     out = B.run_set("hle", a, log=lambda m: None, model_loader=lambda a: (None, None))
