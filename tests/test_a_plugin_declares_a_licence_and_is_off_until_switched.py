@@ -84,7 +84,7 @@ def test_the_manifest_dataclass_defaults_its_licence_to_not_declared():
 
 def test_our_own_instruments_declare_the_package_licence_through_the_in_process_host():
     manifest = pluginhost.in_process("gate").describe()
-    assert manifest.licence == "AGPL-3.0-or-later"
+    assert manifest.licence == "PolyForm-Noncommercial-1.0.0"
 
 
 def test_the_protocol_document_names_the_optional_licence_and_its_cap():
