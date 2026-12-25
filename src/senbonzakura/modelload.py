@@ -1198,10 +1198,17 @@ def load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
                              chat_template=None, needs_chat_template=True,
                              offload_dir=None, revision=None, load_in_8bit=False,
                              gguf_file=None, forward_only=True, dtype=None):
-    key = (model_id, device, load_in_4bit, trust_remote_code, attn_impl, chat_template, needs_chat_template,
+    # `needs_chat_template` is not in the key. It changes nothing about the weights, only whether the
+    # tokenizer gets a chat template attached, so a stage that does not need one (coherence) shares the
+    # model a template-needing stage (score, compass) already loaded. The reverse is checked below.
+    # An empty chat template is no template, as `ensure_chat_template` reads it, so the parser's default
+    # "" and a caller that passes nothing share one model.
+    key = (model_id, device, load_in_4bit, trust_remote_code, attn_impl, chat_template or None,
            offload_dir, revision, load_in_8bit, gguf_file, forward_only, dtype)
     if _HELD is not None and key in _HELD:
-        return _HELD[key]
+        held = _HELD[key]
+        if not needs_chat_template or getattr(held[1], "senbon_chat_template", None) is not None:
+            return held
     with load_heartbeat(log, "checks before the weights"):
         loaded = _load_model_and_tokenizer(
             model_id, device=device, load_in_4bit=load_in_4bit,
