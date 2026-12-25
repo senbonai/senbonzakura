@@ -293,6 +293,49 @@ def validity_verdict(value, n_prompts, *, floor=BF16_KL_FLOOR):
     return None
 
 
+def prompt_id(prompt):
+    """A sixteen character digest of one prompt, so a result can say which prompts it measured without holding them."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+
+
+def paired_interval(doc_a, doc_b, *, seed=0, draws=BOOTSTRAP_DRAWS):
+    """The drift difference between two edits of ONE base, on the SAME prompts, with a seeded bootstrap interval.
+
+    Each edit's per-prompt KL is paired with the other's on the same prompt, so the bootstrap resamples
+    prompts and takes the difference of each pair: prompt-to-prompt variation that both edits share cancels.
+    That is what makes a small difference between two edits measurable at all. The two results must name the
+    same base, the same prompts in the same order, and carry per-prompt values; anything else is refused,
+    because a difference between different prompt sets is not a paired figure.
+
+    Returns `b - a` (positive means `b` drifted further from the base), its interval, and whether the interval
+    excludes zero.
+    """
+    import torch  # local: this module is import-light, see the note at the top
+
+    for name, doc in (("first", doc_a), ("second", doc_b)):
+        if not isinstance(doc, dict) or not isinstance(doc.get("kl_per_prompt"), list):
+            raise ValueError(f"the {name} result carries no per prompt KL values, so it cannot be paired. "
+                             f"Measure it again with this version of drift.")
+    if doc_a.get("base") != doc_b.get("base"):
+        raise ValueError(f"the two results were measured against different bases ({doc_a.get('base')!r} and "
+                         f"{doc_b.get('base')!r}), so their difference is not a paired figure.")
+    if doc_a.get("prompt_ids") != doc_b.get("prompt_ids"):
+        raise ValueError("the two results do not measure the same prompts in the same order, so they cannot be "
+                         "paired. Measure both on one prompt file, with the same track arm.")
+    a = torch.tensor(doc_a["kl_per_prompt"], dtype=torch.float64)
+    b = torch.tensor(doc_b["kl_per_prompt"], dtype=torch.float64)
+    n = int(a.shape[0])
+    if n < 2:
+        raise ValueError(f"only {n} prompt is measured, which is too few for an interval.")
+    diff = b - a
+    g = torch.Generator(device="cpu").manual_seed(int(seed))
+    means = torch.stack([diff[torch.randint(n, (n,), generator=g)].mean() for _ in range(draws)])
+    lo, hi = (float(x) for x in torch.quantile(means, torch.tensor([0.025, 0.975], dtype=torch.float64)))
+    return {"n": n, "difference": float(diff.mean()), "interval": [lo, hi],
+            "distinguishable_from_zero": lo > 0 or hi < 0,
+            "method": f"seeded percentile bootstrap over paired prompts, {draws} draws"}
+
+
 def kl_interval(base_lp, cand_lp, *, seed=0, draws=BOOTSTRAP_DRAWS):
     """A seeded bootstrap interval over PROMPT sampling, for the drift figure.
 
@@ -425,7 +468,7 @@ def main(argv=None):
     # line higher, `--help` still cost the full 3.2 seconds and the only way to tell was to
     # ask which modules were loaded when it exited.
     from .cli import accelerator_name, load_model_and_tokenizer, load_tokenizer
-    from .firsttoken import first_token_logprobs, kl
+    from .firsttoken import first_token_logprobs, kl, kl_per_prompt
 
     prompts, skip, verified = select_arm_rows(read_prompts(a.prompts), a.track, a.track_arm, a.prompts)
 
@@ -476,6 +519,12 @@ def main(argv=None):
         "label": a.label,
         "model": a.model,
         "base": a.base,
+        # PER PROMPT, so two edits of the same base can be compared on the same prompts. The two
+        # ids are one digest per prompt (never the text) and the value is that prompt's KL. A paired
+        # interval needs both; an unpaired one, two independent sets, is much wider and was all a
+        # reader could get from the mean alone.
+        "prompt_ids": [prompt_id(p) for p in prompts],
+        "kl_per_prompt": [round(float(v), 8) for v in kl_per_prompt(base_lp, cand_lp).tolist()],
         # Stated in the artefact, not left to the reader: the whole reason this module exists is
         # that two KL figures on different slices were put in one column.
         "prompts": a.prompts,
