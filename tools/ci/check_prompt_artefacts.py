@@ -368,6 +368,17 @@ KNOWN_TEXT_FILES = frozenset({
     # substituted row would fail that test. Named by exact path, like the files above, so a second
     # `.tsv` in that folder is still refused until a human has looked at it.
     "rust/src/cage/testdata/wire_goldens.tsv",
+    # THE VLLM PIP REQUIREMENTS, added 2026-12-25. A `requirements.txt` is a list of package pins for
+    # the optional vLLM backend, read by pip and never by the engine, so it is a plaintext file in
+    # name only. Named by exact path, so a second requirements file or any other `.txt` under `tools/`
+    # is still refused until a human has looked at it.
+    "tools/vllm/requirements.txt",
+    # THE COPY CHECKS' SURFACE MARKER, added 2026-12-25 with the commit that marks this repository
+    # public. It holds one word, `public`, which the copy checks read to decide whether staged text is
+    # public. It is not a corpus and cannot hold one without a human changing the line that names it,
+    # so it is recorded by exact path. `handler_for` reads a recorded path as text, so this is the one
+    # place a dotted marker without a suffix is cleared, and any other `.sbz-surface` file is refused.
+    ".sbz-surface",
 })
 
 
@@ -715,6 +726,9 @@ def handler_for(path: Path) -> str:
         return RESULTS_NOTE
     if _recorded_as(path, SHIPPED_BUNDLED_SETS):
         return BUNDLED_SET
+    if _recorded_as(path, KNOWN_TEXT_FILES):
+        # A recorded plaintext file is read as one, so it is cleared by its exact path and by nothing else.
+        return TEXT_CORPUS
     kind = dispatch_kind(path)
     if kind in MARKDOWN_SUFFIXES:
         # Documentation is cleared without being read, because the shape rule that fits a results
@@ -864,6 +878,13 @@ KNOWN_CORPUS_SHAPED_JSON = frozenset({
     # THE IFEVAL PARITY GOLDEN. Its `reply` rows are assembled with a fixed seed from the word bank inside
     # `make_ifeval_golden.py`. No model wrote them and nobody was asked anything.
     "tests/golden/scorers/ifeval_golden.json",
+    # THE HUBCARD RESULTS FIXTURE, added 2026-12-25. Its `sections[].rows[].benchmark` field is the
+    # display name of a benchmark, one row per benchmark with its aggregate figures, which is why the
+    # shape rule reads its names as free text (8 of 17 names clear 20 characters with 2 spaces). The
+    # longest name is 37 characters. The file holds no prompt and no reply, only the aggregate keys the
+    # hubcard page reads (`drift`, `sections`, `thinking`). Named by exact path, so a second results
+    # file with prompt-shaped rows is still refused until a human has looked at it.
+    "tests/fixtures/hubcard/qwen3-1.7b/results.json",
 })
 
 
