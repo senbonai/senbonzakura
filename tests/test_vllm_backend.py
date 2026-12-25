@@ -501,3 +501,142 @@ def test_collect_keeps_order_and_decodes():
 def test_collect_refuses_a_malformed_output(outs, expected, message):
     with pytest.raises(vb.VllmGenerationError, match=message):
         vb.collect(outs, FakeTok(), expected)
+
+
+# ---------------------------------------------------------------- the worker's start method and the GPU release
+
+
+def test_the_worker_environment_starts_with_spawn_when_nothing_is_set():
+    env = vb.worker_environment({"PATH": "/bin"})
+    assert env == {"PATH": "/bin", vb.WORKER_START_ENV: "spawn"}
+
+
+def test_a_start_method_the_person_set_is_kept():
+    env = vb.worker_environment({vb.WORKER_START_ENV: "fork"})
+    assert env[vb.WORKER_START_ENV] == "fork"
+
+
+def test_worker_environment_copies_the_process_environment_by_default(monkeypatch):
+    monkeypatch.delenv(vb.WORKER_START_ENV, raising=False)
+    env = vb.worker_environment()
+    assert env is not vb.os.environ
+    assert env[vb.WORKER_START_ENV] == "spawn"
+
+
+def test_the_worker_is_started_with_spawn_in_its_environment(python_exe, worker_script, run_env, monkeypatch):
+    run_env("ok")
+    monkeypatch.delenv(vb.WORKER_START_ENV, raising=False)
+    seen = {}
+    real_popen = vb.subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        seen["env"] = kwargs.get("env")
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(vb.subprocess, "Popen", recording_popen)
+    with vb.VllmWorker(python_exe, worker_script) as worker_proc:
+        worker_proc.call({"op": "version", "id": "v"}, timeout=10, label="reading the version")
+    assert seen["env"][vb.WORKER_START_ENV] == "spawn"
+
+
+def test_a_start_method_set_by_the_person_reaches_the_worker(python_exe, worker_script, run_env, monkeypatch):
+    run_env("ok")
+    monkeypatch.setenv(vb.WORKER_START_ENV, "forkserver")
+    seen = {}
+    real_popen = vb.subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        seen["env"] = kwargs.get("env")
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(vb.subprocess, "Popen", recording_popen)
+    with vb.VllmWorker(python_exe, worker_script) as worker_proc:
+        worker_proc.call({"op": "version", "id": "v"}, timeout=10, label="reading the version")
+    assert seen["env"][vb.WORKER_START_ENV] == "forkserver"
+
+
+def _fake_torch(monkeypatch, events, *, cuda=True, empty_cache_error=None):
+    """A torch stand-in that records the calls in order, so a test can assert the order."""
+    def empty_cache():
+        events.append("empty_cache")
+        if empty_cache_error:
+            raise empty_cache_error
+
+    fake = types.ModuleType("torch")
+    fake.cuda = SimpleNamespace(is_available=lambda: cuda, empty_cache=empty_cache)
+    monkeypatch.setitem(sys.modules, "torch", fake)
+
+
+def _recording_gc(monkeypatch, events):
+    import gc
+
+    monkeypatch.setattr(gc, "collect", lambda *a, **k: events.append("gc.collect") or 0)
+
+
+def test_release_collects_garbage_then_empties_the_cuda_cache(monkeypatch):
+    events = []
+    _recording_gc(monkeypatch, events)
+    _fake_torch(monkeypatch, events, cuda=True)
+    lines = []
+    vb.release_gpu_memory(log=lines.append)
+    assert events == ["gc.collect", "empty_cache"]
+    assert lines == ["  vLLM: released the engine's cached GPU memory before starting the worker"]
+
+
+def test_release_without_a_cuda_card_only_collects_garbage(monkeypatch):
+    events = []
+    _recording_gc(monkeypatch, events)
+    _fake_torch(monkeypatch, events, cuda=False)
+    vb.release_gpu_memory()
+    assert events == ["gc.collect"]
+
+
+def test_release_with_no_log_stays_silent(monkeypatch):
+    events = []
+    _recording_gc(monkeypatch, events)
+    _fake_torch(monkeypatch, events, cuda=False)
+    assert vb.release_gpu_memory(log=None) is None
+
+
+def test_a_failed_cache_release_stops_the_worker_start_with_the_reason(monkeypatch):
+    events = []
+    _recording_gc(monkeypatch, events)
+    _fake_torch(monkeypatch, events, cuda=True, empty_cache_error=RuntimeError("driver refused"))
+    with pytest.raises(vb.VllmGenerationError, match="could not release the engine's GPU memory.*driver refused"):
+        vb.release_gpu_memory()
+
+
+def test_a_missing_torch_stops_the_release_with_the_reason(monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", None)
+    with pytest.raises(vb.VllmGenerationError, match="could not release the engine's GPU memory"):
+        vb.release_gpu_memory()
+
+
+def test_the_worker_releases_the_gpu_before_its_process_is_spawned(python_exe, worker_script, monkeypatch):
+    events = []
+    monkeypatch.setattr(vb, "release_gpu_memory", lambda log=None: events.append("release"))
+    real_popen = vb.subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        events.append("spawn")
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(vb.subprocess, "Popen", recording_popen)
+    with vb.VllmWorker(python_exe, worker_script) as worker_proc:
+        pass
+    assert events[:2] == ["release", "spawn"]
+    assert worker_proc._proc.wait() is not None
+
+
+def test_a_failed_release_starts_no_worker(monkeypatch, python_exe, worker_script):
+    def refuse(log=None):
+        raise vb.VllmGenerationError("could not release the engine's GPU memory")
+
+    monkeypatch.setattr(vb, "release_gpu_memory", refuse)
+
+    def no_spawn(*args, **kwargs):
+        pytest.fail("a worker was spawned after the GPU release failed")
+
+    monkeypatch.setattr(vb.subprocess, "Popen", no_spawn)
+    with pytest.raises(vb.VllmGenerationError, match="could not release"):
+        vb.VllmWorker(python_exe, worker_script)

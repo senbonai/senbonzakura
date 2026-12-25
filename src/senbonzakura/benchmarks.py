@@ -746,6 +746,9 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
         # vLLM loads the weights from the model path itself, so a generated set on this run loads the tokenizer
         # only. A likelihood set on the same suite still loads the model, because it needs the object.
         _refuse_loads_vllm_cannot_take(a)
+        # No transformers model is held on this path. A likelihood set's model belongs to its own `run_set` call and
+        # is released when that call returns. The worker starts inside the scorer, and `VllmWorker` collects garbage
+        # and empties the CUDA cache before it spawns, so that model's weights and cache are not still on the card.
         model = NoModelLoaded(name)
         tok = (tokenizer_loader or _load_tokenizer)(a)
     else:

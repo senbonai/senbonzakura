@@ -72,6 +72,11 @@ SEND_TIMEOUT = 300.0
 #: Seconds allowed for the worker to exit after a quit request, and after a kill.
 CLOSE_TIMEOUT = 30.0
 
+#: vLLM's own switch for how it starts its worker processes. The engine has already initialised CUDA in
+#: this process, and a forked child cannot initialise it again, so the worker must start fresh (spawn).
+WORKER_START_ENV = "VLLM_WORKER_MULTIPROC_METHOD"
+WORKER_START_METHOD = "spawn"
+
 
 class VllmUnavailableError(RuntimeError):
     """vLLM cannot be used here: no vLLM environment is set up, or the worker reports it missing."""
@@ -143,6 +148,40 @@ def stop_ids_for(model_path, tok):
     return stop_token_ids(SimpleNamespace(generation_config=config), tok)
 
 
+def worker_environment(environ=None):
+    """The environment the worker starts with: this process's own, plus the start method when none is set.
+
+    A variable the person has already set is kept, so a deliberate choice wins over the engine's default.
+    """
+    env = dict(os.environ if environ is None else environ)
+    env.setdefault(WORKER_START_ENV, WORKER_START_METHOD)
+    return env
+
+
+def release_gpu_memory(log=None):
+    """Hand this process's cached GPU memory back, so the worker can take the card.
+
+    Garbage that holds tensors is collected first, then PyTorch's allocator cache is emptied. Without a CUDA
+    card only the collection runs. A failure stops the start with the reason: a worker that starts while the
+    engine still holds the card either runs out of memory or runs on a card it does not have.
+    """
+    try:
+        import gc
+
+        import torch
+
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception as exc:  # the torch and driver error types vary; each one is a reason to stop
+        raise VllmGenerationError(
+            f"could not release the engine's GPU memory before starting the vLLM worker "
+            f"({type(exc).__name__}: {exc}), so the worker may not get the card. Nothing was generated."
+        ) from exc
+    if log:
+        log("  vLLM: released the engine's cached GPU memory before starting the worker")
+
+
 class VllmWorker:
     """One worker process, spoken to one request at a time. Use it as a context manager.
 
@@ -153,6 +192,7 @@ class VllmWorker:
     def __init__(self, python, script, *, log=None, heartbeat=DEFAULT_HEARTBEAT):
         self._log = log
         self._heartbeat = heartbeat
+        release_gpu_memory(log)
         try:
             self._proc = subprocess.Popen(
                 [python, str(script)],
@@ -161,6 +201,7 @@ class VllmWorker:
                 stderr=None,  # vLLM's own log goes to this process's stderr, where a person can read it
                 text=True,
                 encoding="utf-8",
+                env=worker_environment(),
             )
         except OSError as exc:
             raise VllmUnavailableError(
