@@ -1449,6 +1449,10 @@ FUSED_OUTPUT_MAJOR = "fused3d_out"
 FUSED_UNDECLARED = "fused3d"
 
 
+#: Every kind of fused expert stack, whichever way its layout is declared.
+_FUSED_KINDS = (FUSED_UNDECLARED, FUSED_INPUT_MAJOR, FUSED_OUTPUT_MAJOR)
+
+
 def _classify(w):
     # Infer the bake kind from the tensor rank: 3D = fused expert stack [E, out, in], else 2D dense.
     return FUSED_UNDECLARED if w.dim() == 3 else "dense"
@@ -4701,10 +4705,10 @@ class Abliterator:
     def _per_expert_plan(self):
         """Which MoE layers the over editing guard's check C can judge, and which it cannot.
 
-        Returns `(plan, full_stack)`. `plan` holds `(layer name, router module, expert lists)` for each decoder layer
-        whose routed experts are stored one tensor per expert, the only layout an edit can leave some experts alone in.
-        `full_stack` holds the names of MoE layers whose experts are one fused stack, which an edit writes whole by
-        design, so check C does not judge them.
+        Returns `(plan, full_stack)`. `plan` holds `(layer name, router module, units)` for each decoder layer whose
+        routed experts the guard can compare one expert at a time: a unit is `(kind, obj)`, either a list of per expert
+        weights, or a fused stack whose first axis is the expert axis, indexed here. `full_stack` holds the names of
+        MoE layers with no expert weights the guard can read, which check C cannot judge.
         """
         names = {id(module): name for name, module in self.model.named_modules()}
         plan, full_stack = [], []
@@ -4713,22 +4717,32 @@ class Abliterator:
             if not routers:
                 continue
             name = names.get(id(layer), type(layer).__name__)
-            lists = [obj for kind, obj in layer_downproj(layer) if kind == "list"]
-            if lists:
-                plan.append((name, routers[0][1], lists))
+            units = [(kind, obj) for kind, obj in layer_downproj(layer) if kind == "list" or kind in _FUSED_KINDS]
+            if units:
+                plan.append((name, routers[0][1], units))
             else:
                 full_stack.append(name)
         return plan, full_stack
+
+    def _pristine_of(self, W):
+        """The pristine CPU copy of one weight the edit may change, refused by name when there is none."""
+        if id(W) not in self._pristine:
+            raise ValueError(
+                "the over editing guard has no pristine copy of an expert weight, so it cannot tell which "
+                "experts the edit changed; nothing was written")
+        return self._pristine[id(W)][1]
+
+    def _edited_units(self, kind, obj):
+        """The expert indices one plan unit's edit changed, from its pristine copies."""
+        if kind == "list":
+            return self._edited_list_experts(obj)
+        return moeguard.edited_experts(self._pristine_of(obj), obj.detach().to("cpu"))
 
     def _edited_list_experts(self, weights):
         """The expert indices of one per expert list whose weights differ from the pristine copies."""
         pristine = []
         for W in weights:
-            if id(W) not in self._pristine:
-                raise ValueError(
-                    "the over editing guard has no pristine copy of an expert weight, so it cannot tell which "
-                    "experts the edit changed; nothing was written")
-            pristine.append(self._pristine[id(W)][1])
+            pristine.append(self._pristine_of(W))
         return moeguard.edited_experts(
             torch.stack(pristine), torch.stack([W.detach().to("cpu") for W in weights]))
 
@@ -4744,11 +4758,11 @@ class Abliterator:
         """
         names = {id(module): name for name, module in self.model.named_modules()}
         per_expert = []
-        for name, router, lists in plan:
+        for name, router, units in plan:
             report = routing.report(names[id(router)])
             edited = set()
-            for weights in lists:
-                edited |= set(self._edited_list_experts(weights))
+            for kind, obj in units:
+                edited |= set(self._edited_units(kind, obj))
             per_expert.append((name, report, sorted(edited)))
         try:
             verdict = moeguard.check_over_edit(breakage, per_expert, full_stack_layers=full_stack)
