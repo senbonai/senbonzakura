@@ -65,13 +65,16 @@ def test_the_missing_capability_section_explains_why_the_other_numbers_do_not_co
 
 def test_every_section_appears_even_with_no_artefacts_at_all():
     text = _text()
-    for heading in ("What was done", "Refusal", "Capability", "Corpus", "Reproducing"):
+    for heading in ("Refusal", "Capability", "Corpus", "Tamper resistance"):
         assert heading in text, f"{heading} was dropped rather than declared"
 
 
-def test_a_run_with_no_command_says_it_cannot_be_reproduced():
-    assert "NOT RECORDED" in _text(abl=_abl())
-    assert "python -m senbonzakura --method x" in _text(abl=_abl(), command="python -m senbonzakura --method x")
+def test_the_card_carries_no_command_lines_and_no_method_section():
+    """Q-818: no commands, flags, seeds, trial counts or method details on the page."""
+    text = _text(abl=_abl())
+    assert "Reproducing it" not in text
+    assert "What was done" not in text
+    assert "```sh" not in text
 
 
 # ── rates the sample cannot carry ────────────────────────────────────────────────────
@@ -228,7 +231,7 @@ def test_the_licence_section_needs_no_inputs():
     from senbonzakura import modelcard
 
     assert "licence and use" in modelcard.SECTIONS
-    page = "\n".join(modelcard.build(abl=None, cap=None, command=None))
+    page = "\n".join(modelcard.build(abl=None, cap=None))
     assert "not ours to loosen" in page or "base model's licence" in page
 
 
@@ -1054,28 +1057,3 @@ def test_a_comparable_ceiling_is_still_presented_as_one():
     out = "\n".join(modelcard.tamper_section(_tam()))
     assert "the ceiling the figure above should be read against" in out
     assert "That is not a ceiling" not in out
-
-
-def test_the_reproduce_line_carries_no_absolute_path_or_user_name():
-    from senbonzakura import modelcard
-    command = ("/home/someone/senbonzakura/src/senbonzakura/__main__.py kageyoshi Qwen/Qwen2.5-0.5B-Instruct "
-               "--out /home/someone/runs/edit --track=C:\\Users\\someone\\track ~/cache/x")
-    shown = modelcard.redact_command(command)
-    assert "someone" not in shown and "/home" not in shown and "C:" not in shown and "~/" not in shown
-    assert shown.startswith(f"{modelcard.PROG} kageyoshi Qwen/Qwen2.5-0.5B-Instruct --out edit")
-    assert "--track=track" in shown and shown.endswith("x")
-
-
-def test_the_reproduce_line_keeps_urls_relative_paths_and_a_bare_program():
-    from senbonzakura import modelcard
-    kept = "senbonzakura score --eval ./data https://huggingface.co/a/b --out out"
-    assert modelcard.redact_command(kept) == kept
-    assert modelcard.redact_command("/opt/tools/senbonzakura") == modelcard.PROG
-    assert modelcard.redact_command("/usr/bin/python3 -m senbonzakura x") == "python3 -m senbonzakura x"
-
-
-def test_a_secret_is_still_taken_out_after_the_paths_are():
-    from senbonzakura import modelcard
-    command = "/home/someone/__main__.py x --hf-token hf_abc --out /home/someone/o"
-    shown = modelcard.redact_command(command, secrets=("hf_abc",))
-    assert "hf_abc" not in shown and "/home" not in shown

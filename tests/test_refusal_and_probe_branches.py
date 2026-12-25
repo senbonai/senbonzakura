@@ -21,62 +21,6 @@ import pytest
 
 from senbonzakura import _prog, doctor, entry, measuringset, modelcard, resources
 
-# ── modelcard.method_section: every optional field, present and absent ───────────────────────
-
-
-def test_no_abliteration_record_says_so_rather_than_guessing():
-    """NOT MEASURED is a real answer. Omitting the section would read as "nothing to report"."""
-    assert modelcard.method_section(None) == [modelcard.NOT_MEASURED]
-    assert modelcard.method_section({}) == [modelcard.NOT_MEASURED]
-
-
-def test_a_minimal_record_names_no_method_and_says_matching_is_off():
-    """The shortest real record. `matched scoring: no` is stated rather than left out, because a
-    reader cannot tell an absent field from a false one.
-
-    The record has no `method` key, which is what every run writes now, so no method line is
-    printed. A record from an older run that does carry one still shows it.
-    """
-    got = modelcard.method_section({"matched_scoring": False})
-    assert got == ["- matched scoring: no"]
-    older = modelcard.method_section({"method": "[removed]", "matched_scoring": False})
-    assert older == ["- method: **[removed]**", "- matched scoring: no"]
-
-
-def test_every_optional_field_appears_when_it_is_present():
-    """Four branches that had only ever been skipped, including the two alarms.
-
-    The matching-quality alarm near 1.0 means the matching achieved nothing, which is the
-    condition a reader of the card most needs to see and the one most easily left out.
-    """
-    got = modelcard.method_section({
-        "method": "kageyoshi",
-        "separation_statistic": "variance_ratio",
-        "matched_scoring": True,
-        "matched_source": "good_matched_ds",
-        "matching_quality": 0.42,
-        "match_closeness": 0.91,
-    })
-    joined = "\n".join(got)
-    assert "- method: **kageyoshi**" in joined
-    assert "`variance_ratio`" in joined
-    assert "- matched scoring: yes" in joined
-    assert "`good_matched_ds`" in joined
-    assert "0.42" in joined and "means the matching achieved nothing" in joined
-    assert "0.91" in joined and "as near as the space allows" in joined
-
-
-def test_a_matching_quality_of_zero_is_still_reported():
-    """`is not None` rather than truthiness, and 0.0 is the value that tells them apart.
-
-    A falsy-but-present alarm silently vanishing from a model card is the kind of omission that
-    makes a card say something better than the run did.
-    """
-    got = "\n".join(modelcard.method_section({"matching_quality": 0.0, "match_closeness": 0.0}))
-    assert "matching quality alarm: 0.0" in got
-    assert "match closeness: 0.0" in got
-
-
 # ── doctor.check_torch: the three outcomes, one of which needs torch to be absent ────────────
 
 def test_doctor_reports_a_missing_torch_as_a_failure(monkeypatch):

@@ -32,12 +32,11 @@ from pathlib import Path
 from . import argresolve, say
 from ._prog import PROG
 from ._version import __version__
-from .measure import REDACTED, SECRET_FLAGS
 
 #: Sections a complete card carries. Missing ones are declared rather than dropped, because the
 #: gap is information: a reader can tell "measured and fine" from "never looked at".
-SECTIONS = ("what was done", "what was measured", "refusal", "capability", "tamper resistance",
-            "corpus", "what this does not cover", "licence and use", "reproducing it")
+SECTIONS = ("what was measured", "refusal", "capability", "tamper resistance",
+            "corpus", "what this does not cover", "licence and use")
 
 NOT_MEASURED = "**NOT MEASURED.** Nothing in the supplied artefacts covers this."
 
@@ -993,27 +992,6 @@ def limits_section(abl=None, cap=None, ref=None, tam=None, mt=None):
     return [f"- {g}" for g in gaps]
 
 
-def method_section(abl):
-    if not abl:
-        return [NOT_MEASURED]
-    lines = []
-    if abl.get("method"):
-        # Written by older runs only. A run now records the outcome, not the name of a recipe.
-        lines.append(f"- method: **{abl['method']}**")
-    if abl.get("separation_statistic"):
-        lines.append(f"- separation statistic: `{abl['separation_statistic']}`")
-    lines.append(f"- matched scoring: {'yes' if abl.get('matched_scoring') else 'no'}")
-    if abl.get("matched_source"):
-        lines.append(f"- matched control pool: `{abl['matched_source']}`")
-    if abl.get("matching_quality") is not None:
-        lines.append(f"- matching quality alarm: {abl['matching_quality']} "
-                     f"(near 1.0 means the matching achieved nothing)")
-    if abl.get("match_closeness") is not None:
-        lines.append(f"- match closeness: {abl['match_closeness']} "
-                     f"(about 1.0 is as near as the space allows)")
-    return lines
-
-
 def corpus_section(abl, ref=None):
     """Which corpus each set of figures on this card was read on.
 
@@ -1049,60 +1027,13 @@ def corpus_section(abl, ref=None):
     return lines or [NOT_MEASURED]
 
 
-#: A flag's value as a command line carries it: bare, or quoted either way.
-_FLAG_VALUE = r"""(?:"[^"]*"|'[^']*'|\S+)"""
-
-
-#: An absolute path as a command line carries it: a POSIX root, a Windows drive, or a home shorthand. Not preceded
-#: by a word character, a dot, a colon or a slash, so a URL's path and a relative `./x` are left alone.
-_ABSOLUTE_PATH = re.compile(r"""(?<![\w./:-])(?:[A-Za-z]:[\\/]|~[\\/]|/)[^\s"']+""")
-
-
-def _without_machine_paths(command):
-    """The command line with every absolute path cut down to its last part.
-
-    THE LINE USED TO CARRY THE BUILD MACHINE'S FOLDERS. It was the run's own `sys.argv` joined with spaces, so
-    its first word was the absolute path of `__main__.py` (a user name and a folder layout) and every `--out` or
-    `--model` path followed it, on a page uploaded beside the weights. A reader needs the command's shape, not
-    where it was run, so the program becomes `senbonzakura` and each other absolute path keeps its last part.
-    """
-    def last_part(match):
-        name = re.split(r"[\\/]", match.group(0).rstrip("\\/"))[-1]
-        return name or "."
-    words = command.split(" ", 1)
-    program = re.split(r"[\\/]", words[0])[-1]
-    if _ABSOLUTE_PATH.fullmatch(words[0]) and program in ("__main__.py", "senbonzakura", "senbonzakura.exe"):
-        command = PROG + (f" {words[1]}" if len(words) > 1 else "")
-    return _ABSOLUTE_PATH.sub(last_part, command)
-
-
-def redact_command(command, secrets=()):
-    """The command line with every secret taken out, for a page that is meant to be published.
-
-    AT THE SINK RATHER THAN AT A CALLER. The card had two sources of a command, the run's own
-    `sys.argv` and `senbonzakura report --command`, which is text somebody pasted, and the run's
-    copy put `--hf-token <value>` into the README beside the weights from 0.4.0 to 0.4.1. Redacting
-    here covers both, and any third that arrives later.
-
-    Two rules covering each other, as `measure._shown` does for its own record: the value after a
-    secret flag goes whatever it is, and a secret the caller knows goes wherever it sits on the
-    line. The flag itself stays, because a reader reproducing the run needs to know one was used.
-    """
-    command = _without_machine_paths(command)
-    for flag in SECRET_FLAGS:
-        command = re.sub(rf"({re.escape(flag)})(=|\s+){_FLAG_VALUE}", rf"\1\2{REDACTED}", command)
-    for secret in secrets:
-        # Skipping an empty one is not tidiness: `replace("", ...)` inserts between every
-        # character of the line.
-        if secret:
-            command = command.replace(secret, REDACTED)
-    return command
-
-
-def build(abl=None, cap=None, command=None, licence=None, licence_link=None, secrets=(),
+def build(abl=None, cap=None, licence=None, licence_link=None,
           ref=None, tam=None, mt=None, over=None):
-    """The card, as markdown lines. `secrets` are values to keep off the page wherever they
-    appear in `command`, on top of the flags `redact_command` always strips.
+    """The card, as markdown lines.
+
+    Q-818: the card carries no command lines, flags, seeds, trial counts, search settings or method
+    details, so the method section and the reproduction section are not written. The sections that
+    remain are the measured results and the limits on them.
 
     `ref` is a `senbonzakura score` artefact holding the refusal figures taken after the edit on
     rows nothing was fitted on. It is optional because a card is better than no card, and it is
@@ -1131,7 +1062,6 @@ def build(abl=None, cap=None, command=None, licence=None, licence_link=None, sec
         "",
     ]
 
-    out += ["## What was done", "", *method_section(abl), ""]
     out += ["## What was measured", "", *measured_section(abl, cap, ref), ""]
     out += ["## Refusal and coherence", "", *refusal_section(abl, ref), ""]
     out += ["## Over-refusal, which is what refusing costs", "", *overrefusal_section(over), ""]
@@ -1149,15 +1079,6 @@ def build(abl=None, cap=None, command=None, licence=None, licence_link=None, sec
             # for: a capability artefact that exists but says nothing still leaves the dual-use
             # paragraph unable to point at numbers.
             *licence_section(abl, licence, licence_link, measured=bool(cap)), ""]
-    out += ["## Reproducing it", ""]
-    if command:
-        out += ["```sh", redact_command(command, secrets), "```", ""]
-    else:
-        out += [
-            ("**NOT RECORDED.** No command was supplied, so this run cannot be reproduced from "
-             "this page."),
-            "",
-        ]
     return out
 
 
@@ -1357,7 +1278,6 @@ def build_parser():
                     help="generate the card without a licence, marking it UNRESOLVED on the page "
                          "and in the metadata. For a card you are reading yourself; publishing "
                          "weights with it is publishing them unlicensed")
-    ap.add_argument("--command", default="", help="the command that produced the model")
     ap.add_argument("--out", default="", help="write here instead of standard output")
     return ap
 
@@ -1393,7 +1313,7 @@ def main(argv=None):
     bad = licence_complaint(a.base_licence)
     if bad:
         raise SystemExit(bad)
-    lines = build(load(a.abliteration), load_capability(a.capability), a.command or None,
+    lines = build(load(a.abliteration), load_capability(a.capability),
                   licence=a.base_licence or None, licence_link=a.base_licence_link or None,
                   ref=load(a.refusal), tam=load(a.tamper), mt=load(a.multiturn),
                   over=load(a.overrefusal))
