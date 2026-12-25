@@ -37,6 +37,7 @@ import urllib.parse
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import provenance
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
@@ -1433,7 +1434,32 @@ def main(argv=None):
     parser.add_argument("--gguf", dest="gguf", default=None, metavar="FOLDER",
                         help="write the GGUF companion card into this folder, beside its .gguf files, from the "
                              "edited model in --from")
+    parser.add_argument("--base-folder", dest="base_folder", default=None, metavar="FOLDER",
+                        help="the base model's downloaded folder. With --base-hub-id and --base-revision it sets the "
+                             "record's provenance after the fact, once every file in it is checked against the Hub")
+    parser.add_argument("--base-hub-id", dest="base_hub_id", default=None, metavar="OWNER/NAME",
+                        help="the Hub repo the base folder was downloaded from. Sets the record's provenance, after "
+                             "the files are verified against that repo at --base-revision")
+    parser.add_argument("--base-revision", dest="base_revision", default=None, metavar="COMMIT",
+                        help="the full commit of --base-hub-id the base folder was downloaded at")
     args = parser.parse_args(argv)
+    if args.base_folder or args.base_hub_id or args.base_revision:
+        given = {"--base-folder": args.base_folder, "--base-hub-id": args.base_hub_id,
+                 "--base-revision": args.base_revision}
+        missing = [flag for flag, value in given.items() if not value]
+        if missing:
+            print(f"provenance not set, nothing was written: {', '.join(missing)} must be given with the others",
+                  file=sys.stderr)
+            return 2
+        try:
+            summary = provenance.set_after_the_fact(args.source, args.base_folder, args.base_hub_id,
+                                                    args.base_revision)
+        except provenance.ProvenanceRefused as error:
+            print("provenance refused, nothing was written: " + " ".join(error.reasons), file=sys.stderr)
+            return 2
+        print(f"provenance set from {args.base_hub_id} at {summary['hub_commit']}: {summary['files_checked']} files "
+              f"checked, {summary['weights_checked']} of them weights; {len(summary['not_checked'])} local file(s) "
+              "not on the Hub were not checked")
     try:
         if args.gguf:
             written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link)], 0
