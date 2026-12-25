@@ -13,8 +13,9 @@ THREE SETTINGS ARE FIXED HERE, AND EACH IS A REASON A RUN STAYS REPEATABLE AND O
 1. No attention kernel from the Hub. Continuous batching swaps to a flash attention kernel when it can, and in
    transformers 5.26 that means fetching one from the Hub during a measurement. `auto_switch_to_flash` is off, so
    the model keeps the attention it was loaded with and nothing is downloaded.
-2. No CUDA graphs. The ablation hooks count passes in Python; a captured graph would replay one pass's choices
-   for every later one.
+2. No CUDA graphs on this transformers release. A graph replays one forward pass for every later one, which would
+   hide the ablation and counting hooks. The decision (Q-811) is kept in `cuda_graph_decision`, but it is switched off
+   by `CUDA_GRAPHS_RELEASE_OK` until a release runs graphs and matches the padded replies exactly.
 3. A cap on the KV cache. By default it takes 90% of the memory left after the load (5.7 of 6 GB on a 6 GB card),
    which starves the block sweep's own cache. Here it takes `MEMORY_SHARE` of the free memory, and never more than
    `MEMORY_CAP_BYTES`.
@@ -93,6 +94,8 @@ class Engine:
         self.kv_cache_bytes = None
         self.memory_fallbacks = 0
         self.rung = 0
+        self.cuda_graphs = False
+        self.why_cuda_graphs = "no continuous run has started yet, so CUDA graphs have not been decided"
 
     @property
     def continuous(self):
@@ -100,9 +103,13 @@ class Engine:
 
     def record(self):
         """What a results file says about how its replies were generated."""
+        if self.continuous:
+            graphs, why_graphs = self.cuda_graphs, self.why_cuda_graphs
+        else:
+            graphs, why_graphs = False, "padded batches run without continuous batching, so there are no CUDA graphs"
         record = {"engine": self.engine, "why_padded": self.why if self.engine == ENGINE_PADDED else None,
                   "kv_cache_cap_bytes": self.kv_cache_bytes,
-                  "attention_kernel_from_hub": False, "cuda_graphs": False}
+                  "attention_kernel_from_hub": False, "cuda_graphs": graphs, "why_cuda_graphs": why_graphs}
         if self.memory_fallbacks:
             record["padded_calls_for_memory"] = self.memory_fallbacks
         if self.rung:
@@ -204,8 +211,8 @@ def engine_for(model, wanted, log=print):
         return held
     why = "it was asked for (--generation padded)" if wanted == ENGINE_PADDED else why_not_continuous(model)
     engine = Engine(ENGINE_PADDED if why else ENGINE_CONTINUOUS, why)
-    log("generation: continuous batching, with the model's own attention and no CUDA graphs" if engine.continuous
-        else f"generation: padded batches, because {why}")
+    log("generation: continuous batching, with the model's own attention (CUDA graphs are decided for each run)"
+        if engine.continuous else f"generation: padded batches, because {why}")
     try:
         _ENGINES[model] = engine
     except TypeError:
@@ -265,14 +272,45 @@ def memory_percent(free_bytes):
     return budget / free_bytes, int(budget)
 
 
-def _batching_config(percent, batch_tokens=None):
+#: Whether this transformers release runs CUDA graphs for continuous batching. It does not: with graphs on, runs fell
+#: back to padded batches, and the replies differed from the graphs-off replies. Set to True only with the byte identity
+#: check (tests/test_cuda_graph_parity.py) passing for both models.
+CUDA_GRAPHS_RELEASE_OK = False
+RELEASE_REASON = "CUDA graphs fail on this transformers release"
+#: The module attributes torch keeps hooks in. An entry in any of them is a hook run on a forward or backward pass.
+HOOK_TABLES = ("_forward_hooks", "_forward_pre_hooks", "_forward_hooks_with_kwargs", "_forward_pre_hooks_with_kwargs",
+               "_backward_hooks", "_backward_pre_hooks")
+
+
+def cuda_graph_decision(model):
+    """`(on, why)`: whether a continuous run may capture CUDA graphs for `model`, and the plain reason (decision Q-811).
+
+    Graphs are on only when no hook is attached to any module of the model. A captured graph replays one forward
+    pass, so an ablation or counting hook would see that one pass and none of the later ones.
+    """
+    if not CUDA_GRAPHS_RELEASE_OK:
+        return False, RELEASE_REASON
+    attached = []
+    for name, module in model.named_modules():
+        count = sum(len(getattr(module, table, None) or ()) for table in HOOK_TABLES)
+        if count:
+            attached.append((name or "the model itself", count))
+    if not attached:
+        return True, "no hooks are attached to the model, so CUDA graphs replay each forward pass"
+    hooks = sum(count for _, count in attached)
+    return False, (f"{hooks} hook(s) are attached to {len(attached)} module(s), the first being {attached[0][0]}; a "
+                   "captured CUDA graph would replay one forward pass for every later one, so the hooks would miss "
+                   "their passes, and CUDA graphs are off")
+
+
+def _batching_config(percent, batch_tokens=None, cuda_graphs=False):
     from transformers.generation.configuration_utils import ContinuousBatchingConfig
 
     # Async batching prepares the next batch while this one runs, which would hand the penalty the next batch's
     # replies for this batch's scores; it stays off.
     extra = {} if batch_tokens is None else {"max_batch_tokens": batch_tokens}
-    return ContinuousBatchingConfig(max_memory_percent=percent, auto_switch_to_flash=False, use_cuda_graph=False,
-                                    use_async_batching=False, **extra)
+    return ContinuousBatchingConfig(max_memory_percent=percent, auto_switch_to_flash=False,
+                                    use_cuda_graph=bool(cuda_graphs), use_async_batching=False, **extra)
 
 
 def _hints(prompts, max_new_tokens):
@@ -392,12 +430,15 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
 
     if not prompts:
         return []
+    graphs, why_graphs = cuda_graph_decision(model)
+    engine.cuda_graphs, engine.why_cuda_graphs = graphs, why_graphs
     manager = None
     try:
         percent, budget = memory_percent(free_memory(next(model.parameters()).device))
         config, penalty = generation_config(model, max_new_tokens)
+        batching = _batching_config(percent, batch_tokens, graphs)
         manager = model.init_continuous_batching(generation_config=config,
-                                                 continuous_batching_config=_batching_config(percent, batch_tokens),
+                                                 continuous_batching_config=batching,
                                                  workload_hints=_hints(prompts, max_new_tokens))
         _prepare(manager, penalty)
         manager.start()
