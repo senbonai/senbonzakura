@@ -272,11 +272,26 @@ def tensors(path):
 
 
 def read_tensor(path, tensor):
-    """The raw bytes of one tensor. Peak memory is that tensor, which is the whole point."""
-    _, data_start = read_header(path)
-    with open(path, "rb") as fh:
-        fh.seek(data_start + tensor.start)
-        raw = fh.read(tensor.nbytes)
+    """The raw bytes of one tensor. Peak memory is that tensor, which is the whole point.
+
+    `tensor` comes from `tensors(path)`, which has already parsed and checked the header, so only the
+    header's length is read here, to find where the data starts. Parsing the whole header again for
+    every tensor was most of the time a diff spent reading: a shard's header is read once per tensor in it.
+    The length is held to the same bounds `read_header` holds it to.
+    """
+    try:
+        with open(path, "rb") as fh:
+            prefix = fh.read(8)
+            size = os.fstat(fh.fileno()).st_size
+            length = struct.unpack("<Q", prefix)[0] if len(prefix) == 8 else None
+            if length is None:
+                raise ShardError(f"{path}: too short to be a safetensors file")
+            if length > MAX_HEADER_BYTES or length <= 0 or 8 + length > size:
+                raise ShardError(f"{path}: header says it is {length} bytes and the file is {size}")
+            fh.seek(8 + length + tensor.start)
+            raw = fh.read(tensor.nbytes)
+    except OSError as exc:
+        raise ShardError(f"{path}: cannot be read: {exc}") from exc
     if len(raw) != tensor.nbytes:
         raise ShardError(f"{path}: {tensor.name!r} is shorter on disk than its header claims")
     return raw
