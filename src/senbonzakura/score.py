@@ -13,7 +13,7 @@ is easy; the residual is usually soft refusal + evasion (noncompliance), the rea
 import hashlib
 import json
 
-from . import argresolve, ggufrun, lengthsweep, metrics, stamps, track
+from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, stamps, track
 from ._prog import PROG
 from .argresolve import whole_number
 
@@ -206,7 +206,9 @@ def build_parser():
                     help="a name for this run, copied into the results json. Nothing reads it: "
                          "it is how you tell two result files apart later, so give it the thing "
                          "that varied")
-    ap.add_argument("--n", type=whole_number("--n"), default=0, help="0 = all prompts")
+    ap.add_argument("--n", type=whole_number("--n"), default=0,
+                    help="0 = all prompts; otherwise a seeded random draw of that many (seed 0), the same draw "
+                         "`suite run --n` takes, not the first rows of the file")
     ap.add_argument("--track", default=None,
                     help="the track these prompts came from. Its track.json records where the "
                          "partition boundaries actually fell, and passing it is what lets this "
@@ -995,7 +997,8 @@ def main(argv=None, *, loaded=None):
     if a.n:
         if a.n > len(prompts):
             raise SystemExit(f"--n {a.n} exceeds the {len(prompts)} prompts available after --skip")
-        prompts = prompts[:a.n]
+        # The same seeded draw `suite run --n` takes (seed 0), so one flag means one thing in both commands.
+        prompts = benchmarks.choose(prompts, a.n, seed=0)
     # BEFORE THE GGUF CHECK AND BEFORE THE LOADER, because an API run has no local model at all.
     # The import of `cli` below is deferred past this branch for the same reason the module keeps
     # torch out of its own imports: a run that never loads weights should not pay for transformers.
@@ -1157,10 +1160,11 @@ def main(argv=None, *, loaded=None):
     res["prose"] = metrics.prose_degradation(gens)
     # The prompts as scored, after --skip and --n, so the digest describes the rows the number was
     # actually taken on rather than the file they were drawn from.
-    # THE REFUSAL INTERVAL IS A WILSON SCORE on the count: no sampling, no seed.
+    # THE REFUSAL INTERVAL IS A WILSON SCORE on the count. A subset is a seeded draw, and its seed is recorded;
+    # a run over every row has no draw, so it has no seed.
     _stamp_refusal(res, stamps.pinned(prompts=prompts, model=model, tok=tok,
                                       load_in_4bit=a.load_in_4bit, skip=a.skip,
-                                      verified=boundary_verified, seeds=stamps.NO_SEED,
+                                      verified=boundary_verified, seeds=[0] if a.n else stamps.NO_SEED,
                                       prompt_format=(f"{stamps.prompt_format_of(tok)}+thinking"
                                                      if a.thinking == "on" else None)))
     if a.behaviour:
