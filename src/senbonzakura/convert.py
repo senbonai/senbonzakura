@@ -110,8 +110,10 @@ def build_parser():
     ap.add_argument("out", nargs="?", default=None,
                     help="output path (default: the model directory's name, beside it)")
     ap.add_argument("--outtype", default="bf16", choices=OUT_TYPES,
-                    help="precision to write (default: bf16, which is lossless for the bf16 "
-                         "checkpoints this tool edits)")
+                    help="precision to write. The default is bf16, which is lossless for the bf16 "
+                         "checkpoints this tool edits, and it is NOT chosen to suit `quantise`: a file "
+                         "meant as F16 needs --outtype f16, because the output name does not set the "
+                         "type. The type written is recorded in the conversion record.")
     ap.add_argument("--quantise", default=None, metavar="TYPE",
                     help="after converting, quantise to this type (e.g. Q4_K_M) and remove the "
                          "intermediate. One command from edited weights to something llama.cpp "
