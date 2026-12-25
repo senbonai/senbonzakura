@@ -36,6 +36,7 @@ a sidecar file so a later reader can tell what a given `i1-` file was calibrated
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -107,7 +108,8 @@ def calibration_text(corpus=None, path=None):
         text = p.read_text(encoding="utf-8", errors="replace")
         if not text.strip():
             raise ImatrixError(f"{p} is empty, so there is nothing to calibrate on.")
-        return text, {"source": "file", "path": str(p.resolve()), "bytes": len(text)}
+        return text, {"source": "file", "path": str(p.resolve()), "bytes": len(text),
+                      "text_sha256": _text_digest(text)}
 
     from .corpora import CORPORA, CorpusError, resolve_name
     try:
@@ -117,8 +119,38 @@ def calibration_text(corpus=None, path=None):
     except CorpusError as e:
         raise ImatrixError(str(e)) from e
     c = CORPORA[key]
-    return "\n".join(rows), {"source": "bundled corpus", "corpus": key, "arm": c.arm,
-                             "rows": len(rows), "upstream": c.upstream, "commit": c.commit}
+    text = "\n".join(rows)
+    return text, {"source": "bundled corpus", "corpus": key, "arm": c.arm,
+                  "rows": len(rows), "upstream": c.upstream, "commit": c.commit,
+                  "text_sha256": _text_digest(text)}
+
+
+def _text_digest(text):
+    """SHA-256 of the exact calibration text, so a later run can tell whether a matrix used the same text."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def reusable(out, *, model, corpus=None, path=None, chunks=DEFAULT_CHUNKS):
+    """Whether the matrix already at `out` was computed for this model, calibration text and chunk count.
+
+    Returns `(True, None)` when it was, else `(False, reason)` naming the first thing that differs. A matrix
+    with no sidecar, or whose sidecar predates the recorded text hash, cannot be shown to match, so it is
+    refused rather than assumed to.
+    """
+    doc = describe(out)
+    if doc is None:
+        return False, f"{out} has no calibration sidecar, so nothing records what it was calibrated on"
+    text, _provenance = calibration_text(corpus=corpus, path=path)
+    recorded = (doc.get("calibration") or {}).get("text_sha256")
+    if recorded is None:
+        return False, "its sidecar predates the recorded calibration hash"
+    if recorded != _text_digest(text):
+        return False, "it was calibrated on different text from the one asked for"
+    if doc.get("chunks") != chunks:
+        return False, f"it was computed with {doc.get('chunks')} chunks, not {chunks}"
+    if doc.get("model") != str(Path(model).resolve()):
+        return False, f"it was computed for a different model file ({doc.get('model')})"
+    return True, None
 
 
 def preflight(model, out, *, force):
