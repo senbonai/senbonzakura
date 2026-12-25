@@ -141,3 +141,54 @@ def test_the_parser_defaults_to_window_and_takes_broad():
     with pytest.raises(SystemExit):
         ap.parse_args(["--model", "m", "--profile-space", "everywhere"])
 
+
+def _kageyoshi(argv, shared_profile=False):
+    import torch
+    args = build_parser().parse_args(["--model", "m", *argv])
+    explicit = set(cli._kageyoshi_explicit(argv))
+    if shared_profile:
+        # A caller whose per-component choice the preset honours and who chose one shared profile.
+        args.per_component = False
+        explicit.add("per_component")
+    lines = []
+    cli._apply_kageyoshi(args, torch.nn.Linear(4, 4), "dense", None, 28, lines.append,
+                         explicit=explicit)
+    return args, lines
+
+
+def test_kageyoshi_searches_the_broad_space_by_default():
+    args, _ = _kageyoshi([])
+    assert args.profile_space == "broad"
+
+
+def test_kageyoshi_keeps_a_typed_window_space():
+    args, lines = _kageyoshi(["--profile-space", "window"])
+    assert args.profile_space == "window"
+    assert any("keeping your --profile-space=window" in line for line in lines)
+
+
+def test_kageyoshi_keeps_the_window_space_for_one_shared_profile():
+    args, _ = _kageyoshi([], shared_profile=True)
+    assert args.profile_space == "window"
+
+
+def test_kageyoshi_refuses_a_typed_broad_space_with_one_shared_profile():
+    with pytest.raises(SystemExit, match="cannot be combined"):
+        _kageyoshi(["--profile-space", "broad"], shared_profile=True)
+
+
+
+def test_kageyoshi_searches_with_one_weighted_objective_by_default():
+    args, _ = _kageyoshi([])
+    assert args.search == "scalar"
+
+
+def test_kageyoshi_keeps_a_typed_pareto_search():
+    args, lines = _kageyoshi(["--search", "pareto"])
+    assert args.search == "pareto"
+    assert any("keeping your --search=pareto" in line for line in lines)
+
+
+def test_a_plain_run_keeps_the_window_space_and_the_front():
+    args = build_parser().parse_args(["--model", "m"])
+    assert (args.profile_space, args.search) == ("window", "pareto")

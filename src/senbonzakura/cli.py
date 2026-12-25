@@ -1860,6 +1860,7 @@ _KAGEYOSHI_BUDGET_FLAGS = {
     "search": ("--search",),
     "per_component": ("--per-component",),
     "mlp_off": ("--mlp-off",),
+    "profile_space": ("--profile-space",),
 }
 
 
@@ -1980,12 +1981,23 @@ def _apply_kageyoshi(args, model, arch, ne, NL, log, explicit=(), composition=No
     # for in the first place, one flag family along, and it is this project's recurring shape: the
     # guard covered one spelling and reported clean on the others. A flag the caller typed now wins
     # wherever the preset has an opinion, and the run says so in its log.
-    preset("search", "pareto")       # map the whole refusals/keyword/KL front, pick the balanced knee
+    # Scalar TPE rather than the NSGA-II front, since 2026-12-25. Measured on Qwen3-1.7B and
+    # Llama-3.2-1B over five seeds each, together with the broad space below: the front's knee
+    # left more held-out refusal at more drift than one weighted objective did. The held-out
+    # re-score and the knee still choose the saved model in both modes.
+    preset("search", "scalar")
     preset("per_component", True)    # tune attn.o_proj and mlp.down_proj apart (the MLP may stay untouched)
     preset("mlp_off", False)         # let the search decide, don't force attention-only
     preset("max_directions", 3)      # ablate the refusal SUBSPACE, not just the difference-of-means
     preset("kl_scale", 4.0)          # the coherence guard that makes it balanced
     preset("top_rescore", 6)
+    # The broad space, since 2026-12-25. On Qwen3-1.7B the window space's whole front flipped the
+    # 64 search prompts with edits just strong enough for them, then left about one held-out
+    # prompt in nine refused. Stronger, wider profiles carry over to prompts the search never saw.
+    # A caller who asked for one shared profile keeps the window space, because broad has none.
+    if args.per_component:
+        preset("profile_space", "broad")
+    refuse_broad_uniform(args)
     # Resolved from the trial count AFTER it settles, so an explicit --trials moves the early stop
     # with it rather than leaving a patience computed against a budget that no longer applies.
     preset("patience", max(20, args.trials // 3))   # stop once the front is mapped

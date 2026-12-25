@@ -64,7 +64,7 @@ MODES = ("abliterate", "kageyoshi", "auto")
 KAGEYOSHI_PRESET_FLAGS = (
     "--trials", "--patience", "--max-directions", "--kl-scale", "--search", "--per-component",
     "--mlp-off", "--dir-prompts", "--eval-refusal", "--eval-kl", "--eval-refusal-final",
-    "--top-rescore",
+    "--top-rescore", "--profile-space",
 )
 
 #: Every line in the two pages below stays inside 79 columns, so an 80-column terminal does not
@@ -292,7 +292,7 @@ FLAG_GROUPS = {
     "the search": (
         "patience", "search", "kl_scale", "max_kl", "layer_lo", "layer_hi",
         "warm_start", "top_rescore", "eval_refusal_final", "study_db", "no_persist_study",
-        "bench_only",
+        "bench_only", "profile_space",
     ),
     "the directions": (
         "min_directions", "direction_clusters", "separation_statistic", "matched_scoring",
@@ -779,7 +779,8 @@ def build_parser(full=False):
     ap.add_argument("--search", choices=["pareto", "scalar"], default="pareto",
                     help="pareto (default): NSGA-II maps the whole refusal-against-KL frontier and "
                          "the knee is picked, the most uncensored point that is still intact. "
-                         "scalar: one weighted objective, searched with TPE.")
+                         "scalar: one weighted objective, searched with TPE, which is what "
+                         "kageyoshi uses.")
     ap.add_argument("--per-component", dest="per_component", action="store_true", default=True,
                     help="tune attn.o_proj and mlp.down_proj SEPARATELY. The MLP "
                          "profile may go to zero (leave the MLP untouched), which often preserves "
@@ -793,8 +794,8 @@ def build_parser(full=False):
                          "the --layer-lo to --layer-hi band, tapering to a small edge strength "
                          "within a third of the depth. broad: a stronger peak in the later layers "
                          "whose edge strength may stay close to the peak across most of the "
-                         "depth, so an edit spread over many blocks is reachable. Per component "
-                         "only.")
+                         "depth, so an edit spread over many blocks is reachable, which is what "
+                         "kageyoshi uses. Per component only.")
     ap.add_argument("--mlp-off", dest="mlp_off", action="store_true",
                     help="pin mlp.down_proj ablation to zero (attention-only). Tests the "
                          "'attention carries refusal, MLP carries capability' hypothesis and "
