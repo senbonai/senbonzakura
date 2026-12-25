@@ -255,9 +255,25 @@ def signed_grant(name, token, api=None, *, opener=urllib.request.urlopen):
     return files
 
 
-def make_reader(name, entry, base, kw, env=None, api=None):
-    """`read(path, **limits)` for one set: the plain downloads host, or for a signed in set the app's folder, else the service."""
+def _kept_copy(cache, path):
+    """The path under `cache` that an earlier `fetch` kept for catalogue path `benchmarks/...`, or None.
+
+    `fetch` keeps `<cache>/<set>/<revision>/<file>`, which is the catalogue path with its leading
+    `benchmarks/` removed. Without this, a set fetched into the cache was refused by a later run,
+    because the signed reader only ever looked in the app's folder.
+    """
+    prefix = "benchmarks/"
+    if not path.startswith(prefix):
+        return None
+    rel = path[len(prefix):]
+    return rel if (Path(cache) / rel).is_file() else None
+
+
+def make_reader(name, entry, base, kw, env=None, api=None, cache=None):
+    """`read(path, **limits)` for one set: the plain downloads host, or for a signed in set the app's folder,
+    a copy an earlier `fetch` kept, or else the service. Callers check every copy against its recorded hash."""
     env = os.environ if env is None else env
+    cache = cache_root() if cache is None else Path(cache)
 
     def plain(path, **limits):
         return read_remote(base, path, **limits, **kw)
@@ -271,6 +287,9 @@ def make_reader(name, entry, base, kw, env=None, api=None):
     def signed(path, **limits):
         if folder and (Path(folder) / path).is_file():
             return read_remote(folder, path, max_bytes=limits["max_bytes"])
+        kept = _kept_copy(cache, path)
+        if kept is not None:
+            return read_remote(str(cache), kept, max_bytes=limits["max_bytes"])
         if not token:
             raise _signed_out(name)
         if not grant:
@@ -334,7 +353,7 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
     ref = entry.get("benchmark_json") or {}
     if not ref.get("path") or not ref.get("sha256"):
         raise BenchmarkError(f"the catalogue entry for {name} names no benchmark.json or no hash for it.")
-    read = make_reader(name, entry, base, kw, api=cat.get("account_api"))
+    read = make_reader(name, entry, base, kw, api=cat.get("account_api"), cache=cache)
     raw = read(ref["path"], max_bytes=MAX_INDEX_BYTES)
     if sha256_bytes(raw) != ref["sha256"]:
         raise BenchmarkError(f"the record for {name} does not match the hash in the catalogue; "
