@@ -117,7 +117,7 @@ def test_a_layer_inside_the_ceiling_and_the_share_passes_with_a_verdict():
     assert verdict["worst_layer"] == "model.layers.0.mlp.gate"
     assert verdict["worst_edited_share"] == pytest.approx(1 / 8)
     assert verdict["max_edited_share"] == moeguard.MAX_EDITED_PICK_SHARE
-    assert verdict["layers_checked"] == 1
+    assert verdict["per_expert_layers_checked"] == 1
 
 
 def test_breakage_exactly_at_the_ceiling_passes_and_one_past_it_stops():
@@ -146,19 +146,55 @@ def test_the_worst_of_several_layers_is_the_one_checked_and_named():
         moeguard.check_over_edit(0.0, layers)
     assert "layer.b" in stop.value.reasons[0]
     verdict = moeguard.check_over_edit(0.0, [("layer.a", quiet, [0])], max_edited_share=1.0)
-    assert verdict["layers_checked"] == 1
+    assert verdict["per_expert_layers_checked"] == 1
 
 
 def test_both_checks_failing_gives_both_reasons_in_one_refusal():
     with pytest.raises(moeguard.OverEditError) as stop:
         moeguard.check_over_edit(0.5, [("layer", REPORT, [0, 1])])
     assert len(stop.value.reasons) == 2
-    assert str(stop.value) == " Also: ".join(stop.value.reasons)
+    assert str(stop.value).startswith(" Also: ".join(stop.value.reasons))
+    assert str(stop.value).endswith(stop.value.checks_sentence)
 
 
-def test_no_router_layer_measured_is_refused_rather_than_passed():
-    with pytest.raises(ValueError, match="no router layer was measured"):
-        moeguard.check_over_edit(0.0, [])
+def test_with_no_per_expert_layer_check_c_does_not_run_and_check_a_still_judges():
+    verdict = moeguard.check_over_edit(0.0, [])
+    assert verdict["checks_run"] == ["A"]
+    assert verdict["worst_layer"] is None and verdict["worst_edited_share"] is None
+    assert "Check C did not run, because no layer stores its experts one per expert." in verdict["checks_sentence"]
+
+
+def test_a_breakage_stop_with_no_per_expert_layer_says_check_c_did_not_run():
+    with pytest.raises(moeguard.OverEditError) as stop:
+        moeguard.check_over_edit(0.5, [])
+    assert stop.value.checks == ("A",)
+    assert "Check A, the breakage ceiling of 10%" in str(stop.value)
+    assert "Check C did not run" in str(stop.value)
+
+
+def test_fused_layers_are_named_as_not_judged_by_check_c():
+    verdict = moeguard.check_over_edit(0.0, [], full_stack_layers=["model.layers.0.mlp", "model.layers.1.mlp"])
+    assert verdict["full_stack_layers"] == ["model.layers.0.mlp", "model.layers.1.mlp"]
+    assert "Check C did not run on 2 fused layers, which an edit writes whole by design." in verdict["checks_sentence"]
+
+
+def test_one_fused_layer_is_named_in_the_singular():
+    verdict = moeguard.check_over_edit(0.0, [], full_stack_layers=["model.layers.0.mlp"])
+    assert "on 1 fused layer, which" in verdict["checks_sentence"]
+
+
+def test_a_share_stop_says_check_c_ran_and_how_many_layers_it_judged():
+    with pytest.raises(moeguard.OverEditError) as stop:
+        moeguard.check_over_edit(0.0, [("layer.b", REPORT, [0, 1])], full_stack_layers=["layer.f"])
+    assert stop.value.checks == ("A", "C")
+    text = str(stop.value)
+    assert "Check C, the share of refusal prompt expert picks on edited experts against a 50% setting, ran on 1 per expert layer." in text
+    assert "Check C did not run on 1 fused layer, which an edit writes whole by design." in text
+
+
+def test_a_plural_count_of_per_expert_layers_is_written_in_the_plural():
+    verdict = moeguard.check_over_edit(0.0, [("a", REPORT, []), ("b", REPORT, [])])
+    assert "ran on 2 per expert layers." in verdict["checks_sentence"]
 
 
 @pytest.mark.parametrize("value", ["0.1", None, True, -0.1, 1.5])
