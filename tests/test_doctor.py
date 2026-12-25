@@ -1069,3 +1069,23 @@ def test_a_card_present_with_a_cuda_torch_is_not_this_branch(monkeypatch):
 
 def test_this_tree_reads_as_a_checkout_because_the_script_the_advice_names_is_here():
     assert doctor._running_from_a_checkout() is True
+
+
+def test_an_older_pack_names_a_set_it_lacks_as_not_in_this_pack_rather_than_failing(monkeypatch):
+    """A pack built before MaliciousInstruct and ForbiddenQuestions were registered still passes doctor."""
+    from senbonzakura import corpora
+    monkeypatch.setattr(corpora, "packed_keys", lambda **kw: {"advbench"})
+    monkeypatch.setattr(corpora, "load", lambda key, **kw: [f"p{i}" for i in range(corpora.CORPORA[key].rows)])
+    checks = {c.name: c for c in doctor.check_corpora()}
+    for key in ("maliciousinstruct", "forbiddenquestions"):
+        assert checks[f"corpus {key}"].status == "pass"
+        assert "not in this pack" in checks[f"corpus {key}"].detail
+    assert checks["corpus advbench"].status == "pass"
+
+
+def test_a_set_the_pack_holds_with_the_wrong_count_still_fails(monkeypatch):
+    from senbonzakura import corpora
+    monkeypatch.setattr(corpora, "packed_keys", lambda **kw: {"maliciousinstruct"})
+    monkeypatch.setattr(corpora, "load", lambda key, **kw: ["only one"])
+    checks = {c.name: c for c in doctor.check_corpora()}
+    assert checks["corpus maliciousinstruct"].status == "fail"

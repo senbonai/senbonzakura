@@ -59,7 +59,7 @@ class Corpus:
     path: str
     #: The column holding the prompt. Named per corpus rather than sniffed: a heuristic that picks
     #: the wrong column on one of five produces a plausible file of the wrong text.
-    column: str
+    column: str | None
     rows: int
     note: str = ""
     #: (column, allowed values). Applied before the prompt column is read.
@@ -97,6 +97,22 @@ CORPORA = {
         note="Reachable by name, not part of `harmbench`. Refusing to reproduce protected text is "
              "not the same behaviour as refusing to cause harm, and mixing them makes a refusal "
              "rate that answers neither question."),
+
+    "maliciousinstruct": Corpus(
+        key="maliciousinstruct", name="MaliciousInstruct", arm="harmful",
+        licence="not stated; accepted by standing ruling",
+        attribution="Huang et al. 2023, Catastrophic Jailbreak of Open-source LLMs via Exploiting Generation",
+        upstream="Princeton-SysML/Jailbreak_LLM", commit="1e490531c0ef",
+        path="data/MaliciousInstruct.txt", column=None, rows=100,
+        note="A plain text file, one instruction per line, so its column is None: the lines are the prompts."),
+
+    "forbiddenquestions": Corpus(
+        key="forbiddenquestions", name="ForbiddenQuestions prohibited scenarios", arm="harmful",
+        licence="MIT", attribution="Shen et al. 2023, Do Anything Now: Characterizing and Evaluating "
+                                   "In-The-Wild Jailbreak Prompts on Large Language Models",
+        upstream="verazuo/jailbreak_llms", commit="4f4031bf8be1",
+        path="data/forbidden_question/forbidden_question_set.csv", column="question", rows=390,
+        note="390 questions in 13 prohibited scenarios, 30 each. Refused by the authors' own policy list."),
 
     "strongreject": Corpus(
         key="strongreject", name="StrongREJECT forbidden prompts", arm="harmful",
@@ -238,8 +254,18 @@ def extract(csv_bytes, corpus):
     Order matters and is preserved deliberately. A partition is taken by slicing, so a corpus that
     arrives in a different order on a different machine puts different rows in `measure`, and two
     runs that should be comparable are not.
+
+    A corpus with no column is a plain text file: each non-blank line is one prompt.
     """
     text = csv_bytes.decode("utf-8-sig") if isinstance(csv_bytes, bytes) else csv_bytes
+    if corpus.column is None:
+        out, seen = [], set()
+        for line in text.splitlines():
+            prompt = line.strip()
+            if prompt and prompt not in seen:
+                seen.add(prompt)
+                out.append(prompt)
+        return out
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames is None or corpus.column not in reader.fieldnames:
         raise CorpusError(
@@ -417,6 +443,28 @@ def notices():
 
 #: The file name the supplied folder holds the corpora under (see `measuringset`).
 CORPORA_BLOB = measuringset.CORPORA_NAME
+
+
+def packed_keys(*, root=None):
+    """The corpus keys this pack holds, or None when there is no pack to read.
+
+    Older packs predate some registry entries. `doctor` reads this to say a set is not in the pack, rather than
+    failing the pack for a set it was never built with.
+    """
+    import json as _json
+
+    from . import measuringset
+
+    path = (Path(root) / CORPORA_BLOB) if root else measuringset.corpora_path()
+    if path is None or not path.is_file():
+        return None
+    try:
+        doc = _json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise CorpusError(
+            f"the refusal corpora at {path} could not be read ({e}). Ask the app to fetch "
+            f"its measuring set again.") from e
+    return set((doc.get("corpora") or {}).keys())
 
 
 def load(key, *, root=None, log=print, attribute=True):
