@@ -173,6 +173,7 @@ class _Ran:
 
     def __call__(self, argv, **kw):
         self.calls.append(argv)
+        self.cwds = [*getattr(self, "cwds", []), kw.get("cwd")]
         if self.write is not None:
             out = pathlib.Path(argv[argv.index("-o") + 1])
             out.write_bytes(self.write)
@@ -243,8 +244,7 @@ def test_the_calibration_temp_file_is_cleaned_up(tmp_path, monkeypatch):
     imatrix.run([str(src), "-o", str(tmp_path / "im.gguf"), "--corpus", "advbench"],
                 log=lambda _m: None)
     from pathlib import Path
-    cal = ran.calls[0][ran.calls[0].index("-f") + 1]
-    assert not Path(cal).exists(), "the calibration text was left on disk"
+    assert ran.cwds and not Path(ran.cwds[0]).exists(), "the calibration text was left on disk"
 
 
 @needs_corpora
@@ -302,3 +302,51 @@ def test_a_preflight_failure_is_translated_not_propagated(tmp_path, monkeypatch)
 def test_main_delegates_to_run(monkeypatch):
     monkeypatch.setattr(imatrix, "run", lambda argv=None: 7)
     assert imatrix.main([]) == 7
+
+
+# ── the calibration copy's name ──────────────────────────────────────────────────
+class _Seen:
+    """A llama-imatrix that records what it was handed, reads the copy, and reports its chunks."""
+
+    def __init__(self):
+        self.argv, self.cwd, self.text = [], [], []
+
+    def __call__(self, argv, **kw):
+        self.argv.append(argv)
+        self.cwd.append(kw.get("cwd"))
+        self.text.append((pathlib.Path(kw["cwd"]) / argv[argv.index("-f") + 1]).read_text(encoding="utf-8"))
+        pathlib.Path(argv[argv.index("-o") + 1]).write_bytes(b"matrix")
+        return type("R", (), {"returncode": 0, "stdout": "computing over 2 chunks"})()
+
+
+def test_the_calibration_copy_has_one_fixed_name_on_every_run(tmp_path, monkeypatch):
+    """The binary writes the name it was handed into the matrix, and quantise copies it into every file.
+
+    A random temporary name made two builds of the same weights from the same text differ in bytes.
+    """
+    src = _gguf(tmp_path / "m.gguf")
+    text = tmp_path / "cal.txt"
+    text.write_text("a calibration text\n" * 50, encoding="utf-8")
+    seen = _Seen()
+    _ok(monkeypatch, seen)
+    for i in range(2):
+        assert imatrix.run([str(src), "-o", str(tmp_path / f"im{i}.gguf"), "--file", str(text), "--chunks", "2"],
+                           log=lambda _m: None) == 0
+    names = [argv[argv.index("-f") + 1] for argv in seen.argv]
+    assert names == [imatrix.CALIBRATION_NAME, imatrix.CALIBRATION_NAME]
+    assert seen.text == [text.read_text(encoding="utf-8")] * 2
+    assert all(not pathlib.Path(c).exists() for c in seen.cwd), "the private folder was left behind"
+
+
+def test_relative_model_and_output_paths_survive_the_change_of_folder(tmp_path, monkeypatch):
+    """The binary runs inside the private folder, so a relative path would point inside it."""
+    _gguf(tmp_path / "m.gguf")
+    (tmp_path / "cal.txt").write_text("text\n" * 50, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    seen = _Seen()
+    _ok(monkeypatch, seen)
+    assert imatrix.run(["m.gguf", "-o", "im.gguf", "--file", "cal.txt", "--chunks", "2"], log=lambda _m: None) == 0
+    argv = seen.argv[0]
+    assert argv[argv.index("-m") + 1] == str(tmp_path / "m.gguf")
+    assert argv[argv.index("-o") + 1] == str(tmp_path / "im.gguf")
+    assert (tmp_path / "im.gguf").read_bytes() == b"matrix"

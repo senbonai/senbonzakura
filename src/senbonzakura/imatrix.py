@@ -61,6 +61,13 @@ _CHUNKS_LINE = re.compile(r"computing over (\d+) chunks")
 #: does not depend on someone remembering. Written beside the matrix, same stem.
 SIDECAR_SUFFIX = ".calibration.json"
 
+#: The one name the calibration copy is given. llama-imatrix writes the path it was handed into the
+#: matrix, and llama-quantize copies that name into every file quantised with it. A random temporary
+#: name therefore made two builds of the same weights, from the same text, differ in their bytes, and
+#: no published file could be rebuilt and checked against its hash. The name says what the text is
+#: for; what text it was is in the sidecar.
+CALIBRATION_NAME = "calibration.txt"
+
 
 class ImatrixError(Exception):
     """An importance matrix that cannot be trusted, phrased for a person."""
@@ -211,17 +218,16 @@ def run(argv=None, log=print):
     log(f"  using {source_of} llama-imatrix at {exe}")
 
     import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
-        f.write(text)
-        cal = f.name
-
-    argv_i = [str(exe), "-m", str(a.model), "-f", cal, "-o", str(out),
-              "--chunks", str(a.chunks), "-ngl", str(a.gpu_layers)]
-    started = time.monotonic()
-    try:
-        r = subprocess.run(argv_i, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    finally:
-        Path(cal).unlink(missing_ok=True)
+    # The binary runs inside a private folder and is handed the copy by its fixed name alone, so
+    # the matrix records the same dataset name on every machine and every run (see CALIBRATION_NAME).
+    # The folder goes with everything in it when the run ends, as the temp file did.
+    with tempfile.TemporaryDirectory(prefix="senbonzakura-imatrix-") as work:
+        (Path(work) / CALIBRATION_NAME).write_text(text, encoding="utf-8")
+        argv_i = [str(exe), "-m", str(Path(a.model).resolve()), "-f", CALIBRATION_NAME,
+                  "-o", str(out.resolve()), "--chunks", str(a.chunks), "-ngl", str(a.gpu_layers)]
+        started = time.monotonic()
+        r = subprocess.run(argv_i, check=False, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True)
     took = time.monotonic() - started
     output = r.stdout or ""
 

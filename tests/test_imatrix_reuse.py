@@ -117,7 +117,7 @@ def _stub_compute(monkeypatch, *, exit_code=0, write=True, computed=None, output
     monkeypatch.setattr(imatrix, "preflight", lambda model, out, *, force: {"file_type": "F16", "architecture": "qwen3"})
     monkeypatch.setattr(imatrix, "find_binary", lambda name, log=print: (Path("/fake/llama-imatrix"), "vendored"))
 
-    def fake_run(argv, check=False, stdout=None, stderr=None, text=False):
+    def fake_run(argv, check=False, stdout=None, stderr=None, text=False, cwd=None):
         calls.append(argv)
         out = Path(argv[argv.index("-o") + 1])
         if write and exit_code == 0:
