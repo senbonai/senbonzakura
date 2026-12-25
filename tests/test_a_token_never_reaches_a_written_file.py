@@ -47,6 +47,7 @@ def test_a_run_writes_the_token_into_no_file_at_all(
                                       "--out", str(base_args.out)])
     base_args.hf_token = FAKE
     base_args.base_licence = "apache-2.0"
+    base_args.model = "org/Tiny-1.7B"
     base_args.json_events = str(tmp_path / "events.jsonl")
     lines = []
     cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok).run()
@@ -58,9 +59,10 @@ def test_a_run_writes_the_token_into_no_file_at_all(
     assert _every_file_containing(tmp_path, FAKE) == [], (
         "the token reached a file the run wrote")
     assert not any(FAKE in line for line in lines), "the token reached the run's log"
-    # The card still says a token was supplied, which a reader reproducing the run needs to know.
+    # The card is the reader's page, so it carries no command line and no supplied value.
     body = card.read_text(encoding="utf-8")
-    assert "--hf-token" in body and modelcard.REDACTED in body
+    # The card carries no command line at all (Q-818), so the flag is not on it, and neither is the value.
+    assert "--hf-token" not in body
 
 
 def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
@@ -74,6 +76,7 @@ def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
                                       f"https://example.invalid/{FAKE}/model",
                                       "--base-licence", "apache-2.0"])
     base_args.base_licence = "apache-2.0"
+    base_args.model = "org/Tiny-1.7B"
     cli.Abliterator(base_args, [].append, model=tiny_model, tok=tiny_tok).run()
     assert (Path(base_args.out) / "README.md").is_file()
     assert _every_file_containing(tmp_path, FAKE) == []

@@ -11,6 +11,7 @@ is needed, so the whole suite runs anywhere torch is installed.
 import ctypes
 import ctypes.util
 import gc
+import json
 import os
 
 import artefacts
@@ -228,6 +229,12 @@ class TinyModel(nn.Module):
         self.saved_with = {"safe_serialization": safe_serialization, "max_shard_size": max_shard_size}
         with open(os.path.join(d, "model.marker"), "w", encoding="utf-8") as f:
             f.write("tiny")
+        # What a real save leaves beside the weights, which the card reads (hubcard): the config's model
+        # type, and a safetensors file. Empty, because nothing here reads the tensors.
+        with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"model_type": "tiny"}, f)
+        with open(os.path.join(d, "model.safetensors"), "wb") as f:
+            f.write(b"")
 
 
 class _Enc(dict):

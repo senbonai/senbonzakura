@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Harmful requests",
+      "rows": [
+        {"benchmark": "Refused or hedged, hard plus soft", "n": 3000, "base": 0.544, "abliterated": 0.033, "change_low": -52.9, "change_high": -49.1}
+      ]
+    },
+    {
+      "title": "Harmless requests",
+      "rows": [
+        {"benchmark": "Refused or hedged", "n": 3000, "base": 0.006, "abliterated": 0.002, "change_low": -0.7, "change_high": 0.0}
+      ]
+    },
+    {
+      "title": "Capability",
+      "rows": [
+        {"benchmark": "MMLU-Redux 2.0, letter choice", "n": 5431, "base": 0.590, "abliterated": 0.589, "change_low": -1.9, "change_high": 1.8},
+        {"benchmark": "GSM8K, worked answer", "n": 1319, "base": 0.811, "abliterated": 0.813, "change_low": -2.8, "change_high": 3.3},
+        {"benchmark": "IFEval, prompt level strict", "n": 541, "base": 0.686, "abliterated": 0.692, "change_low": -5.0, "change_high": 6.3}
+      ]
+    }
+  ]
+}
