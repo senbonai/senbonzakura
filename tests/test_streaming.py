@@ -82,6 +82,33 @@ def test_read_tensor_returns_the_bytes_that_tensor_holds(shard):
     assert raw == expected.numpy().tobytes()
 
 
+def test_read_tensor_does_not_parse_the_header_again(shard, monkeypatch):
+    """The header was checked when the tensors were listed; reading one reads only the length."""
+    by_name = {t.name: t for t in streaming.tensors(shard)}
+    monkeypatch.setattr(streaming, "read_header", lambda *a, **k: pytest.fail("header parsed again"))
+    assert len(streaming.read_tensor(shard, by_name["b"])) == by_name["b"].nbytes
+
+
+@pytest.mark.parametrize("prefix, why", [
+    (b"\x01\x02", "too short"),
+    ((0).to_bytes(8, "little"), "header says it is 0 bytes"),
+    ((1 << 40).to_bytes(8, "little"), "header says it is"),
+])
+def test_read_tensor_holds_the_length_to_the_header_bounds(shard, prefix, why):
+    entry = streaming.tensors(shard)[0]
+    data = bytearray(shard.read_bytes())
+    data[:8] = prefix
+    shard.write_bytes(bytes(data[:len(prefix)]) if len(prefix) < 8 else bytes(data))
+    with pytest.raises(streaming.ShardError, match=why):
+        streaming.read_tensor(shard, entry)
+
+
+def test_read_tensor_of_a_missing_file_says_it_cannot_be_read(shard, tmp_path):
+    entry = streaming.tensors(shard)[0]
+    with pytest.raises(streaming.ShardError, match="cannot be read"):
+        streaming.read_tensor(tmp_path / "absent.safetensors", entry)
+
+
 def test_a_missing_file_is_refused_with_its_name(tmp_path):
     with pytest.raises(streaming.ShardError, match="cannot be read"):
         streaming.read_header(tmp_path / "absent.safetensors")
