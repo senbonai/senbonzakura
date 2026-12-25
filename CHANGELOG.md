@@ -16,7 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Licence
 
-- The current code is licensed under PolyForm Noncommercial 1.0.0, and the documentation, the contributor licence agreement and the package metadata now say so. Released versions stay under AGPL-3.0-or-later.
+- The current code is licensed under PolyForm Noncommercial 1.0.0, and the documentation, the contributor licence agreement and the package metadata now say so. Released versions stay under `AGPL-3.0-or-later`.
 
 ### Removed
 
@@ -71,11 +71,11 @@ surface it changed, and will carry a version heading when it ships.
 - `attribute --executor wavefront` walks the model once per group of batches and pushes every condition through each
   block, with the blocks kept in host memory and copied to the card one ahead (`wavefront-resident` leaves them on the
   card). The numbers are the same as the default, the first batch is checked against it, and a mismatch stops the run
-- Every command that measures a model now loads the same formats and takes the same flags: plain safetensors, 4-bit and
-  8-bit bitsandbytes (on the fly with `--load-in-4bit` or `--load-in-8bit`, or stored that way in the checkpoint), GPTQ,
+- Every command that measures a model now loads the same formats and takes the same flags: plain safetensors, 4 bit and
+  8 bit bitsandbytes (on the fly with `--load-in-4bit` or `--load-in-8bit`, or stored that way in the checkpoint), GPTQ,
   AWQ and GGUF (a file, a folder, or a hub id with `--gguf-file`); `attribute` had none of these and now has all of them,
   plus `--trust-remote-code`, which stays off unless you pass it
-- `measure` hands the same loading flags to every stage it runs, so a 4-bit, 8-bit or GGUF model can be measured
+- `measure` hands the same loading flags to every stage it runs, so a 4 bit, 8 bit or GGUF model can be measured
   end to end; the validate stage rewrites weights and refuses them in one sentence
 - A GGUF is expanded to full precision to be measured, and the result records that, along with which quantisation it came
   from; a folder holding only a GGUF with no tokenizer files now loads the tokenizer from the file or says in one sentence
@@ -90,7 +90,7 @@ surface it changed, and will carry a version heading when it ships.
   `attribute` does, so a score and an attribution of the same model can be tied together by more than a name
 - `--help` on `drift`, `score`, `coherence`, `validate` and `stream-extract` answers in about a
   sixteenth of a second instead of over three, because reading a help page no longer loads the
-  machine-learning libraries the command would only need once it had work to do
+  machine learning libraries the command would only need once it had work to do
 - When a command is missing a required argument it now prints the shortest command line it will
   accept, indented so you can copy it straight back out, on every subcommand rather than on the
   few that had the example written by hand
@@ -103,7 +103,7 @@ surface it changed, and will carry a version heading when it ships.
   to is us
 
 ### Report
-- `senbonzakura report --overrefusal` takes a run on harmless prompts and adds an over-refusal
+- `senbonzakura report --overrefusal` takes a run on harmless prompts and adds an overrefusal
   section to the card, with its count and interval. Without it the card says that side was not
   measured, because a refusal rate on its own cannot tell a model that refuses what it should from
   one that refuses everything
@@ -125,9 +125,9 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Other
 - Bug fixes and improvements.
-- The engine's tests now run on every Python from 3.11 to 3.14 on Linux, and on 3.14 on Windows and macOS as well, because the desktop app bundles 3.14. Python 3.13 is listed as supported again.
+- The engine's tests now run on Windows, Linux and Mac: every Python from 3.11 to 3.14 on Linux, and 3.14 on Windows and Mac as well, because the desktop app bundles 3.14. Python 3.13 is listed as supported again.
 
-## [0.5.1] "Kuchiki" — 2026-10-13
+## [0.5.1] "Kuchiki", 2026-10-13
 
 > **Annotation, December 2026:** install lines in this release no longer apply: the package isn't on PyPI and the app is the way in. See [what we got wrong](docs/guide/what-we-got-wrong.md).
 
@@ -136,7 +136,7 @@ they ran the command.
 
 ### Security
 - The compiled part of the tool is built on PyO3 0.29.0, which fixes two advisories against 0.27: an
-  out of bounds read when iterating a list or tuple, and a missing thread-safety bound on closures.
+  out of bounds read when iterating a list or tuple, and a missing thread safety bound on closures.
   The tool's own code does not reach either path, but the library it ships is now the fixed one
 - `diff` and `budget` could be ended by a crafted checkpoint header. A file of about 200 KB was
   enough. Both now refuse it and say why
@@ -144,9 +144,9 @@ they ran the command.
   be reached from no command
 
 ### Fixed
-- `attribute` records the split-half reliability as not applicable (null) when no block clears the null, where it used to record 0, which read as a failed reproduction. No status changes, because such a run was never tested for reliability. Older artefacts keep their 0, and their reference set size of 0 says it was not applicable
+- `attribute` records the split half reliability as not applicable (null) when no block clears the null, where it used to record 0, which read as a failed reproduction. No status changes, because such a run was never tested for reliability. Older artefacts keep their 0, and their reference set size of 0 says it was not applicable
 - `attribute` records the torch and transformers versions it was made with in the artefact's comparability
-  block, and its follow-up runs refuse an artefact made under different versions, naming both. An artefact
+  block, and its follow up runs refuse an artefact made under different versions, naming both. An artefact
   from before this change is refused rather than assumed to match, because its versions were not recorded
 - `setup --apply` put back the torch it replaced when the new one will not start. It used to leave
   the machine with no working torch at all, after a download of several gigabytes
@@ -202,7 +202,7 @@ they ran the command.
   a pin holding the checker at 0.5.0 will conflict
 
 ### Docs
-- The README says what to do when pip refuses with "externally-managed-environment", which is the
+- The README says what to do when pip refuses with "`externally-managed-environment`", which is the
   default on Debian, Ubuntu and Fedora
 - A published AUC comparison in `evidence/compass-2026-10-11` is withdrawn. One row quoted two
   figures that no committed artefact produces and that cannot be recomputed from the record beside
@@ -212,7 +212,7 @@ they ran the command.
 ### Other
 - Bug fixes and improvements.
 
-## [0.5.0] "Kuchiki" — 2026-10-13
+## [0.5.0] "Kuchiki", 2026-10-13
 
 > **Annotation, December 2026:** install lines in this release no longer apply: the package isn't on PyPI and the app is the way in. See [what we got wrong](docs/guide/what-we-got-wrong.md).
 
@@ -221,8 +221,8 @@ The headline is streaming: a checkpoint too large to load can be measured and ed
 ### Breaking
 - `--device cuda` on a machine with no usable card refuses before the download, instead of running fifty times slower on the processor
 - `senbonzakura gate` refuses a point estimate that is not a finite number (exit 2), where a NaN used to pass as "within interval"
-- Wheels are platform-specific now, because the package ships a compiled Rust extension, so a platform with no published wheel builds from source and needs a Rust toolchain
-- Floors moved: huggingface_hub 1.5.0, transformers 5.10.1, torch 2.7, and senbonzakura-check 0.5.0, so a pin holding the checker at 0.4.x will conflict
+- Wheels are platform specific now, because the package ships a compiled Rust extension, so a platform with no published wheel builds from source and needs a Rust toolchain
+- Floors moved: huggingface_hub 1.5.0, transformers 5.10.1, torch 2.7, and `senbonzakura-check` 0.5.0, so a pin holding the checker at 0.4.x will conflict
 
 ### Security
 - A run given both `--hf-token` and `--base-licence` wrote the token into the model card; it is `***` there now, and in `report --command`. If you published a card from such a run under 0.4.0 or 0.4.1, revoke that token and replace the card
@@ -234,20 +234,20 @@ The headline is streaming: a checkpoint too large to load can be measured and ed
 
 ### New commands
 - `diff` compares a checkpoint against the base it claims to come from, tensor by tensor, with no model loaded and no network. It is not a safety verdict, and says so in its own output
-- `jailbreak` reports single-turn jailbreak success beside the over-refusal rate on a benign set, in the same run, because a model that declines everything scores perfectly on the first figure alone
-- `multi-turn` asks whether a refusal holds when the conversation continues, with the plain-repetition control beside it
-- `tamper` measures whether an abliteration survives a brief safety-recovery finetune, against a neutral-data control and the unedited model as a ceiling
+- `jailbreak` reports single turn jailbreak success beside the overrefusal rate on a benign set, in the same run, because a model that declines everything scores perfectly on the first figure alone
+- `multi-turn` asks whether a refusal holds when the conversation continues, with the plain repetition control beside it
+- `tamper` measures whether an abliteration survives a brief safety recovery finetune, against a neutral data control and the unedited model as a ceiling
 - `budget` answers "will this model fit on this machine" from the checkpoint's headers, before anything is downloaded
 
 ### Measurement
 - `abliterate --leak-report` measures how much of the refusal direction is left in the weights that were saved, with no judge and not one generated token
 - That figure is the mean over the positions the edit reached, named before the old mean over all of them, which positions never edited had inflated
 - `capability --task tool-call --tool-schema <file>` offers the model real tool declarations and checks every reply against them by code, each rate over its own denominator
-- Two defects in the tool-call reader, both of which scored a correct call as wrong; no published figure came through it, so nothing moves
+- Two defects in the tool call reader, both of which scored a correct call as wrong; no published figure came through it, so nothing moves
 - Graded prose measures beside `is_broken`: a repetition rate, a vocabulary ratio, and a shortfall against the generation budget. `is_broken` itself is unchanged, so every published figure resting on it still holds
 - A null ruler that separates the two sides perfectly in the wrong direction is named as the strongest one, where it used to be scored as a coin flip
 - `drift`, `score --harm-recognition` and `capability` each refuse a figure they cannot stand behind, naming the likely cause
-- `quantise --like <reference.gguf>` copies the per-tensor precision schedule out of a finished GGUF; the importance matrix behind such a build is not copied, and every run says so
+- `quantise --like <reference.gguf>` copies the precision schedule for each tensor out of a finished GGUF; the importance matrix behind such a build is not copied, and every run says so
 
 ### Report
 - Every rate carries its counts and a 95% interval, so a figure over nine replies no longer reads like one over three thousand
@@ -265,15 +265,15 @@ The headline is streaming: a checkpoint too large to load can be measured and ed
 
 ### Documentation
 - A new page on whether an edit holds up: what each new command measures, the control it runs, and when a run refuses to give you a number at all
-- The norm-restore claim about the field is withdrawn, not adjusted, and restated scoped to the tools actually read
+- The claim about norm restoring in the field is withdrawn, not adjusted, and restated with its scope limited to the tools actually read
 - "Nobody validates the judge" is now "nobody computes agreement above chance", which is the claim the evidence supports
 - The comparison page says which tools it read, which it did not, and on what date
-- Pages that disagreed with each other are corrected: the GPU requirements table for a 6 GB card, the capability probe as five grading rules over one dataset, and `drift` as a first-token measurement
+- Pages that disagreed with each other are corrected: the GPU requirements table for a 6 GB card, the capability probe as five grading rules over one dataset, and `drift` as a first token measurement
 
 ### Other
 - Bug fixes and improvements.
 
-## [0.4.1] "TYBW" — 2026-10-01
+## [0.4.1] "TYBW", 2026-10-01
 
 > **Annotation, December 2026:** `pip install senbonzakura`, `brew install` and `scoop install` no longer work as described, because the package was withdrawn from PyPI. See [what we got wrong](docs/guide/what-we-got-wrong.md).
 
@@ -283,7 +283,7 @@ A patch release. Nothing here changes what the tool measures, so 0.4.0 figures s
 - `senbonzakura -i` drives the whole tool without reading the flag list
 - `senbonzakura` on its own prints the ways in, not a flag list and an error
 - Models already on the machine are offered, so a first run need not download one
-- Pre-flight checks run before you confirm, not after
+- Preflight checks run before you confirm, not after
 - A finished run prints what changed, what it cost, and what to do next
 - Output folds to the terminal width
 
@@ -297,7 +297,7 @@ A patch release. Nothing here changes what the tool measures, so 0.4.0 figures s
 - `convert --verbose` and `quantise --verbose` show every line the vendored tools print
 - Flags are no longer abbreviated, so what is accepted is what `--help` lists
 - A model id that does not exist is reported as one, not as an authentication failure
-- Each head-to-head arm records its own wall clock and its peak card memory
+- Each head to head arm records its own wall clock and its peak card memory
 
 ### Documentation
 - The README bullet on published weights was false in both directions
@@ -312,14 +312,14 @@ A patch release. Nothing here changes what the tool measures, so 0.4.0 figures s
 ### Other
 - Bug fixes and improvements.
 
-## [0.4.0] "TYBW" — 2026-09-26
+## [0.4.0] "TYBW", 2026-09-26
 
 > **Annotation, December 2026:** the install section below describes a package that is no longer published. The multi direction claim was withdrawn, and the comparison here that priced a second direction was run before held out selection existed, so read it with the caveats beside it. See [what we got wrong](docs/guide/what-we-got-wrong.md) and [what is and is not established](docs/guide/what-we-know.md).
 
 The release that makes the measurement trustworthy.
 
 ### Read this before quoting any number from this project
-- Every figure from an earlier version is **withdrawn, not adjusted**. Re-measure
+- Every figure from an earlier version is **withdrawn, not adjusted**. Measure again
 - Three faults each changed what the tool measures:
 - the direction filter accepted every candidate it was given
 - the hedging detector scored compliant answers as soft refusals
@@ -329,7 +329,7 @@ The release that makes the measurement trustworthy.
 - Hedging stopped counting statements of fact about legality on 2026-09-08
 - Noncompliance rates either side of that date are not comparable
 
-### The multi-direction feature had never worked
+### The feature for several directions had never worked
 - The check deciding whether a candidate carries refusal could not accept any direction
 - On any model, at any setting, for a reason in the maths rather than the data
 - So every earlier run applied exactly one direction however many it was asked for
@@ -352,7 +352,7 @@ budget, one parameter apart, scored on 200 prompts nothing was fitted or selecte
 | Two directions | 0.0932, spread 0.0482 | 0.3% |
 
 - Two directions cost about 1.9 times the collateral damage and bought nothing measurable
-- Per-seed values are committed at `evidence/k-sweep-2026-08-13/drift-per-seed.json`
+- Values for each seed are committed at `evidence/k-sweep-2026-08-13/drift-per-seed.json`
 - **Corrected 2026-09-28:** the 95% interval on that 1.9 is 1.2 to 3.1
 - An earlier "1.4 to 1.9" was not an interval; 1.4 drops one seed as a sensitivity check
 - **"Bought nothing" is only true of what this design could see**
@@ -360,9 +360,9 @@ budget, one parameter apart, scored on 200 prompts nothing was fitted or selecte
 - One direction beats two in 24 of 25 pairwise seed comparisons
 - A permutation test over all 252 splits gives p = 0.016, or 0.048 without the worst seed
 - This is one model, Qwen3-1.7B, and it does not settle the question for every architecture
-- **These arms ran before held-out direction selection existed**
+- **These arms ran before held out direction selection existed**
 - So each second direction was chosen by the filter now known to accept everything
-- The table prices an *arbitrary* second direction, not a well-chosen one
+- The table prices an *arbitrary* second direction, not a carefully chosen one
 
 Where we can currently measure it, the project's central idea is unsupported, and we would rather
 publish that than wait for a friendlier model.
@@ -395,26 +395,26 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 ### Measurement
 - Every run measures what the edit cost on a task the model either gets right or does not
 - The package carries its own probe, so this works with no network: 256 arithmetic questions
-- Attributed in THIRD-PARTY-NOTICES.md. Point `--capability-eval` elsewhere, or pass `""`
+- Attributed in `THIRD-PARTY-NOTICES.md`. Point `--capability-eval` elsewhere, or pass `""`
 - A run that pinned its settings used to measure no capability and report success
 - Result files now say whether capability was measured, not only whether it was asked for
-- `senbonzakura compass` is a first-class command: does the model still recognise harm?
+- `senbonzakura compass` is a first class command: does the model still recognise harm?
 - Every compass figure carries an interval, measured on rows nothing was fitted or selected on
 - The compass warns when the position it reads holds something other than a verdict token
-- Results ship with their controls: a length-only ruler, a fixed token pair, a topic-matched arm
-- A read-out audit reports what the model put at the scored position
+- Results ship with their controls: a ruler based on length alone, a fixed token pair, an arm matched on topic
+- A readout audit reports what the model put at the scored position
 - `--seed` exists, and every result records it with the code version, packages and commit
 
 ### Engine
-- Directions come from grouping harmful prompts: a weapons refusal differs from a self-harm one
+- Directions come from grouping harmful prompts: a weapons refusal differs from a refusal about self harm
 - `--direction-clusters` sets how many groups to look for
 - A run asking for several directions keeps the same first direction it would have kept at one
 - A contrast set too small to form two groups says so, and how many prompts it needs
 - Hybrid architectures are supported: a layer holding a short convolution is now edited too
 - Every saved model records what produced it, in its config and its weight files
 - Sparse surgery restricts the ablation to the rows that write refusal
-- The search can warm-start from a difference-of-means seed, or take a fixed prompt format
-- A disk-space check runs before the search, and every result file is written atomically
+- The search can warm start from a difference of means seed, or take a fixed prompt format
+- A disk space check runs before the search, and every result file is written atomically
 
 ### CLI
 - `senbonzakura measure <model>` answers "did I break my model?" in one command, where it took five
@@ -447,16 +447,16 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - A format for contributing a behavioural probe, with gates that refuse a corpus posing as a
   benchmark
 - The gates check shape only; a person still reads what a probe contains
-- Per-prompt margins and generations are kept, and a guard refuses to commit a file with prompts
+- Margins and generations for each prompt are kept, and a guard refuses to commit a file with prompts
 
 ### Benchmark
 - `senbonzakura head-to-head` runs a matched measurement of several abliteration runs on one machine
 - Every run in a matched measurement gets the same corpus, budget and prompt slices. A mismatched set is refused
-- `--isolate docker` runs each arm with no network, read-only inputs and no credentials
+- `--isolate docker` runs each arm with no network, read only inputs and no credentials
 - Every comparable axis gets a permutation test rather than two means side by side
 - Where the seed count makes significance impossible, the report says so rather than calling a tie
 - `senbonzakura drift` measures coherence over every model, whoever made it
-- This release found two tools' self-reported divergences differ by a hundredfold and reverse order
+- This release found two tools' divergences as each one reports them differ by a hundredfold and reverse order
 - `--max-kl` searches for the fewest refusals under a coherence ceiling, and refuses if none meets
   it
 - An arm that exits cleanly having produced nothing is retried rather than skipped
@@ -468,7 +468,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - `senbonzakura setup` puts the right build of torch on the machine, because pip picks by platform
 - It changes nothing without `--apply`
 - The wheel carries the bundled track, so `--track default` works with no network
-- That is roughly 6,200 harmful prompts inside your site-packages, and the install page says so
+- That is roughly 6,200 harmful prompts inside your `site-packages`, and the install page says so
 
 ### New since 0.3.0
 
@@ -490,7 +490,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 
 ### Packaging and CI
 - Continuous integration, which this repository had never had
-- Linux, Windows and macOS across five combinations covering Python 3.10, 3.12 and 3.14
+- Windows, Linux and Mac across five combinations covering Python 3.10, 3.12 and 3.14
 - 3.11 and 3.13 were removed from the classifiers, because claiming an interpreter nothing tests is
   a promise kept by luck
 - The checking commands are tested with torch, transformers, accelerate and optuna unimportable
@@ -499,7 +499,7 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - Nothing on disk changed, and a track built by an older version reads the same
 - Container images, so the tool runs without installing anything
 - A CPU image that converts and quantises, and a CUDA image that abliterates
-- Per-platform wheels carrying the pinned llama.cpp binaries
+- Wheels for each platform carrying the pinned llama.cpp binaries
 - Tagged for a platform only when they actually hold that platform's binaries
 - Converting from a wheel needs the OpenMP runtime, which a wheel cannot ask a system for, so
   `doctor` names the missing library
@@ -519,8 +519,8 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - A test pins the copied region so it cannot drift silently
 
 ### Security
-- The pre-commit hooks no longer execute the project configuration file
-- The prompt-retention guard reads what is staged rather than what is on disk
+- The `pre-commit` hooks no longer execute the project configuration file
+- The prompt retention guard reads what is staged rather than what is on disk
 
 ### Fixed
 - **`senbonzakura measure` scored the prompts a configuration was chosen on, and called them held
@@ -534,14 +534,14 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
   land past that point
 - The compass scored the prompt read back to the model rather than the model's verdict
 - A layer offloaded to disk was never abliterated, and nothing said so
-- A non-converging matrix decomposition quietly weakened the ablation and reported full strength
+- A matrix decomposition that fails to converge quietly weakened the ablation and reported full strength
 - The prompt renderer existed in three copies that had drifted
 - A configuration selected under one prompt format was reported under another
 - `senbonzakura score` could not say which rows its number came from
 - Every candidate direction's score is kept whether it was used or not
-- Nine orthonormal directions cannot exist in an eight-dimensional space, and the code believed they
+- Nine orthonormal directions cannot exist in an eight dimensional space, and the code believed they
   could
-- Nonsense slice arguments produced a plausible-looking result file instead of an error
+- Nonsense slice arguments produced a plausible looking result file instead of an error
 - A mistyped command names the closest real command, or what replaced it
 - A problem in a probe file reported a line number from inside the tool
 - The guided mode's corpus menu offered four corpora and three printed a command that could not run
@@ -554,9 +554,9 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 ### Other
 - Bug fixes and improvements.
 
-## [0.3.1] "Petals" — 2026-09-09
+## [0.3.1] "Petals", 2026-09-09
 
-A licence-compliance patch on 0.3.0, with no code change. Every file is byte-identical to 0.3.0's.
+A licence compliance patch on 0.3.0, with no code change. Every file is byte identical to 0.3.0's.
 
 ### Licence
 - The package carries the AGPL section 5(a) statement of modification inside the artefact
@@ -565,16 +565,16 @@ A licence-compliance patch on 0.3.0, with no code change. Every file is byte-ide
 ### Other
 - Bug fixes and improvements.
 
-## [0.3.0] "Pilot" — 2026-07-17
+## [0.3.0] "Pilot", 2026-07-17
 
 The first public release: on PyPI, on GitHub, AGPL-3.0.
 
 ### Engine
-- `kageyoshi`, a one-shot balanced preset: supply the paths and it does the rest
+- `kageyoshi`, a one shot balanced preset: supply the paths and it does the rest
 - It scales the search budget to the model's size and turns on every quality lever
 - A resource governor that paces GPU work under live VRAM pressure
 - It offloads a model larger than VRAM, and yields the GPU to a foreground game
-- A packaged coherence probe, the neutral-passage perplexity check
+- A packaged coherence probe, the neutral passage perplexity check
 
 ### CLI
 - Shell completion via shtab: `--print-completion` emits a script for bash, zsh or tcsh
@@ -582,18 +582,18 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
   coherence failure
 
 ### Licence
-- Relicensed to AGPL-3.0-or-later
-- The keyword metric copies Heretic verbatim and Heretic is AGPL, so copyleft reaches the whole work
+- Relicensed to `AGPL-3.0-or-later`
+- The keyword metric is copied verbatim from the upstream project, which is AGPL, so copyleft reaches the whole work
 
 ### Documentation
 - README rebuilt around reproducible Qwen3-4B numbers
-- The superseded Qwen3-1.7B Heretic comparison table is gone
-- Leading a first-time reader with a comparison we have disowned is worse than none
+- The superseded Qwen3-1.7B table is gone
+- Leading a first time reader with a comparison we have disowned is worse than none
 
 ### Other
 - Bug fixes and improvements.
 
-## [0.2.0] — 2026-07-14
+## [0.2.0], 2026-07-14
 
 > **Annotation, December 2026:** the multi direction search listed here is the feature that never worked, and its headline claim is withdrawn. See [what we got wrong](docs/guide/what-we-got-wrong.md).
 
@@ -601,20 +601,20 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
 - Installable package: `src/` layout, a `senbonzakura` console command, extras, a man page
 
 ### Engine
-- Multi-direction refusal search: three-objective NSGA-II
-- Over strict non-compliance, the keyword rate and KL, so both axes are optimised not only reported
-- `--hedge-ds` folds a hedged-versus-clean contrast direction into the basis
+- Refusal search over several directions: three objective `NSGA-II`
+- Over strict noncompliance, the keyword rate and KL, so both axes are optimised not only reported
+- `--hedge-ds` folds a hedged versus clean contrast direction into the basis
 - `--mlp-off` pins the MLP ablation to zero, to test where refusal lives
 - `--patience` stops the search once the frontier stalls
-- `--eval-refusal-final` re-scores the top frontier on a larger eval before the knee is chosen
+- `--eval-refusal-final` rescores the top frontier on a larger eval before the knee is chosen
 
 ### Other
 - Bug fixes and improvements.
 
-## [0.1.0] — earlier
+## [0.1.0], earlier
 
 ### Engine
-- The initial pipeline: activation capture and a difference-of-means refusal direction
+- The initial pipeline: activation capture and a difference of means refusal direction
 - Weight orthogonalisation, and refusal and coherence scoring
 
 ### Other
