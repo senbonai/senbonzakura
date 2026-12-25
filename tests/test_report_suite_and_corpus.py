@@ -45,3 +45,18 @@ def test_a_file_that_is_neither_shape_is_refused_by_name(tmp_path):
     with pytest.raises(SystemExit, match="neither a capability") as stop:
         modelcard.load_capability(p)
     assert str(p) in str(stop.value)
+
+
+def test_the_corpus_heading_says_which_corpus_each_figure_was_read_on():
+    abl = {"model": "m", "track_digest": {"bad_ds": "aa", "good_ds": "bb"}}
+    ref = {"metrics": {"refusal_rate.senbonzakura-ruler": {"input_digest": "aea6c004"}}}
+    lines = modelcard.corpus_section(abl, ref)
+    text = "\n".join(lines)
+    assert "refusal and over refusal figures were read on this corpus" in text
+    assert "aea6c004" in text
+    assert text.index("aea6c004") < text.index("The search, which chose the edit")
+    assert "`bad_ds`: `aa`" in text
+
+
+def test_a_card_with_no_corpus_still_says_so():
+    assert modelcard.corpus_section(None) == [modelcard.NOT_MEASURED]

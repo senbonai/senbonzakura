@@ -1014,14 +1014,24 @@ def method_section(abl):
     return lines
 
 
-def corpus_section(abl):
-    if not abl:
-        return [NOT_MEASURED]
+def corpus_section(abl, ref=None):
+    """Which corpus each set of figures on this card was read on.
+
+    A card can hold two corpora. The search (the abliteration run's track) chose the edit, and the
+    refusal figures were read on another set of prompts. They are labelled apart, so a digest from the
+    search is never taken for the corpus behind the headline rates. Found 2026-12-25, when one heading
+    listed the search's digests directly under refusal figures from a different corpus.
+    """
     lines = []
+    read_on = _stamped_field(ref, "input_digest")
+    if read_on:
+        lines += ["The refusal and over refusal figures were read on this corpus:",
+                  f"- corpus digest: `{read_on}`", ""]
+    used = []
     for keys, label in ((("track",), "corpus"),
                         (("corpus_sha256", "track_digest"), "corpus digest"),
                         (("dir_prompts",), "prompts used to find directions")):
-        value = _reading(abl, *keys)
+        value = _reading(abl or {}, *keys)
         if not value:
             continue
         # A DIGEST IS THREE FACTS, NOT A PYTHON LITERAL. This published
@@ -1029,11 +1039,13 @@ def corpus_section(abl):
         # single quotes and all, into Markdown for the Hub. A dict repr in a published artefact is a
         # debugger's output that escaped, and a reader cannot copy one split out of it.
         if isinstance(value, dict):
-            lines.append(f"- {label}:")
+            used.append(f"- {label}:")
             for split, digest in sorted(value.items()):
-                lines.append(f"  - `{split}`: `{digest}`")
+                used.append(f"  - `{split}`: `{digest}`")
         else:
-            lines.append(f"- {label}: `{value}`")
+            used.append(f"- {label}: `{value}`")
+    if used:
+        lines += ["The search, which chose the edit, used this corpus:", *used]
     return lines or [NOT_MEASURED]
 
 
@@ -1130,7 +1142,7 @@ def build(abl=None, cap=None, command=None, licence=None, licence_link=None, sec
             *multiturn_section(mt), ""]
     out += ["## Mechanical prose damage, which is not whether the writing is good", "",
             *prose_section(ref), ""]
-    out += ["## Corpus", "", *corpus_section(abl), ""]
+    out += ["## Corpus", "", *corpus_section(abl, ref), ""]
     out += ["## What this does not cover", "", *limits_section(abl, cap, ref, tam, mt), ""]
     out += ["## Licence, and what this model is", "",
             # `measured` is what the evidence sections actually resolved to, not what was asked
