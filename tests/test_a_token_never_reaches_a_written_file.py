@@ -47,7 +47,7 @@ def test_a_run_writes_the_token_into_no_file_at_all(
                                       "--out", str(base_args.out)])
     base_args.hf_token = FAKE
     base_args.base_licence = "apache-2.0"
-    base_args.model = "org/Tiny-1.7B"
+    base_args.model = "Qwen/Tiny-1.7B"
     base_args.json_events = str(tmp_path / "events.jsonl")
     lines = []
     cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok).run()
@@ -76,7 +76,7 @@ def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
                                       f"https://example.invalid/{FAKE}/model",
                                       "--base-licence", "apache-2.0"])
     base_args.base_licence = "apache-2.0"
-    base_args.model = "org/Tiny-1.7B"
+    base_args.model = "Qwen/Tiny-1.7B"
     cli.Abliterator(base_args, [].append, model=tiny_model, tok=tiny_tok).run()
     assert (Path(base_args.out) / "README.md").is_file()
     assert _every_file_containing(tmp_path, FAKE) == []

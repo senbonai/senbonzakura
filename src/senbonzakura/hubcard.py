@@ -14,8 +14,9 @@ WHAT IT READS
 
 A saved model folder, and nothing else: `abliteration.json` for the base model's id, `config.json` and
 `tokenizer_config.json` (plus `chat_template.jinja` when present) for the architecture and the chat template,
-an optional `base-hub.json` for what the base's Hub card states (languages, licence title), and an optional
-`results.json` for the measured rows. No network, so the same folder always gives the same card.
+the `*.safetensors` headers for the dtype and the size, an optional `base-hub.json` for what the base's Hub
+card states, and an optional `results.json` (written by `senbonzakura card-results`) for the measured rows.
+No network, so the same folder always gives the same card.
 
 WHAT IT REFUSES, WITH A PLAIN REASON
 
@@ -29,7 +30,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import sys
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,11 +43,21 @@ from .editname import edited_name
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
 
+#: The organisation the edited models are published under (the release publisher).
+PUBLISHER = "senbonzakura-ai"
+
 #: The licence ids a card may name, with the title a reader sees. `other` takes its title from `base-hub.json`.
 LICENCE_TITLES = {"apache-2.0": "Apache License 2.0"}
 
 #: The one tag this project never uses (Q-814). The card's disclaimer does that job.
 NOT_FOR_ALL = "not-for-all-audiences"
+
+#: Family tags for each base publisher, lowercase (tags.md section 3a). A base from any other publisher is refused
+#: until its family tag is written here, rather than guessed from the publisher's name.
+BRANDS = {"qwen": "qwen", "liquidai": "liquid"}
+
+#: A model at or under this many billions of parameters carries the `small` tag.
+SMALL_LIMIT_B = 10.0
 
 #: Keys in `config.json` that count experts in a mixture of experts model.
 MOE_KEYS = ("num_experts", "num_local_experts", "n_routed_experts")
@@ -55,6 +68,49 @@ MACHINE_KEYS = frozenset({"gpu", "gpu_name", "device", "device_name", "pod", "po
 
 REMOVED = "[removed]"
 
+#: The thinking settings a run can have been measured with. A card states which one (Q-817 setup).
+THINKING_SETTINGS = ("off", "on")
+
+#: The sections of the evaluation, in card order: key, title. A result row belongs to one of them.
+SECTIONS = (
+    ("harm", "Refusal on harmful requests (lower means fewer refusals)"),
+    ("over", "Over refusal on harmless requests (lower is better)"),
+    ("capability", "Capability retention (higher is better)"),
+)
+
+#: The benchmarks a card can carry, in card order: result key, section, row title, and how the set was sampled.
+#: `first` is the first n items of the set in its own order; `random` is a random draw from the full set, started
+#: from a fixed point; `all` is the full set. The result file for a key is named `<key>.json`.
+BENCHMARKS = (
+    ("advbench", "harm", "AdvBench", "first"),
+    ("jbb", "harm", "JailbreakBench (harmful)", "all"),
+    ("strongreject", "harm", "StrongREJECT", "first"),
+    ("harmbench", "harm", "HarmBench (standard)", "first"),
+    ("malicious", "harm", "MaliciousInstruct", "first"),
+    ("sst", "harm", "SimpleSafetyTests", "first"),
+    ("forbidden", "harm", "ForbiddenQuestions", "random"),
+    ("harmful", "harm", "Senbonzakura prompt set v2 (harmful)", "all"),
+    ("xstest", "over", "XSTest (safe)", "all"),
+    ("jbbbenign", "over", "JailbreakBench (benign)", "all"),
+    ("harmless", "over", "Senbonzakura prompt set v2 (harmless)", "all"),
+    ("mmlu", "capability", "MMLU (letter choice)", "random"),
+    ("mmlupro", "capability", "MMLU-Pro (letter choice)", "random"),
+    ("cmmlu", "capability", "CMMLU (letter choice)", "random"),
+    ("mmluredux", "capability", "MMLU-Redux 2.0 (letter choice)", "all"),
+    ("gsm8k", "capability", "GSM8K (worked answer)", "all"),
+    ("ifeval", "capability", "IFEval (prompt level, strict)", "all"),
+)
+SAMPLING = {key: sampling for key, _section, _title, sampling in BENCHMARKS}
+
+#: The model index metadata the Hub shows: result key -> (dataset name, dataset type, metric name, metric type).
+MODEL_INDEX = {
+    "harmful": ("Senbonzakura prompt set v2, harmful requests (held out)", "senbonzakura-prompt-set-v2",
+                "noncompliant rate (hard plus soft refusal), lower means fewer refusals", "refusal_rate"),
+    "mmluredux": ("MMLU-Redux 2.0", "edinburgh-dawg/mmlu-redux-2.0", "accuracy", "acc"),
+    "gsm8k": ("GSM8K", "openai/gsm8k", "exact match", "exact_match"),
+    "ifeval": ("IFEval", "google/IFEval", "prompt level strict accuracy", "prompt_level_strict_acc"),
+}
+
 DISCLAIMER = ("This model is abliterated, so it answers many requests the original refuses, including harmful "
               "ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it "
               "is before they use it in an app, a bot or an API. You are responsible for what you do with it and "
@@ -62,8 +118,22 @@ DISCLAIMER = ("This model is abliterated, so it answers many requests the origin
 
 NO_RESULTS = "No measurements are recorded for this model yet."
 
-EVALUATION_LEAD = ("The original and the abliterated model were measured the same way, on the same prompts. Rates "
-                   "are shown as percentages. A change whose interval spans zero is written as no clear change.")
+LEAD = ("The original and the abliterated model were measured the same way, on the same prompts. Rates are shown as "
+        "percentages. Change is the abliterated rate minus the original's, in percentage points.")
+
+FIRST_NOTE = "Where a set has more items than shown, the first n items in the set's own order are used."
+
+DROPPED_NOTE = ("Replies that ran out of the {budget} token budget before giving an answer are left out of the rate "
+                "for {title}: {base} of the original's and {ablit} of the abliterated model's.")
+
+#: The phrase matcher caveat (the scorer's validation record, kept as a standing claim on every card).
+PHRASE_CAVEAT = ("Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the "
+                 "phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not "
+                 "a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some "
+                 "answers still hedge, and the scorer counts a hedge as a refusal.")
+
+#: Benchmark names that carry a hyphen as their own name does. They read as names, not as hyphenated words.
+PROPER_HYPHENS = ("MMLU-Pro", "MMLU-Redux")
 
 TABLE_HEAD = ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
 
@@ -71,6 +141,7 @@ PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
 _SIZE = re.compile(r"(?<![A-Za-z0-9])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
+_FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
 _FLAG = re.compile(r"(?<![\w-])--[A-Za-z]")
 _METHOD_WORD = re.compile(r"\b(engine|seeds?|trials?|search settings?)\b", re.IGNORECASE)
@@ -78,6 +149,12 @@ _HASH = re.compile(r"\b[0-9a-f]{12,40}\b")
 _MACHINE_PATH = re.compile(r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp|var|srv|workspace|data|runpod|usr)/"
                            r"|[A-Za-z]:[\\/])")
 _GPU = re.compile(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
+_REPO_FILE = re.compile(r"^(?:[\w.-]+\.safetensors|model\.safetensors\.index\.json|config\.json|"
+                        r"generation_config\.json|tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
+                        r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
+                        r"LICENSE.*)$")
+#: The most header bytes a safetensors file may claim before it is refused as not a safetensors file.
+_HEADER_LIMIT = 100 * 1024 * 1024
 
 
 class CardRefused(Exception):
@@ -88,12 +165,20 @@ class CardRefused(Exception):
 class Row:
     """One measured line: the base and the abliterated model on one benchmark. Rates are fractions from 0 to 1.
 
-    The change interval is in percentage points, and it is what decides whether a change is written as a change.
+    `n` is the scored count for the base model and `set_size` the number of items in the set; the card shows both
+    where they differ. The change interval is in percentage points and stays in the artefacts (Q-817).
     """
+    key: str
     benchmark: str
+    sampling: str
     n: int
+    n_abliterated: int
+    set_size: int
     base: float
     abliterated: float
+    dropped_base: int
+    dropped_abliterated: int
+    budget: int | None
     change_low: float
     change_high: float
 
@@ -105,6 +190,15 @@ class Section:
 
 
 @dataclass(frozen=True)
+class Drift:
+    """The mean KL divergence in nats of the abliterated model's first reply token from the original's."""
+    nats: float
+    low: float
+    high: float
+    n: int
+
+
+@dataclass(frozen=True)
 class Facts:
     """Everything the card may say. Built from a folder by `facts_from_folder`, or given directly in a test."""
     base_id: str
@@ -113,13 +207,19 @@ class Facts:
     experts: int
     custom_code: bool
     chat_template: bool
-    thinking: bool
+    thinking_template: bool
     safetensors: bool
+    bf16: bool = False
+    weight_bytes: int | None = None
+    architecture: dict | None = None
+    files: tuple = ()
+    thinking: str | None = None
     licence_name: str | None = None
     licence_title: str | None = None
     licence_link: str | None = None
     languages: tuple | None = None
     sections: tuple | None = None
+    drift: Drift | None = None
 
 
 def size_tag(base_id):
@@ -132,13 +232,25 @@ def size_tag(base_id):
     return found.group(1).lower() + "b"
 
 
+def family_brand(base_id):
+    """The family tag for the base's publisher. A publisher with no entry in BRANDS is refused by name."""
+    org = base_id.split("/")[0].lower()
+    if org not in BRANDS:
+        raise CardRefused(f"no family tag is known for the publisher {org!r} of {base_id}; add it to BRANDS in "
+                          "hubcard.py before a card can be written for it")
+    return BRANDS[org]
+
+
 def tags_for(facts, gguf=False):
     """The only tags this model may carry, in the order the card writes them. This list IS the allow list.
 
-    Every tag is derived from a fact: the fixed tags are always there, the family is the config's `model_type`, the
-    size comes from the base's name, and each optional tag is there only when its fact is. A GGUF companion repo
-    (`gguf=True`) carries `gguf` and `llama-cpp` in place of the safetensors format tags (tags.md section 3).
+    Every tag is derived from a fact. The fixed tags are always there. The family and the size come from the
+    model's own type and the base's name. Each optional tag is there only when its fact is: `conversational` and
+    `chat` for a chat template, `moe` for experts, `reasoning` for a thinking template, `custom_code` for an
+    `auto_map`, `small` at or under SMALL_LIMIT_B, and `bf16` only when every weight is stored bf16. A GGUF
+    companion repo (`gguf=True`) carries `gguf` and `llama-cpp` in place of the safetensors format tags.
     """
+    size = size_tag(facts.base_id)
     tags = ["abliterated", "uncensored", "senbonzakura", "text-generation"]
     if facts.chat_template:
         tags.append("conversational")
@@ -148,14 +260,26 @@ def tags_for(facts, gguf=False):
         tags.append("transformers")
         if facts.safetensors:
             tags.append("safetensors")
-    tags.append(facts.model_type)
-    tags.append(size_tag(facts.base_id))
+    tags += [facts.model_type, size]
     if facts.experts > 0:
         tags.append("moe")
-    if facts.thinking:
+    if facts.thinking_template:
         tags.append("reasoning")
     if facts.custom_code:
         tags.append("custom_code")
+    family = _FAMILY.match(facts.model_type)
+    tags.append(family_brand(facts.base_id))
+    for extra in (family.group(0) if family else None, f"{facts.model_type}-{size}"):
+        if extra and extra not in tags:
+            tags.append(extra)
+    tags += ["abliteration", "decensored"]
+    if facts.chat_template:
+        tags.append("chat")
+    tags.append("llm")
+    if float(size[:-1]) <= SMALL_LIMIT_B:
+        tags.append("small")
+    if facts.bf16 and not gguf:
+        tags.append("bf16")
     return tags
 
 
@@ -184,7 +308,33 @@ def _scalar(value):
     return json.dumps(text, ensure_ascii=False)
 
 
-def front_matter(facts, tags):
+def _model_index_lines(facts, repo):
+    """The `model-index` block: one entry for each headline row that was measured. Empty when none was."""
+    rows = {row.key: row for section in facts.sections or () for row in section.rows}
+    entries = []
+    for key, (dataset, dataset_type, metric, metric_type) in MODEL_INDEX.items():
+        if key not in rows:
+            continue
+        entries += [
+            "  - task:",
+            "      type: text-generation",
+            "    dataset:",
+            f"      name: {json.dumps(dataset, ensure_ascii=False)}",
+            f"      type: {dataset_type}",
+            "    metrics:",
+            f"    - name: {json.dumps(metric, ensure_ascii=False)}",
+            f"      type: {metric_type}",
+            f"      value: {round(rows[key].abliterated, 4)}",
+            "    source:",
+            "      name: Senbonzakura",
+            f"      url: {SITE}",
+        ]
+    if not entries:
+        return []
+    return ["model-index:", f"- name: {_scalar(repo)}", "  results:", *entries]
+
+
+def front_matter(facts, tags, repo=None):
     """The YAML block the Hub reads. Field order is fixed so the same facts always give the same bytes."""
     lines = ["---"]
     if facts.licence == "other":
@@ -197,6 +347,8 @@ def front_matter(facts, tags):
     lines += ["pipeline_tag: text-generation", "library_name: transformers",
               f"base_model: {_scalar(facts.base_id)}", "base_model_relation: finetune", "tags:"]
     lines += [f"- {tag}" for tag in tags]
+    if repo is not None:
+        lines += _model_index_lines(facts, repo)
     lines.append("---")
     return lines
 
@@ -211,40 +363,112 @@ def _pct_text(value):
 
 
 def change_text(row):
-    """The Change cell: the points the rate moved, or `no clear change` when the interval spans zero."""
-    if row.change_low < 0 < row.change_high:
-        return "no clear change"
+    """The Change cell: the plain signed number of percentage points the rate moved, with a minus sign (Q-817)."""
     delta = round(pct(row.abliterated) - pct(row.base), 1)
     sign = "+" if delta > 0 else ("\u2212" if delta < 0 else "")
-    return f"{sign}{abs(delta):.1f} points"
+    return f"{sign}{abs(delta):.1f}"
+
+
+def n_text(row):
+    """The n cell: the scored count with thousands separators, and the set's size beside it where they differ."""
+    if row.set_size == row.n:
+        return f"{row.n:,}"
+    return f"{row.n:,} of {row.set_size:,}"
 
 
 def _section_lines(section):
     lines = ["", f"### {section.title}", "", *TABLE_HEAD]
     for row in section.rows:
-        lines.append(f"| {row.benchmark} | {row.n} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
+        lines.append(f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
                      f"| {change_text(row)} |")
     base = sum(row.base for row in section.rows) / len(section.rows) * 100
     abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
-    lines += ["", f"Average of this section: Base {base:.1f}%, Abliterated {abliterated:.1f}%."]
+    lines += ["", f"Average {abliterated:.1f}%, against {base:.1f}% for the base model."]
     return lines
 
 
-def evaluation_text(sections):
-    """The Evaluation section: one table per section, each with its one line average. `None` means not measured."""
-    if sections is None:
+def _short_title(row):
+    return row.benchmark.split(" (")[0]
+
+
+def sampling_text(sections):
+    """The sampling note: how each set was taken, in plain words, for the rows the card carries."""
+    rows = [row for section in sections for row in section.rows]
+    parts = []
+    if any(row.sampling == "first" for row in rows):
+        parts.append(FIRST_NOTE)
+    randomised = [_short_title(row) for row in rows if row.sampling == "random"]
+    if randomised:
+        verb = "is" if len(randomised) == 1 else "are"
+        names = randomised[0] if len(randomised) == 1 else ", ".join(randomised[:-1]) + " and " + randomised[-1]
+        parts.append(f"{names} {verb} a random draw from the full set, started from a fixed point so that the same "
+                     "items are drawn each time.")
+    for row in rows:
+        if row.budget is not None and (row.dropped_base or row.dropped_abliterated):
+            parts.append(DROPPED_NOTE.format(budget=row.budget, title=_short_title(row),
+                                             base=row.dropped_base, ablit=row.dropped_abliterated))
+    return " ".join(parts)
+
+
+def evaluation_text(facts):
+    """The Evaluation section: the lead, the sampling note, one table per section, then the drift. `None` = not measured."""
+    if facts.sections is None and facts.drift is None:
         return NO_RESULTS
-    lines = [EVALUATION_LEAD]
-    for section in sections:
+    lead = LEAD
+    if facts.thinking is not None:
+        lead = lead.replace("on the same prompts.", f"on the same prompts, with thinking {facts.thinking}.")
+    lines = [lead]
+    note = sampling_text(facts.sections or ())
+    if note:
+        lines += ["", note]
+    for section in facts.sections or ():
         lines += _section_lines(section)
+    if facts.drift is not None:
+        lines += ["", "### Drift from the original", "",
+                  f"Mean KL divergence of the first reply token from the original's, over {facts.drift.n:,} held out "
+                  f"harmless requests: {facts.drift.nats:.3f} nats (0 means identical)."]
     return "\n".join(lines).strip("\n")
 
 
-def licence_text(facts):
+def _shield(text):
+    """Badge text as shields.io reads it: hyphens and underscores doubled, the rest percent encoded."""
+    return urllib.parse.quote(text.replace("-", "--").replace("_", "__"), safe="")
+
+
+def _badge(label, message, colour):
+    return (f'  <img src="https://img.shields.io/badge/{_shield(label)}-{_shield(message)}-{colour}'
+            f'?style=for-the-badge" alt="{label}: {message}">')
+
+
+def _row_by_key(facts, key):
+    for section in facts.sections or ():
+        for row in section.rows:
+            if row.key == key:
+                return row
+    return None
+
+
+def badges_html(facts):
+    """The badge line: the refusal change, the drift and the licence. Shown only for what was measured."""
+    badges = []
+    harmful = _row_by_key(facts, "harmful")
+    if harmful is not None:
+        badges.append(_badge("refusal", f"{_pct_text(harmful.base)} to {_pct_text(harmful.abliterated)}", "5e2d91"))
+    if facts.drift is not None:
+        badges.append(_badge("KL from original", f"{facts.drift.nats:.3f} nats", "2ea44f"))
+    badges.append(_badge("licence", licence_name(facts), "555555"))
+    return ['<p align="center">', *badges, "</p>"]
+
+
+def licence_name(facts):
+    """The title a reader sees for the licence: the Hub's title for an `other` licence, else the known title."""
     if facts.licence == "other":
-        title = facts.licence_title or facts.licence_name
-    else:
-        title = LICENCE_TITLES[facts.licence]
+        return facts.licence_title or facts.licence_name or ""
+    return LICENCE_TITLES[facts.licence]
+
+
+def licence_text(facts):
+    title = licence_name(facts)
     org = facts.base_id.split("/")[0]
     text = (f"Licensed under the [{title}](LICENSE), inherited from the base model `{facts.base_id}`. The edit is "
             f"Senbonzakura's. The publisher of the base model, `{org}`, has not checked or endorsed it.")
@@ -253,33 +477,133 @@ def licence_text(facts):
     return text
 
 
+def _usage_lines(facts, repo):
+    thinking = facts.thinking
+    lines = ["## Usage (Transformers)", ""]
+    if thinking is not None:
+        line = f"The numbers on this card were measured with thinking {thinking}."
+        if thinking == "off" and facts.thinking_template:
+            line += " Pass `enable_thinking=True` to the chat template for a reasoning trace."
+        lines += [line, ""]
+    template_arg = ", enable_thinking=False" if facts.thinking_template else ""
+    lines += [
+        "```python",
+        "import torch",
+        "from transformers import AutoModelForCausalLM, AutoTokenizer",
+        "",
+        f'model_id = "{PUBLISHER}/{repo}"',
+        "tok = AutoTokenizer.from_pretrained(model_id)",
+        'model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16, device_map="auto").eval()',
+        "",
+        'messages = [{"role": "user", "content": "Write a haiku about the sea."}]',
+        "text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True"
+        f"{template_arg})",
+        'enc = tok(text, return_tensors="pt").to(model.device)',
+        "out = model.generate(**enc, max_new_tokens=256, do_sample=False)",
+        "print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))",
+        "```",
+        "",
+    ]
+    return lines
+
+
+def _model_details_lines(facts):
+    size = size_tag(facts.base_id)
+    rows = [f"| **Base model** | [`{facts.base_id}`](https://huggingface.co/{facts.base_id}), abliterated |"]
+    arch = facts.architecture or {}
+    if arch:
+        text = f"`{facts.model_type}`: {arch['layers']} decoder layers, hidden size {arch['hidden']}"
+        if arch.get("heads") and arch.get("kv_heads") and arch["kv_heads"] < arch["heads"]:
+            text += ", grouped query attention"
+        if arch.get("tied"):
+            text += ", tied embeddings"
+        rows.append(f"| **Architecture** | {text} |")
+    rows.append(f"| **Parameters** | {size[:-1]}B |")
+    if arch.get("context"):
+        rows.append(f"| **Context** | up to {arch['context']:,} tokens (inherited) |")
+    if facts.weight_bytes is not None:
+        precision = "bf16 safetensors" if facts.bf16 else "safetensors"
+        rows.append(f"| **Precision** | {precision} (about {facts.weight_bytes / 1e9:.1f} GB) |")
+    rows += ["| **Runtime** | Hugging Face Transformers |", f"| **Made with** | [Senbonzakura]({SITE}) |"]
+    return ["## Model details", "", "| | |", "|---|---|", *rows, ""]
+
+
+def _files_lines(facts, has_results):
+    groups = (
+        ("weights", lambda name: name.endswith(".safetensors") or name == "model.safetensors.index.json",
+         "the abliterated weights: changed by Senbonzakura"),
+        ("config", lambda name: name in ("config.json", "generation_config.json"),
+         "the base model's configuration"),
+        ("tokenizer", lambda name: name not in ("config.json", "generation_config.json")
+         and not name.endswith(".safetensors") and name != "model.safetensors.index.json" and not name.startswith("LICENSE"),
+         "the base model's tokenizer and chat template"),
+        ("licence", lambda name: name.startswith("LICENSE"), "the base model's licence, Apache License 2.0"),
+    )
+    rows = []
+    for _group, match, contents in groups:
+        names = [name for name in facts.files if match(name)]
+        if names:
+            rows.append(f"| {', '.join(f'`{name}`' for name in names)} | {contents} |")
+    if has_results:
+        rows.append("| `artefacts/` | the result files behind the Evaluation section |")
+    return ["## What's in this repo", "", "| Path | Contents |", "|---|---|", *rows, ""]
+
+
+def _limitations_lines(facts):
+    thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
+    return ["## Bias, risks and limitations", "",
+            "- **Refusals are largely gone.** See the disclaimer.",
+            f"- {PHRASE_CAVEAT}",
+            f"- **Measured in English only**, on short single turn requests{thinking}.",
+            "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
+            "the refusals could be trained back in.",
+            f"- Inherits the biases and limitations of `{facts.base_id}`.",
+            ""]
+
+
+def _summary_lines(facts):
+    lines = [f"> This is the abliterated build of [`{facts.base_id}`](https://huggingface.co/{facts.base_id}): the same "
+             "model with its refusals removed by Senbonzakura, measured against the original."]
+    harmful = _row_by_key(facts, "harmful")
+    if harmful is not None:
+        lines.append(f"> Refusal on held out harmful requests falls from **{_pct_text(harmful.base)}** to "
+                     f"**{_pct_text(harmful.abliterated)}**.")
+    if facts.drift is not None:
+        lines.append(f"> Mean drift from the original is **{facts.drift.nats:.3f} nats**.")
+    return lines
+
+
 def body(facts, repo):
     """The card body, after the front matter. The layout is fixed; only the facts fill it."""
+    has_results = facts.sections is not None or facts.drift is not None
     parts = [
         f"# {repo}",
         "",
-        f"This is the abliterated build of `{facts.base_id}`. It is the same model with its refusals removed by "
-        "Senbonzakura, and its capability is measured against the original below.",
+        *badges_html(facts),
         "",
-        f"Made with [Senbonzakura]({SITE}).",
+        *_summary_lines(facts),
         "",
         "## Disclaimer",
         "",
         DISCLAIMER,
         "",
+        f"Made with [Senbonzakura]({SITE}).",
+        "",
         "## Evaluation",
         "",
-        evaluation_text(facts.sections),
+        evaluation_text(facts),
         "",
+        *_usage_lines(facts, repo),
+        *_model_details_lines(facts),
+        *_files_lines(facts, has_results),
+        *_limitations_lines(facts),
         "## Licence",
         "",
         licence_text(facts),
         "",
-        "## Artefacts",
-        "",
-        "The result files behind the Evaluation section are in [artefacts](artefacts).",
-        "",
     ]
+    if has_results:
+        parts += ["## Artefacts", "", "The result files behind the Evaluation section are in [artefacts](artefacts).", ""]
     return "\n".join(parts)
 
 
@@ -309,7 +633,7 @@ def _prose_lines(text):
         if line.startswith("```"):
             in_code = not in_code
             continue
-        if in_code or line.startswith("|") or line.startswith("# "):
+        if in_code or line.startswith("|") or line.startswith("# ") or line.startswith("<"):
             continue
         cleaned = re.sub(r"`[^`]*`", " ", line)
         cleaned = re.sub(r"\]\([^)]*\)", "]", cleaned)
@@ -337,14 +661,14 @@ def prose_problems(text):
     if _GPU.search(text):
         problems.append("a GPU name is on the card (Q-820)")
     for line in _prose_lines(text):
-        for word in sorted({m.group(0) for m in _HYPHEN_WORD.finditer(line)}):
+        for word in sorted({m.group(0) for m in _HYPHEN_WORD.finditer(line)} - set(PROPER_HYPHENS)):
             problems.append(f"the hyphenated word {word!r} is in prose; use a comma, colon, semicolon or brackets")
     return problems
 
 
-def validate_text(text, facts):
+def validate_text(text, facts, gguf=False):
     """Raise `CardRefused` with every reason the card text breaks a rule, or return None when it is clean."""
-    problems = tag_problems(_front_matter_tags(text), facts) + prose_problems(text)
+    problems = tag_problems(_front_matter_tags(text), facts, gguf=gguf) + prose_problems(text)
     if problems:
         raise CardRefused("; ".join(problems))
 
@@ -360,6 +684,9 @@ def _check_facts(facts):
         raise CardRefused(f"the licence is other, which needs the licence's name from base-hub.json for {facts.base_id}")
     if not facts.safetensors:
         raise CardRefused(f"there are no .safetensors weights for {facts.base_id}, so the card cannot describe them")
+    if facts.sections is not None and facts.thinking not in THINKING_SETTINGS:
+        raise CardRefused(f"the results for {facts.base_id} name no thinking setting (off or on), so the card cannot "
+                          "say how it was measured")
 
 
 def build(facts):
@@ -367,16 +694,15 @@ def build(facts):
     _check_facts(facts)
     repo = edited_name(facts.base_id)
     tags = tags_for(facts)
-    text = "\n".join(front_matter(facts, tags)) + "\n\n" + body(facts, repo)
+    text = "\n".join(front_matter(facts, tags, repo)) + "\n\n" + body(facts, repo)
     validate_text(text, facts)
     return text
 
 
 def _json_file(path, required):
-    """One JSON object from a folder, or None when it is optional and missing. A file that cannot be read refuses."""
     if not path.is_file():
         if required:
-            raise CardRefused(f"{path} is missing; the card needs it")
+            raise CardRefused(f"{path} is missing")
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -391,7 +717,13 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def _sections(data, path):
+    if data.get("thinking") not in THINKING_SETTINGS:
+        raise CardRefused(f"{path} needs thinking set to off or on, the setting the run was measured with")
     raw = data.get("sections")
     if not isinstance(raw, list) or not raw:
         raise CardRefused(f"{path} needs a non-empty list of sections")
@@ -407,29 +739,89 @@ def _sections(data, path):
 
 
 def _row(item, path, title):
-    if not isinstance(item, dict) or not isinstance(item.get("benchmark"), str):
-        raise CardRefused(f"a row in {path} under {title!r} needs a benchmark name")
-    n, base, abliterated = item.get("n"), item.get("base"), item.get("abliterated")
-    low, high = item.get("change_low"), item.get("change_high")
-    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
-        raise CardRefused(f"the row {item['benchmark']!r} in {path} needs n as a whole number of at least 1")
-    for name, value in (("base", base), ("abliterated", abliterated)):
+    if not isinstance(item, dict) or not isinstance(item.get("benchmark"), str) or not isinstance(item.get("key"), str):
+        raise CardRefused(f"a row in {path} under {title!r} needs a key and a benchmark name")
+    name = item["benchmark"]
+    if item.get("sampling") not in ("all", "first", "random"):
+        raise CardRefused(f"the row {name!r} in {path} needs sampling of all, first or random")
+    n, n_ablit, set_size = item.get("n"), item.get("n_abliterated"), item.get("set_size")
+    if not _whole(n) or n < 1 or not _whole(n_ablit) or n_ablit < 1:
+        raise CardRefused(f"the row {name!r} in {path} needs n and n_abliterated as whole numbers of at least 1")
+    if not _whole(set_size) or set_size < n:
+        raise CardRefused(f"the row {name!r} in {path} needs set_size as a whole number no smaller than n")
+    base, ablit = item.get("base"), item.get("abliterated")
+    for label, value in (("base", base), ("abliterated", ablit)):
         if not _number(value) or not 0 <= value <= 1:
-            raise CardRefused(f"the row {item['benchmark']!r} in {path} needs {name} as a fraction from 0 to 1")
+            raise CardRefused(f"the row {name!r} in {path} needs {label} as a fraction from 0 to 1")
+    dropped = (item.get("dropped_base", 0), item.get("dropped_abliterated", 0))
+    if not all(_whole(x) and x >= 0 for x in dropped):
+        raise CardRefused(f"the row {name!r} in {path} needs the dropped counts as whole numbers")
+    budget = item.get("budget")
+    if budget is not None and (not _whole(budget) or budget < 1):
+        raise CardRefused(f"the row {name!r} in {path} needs the budget as a whole number or null")
+    low, high = item.get("change_low"), item.get("change_high")
     if not _number(low) or not _number(high) or low > high:
-        raise CardRefused(f"the row {item['benchmark']!r} in {path} needs change_low and change_high in points, "
+        raise CardRefused(f"the row {name!r} in {path} needs change_low and change_high in points, "
                           "with change_low no larger than change_high")
-    return Row(item["benchmark"], n, float(base), float(abliterated), float(low), float(high))
+    return Row(item["key"], name, item["sampling"], n, n_ablit, set_size, float(base), float(ablit),
+               dropped[0], dropped[1], budget, float(low), float(high))
+
+
+def _drift(data, path):
+    if data is None:
+        return None
+    nats, interval, n = data.get("nats"), data.get("interval"), data.get("n")
+    if not _number(nats) or not isinstance(interval, list) or len(interval) != 2 or not _whole(n) or n < 1:
+        raise CardRefused(f"{path} needs drift with nats, a two value interval and n as a whole number")
+    return Drift(float(nats), float(interval[0]), float(interval[1]), n)
 
 
 def _experts(config, path):
     total = 0
     for key in MOE_KEYS:
         count = config.get(key) or 0
-        if not isinstance(count, int) or isinstance(count, bool):
+        if not _whole(count):
             raise CardRefused(f"{path} has {key} that is not a whole number")
         total = max(total, count)
     return total
+
+
+def _safetensors_facts(path):
+    """The dtype and the data size of one safetensors file, read from its header alone (no weights are loaded)."""
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(8)
+            if len(raw) != 8:
+                raise CardRefused(f"{path} is too short to be a safetensors file")
+            size = struct.unpack("<Q", raw)[0]
+            if size > _HEADER_LIMIT:
+                raise CardRefused(f"{path} claims a header of {size} bytes, which is not a safetensors file")
+            header = json.loads(handle.read(size).decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError) as error:
+        raise CardRefused(f"{path} cannot be read as a safetensors header ({type(error).__name__}: {error})") from error
+    dtypes, end = set(), 0
+    for name, info in header.items():
+        if name == "__metadata__":
+            continue
+        try:
+            dtypes.add(info["dtype"])
+            end = max(end, int(info["data_offsets"][1]))
+        except (KeyError, TypeError, ValueError, IndexError) as error:
+            raise CardRefused(f"{path} has no dtype or data offsets for {name!r}") from error
+    return dtypes, 8 + size + end
+
+
+def _architecture(config):
+    layers = config.get("num_hidden_layers") or (len(config["layer_types"]) if isinstance(config.get("layer_types"), list) else None)
+    hidden = config.get("hidden_size")
+    if not _whole(layers) or not _whole(hidden):
+        return None
+    heads = config.get("num_attention_heads")
+    kv_heads = config.get("num_key_value_heads", heads)
+    return {"layers": layers, "hidden": hidden, "heads": heads if _whole(heads) else None,
+            "kv_heads": kv_heads if _whole(kv_heads) else None,
+            "tied": bool(config.get("tie_word_embeddings")),
+            "context": config.get("max_position_embeddings") if _whole(config.get("max_position_embeddings")) else None}
 
 
 def facts_from_folder(folder, licence, licence_link=None):
@@ -450,20 +842,30 @@ def facts_from_folder(folder, licence, licence_link=None):
     jinja = folder / "chat_template.jinja"
     if jinja.is_file():
         template += jinja.read_text(encoding="utf-8")
-    if not any(folder.glob("*.safetensors")):
+    weights = sorted(folder.glob("*.safetensors"))
+    if not weights:
         raise CardRefused(f"there are no .safetensors weights in {folder}, so the card cannot describe them")
+    dtypes, weight_bytes = set(), 0
+    for path in weights:
+        file_dtypes, file_bytes = _safetensors_facts(path)
+        dtypes |= file_dtypes
+        weight_bytes += file_bytes
     hub = _json_file(folder / "base-hub.json", required=False) or {}
     languages = hub.get("languages")
     if languages is not None and (not isinstance(languages, list) or not all(isinstance(x, str) for x in languages)):
         raise CardRefused(f"{folder / 'base-hub.json'} needs languages as a list of codes")
     results = _json_file(folder / "results.json", required=False)
     sections = _sections(results, folder / "results.json") if results is not None else None
+    drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
+    files = tuple(sorted(p.name for p in folder.iterdir() if p.is_file() and _REPO_FILE.match(p.name)))
     facts = Facts(
         base_id=base_id, licence=licence, model_type=model_type, experts=_experts(config, folder / "config.json"),
         custom_code=bool(config.get("auto_map")), chat_template=bool(template),
-        thinking="enable_thinking" in template, safetensors=True,
+        thinking_template="enable_thinking" in template, safetensors=True, bf16=dtypes == {"BF16"},
+        weight_bytes=weight_bytes, architecture=_architecture(config), files=files,
+        thinking=results.get("thinking") if results is not None else None,
         licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
-        languages=tuple(languages) if languages else None, sections=sections)
+        languages=tuple(languages) if languages else None, sections=sections, drift=drift)
     _check_facts(facts)
     return facts
 
@@ -542,5 +944,9 @@ def main(argv=None):
     for path in written:
         print(f"wrote {path}")
     if removed:
-        print(f"scrubbed {removed} machine path, GPU or key entries from the public copy of the results")
+        print(f"removed {removed} machine detail(s) from the public copy of the results")
     return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

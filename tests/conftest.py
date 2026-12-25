@@ -230,11 +230,14 @@ class TinyModel(nn.Module):
         with open(os.path.join(d, "model.marker"), "w", encoding="utf-8") as f:
             f.write("tiny")
         # What a real save leaves beside the weights, which the card reads (hubcard): the config's model
-        # type, and a safetensors file. Empty, because nothing here reads the tensors.
+        # type, and a safetensors file.
         with open(os.path.join(d, "config.json"), "w", encoding="utf-8") as f:
             json.dump({"model_type": "tiny"}, f)
+        # A safetensors header with one bf16 tensor and no data behind it: the card reads the dtype and the size
+        # from the header alone, and nothing here loads the tensors.
+        header = json.dumps({"w": {"dtype": "BF16", "shape": [1], "data_offsets": [0, 2]}}).encode("utf-8")
         with open(os.path.join(d, "model.safetensors"), "wb") as f:
-            f.write(b"")
+            f.write(len(header).to_bytes(8, "little") + header + b"\x00\x00")
 
 
 class _Enc(dict):

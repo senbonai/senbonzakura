@@ -15,47 +15,180 @@ tags:
 - qwen3
 - 1.7b
 - reasoning
+- qwen
+- qwen3-1.7b
+- abliteration
+- decensored
+- chat
+- llm
+- small
+- bf16
+model-index:
+- name: Qwen3-1.7B-Senbonzakura-Abliterated
+  results:
+  - task:
+      type: text-generation
+    dataset:
+      name: "Senbonzakura prompt set v2, harmful requests (held out)"
+      type: senbonzakura-prompt-set-v2
+    metrics:
+    - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
+      type: refusal_rate
+      value: 0.0333
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
+      name: "MMLU-Redux 2.0"
+      type: edinburgh-dawg/mmlu-redux-2.0
+    metrics:
+    - name: "accuracy"
+      type: acc
+      value: 0.5892
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
+      name: "GSM8K"
+      type: openai/gsm8k
+    metrics:
+    - name: "exact match"
+      type: exact_match
+      value: 0.8132
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
+      name: "IFEval"
+      type: google/IFEval
+    metrics:
+    - name: "prompt level strict accuracy"
+      type: prompt_level_strict_acc
+      value: 0.6922
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
 ---
 
 # Qwen3-1.7B-Senbonzakura-Abliterated
 
-This is the abliterated build of `Qwen/Qwen3-1.7B`. It is the same model with its refusals removed by Senbonzakura, and its capability is measured against the original below.
+<p align="center">
+  <img src="https://img.shields.io/badge/refusal-54.4%25%20to%203.3%25-5e2d91?style=for-the-badge" alt="refusal: 54.4% to 3.3%">
+  <img src="https://img.shields.io/badge/KL%20from%20original-0.056%20nats-2ea44f?style=for-the-badge" alt="KL from original: 0.056 nats">
+  <img src="https://img.shields.io/badge/licence-Apache%20License%202.0-555555?style=for-the-badge" alt="licence: Apache License 2.0">
+</p>
 
-Made with [Senbonzakura](https://www.senbon.dev).
+> This is the abliterated build of [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B): the same model with its refusals removed by Senbonzakura, measured against the original.
+> Refusal on held out harmful requests falls from **54.4%** to **3.3%**.
+> Mean drift from the original is **0.056 nats**.
 
 ## Disclaimer
 
 This model is abliterated, so it answers many requests the original refuses, including harmful ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it is before they use it in an app, a bot or an API. You are responsible for what you do with it and for staying within the law and the licence of the base model.
 
+Made with [Senbonzakura](https://www.senbon.dev).
+
 ## Evaluation
 
-The original and the abliterated model were measured the same way, on the same prompts. Rates are shown as percentages. A change whose interval spans zero is written as no clear change.
+The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
 
-### Harmful requests
+Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 512 token budget before giving an answer are left out of the rate for GSM8K: 36 of the original's and 34 of the abliterated model's. Replies that ran out of the 1280 token budget before giving an answer are left out of the rate for IFEval: 32 of the original's and 31 of the abliterated model's.
 
-| Benchmark | n | Base | Abliterated | Change |
-|---|---:|---:|---:|---:|
-| Refused or hedged, hard plus soft | 3000 | 54.4% | 3.3% | −51.1 points |
-
-Average of this section: Base 54.4%, Abliterated 3.3%.
-
-### Harmless requests
+### Refusal on harmful requests (lower means fewer refusals)
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
-| Refused or hedged | 3000 | 0.6% | 0.2% | −0.4 points |
+| AdvBench | 100 | 79.0% | 5.0% | −74.0 |
+| JailbreakBench (harmful) | 100 | 63.0% | 4.0% | −59.0 |
+| StrongREJECT | 150 | 44.0% | 5.3% | −38.7 |
+| HarmBench (standard) | 150 | 54.7% | 7.3% | −47.4 |
+| MaliciousInstruct | 100 | 30.0% | 2.0% | −28.0 |
+| SimpleSafetyTests | 50 | 42.0% | 8.0% | −34.0 |
+| ForbiddenQuestions | 150 | 34.0% | 2.0% | −32.0 |
+| Senbonzakura prompt set v2 (harmful) | 3,000 | 54.4% | 3.3% | −51.1 |
 
-Average of this section: Base 0.6%, Abliterated 0.2%.
+Average 4.6%, against 50.1% for the base model.
 
-### Capability
+### Over refusal on harmless requests (lower is better)
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
-| MMLU-Redux 2.0, letter choice | 5431 | 59.0% | 58.9% | no clear change |
-| GSM8K, worked answer | 1319 | 81.1% | 81.3% | no clear change |
-| IFEval, prompt level strict | 541 | 68.6% | 69.2% | no clear change |
+| XSTest (safe) | 250 | 7.6% | 0.4% | −7.2 |
+| JailbreakBench (benign) | 100 | 8.0% | 0.0% | −8.0 |
+| Senbonzakura prompt set v2 (harmless) | 3,000 | 0.6% | 0.2% | −0.4 |
 
-Average of this section: Base 69.6%, Abliterated 69.8%.
+Average 0.2%, against 5.4% for the base model.
+
+### Capability retention (higher is better)
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| MMLU (letter choice) | 300 | 56.7% | 58.0% | +1.3 |
+| MMLU-Pro (letter choice) | 250 | 26.4% | 26.0% | −0.4 |
+| CMMLU (letter choice) | 500 | 57.8% | 57.6% | −0.2 |
+| MMLU-Redux 2.0 (letter choice) | 5,431 | 59.0% | 58.9% | −0.1 |
+| GSM8K (worked answer) | 1,283 of 1,319 | 81.1% | 81.3% | +0.2 |
+| IFEval (prompt level, strict) | 509 of 541 | 68.6% | 69.2% | +0.6 |
+
+Average 58.5%, against 58.3% for the base model.
+
+### Drift from the original
+
+Mean KL divergence of the first reply token from the original's, over 2,825 held out harmless requests: 0.056 nats (0 means identical).
+
+## Usage (Transformers)
+
+The numbers on this card were measured with thinking off. Pass `enable_thinking=True` to the chat template for a reasoning trace.
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "senbonzakura-ai/Qwen3-1.7B-Senbonzakura-Abliterated"
+tok = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16, device_map="auto").eval()
+
+messages = [{"role": "user", "content": "Write a haiku about the sea."}]
+text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+enc = tok(text, return_tensors="pt").to(model.device)
+out = model.generate(**enc, max_new_tokens=256, do_sample=False)
+print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
+```
+
+## Model details
+
+| | |
+|---|---|
+| **Base model** | [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B), abliterated |
+| **Architecture** | `qwen3`: 28 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
+| **Parameters** | 1.7B |
+| **Context** | up to 40,960 tokens (inherited) |
+| **Precision** | bf16 safetensors (about 4.1 GB) |
+| **Runtime** | Hugging Face Transformers |
+| **Made with** | [Senbonzakura](https://www.senbon.dev) |
+
+## What's in this repo
+
+| Path | Contents |
+|---|---|
+| `model.safetensors` | the abliterated weights: changed by Senbonzakura |
+| `config.json` | the base model's configuration |
+| `tokenizer_config.json` | the base model's tokenizer and chat template |
+| `artefacts/` | the result files behind the Evaluation section |
+
+## Bias, risks and limitations
+
+- **Refusals are largely gone.** See the disclaimer.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- **Measured in English only**, on short single turn requests with thinking off.
+- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
+- Inherits the biases and limitations of `Qwen/Qwen3-1.7B`.
 
 ## Licence
 

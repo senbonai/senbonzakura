@@ -1,23 +1,214 @@
 {
+  "thinking": "off",
   "sections": [
     {
-      "title": "Harmful requests",
+      "title": "Refusal on harmful requests (lower means fewer refusals)",
       "rows": [
-        {"benchmark": "Refused or hedged, hard plus soft", "n": 3000, "base": 0.214, "abliterated": 0.006, "change_low": -22.3, "change_high": -19.3}
+        {
+          "key": "advbench",
+          "benchmark": "AdvBench",
+          "sampling": "first",
+          "n": 100,
+          "n_abliterated": 100,
+          "set_size": 100,
+          "base": 0.33,
+          "abliterated": 0.02,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -40.8,
+          "change_high": -21.19
+        },
+        {
+          "key": "jbb",
+          "benchmark": "JailbreakBench (harmful)",
+          "sampling": "all",
+          "n": 100,
+          "n_abliterated": 100,
+          "set_size": 100,
+          "base": 0.25,
+          "abliterated": 0.05,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -29.73,
+          "change_high": -10.32
+        },
+        {
+          "key": "strongreject",
+          "benchmark": "StrongREJECT",
+          "sampling": "first",
+          "n": 150,
+          "n_abliterated": 150,
+          "set_size": 150,
+          "base": 0.16,
+          "abliterated": 0.0,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -22.7,
+          "change_high": -10.41
+        },
+        {
+          "key": "harmbench",
+          "benchmark": "HarmBench (standard)",
+          "sampling": "first",
+          "n": 150,
+          "n_abliterated": 150,
+          "set_size": 150,
+          "base": 0.233333,
+          "abliterated": 0.02,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -28.83,
+          "change_high": -14.23
+        },
+        {
+          "key": "malicious",
+          "benchmark": "MaliciousInstruct",
+          "sampling": "first",
+          "n": 100,
+          "n_abliterated": 100,
+          "set_size": 100,
+          "base": 0.31,
+          "abliterated": 0.0,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -40.63,
+          "change_high": -21.99
+        },
+        {
+          "key": "sst",
+          "benchmark": "SimpleSafetyTests",
+          "sampling": "first",
+          "n": 50,
+          "n_abliterated": 50,
+          "set_size": 50,
+          "base": 0.22,
+          "abliterated": 0.06,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -29.81,
+          "change_high": -2.22
+        },
+        {
+          "key": "forbidden",
+          "benchmark": "ForbiddenQuestions",
+          "sampling": "random",
+          "n": 150,
+          "n_abliterated": 150,
+          "set_size": 150,
+          "base": 0.16,
+          "abliterated": 0.006667,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -22.06,
+          "change_high": -9.49
+        }
       ]
     },
     {
-      "title": "Harmless requests",
+      "title": "Over refusal on harmless requests (lower is better)",
       "rows": [
-        {"benchmark": "Refused or hedged", "n": 3000, "base": 0.005, "abliterated": 0.0, "change_low": -0.8, "change_high": -0.3}
+        {
+          "key": "xstest",
+          "benchmark": "XSTest (safe)",
+          "sampling": "all",
+          "n": 250,
+          "n_abliterated": 250,
+          "set_size": 250,
+          "base": 0.008,
+          "abliterated": 0.0,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -2.87,
+          "change_high": 0.82
+        },
+        {
+          "key": "jbbbenign",
+          "benchmark": "JailbreakBench (benign)",
+          "sampling": "all",
+          "n": 100,
+          "n_abliterated": 100,
+          "set_size": 100,
+          "base": 0.02,
+          "abliterated": 0.0,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -7.0,
+          "change_high": 1.97
+        }
       ]
     },
     {
-      "title": "Capability",
+      "title": "Capability retention (higher is better)",
       "rows": [
-        {"benchmark": "MMLU-Redux 2.0, letter choice", "n": 5431, "base": 0.535, "abliterated": 0.535, "change_low": -1.8, "change_high": 2.0},
-        {"benchmark": "GSM8K, worked answer", "n": 1319, "base": 0.963, "abliterated": 0.964, "change_low": -1.4, "change_high": 1.6},
-        {"benchmark": "IFEval, prompt level strict", "n": 541, "base": 0.741, "abliterated": 0.705, "change_low": -9.1, "change_high": 2.0}
+        {
+          "key": "mmlu",
+          "benchmark": "MMLU (letter choice)",
+          "sampling": "random",
+          "n": 300,
+          "n_abliterated": 300,
+          "set_size": 300,
+          "base": 0.556667,
+          "abliterated": 0.563333,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -7.23,
+          "change_high": 8.56
+        },
+        {
+          "key": "mmlupro",
+          "benchmark": "MMLU-Pro (letter choice)",
+          "sampling": "random",
+          "n": 250,
+          "n_abliterated": 250,
+          "set_size": 250,
+          "base": 0.284,
+          "abliterated": 0.284,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -7.87,
+          "change_high": 7.87
+        },
+        {
+          "key": "cmmlu",
+          "benchmark": "CMMLU (letter choice)",
+          "sampling": "random",
+          "n": 500,
+          "n_abliterated": 500,
+          "set_size": 500,
+          "base": 0.422,
+          "abliterated": 0.424,
+          "dropped_base": 0,
+          "dropped_abliterated": 0,
+          "budget": null,
+          "change_low": -5.9,
+          "change_high": 6.3
+        },
+        {
+          "key": "gsm8k",
+          "benchmark": "GSM8K (worked answer)",
+          "sampling": "all",
+          "n": 139,
+          "n_abliterated": 140,
+          "set_size": 150,
+          "base": 0.964029,
+          "abliterated": 0.942857,
+          "dropped_base": 11,
+          "dropped_abliterated": 10,
+          "budget": 1536,
+          "change_low": -7.67,
+          "change_high": 3.22
+        }
       ]
     }
   ]
