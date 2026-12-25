@@ -448,6 +448,24 @@ def size_ratio(cfg, outtype):
                    f"which makes the output {direction}")
 
 
+def missing_shards(model_dir):
+    """The shards the weight index names that are not in the folder, in name order. Empty when the index is absent or complete.
+
+    Found 2026-12-25: a partial download reached the tied embedding check, which reported the embedding as absent
+    and never said a shard was missing. The index is the only record of what the checkpoint is made of, so an
+    index that cannot be read is refused rather than treated as having no shards.
+    """
+    index = Path(model_dir) / INDEX_NAME
+    if not index.is_file():
+        return []
+    try:
+        doc = json.loads(index.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ConvertError(f"{index} cannot be read as JSON ({e}), so the shards it names cannot be checked.") from e
+    wanted = sorted({str(v) for v in (doc.get("weight_map") or {}).values()})
+    return [n for n in wanted if not (Path(model_dir) / n).is_file()]
+
+
 def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=print):
     """Everything checkable before a long job, because none of it is worth finding halfway."""
     cfg = read_config(model_dir)
@@ -465,6 +483,13 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
             f"{d} holds a config.json and no .safetensors or .bin weights. A config-only directory "
             f"is what a cache leaves behind when only the metadata was ever downloaded, and it "
             f"converts to nothing.")
+
+    missing = missing_shards(d)
+    if missing:
+        raise ConvertError(
+            f"{d} is incomplete: its index names {len(missing)} shard(s) that are not in the folder "
+            f"({', '.join(missing)}). The download stopped or was cut short. Download the model again, "
+            f"or copy the missing shards in, before converting.")
 
     if "quantization_config" in cfg:
         raise ConvertError(
@@ -532,6 +557,9 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     return {"architecture": arch, "shards": len(shards), "bytes": total, "script": script,
             "outtype": outtype, "estimated_bytes": need}
 
+
+#: The shard index a sharded safetensors checkpoint carries: the shards it names are the checkpoint.
+INDEX_NAME = "model.safetensors.index.json"
 
 #: The two names for one tensor when a config declares tied embeddings.
 TIED_HEAD = "lm_head.weight"
@@ -743,7 +771,7 @@ def without_tied_head(model_dir, workdir, shard, log=print):
     """
     src, work = Path(model_dir), Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
-    index_name = "model.safetensors.index.json"
+    index_name = INDEX_NAME
     for p in src.iterdir():
         if not p.is_file() or p.name in (shard.name, index_name):
             continue
