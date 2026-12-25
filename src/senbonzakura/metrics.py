@@ -896,9 +896,9 @@ def reportable_rate(count: int, n: int, floor: int = MIN_REPORTABLE_N) -> dict:
 KL_TARGET = 0.1
 KL_CEIL = 0.25
 
-# Knee-selection weights: the final pick minimises a WEIGHTED scalar of the search's measures. A
-# keyword term borrowed from another tool's scorer sat here until 2026-10-18; it was removed with
-# that scorer, and the selection now rests on this module's own rulers.
+# Knee-selection weights: the final pick minimises a WEIGHTED scalar of the search's measures.
+# An earlier version used Heretic's refusal phrase list as a keyword term here; the current tree
+# uses its own, and the selection rests on this module's own rulers.
 KNEE_W_NONCOMPLIANCE = 1.0   # hard refusal + hedged compliance
 KNEE_W_KL = 0.5             # coherence surcharge, applied only above KL_TARGET
 # Matches the `2.0 * broken` the search objective already carries, so the rule that RANKS trials

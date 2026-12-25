@@ -56,7 +56,7 @@ def test_the_paper_still_states_the_ceiling():
 
 
 def test_the_paper_claims_no_borrowed_code():
-    """Heretic's keyword markers were removed on 2026-10-18, so the paper must not say they are used.
+    """An earlier version used Heretic's keyword markers, so the paper must not say the current tree uses them.
     It still credits Heretic's influence on the search, which is true and stays.
     """
     body = _flat(_body())

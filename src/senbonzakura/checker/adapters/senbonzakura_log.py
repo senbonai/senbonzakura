@@ -561,8 +561,8 @@ def _older_shapes(doc) -> dict:
             "n": n, "higher_is_better": False, "interval": None,
         }
     if isinstance(doc.get("heretic"), (int, float)):
-        # THE COMPARISON, not a duplicate. Heretic's keyword metric is kept byte-identical so
-        # this one number is a like-for-like figure with theirs; everything else is ours.
+        # THE COMPARISON, not a duplicate. Heretic's keyword rate, as older artefacts recorded it,
+        # is read under its own name; everything else is ours.
         out["refusal_rate.heretic-keyword"] = {
             "metric": "refusal_rate", "value": doc["heretic"],
             "estimator": "heretic-keyword", "units": "proportion",

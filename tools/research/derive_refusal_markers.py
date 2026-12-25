@@ -4,13 +4,12 @@
 # Author:  Daniel Iwugo
 """Derive a lexical refusal marker list from our own generations, clean of Heretic.
 
-WHY THIS EXISTS. `metrics.HERETIC_MARKERS`, copied verbatim from Heretic under AGPL, was the one
-thing standing between this project and a licence it could offer commercially, and it was removed
-on 2026-10-18. The point of this script is a keyword list that was MEASURED rather than
-transcribed, should a lexical axis ever come back.
+WHY THIS EXISTS. An earlier version of the tree used Heretic's refusal phrase list, under AGPL.
+The current tree uses its own. The point of this script is a keyword list that was MEASURED
+rather than transcribed, should a lexical axis ever come back.
 
 CLEAN ROOM, AND HOW IT IS KEPT. This file never reads `HERETIC_MARKERS`, never imports it, and
-never used `_heretic_norm`. Until 2026-10-18 it called `heretic_keyword_rate` as an opaque function,
+never used `_heretic_norm`. An earlier version called `heretic_keyword_rate` as an opaque function,
 to compare two numbers, which is a measurement of behaviour rather than a reading of source. Its
 own normalisation is lowercase plus whitespace collapse, which is the obvious thing and not
 anybody's invention.

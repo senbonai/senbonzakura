@@ -135,10 +135,10 @@ def test_the_third_party_notices_ship_inside_the_distribution():
 
 
 def test_no_code_copied_from_heretic_ships_in_the_package():
-    """Heretic's keyword marker list and its normalisation were removed on 2026-10-18 (the operator's
-    decision), because they were the one piece of code in this package written by someone else
-    under AGPL. This keeps them from coming back by accident: the names are gone from the module,
-    and the notices no longer say any of Heretic's code is included.
+    """An earlier version carried Heretic's keyword marker list and its normalisation. They were
+    removed because they were the one piece of code in this package written by someone else under
+    AGPL. This keeps them from coming back by accident: the names are gone from the module, and the
+    notices no longer say any of Heretic's code is included.
     """
     from pathlib import Path
 

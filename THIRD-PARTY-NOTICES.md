@@ -8,14 +8,13 @@ Heretic (https://github.com/p-e-w/heretic, Copyright (C) 2025-2026 Philipp
 Emanuel Weidmann and contributors, AGPL-3.0-or-later) shaped this project's
 search, and is credited here for that.
 
-- **No Heretic code is included.** Until 2026-10-18 `src/senbonzakura/metrics.py`
-  carried Heretic's keyword marker list, copied verbatim, and a normalisation
-  function adapted from it, so that a residual refusal figure could be read on
-  Heretic's ruler beside our own. Both were removed on 2026-10-18, together with
-  the benchmark harness that ran Heretic, which had reproduced part of Heretic's
-  direction code. Every refusal figure the package now reports is measured by its
-  own rulers. Committed artefacts from before that date may still carry a
-  `heretic` field; the result-file checker reads it where it is present.
+- **No Heretic code is included.** An earlier version used Heretic's refusal phrase list; the
+  current tree uses its own. That version also carried a normalisation function adapted from
+  Heretic, so that a residual refusal figure could be read on Heretic's ruler beside our own.
+  Both were removed, together with the benchmark harness that ran Heretic, which had
+  reproduced part of Heretic's direction code. Every refusal figure the package now reports
+  is measured by its own rulers. Committed artefacts from that earlier version may still
+  carry a `heretic` field; the result-file checker reads it where it is present.
 - **The search follows Heretic's parameterisation.** An audit on 2026-09-10 put
   the two search spaces side by side and they match parameter for parameter:
   the direction scope, the interpolated direction index, and the per-component
