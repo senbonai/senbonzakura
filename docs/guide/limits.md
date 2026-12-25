@@ -79,14 +79,15 @@ about a different batch size, which changes the order of additions, and floating
 
 ## The 2026-09-10 rerun
 
-The first run of this measurement was on 2026-08-12, with only one arm given the best-of-N selection pass. It was rerun on
-**2026-09-10** with both arms selected the same way. The code path that ran it was removed from the engine on 2026-10-18, and
+This measurement of our own edit (Qwen3-1.7B, five seeds) was first run on 2026-08-12 and rerun on **2026-09-10**, with the
+final selection pass applied the same way throughout. The code path that ran it was removed from the engine on 2026-10-18, and
 the committed results were removed from this repository, so the rerun can no longer be checked from the clone.
 
-What the rerun settled: the coherence figures had been measured on a 64-prompt slice that the search tuned against. On 200
-held-out prompts the coherence difference was not detectable (exact permutation test, p = 0.238).
+What the rerun settled: the earlier coherence figures had been measured on a 64 prompt slice that the search tuned against.
+Measured again on 200 held out prompts, they don't support the coherence claim that had been built on them, and that claim is
+withdrawn.
 
-What still stands: **the keyword rate on the rerun was 20.1%**, and the corrected figures did not bring it down.
+What still stands: **our edited model's keyword rate on the rerun was 20.1%**, and the corrected figures didn't bring it down.
 
 ## The headline table's own conditions
 
