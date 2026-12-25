@@ -13,8 +13,8 @@ earlier versions under the GNU Affero General Public Licence, version 3 or later
 here changes the licence you receive the code under.
 
 What it does is keep one future option open. If the project ever needs to offer the same
-code to an organisation under different terms, for example a company that cannot take AGPL
-code into its product, that requires permission from everyone who wrote part of it. Asking
+code to an organisation under different terms, for example a company that needs a commercial
+licence to put the code into its product, that requires permission from everyone who wrote part of it. Asking
 for that permission later, from every past contributor, is often impossible: people change
 jobs, change email addresses, and sometimes cannot be found at all. A single project that
 skipped this step has to rewrite the contributions it cannot get permission for.
@@ -39,7 +39,7 @@ the project's stewardship.
 You grant the Maintainer a perpetual, worldwide, non-exclusive, royalty-free, irrevocable
 copyright licence to reproduce, prepare derivative works of, publicly display, publicly
 perform, sublicense and distribute your Contribution and any derivative works of it,
-**under the AGPL and under any other licence terms the Maintainer chooses**.
+**under the PolyForm Noncommercial License 1.0.0 and under any other licence terms the Maintainer chooses**.
 
 That last clause is the whole point of this document, in plain terms: it
 allows the project to be offered under a different licence to someone who needs one. It

@@ -11,8 +11,8 @@ variants listed in its Appendix. GEMMA 4 IS LICENSED SEPARATELY, under Apache 2.
 ai.google.dev/gemma/apache_2. So a Gemma-derived checkpoint's obligations depend on which
 generation it came from, and this file answers only for the generations it names.
 
-This file is the licence of a BASE MODEL, not of this project. Senbonzakura is AGPL-3.0-or-later
-AND CC-BY-NC-4.0. This text applies to any Gemma-derived checkpoint and carries obligations the
+This file is the licence of a BASE MODEL, not of this project. Senbonzakura is PolyForm
+Noncommercial 1.0.0 and CC BY-NC 4.0. This text applies to any Gemma-derived checkpoint and carries obligations the
 code's own licence does not.
 
 -----------------------------------------------------------------------------------------------

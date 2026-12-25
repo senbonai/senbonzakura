@@ -89,7 +89,7 @@ was in the public `dev` history from 19 to 21 December 2026.
 # Availability
 
 Get the app from www.senbon.dev, on Linux, macOS and Windows, on `transformers` [@wolf2020], PyTorch
-and `Optuna` [@akiba2019]. AGPL-3.0-or-later. Thanks to Philipp Emanuel Weidmann, whose `Heretic` shaped this
+and `Optuna` [@akiba2019]. Licensed under PolyForm Noncommercial 1.0.0. Thanks to Philipp Emanuel Weidmann, whose `Heretic` shaped this
 search, and to the authors of @arditi2024.
 
 # References

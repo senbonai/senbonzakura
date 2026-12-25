@@ -14,6 +14,10 @@ tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
 surface it changed, and will carry a version heading when it ships.
 
+### Licence
+
+- The current code is licensed under PolyForm Noncommercial 1.0.0, and the documentation, the contributor licence agreement and the package metadata now say so. Released versions stay under AGPL-3.0-or-later.
+
 ### Removed
 
 - Recipe files and named recipes are no longer part of the open tool. `stream-bake` writes no `recipe.json` and has no `--skip-residual`, the `--method` and `--bake-config` flags and the `recipes/` folder are gone, and a failed save now points to `--resume`.

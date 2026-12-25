@@ -5,7 +5,7 @@ cost. Read this before you use it. It ships inside the package, so you have it w
 you found the repository.
 
 This is a statement of what the project considers acceptable. It does not add terms to the
-AGPL-3.0-or-later licence the software is under, and it does not take any away.
+PolyForm Noncommercial 1.0.0 licence the software is under, and it does not take any away.
 
 ## The short version
 
@@ -68,7 +68,7 @@ reading its answers.
 
 Three separate licences are usually in play and they do not merge.
 
-**This software** is AGPL-3.0-or-later. That covers the tool.
+**This software** is licensed under the PolyForm Noncommercial 1.0.0 licence. That covers the tool.
 
 **The base model** keeps its own licence, whatever it was. Abliteration is a modification, not a
 relicensing: nothing this tool does can loosen the terms the weights arrived under. Several model
@@ -131,6 +131,6 @@ maintainer is a party to your use of it, reviews what you generate, or carries l
 To the extent the law where you are allows, that liability is excluded; where it does not, it is
 limited to the minimum that law permits.
 
-Nothing here is legal advice, and nothing here changes the AGPL-3.0-or-later terms the software is
-under. Sections 15 and 16 of that licence are the warranty and liability terms that govern; this
-section says in plainer words what they already say.
+Nothing here is legal advice, and nothing here changes the PolyForm Noncommercial 1.0.0 terms the
+software is under. The No Liability section of that licence is the warranty and liability term that
+governs; this section says in plainer words what it already says.
