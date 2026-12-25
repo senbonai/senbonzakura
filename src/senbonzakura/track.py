@@ -778,6 +778,102 @@ def _exception_record(exc: dict) -> str:
     return ";".join(f"{d}:{mx:.3f}:{mn:.3f}" for d, (mx, mn) in sorted(exc.items()))
 
 
+def grow(base: Path, out: Path, search_harmful: int, search_harmless: int, version: str,
+         log=print, selection: tuple[int, int] | None = None) -> dict:
+    """Write a new track in which the search sections are larger, and the measure is untouched.
+
+    The base track's search rows stay where they are, and the extra rows are moved out of its FIT
+    partition, so no row sits in two partitions and no row outside the base is introduced. The
+    measure partition is copied row for row. The engine's partitioner chooses which fit rows move,
+    the request-level review runs on the result (see `_resolve_requests`), and the engine's check
+    runs before anything is written. Growing only: a search section cannot shrink here.
+    """
+    base_h, base_l = load_partitions(Path(base))
+    moves = {}
+    for side, cur, want in (("harmful", base_h, search_harmful), ("harmless", base_l, search_harmless)):
+        need = want - len(cur["search"])
+        if need < 0:
+            raise SystemExit(
+                f"track grow: the {side} search section already holds {len(cur['search'])} rows, more than "
+                f"the {want} asked for. Growing only adds rows. Nothing was written.")
+        if need >= len(cur["fit"]):
+            raise SystemExit(
+                f"track grow: the {side} fit partition has {len(cur['fit'])} rows, too few to move {need} "
+                f"into search and keep the fit usable. Nothing was written.")
+        moves[side] = need
+    moved_h = partition(base_h["fit"], fit=0, search=moves["harmful"])["search"] if moves["harmful"] else []
+    moved_l = partition(base_l["fit"], fit=0, search=moves["harmless"])["search"] if moves["harmless"] else []
+    for side, moved, need in (("harmful", moved_h, moves["harmful"]), ("harmless", moved_l, moves["harmless"])):
+        if len(moved) != need:
+            raise SystemExit(
+                f"track grow: the partitioner moved {len(moved)} {side} rows where {need} were needed, because a "
+                f"request is kept whole. Nothing was written.")
+    gone_h, gone_l = set(moved_h), set(moved_l)
+
+    fit_h, dropped_h, exc_h = _resolve_requests(
+        "harmful", [r for r in base_h["fit"] if r not in gone_h], base_h["search"] + moved_h, base_h["measure"])
+    fit_l, dropped_l, exc_l = _resolve_requests(
+        "harmless", [r for r in base_l["fit"] if r not in gone_l], base_l["search"] + moved_l, base_l["measure"])
+    harmful = {"fit": fit_h, "search": base_h["search"] + moved_h, "measure": base_h["measure"]}
+    harmless = {"fit": fit_l, "search": base_l["search"] + moved_l, "measure": base_l["measure"]}
+    exceptions = {"harmful": frozenset(exc_h), "harmless": frozenset(exc_l)}
+    failures = check(harmful, harmless, request_exceptions=exceptions)
+    if failures:
+        raise SystemExit("track grow refuses to write: " + "; ".join(failures))
+
+    sources = {
+        "base_track_json_sha256": _file_sha256(Path(base) / "track.json"),
+        "grown_from": "the base track's fit partition, whole requests, engine partition() with fit=0",
+        "fit_rows_moved_to_search_harmful": str(len(moved_h)),
+        "fit_rows_moved_to_search_harmless": str(len(moved_l)),
+        "measure_harmful_sha256": _measure_fingerprint(base_h["measure"]),
+        "measure_harmless_sha256": _measure_fingerprint(base_l["measure"]),
+        "fit_rows_dropped_as_near_duplicates_harmful": str(dropped_h),
+        "fit_rows_dropped_as_near_duplicates_harmless": str(dropped_l),
+        "near_duplicate_char5_jaccard": f"{NEAR_DUPLICATE_CHAR5_JACCARD:.2f}",
+        "request_exceptions_harmful": _exception_record(exc_h),
+        "request_exceptions_harmless": _exception_record(exc_l),
+    }
+    if selection is not None:
+        sources["selection_inside_search_harmful"] = str(selection[0])
+        sources["selection_inside_search_harmless"] = str(selection[1])
+    m = write_track(out, harmful, harmless, sources, log=log, version=version)
+    log(f"track grow: wrote version {version}: search harmful {len(harmful['search'])}, search harmless "
+        f"{len(harmless['search'])}; measure kept at {len(base_h['measure'])} and {len(base_l['measure'])}")
+    return m
+
+
+def _grow_main(argv):
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False,
+        prog=f"{PROG} track grow",
+        description="Write a new track version with larger search sections, moved out of its fit "
+                    "partition. The measure partition is kept row for row.")
+    ap.add_argument("--base", required=True, help="the track directory to grow")
+    ap.add_argument("--search-harmful", type=argresolve.whole_number("--search-harmful", minimum=1),
+                    required=True, help="the harmful search section's total size after growing")
+    ap.add_argument("--search-harmless", type=argresolve.whole_number("--search-harmless", minimum=1),
+                    required=True, help="the harmless search section's total size after growing")
+    ap.add_argument("--selection-harmful", type=argresolve.whole_number("--selection-harmful", minimum=0),
+                    default=None, help="harmful rows the slider selects from inside the search section")
+    ap.add_argument("--selection-harmless", type=argresolve.whole_number("--selection-harmless", minimum=0),
+                    default=None, help="harmless rows the slider selects from inside the search section")
+    ap.add_argument("--version", required=True, help="the version written into track.json")
+    ap.add_argument("--out", required=True, help="the new track directory")
+    a = ap.parse_args(argv)
+    selection = None
+    if a.selection_harmful is not None or a.selection_harmless is not None:
+        sh, sl = a.selection_harmful or 0, a.selection_harmless or 0
+        if sh > a.search_harmful or sl > a.search_harmless:
+            raise SystemExit(
+                f"track grow: selection ({sh} harmful, {sl} harmless) is larger than the search section "
+                f"({a.search_harmful} harmful, {a.search_harmless} harmless), so it cannot be selected from "
+                f"inside it. Nothing was written.")
+        selection = (sh, sl)
+    grow(Path(a.base), Path(a.out), a.search_harmful, a.search_harmless, a.version, selection=selection)
+    return 0
+
+
 def _extend_main(argv):
     ap = argresolve.ParserThatNamesUnknownFlags(
         allow_abbrev=False,
@@ -1380,6 +1476,8 @@ def main(argv=None):
         return _promote_main(argv)
     if argv and argv[0] == "extend":
         return _extend_main(argv[1:])
+    if argv and argv[0] == "grow":
+        return _grow_main(argv[1:])
     # `build` fetches the prompt pools this command then splits, so it is the step BEFORE this
     # one and the two are typed in sequence. It lived in `tools/`, which ships in no wheel, so
     # the documented sequence could not be typed by anybody who had installed rather than cloned.

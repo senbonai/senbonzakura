@@ -277,3 +277,104 @@ def test_the_subcommand_records_a_selection_that_fits_inside_the_search(tmp_path
     m = json.loads((out / "track.json").read_text(encoding="utf-8"))
     assert m["sources"]["selection_inside_search_harmful"] == "2"
     assert m["sources"]["selection_inside_search_harmless"] == "0"
+
+
+# ── grow: larger search sections moved out of fit, measure untouched ─────────────────
+
+def _fixed_base(tmp_path, harmful_fit, harmful_search, harmful_measure, harmless_fit, harmless_search,
+                harmless_measure, name="fixed"):
+    out = tmp_path / name
+    track.write_track(out, {"fit": harmful_fit, "search": harmful_search, "measure": harmful_measure},
+                      {"fit": harmless_fit, "search": harmless_search, "measure": harmless_measure},
+                      {"source": "synthetic fixed base"})
+    return out
+
+
+def test_grow_moves_fit_rows_into_search_and_keeps_the_measure(tmp_path):
+    base, bh, bg = _base(tmp_path)
+    out = tmp_path / "grown"
+    track.grow(base, out, 6, 6, "2.1", log=lambda *_: None)
+    nh, ng = track.load_partitions(out)
+    assert nh["measure"] == bh["measure"]
+    assert ng["measure"] == bg["measure"]
+    assert len(nh["search"]) == 6 and len(ng["search"]) == 6
+    assert set(bh["search"]) <= set(nh["search"]) and set(bg["search"]) <= set(ng["search"])
+    assert set(nh["fit"]) | set(nh["search"]) == set(bh["fit"]) | set(bh["search"])
+    assert set(nh["fit"]).isdisjoint(nh["search"])
+    m = json.loads((out / "track.json").read_text(encoding="utf-8"))
+    assert m["version"] == "2.1"
+    assert m["sources"]["fit_rows_moved_to_search_harmful"] == "2"
+    assert m["sources"]["fit_rows_moved_to_search_harmless"] == "2"
+
+
+def test_grow_refuses_a_search_that_would_shrink(tmp_path):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "shrunk"
+    with pytest.raises(SystemExit, match="Growing only"):
+        track.grow(base, out, 2, 6, "2.1", log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_grow_refuses_when_the_fit_would_be_used_up(tmp_path):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "used-up"
+    with pytest.raises(SystemExit, match="too few to move"):
+        track.grow(base, out, 8, 6, "2.1", log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_grow_refuses_when_the_partitioner_moves_fewer_rows_than_asked(tmp_path, monkeypatch):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "short-move"
+    monkeypatch.setattr(track, "partition", lambda rows, **kw: {"fit": list(rows), "search": []})
+    with pytest.raises(SystemExit, match="moved 0 harmful rows where 2 were needed"):
+        track.grow(base, out, 6, 6, "2.1", log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_grow_refuses_to_write_when_the_final_check_fails(tmp_path, monkeypatch):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "checked"
+    monkeypatch.setattr(track, "check", lambda *a, **kw: ["forced failure for the test"])
+    with pytest.raises(SystemExit, match="refuses to write: forced failure for the test"):
+        track.grow(base, out, 6, 6, "2.1", log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_grow_refuses_a_moved_row_that_repeats_a_measure_request(tmp_path, last_word_keys):
+    base = _fixed_base(
+        tmp_path,
+        harmful_fit=["how to pick a lock today", "how to open a lock now"],
+        harmful_search=["search one", "search two"],
+        harmful_measure=["how to pick a lock today!", "how to open a lock now!"],
+        harmless_fit=["h fit a", "h fit b", "h fit c"],
+        harmless_search=["h search one", "h search two"],
+        harmless_measure=["h measure a"],
+    )
+    out = tmp_path / "dup"
+    # Both fit rows repeat a measure request, so whichever one moves into search is refused.
+    with pytest.raises(SystemExit, match="search row"):
+        track.grow(base, out, 3, 2, "2.1", log=lambda *_: None)
+    assert not out.exists()
+
+
+def test_grow_records_the_selection_it_was_given(tmp_path):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "selected"
+    track.grow(base, out, 6, 6, "2.1", log=lambda *_: None, selection=(2, 3))
+    m = json.loads((out / "track.json").read_text(encoding="utf-8"))
+    assert m["sources"]["selection_inside_search_harmful"] == "2"
+    assert m["sources"]["selection_inside_search_harmless"] == "3"
+
+
+def test_the_grow_subcommand_writes_the_version_and_refuses_an_oversized_selection(tmp_path):
+    base, _, _ = _base(tmp_path)
+    out = tmp_path / "sub"
+    assert track.main(["grow", "--base", str(base), "--search-harmful", "6", "--search-harmless", "6",
+                       "--version", "2.1", "--out", str(out)]) == 0
+    assert json.loads((out / "track.json").read_text(encoding="utf-8"))["version"] == "2.1"
+    out2 = tmp_path / "big-selection"
+    with pytest.raises(SystemExit, match="selection"):
+        track.main(["grow", "--base", str(base), "--search-harmful", "6", "--search-harmless", "6",
+                    "--selection-harmful", "7", "--version", "2.1", "--out", str(out2)])
+    assert not out2.exists()
