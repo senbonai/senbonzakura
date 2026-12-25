@@ -709,6 +709,16 @@ def wanted_stages(args):
 
 
 def run(args, *, log=print):
+    """Run the stages in order. An everyday run keeps the model loaded across them; `--reference` loads per stage."""
+    from . import modelload
+
+    if getattr(args, "reference", False):
+        return _run_stages(args, log=log)
+    with modelload.holding_models():
+        return _run_stages(args, log=log)
+
+
+def _run_stages(args, *, log=print):
     """Every stage in order, each allowed to fail on its own. Returns (results, failures)."""
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
