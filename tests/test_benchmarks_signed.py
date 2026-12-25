@@ -243,3 +243,21 @@ def test_list_marks_the_sets_that_need_sign_in(tmp_path, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert [l for l in lines if l.startswith("gated")][0].endswith("(sign in needed)")
     assert "sign in needed" not in [l for l in lines if l.startswith("open")][0]
+
+
+def test_a_set_fetched_earlier_is_read_from_the_cache_with_no_token_or_app_folder(svc, tmp_path, monkeypatch):
+    monkeypatch.setenv(B.TOKEN_ENV, "tok-123")
+    fetch(svc, tmp_path)
+    monkeypatch.delenv(B.TOKEN_ENV)
+    asked = len([c for c in svc.calls if c[1].startswith(API)])
+    record, path = fetch(svc, tmp_path)
+    assert record["items"] == 1 and path.is_file()
+    assert len([c for c in svc.calls if c[1].startswith(API)]) == asked
+
+
+def test_a_kept_copy_is_read_only_for_a_catalogue_path_under_benchmarks(tmp_path):
+    (tmp_path / "gated" / "rev").mkdir(parents=True)
+    (tmp_path / "gated" / "rev" / "benchmark.json").write_text("{}")
+    assert B._kept_copy(tmp_path, "benchmarks/gated/rev/benchmark.json") == "gated/rev/benchmark.json"
+    assert B._kept_copy(tmp_path, "benchmarks/gated/rev/items.jsonl") is None
+    assert B._kept_copy(tmp_path, "elsewhere/gated/rev/benchmark.json") is None
