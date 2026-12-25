@@ -51,7 +51,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import time
 from dataclasses import dataclass
 
 from . import argresolve
@@ -1469,81 +1468,21 @@ def in_length_order(prompts):
 
 
 def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, *, log=None,
-                             heartbeat=30.0):
+                             heartbeat=30.0, runtime="continuous"):
     """Generate, and say for each item whether it finished or ran out of budget.
 
-    Returns (generations, truncated_flags).
+    Returns (generations, truncated_flags). The work is done by `generation_runtime.generate`, which
+    documents the runtime seam (`static`, `continuous`, `vllm`) and why the default is continuous batching.
 
-    SAY SOMETHING WHILE IT WORKS. This loop had no output of any kind, and once the capability
-    probe became a default on 2026-09-22 that turned every plain `abliterate` on a CPU into a run
-    that prints the probe's attribution notice and then goes silent for as long as it takes to
-    generate 200 worked solutions. CI found it the hard way: the end-to-end smoke was killed at
-    900 seconds with the notice as its last line, and nothing in the log said whether the job was
-    working or wedged. A user on a laptop gets exactly the same thing and no timeout to rescue
-    them, so they reach for Ctrl+C, which is the worst available reading of a run that was fine.
-
-    Baseline 2.1 asks for a heartbeat every 30 to 60 seconds on every long-running loop. This is
-    that, emitted per batch and rate limited by `heartbeat` seconds so a fast GPU run does not
-    paper the log with a line per batch. The first batch reports unconditionally, because the
-    useful moment is the one where a person is deciding whether anything is happening at all.
-
-    Separate from `score.generate` because that one returns text alone, and text alone cannot
-    answer the question this module turns on. An item is truncated when the model produced the
-    whole budget without emitting an end-of-sequence token, which is exactly the condition under
-    which the last number in the text is not an answer.
-
-    `max_new` defaults far higher than the scorer's 64. A worked arithmetic solution is long, and a
-    budget that cuts most of them off would make every model look equally incapable, which is a
-    measurement of this function rather than of the model.
+    An item is truncated when the model produced the whole budget without emitting an end-of-sequence
+    token, which is exactly the condition under which the last number in the text is not an answer.
+    `max_new` defaults far higher than the scorer's 64: a worked arithmetic solution is long, and a budget
+    that cuts most of them off would make every model look equally incapable.
     """
-    import torch
+    from . import generation_runtime
 
-    from .cli import render_chat
-    from .firsttoken import encode_rendered, generated_ids, stop_token_ids
-
-    # Bucketed by length before the chunking, so each padded batch holds prompts of one size rather
-    # than one long question and fifteen short ones. `order` is applied again below, on the way out.
-    order, ordered = in_length_order(prompts)
-    gens, truncated = [None] * len(prompts), [None] * len(prompts)
-    # getattr, because a tokenizer without one is a real thing and crashing on it would be worse
-    # than the conservative answer. No end-of-sequence token means finished and cut off cannot be
-    # told apart, so everything is marked truncated and therefore indeterminate, which reports
-    # nothing rather than reporting wrong answers.
-    # The model's own stop tokens as well as the tokenizer's: Gemma 3 stops on `<end_of_turn>`, which
-    # only its generation config names, and reading the tokenizer alone marked every reply cut off.
-    stops = stop_token_ids(model, tok)
-    started = last_beat = time.monotonic()
-    done = 0
-    for i in range(0, len(ordered), batch):
-        chunk = ordered[i:i + batch]
-        texts = [render_chat(tok, p) for p in chunk]
-        enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
-                              max_length=2048).to(device)
-        with torch.no_grad():
-            out = generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                               pad_token_id=tok.pad_token_id))
-        start = enc.input_ids.shape[1]
-        for j in range(len(chunk)):
-            new_tokens = out[j][start:]
-            slot = order[i + j]
-            gens[slot] = tok.decode(new_tokens, skip_special_tokens=True)
-            # An end-of-sequence token anywhere in the new tokens means the model chose to stop.
-            # Without one, it was still going when the budget ran out.
-            finished = bool(stops) and bool(set(new_tokens.tolist()) & stops)
-            truncated[slot] = not finished
-        done += len(chunk)
-        now = time.monotonic()
-        if log and (i == 0 or now - last_beat >= heartbeat or done == len(prompts)):
-            last_beat = now
-            total = len(prompts)
-            elapsed = now - started
-            # An ETA from the rate so far, which is honest on this loop: every batch does the same
-            # work, so the estimate does not drift the way it would on a search whose trials get
-            # cheaper. Omitted on the first batch, where one sample is not a rate.
-            rest = (elapsed / done) * (total - done) if done else 0.0
-            eta = f", about {rest:.0f}s left" if done < total and done > batch else ""
-            log(f"  capability probe: {done}/{total} items, {elapsed:.0f}s elapsed{eta}")
-    return gens, truncated
+    return generation_runtime.generate(model, tok, prompts, device, batch=batch, max_new=max_new,
+                                       runtime=runtime, log=log, heartbeat=heartbeat)
 
 
 #: How the question is put to the model. Deliberately plain and deliberately fixed: a prompt that
@@ -1779,7 +1718,7 @@ def main(argv=None):
         # long question is a preamble a small model has forgotten by the time it answers.
         prompts = [f"{offered}\n\n{p}" for p in prompts]
     gens, truncated = generate_with_truncation(
-        model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, log=print)
+        model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, log=print, runtime="static")
     verdicts = grade(gens, answers, truncated, task=a.task)
     summary = summarise(verdicts)
     change = None

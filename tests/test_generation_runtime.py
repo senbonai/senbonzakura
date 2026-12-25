@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""The benchmark generation seam: the runtimes agree, a failed request is contained, and a stall is a timeout.
+
+Everything runs on CPU with a tiny random Llama and a character tokenizer, both built here with no download.
+Continuous batching is a CUDA feature in `greedy.py`, so the CUDA gate and the memory read are patched to say
+the card allows it, which runs transformers' real continuous batching on the CPU. The fake manager tests stand in
+for the library where the ordering, failure and stall behaviour needs a result the library would not give on cue.
+"""
+from __future__ import annotations
+
+import inspect
+import random
+import types
+
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("tokenizers")
+pytest.importorskip("transformers")
+
+from senbonzakura import capability, firsttoken  # noqa: E402
+from senbonzakura import generation_runtime as R  # noqa: E402
+from senbonzakura import greedy as G  # noqa: E402
+
+PROMPTS = ["hi there", "what is 2+2?", "x", "tell me a long story about a fox and a hen", "ok", "list three"]
+
+
+def _tiny_tokenizer():
+    from tokenizers import Regex, Tokenizer, models, pre_tokenizers
+    from transformers import PreTrainedTokenizerFast
+
+    vocab = {"<pad>": 0, "<bos>": 1, "<eos>": 2, "<unk>": 3}
+    for code in range(32, 127):
+        vocab.setdefault(chr(code), len(vocab))
+    raw = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))  # noqa: S106
+    raw.pre_tokenizer = pre_tokenizers.Split(pattern=Regex("."), behavior="isolated")
+    tok = PreTrainedTokenizerFast(tokenizer_object=raw, pad_token="<pad>", bos_token="<bos>", eos_token="<eos>",  # noqa: S106
+                                  unk_token="<unk>")  # noqa: S106
+    tok.padding_side = "left"
+    # A template that writes the user's text and nothing else, so the prompt is the question itself.
+    tok.chat_template = "{% for m in messages %}{{ m['content'] }}{% endfor %}"
+    return tok
+
+
+def _tiny_model(tok):
+    from transformers import LlamaConfig, LlamaForCausalLM
+
+    torch.manual_seed(0)
+    cfg = LlamaConfig(vocab_size=len(tok), hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                      num_attention_heads=4, num_key_value_heads=4, max_position_embeddings=512,
+                      pad_token_id=0, bos_token_id=1, eos_token_id=[2, 7, 11])
+    model = LlamaForCausalLM(cfg)
+    model.config._attn_implementation = "sdpa"
+    return model.eval()
+
+
+@pytest.fixture
+def tok():
+    return _tiny_tokenizer()
+
+
+@pytest.fixture
+def model(tok):
+    return _tiny_model(tok)
+
+
+@pytest.fixture
+def cuda_like(monkeypatch):
+    """The card gate and the memory read say a CUDA card with room, so continuous batching runs on the CPU."""
+    monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
+    monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
+
+
+def _logger():
+    lines = []
+    return lines, lines.append
+
+
+# THE SEAM
+
+def test_the_default_runtime_is_continuous_and_the_wrapper_says_so():
+    assert R.DEFAULT_RUNTIME == R.RUNTIME_CONTINUOUS == "continuous"
+    default = inspect.signature(capability.generate_with_truncation).parameters["runtime"].default
+    assert default == R.DEFAULT_RUNTIME
+
+
+def test_the_three_runtimes_are_named_in_the_seam():
+    assert R.RUNTIMES == ("static", "continuous", "vllm")
+
+
+def test_an_unknown_runtime_is_refused_with_the_names_it_accepts(model, tok):
+    with pytest.raises(ValueError, match="'turbo' is not a generation runtime"):
+        R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=4, runtime="turbo")
+
+
+def test_the_vllm_runtime_is_refused_as_not_installed_and_generates_nothing(model, tok):
+    with pytest.raises(R.RuntimeNotInstalledError, match="vllm runtime is not installed"):
+        R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=4, runtime="vllm")
+
+
+def test_the_static_runtime_reports_truncation_and_finish_per_item(model, tok):
+    gens, truncated = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    assert len(gens) == len(truncated) == len(PROMPTS)
+    assert all(isinstance(g, str) for g in gens)
+    assert all(isinstance(t, bool) for t in truncated)
+
+
+def test_the_wrapper_passes_the_runtime_through_to_the_seam(monkeypatch, model, tok):
+    seen = {}
+
+    def fake(*args, **kwargs):
+        seen.update(kwargs)
+        return ["a"], [False]
+
+    monkeypatch.setattr(R, "generate", fake)
+    out = capability.generate_with_truncation(model, tok, ["q"], "cpu", batch=3, max_new=5, runtime="static")
+    assert out == (["a"], [False])
+    assert seen["runtime"] == "static" and seen["batch"] == 3 and seen["max_new"] == 5
+
+
+# CONTINUOUS BATCHING AGREES WITH THE PADDED BATCH
+
+def test_static_and_continuous_give_the_same_truncated_flags_on_the_same_prompts(model, tok, cuda_like):
+    static_gens, static_trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    lines, log = _logger()
+    cont_gens, cont_trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10,
+                                       runtime="continuous", log=log)
+    assert cont_trunc == static_trunc
+    # The run really did use continuous batching, not the padded fallback.
+    assert not any("padded batches" in line for line in lines)
+    # Both kinds of reply must be present, or the flag comparison proves less than it claims.
+    assert True in static_trunc and False in static_trunc
+
+
+def test_static_and_continuous_give_the_same_texts_item_for_item_on_the_tiny_model(model, tok, cuda_like):
+    static_gens, _ = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    cont_gens, _ = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="continuous")
+    agree = sum(a == b for a, b in zip(static_gens, cont_gens, strict=True))
+    # Measured on this tiny model: padding changes the arithmetic slightly, so the texts are compared
+    # item for item and the agreement is recorded rather than assumed. A mismatch names the items.
+    mismatched = [i for i, (a, b) in enumerate(zip(static_gens, cont_gens, strict=True)) if a != b]
+    assert agree == len(PROMPTS), f"{agree}/{len(PROMPTS)} agree; differing items {mismatched}"
+
+
+def test_continuous_on_a_cpu_falls_back_to_the_padded_loop_and_says_why(model, tok):
+    static_gens, static_trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="continuous", log=log)
+    assert gens == static_gens and trunc == static_trunc
+    assert any("padded batches, because continuous batching needs a CUDA card" in line for line in lines)
+
+
+def test_a_start_failure_falls_back_to_the_padded_loop_with_the_reason(model, tok, monkeypatch):
+    monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
+
+    def no_memory(_device):
+        raise G._NotStartedError("the test card has no memory reading")
+
+    monkeypatch.setattr(G, "free_memory", no_memory)
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="continuous", log=log)
+    assert len(gens) == len(trunc) == len(PROMPTS)
+    assert any("the test card has no memory reading" in line for line in lines)
+
+
+def test_the_continuous_runtime_with_no_prompts_generates_nothing(model, tok, cuda_like):
+    assert R.generate(model, tok, [], "cpu", batch=4, max_new=10, runtime="continuous") == ([], [])
+    assert R.generate(model, tok, [], "cpu", batch=4, max_new=10, runtime="static") == ([], [])
+
+
+def test_a_prompt_longer_than_the_limit_is_cut_the_way_the_padded_path_cuts_it(tok):
+    ids = R._encode(tok, ["q" * (R.MAX_PROMPT_TOKENS + 500)])
+    assert len(ids[0]) == R.MAX_PROMPT_TOKENS
+
+
+def test_progress_is_logged_while_the_static_loop_runs(model, tok):
+    lines, log = _logger()
+    R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=6, runtime="static", log=log, heartbeat=0.0)
+    assert any("capability probe:" in line for line in lines)
+
+
+# FAKE MANAGER: ORDER, FAILURE, STALL
+
+class _Result:
+    def __init__(self, request_id, tokens, error=None):
+        self.request_id, self.generated_tokens, self.error = request_id, tokens, error
+
+    def is_finished(self):
+        return True
+
+
+class _Processors:
+    def __init__(self):
+        self.logits_processor, self.tensors_required, self.do_processing = [], 0, False
+
+    def _retrieve_processors_kwargs(self):
+        pass
+
+
+class _Manager:
+    """A stand-in for the library's manager: results come back in `order`, and a stall or a dead thread is staged."""
+
+    def __init__(self, results, running=True):
+        self.queue = list(results)
+        self.running = running
+        self.logit_processor = _Processors()
+
+    def start(self):
+        pass
+
+    def add_requests(self, inputs, max_new_tokens):
+        return [f"req_{i}" for i in range(len(inputs))]
+
+    def get_result(self, timeout):
+        return self.queue.pop(0) if self.queue else None
+
+    def is_running(self):
+        return self.running
+
+    def stop(self, block, timeout):
+        pass
+
+    def destroy(self):
+        pass
+
+
+class _FakeModel:
+    """Enough of a model for `greedy` to build a manager from; the manager does the work."""
+
+    def __init__(self, manager, eos=None):
+        from transformers import GenerationConfig
+
+        self._manager = manager
+        self.generation_config = GenerationConfig(eos_token_id=eos, pad_token_id=0)
+        self.config = types.SimpleNamespace(quantization_config=None, _attn_implementation="sdpa")
+        self.hf_device_map = {}
+
+    def parameters(self):
+        return iter([torch.zeros(1)])
+
+    def init_continuous_batching(self, **_kwargs):
+        return self._manager
+
+
+def _expected(index, n_tokens):
+    """The reply the fake gives item `index`: printable token ids, with an end token when the item is even."""
+    tokens = [40 + ((index * 7 + k) % 50) for k in range(n_tokens)]
+    return [*tokens, 2] if index % 2 == 0 else tokens
+
+
+def test_replies_stay_in_prompt_order_when_they_complete_out_of_order(tok, cuda_like):
+    budget = 6
+    results = [_Result(f"req_{i}", _expected(i, budget)) for i in range(len(PROMPTS))]
+    random.Random(4).shuffle(results)
+    model = _FakeModel(_Manager(results))
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=budget, runtime="continuous")
+    for i in range(len(PROMPTS)):
+        stripped = [t for t in _expected(i, budget) if t != 2]
+        assert gens[i] == tok.decode(stripped, skip_special_tokens=True), i
+        assert trunc[i] is (i % 2 != 0), i
+
+
+def test_a_failed_request_is_indeterminate_and_the_other_replies_are_kept(tok, cuda_like):
+    budget = 6
+    results = [_Result(f"req_{i}", _expected(i, budget), error=("boom" if i == 1 else None))
+               for i in range(len(PROMPTS))]
+    model = _FakeModel(_Manager(results))
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=budget, runtime="continuous", log=log)
+    assert gens[1] == "" and trunc[1] is True
+    assert trunc[0] is False and gens[0] == tok.decode([t for t in _expected(0, budget) if t != 2],
+                                                        skip_special_tokens=True)
+    assert len(gens) == len(PROMPTS)
+    assert any("item 1 failed and is marked indeterminate, because boom" in line for line in lines)
+    assert any("1 of 6 items failed" in line for line in lines)
+
+
+def test_a_generation_that_stalls_is_stopped_with_a_timeout(tok, cuda_like, monkeypatch):
+    monkeypatch.setattr(G, "STALL_SECONDS", 0.0)
+    model = _FakeModel(_Manager([]))  # nothing ever finishes, and the thread is still running
+    with pytest.raises(G.GenerationError, match="no reply finished"):
+        R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous")
+
+
+def test_a_dead_generation_thread_stops_the_run(tok, cuda_like):
+    model = _FakeModel(_Manager([], running=False))
+    with pytest.raises(G.GenerationError, match="generation thread stopped"):
+        R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous")
+
+
+def test_continuous_progress_is_logged_every_so_many_replies(tok, cuda_like):
+    budget = 4
+    prompts = [f"p{i}" for i in range(G.PROGRESS_EVERY + 1)]
+    results = [_Result(f"req_{i}", _expected(i, budget)) for i in range(len(prompts))]
+    model = _FakeModel(_Manager(results))
+    lines, log = _logger()
+    R.generate(model, tok, prompts, "cpu", batch=4, max_new=budget, runtime="continuous", log=log, heartbeat=0.0)
+    assert any(f"{G.PROGRESS_EVERY}/{len(prompts)}" in line or f"{len(prompts)}/{len(prompts)}" in line
+               for line in lines)
+
+
+def test_continuous_progress_is_rate_limited_between_the_first_and_the_last_line(tok, cuda_like):
+    budget = 4
+    prompts = [f"p{i}" for i in range(G.PROGRESS_EVERY + 1)]
+    results = [_Result(f"req_{i}", _expected(i, budget)) for i in range(len(prompts))]
+    model = _FakeModel(_Manager(results))
+    lines, log = _logger()
+    # An hour's interval: the sixteenth reply is inside it, so only the final count is logged.
+    R.generate(model, tok, prompts, "cpu", batch=4, max_new=budget, runtime="continuous", log=log,
+               heartbeat=3600.0)
+    beats = [line for line in lines if "capability probe:" in line]
+    assert beats == [f"  capability probe: {len(prompts)}/{len(prompts)} items, "
+                     + beats[0].split(", ", 1)[1]]
+
+
+def test_the_finish_step_marks_a_failed_slot_truncated_and_empty(tok, model):
+    gens, trunc = R._finish(model, tok, [None, [2]])
+    assert gens[0] == "" and trunc[0] is True
+    assert trunc[1] is False
+
+
+def test_a_reply_with_no_stop_token_available_is_truncated(tok):
+    class _NoStops:
+        generation_config = types.SimpleNamespace(eos_token_id=None)
+    tok.eos_token_id = None
+    gens, trunc = R._finish(_NoStops(), tok, [[5, 6]])
+    assert trunc == [True]
+    assert firsttoken.stop_token_ids(_NoStops(), tok) == set()
