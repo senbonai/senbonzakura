@@ -132,18 +132,22 @@ def size_tag(base_id):
     return found.group(1).lower() + "b"
 
 
-def tags_for(facts):
+def tags_for(facts, gguf=False):
     """The only tags this model may carry, in the order the card writes them. This list IS the allow list.
 
     Every tag is derived from a fact: the fixed tags are always there, the family is the config's `model_type`, the
-    size comes from the base's name, and each optional tag is there only when its fact is.
+    size comes from the base's name, and each optional tag is there only when its fact is. A GGUF companion repo
+    (`gguf=True`) carries `gguf` and `llama-cpp` in place of the safetensors format tags (tags.md section 3).
     """
     tags = ["abliterated", "uncensored", "senbonzakura", "text-generation"]
     if facts.chat_template:
         tags.append("conversational")
-    tags.append("transformers")
-    if facts.safetensors:
-        tags.append("safetensors")
+    if gguf:
+        tags += ["gguf", "llama-cpp"]
+    else:
+        tags.append("transformers")
+        if facts.safetensors:
+            tags.append("safetensors")
     tags.append(facts.model_type)
     tags.append(size_tag(facts.base_id))
     if facts.experts > 0:
@@ -155,10 +159,10 @@ def tags_for(facts):
     return tags
 
 
-def tag_problems(tags, facts):
+def tag_problems(tags, facts, gguf=False):
     """Each reason a tag list is not the one this model's facts allow. An empty list means it is."""
     problems = []
-    allowed = tags_for(facts)
+    allowed = tags_for(facts, gguf=gguf)
     if NOT_FOR_ALL in tags:
         problems.append(f"the tag {NOT_FOR_ALL!r} is never used on our cards (Q-814)")
     for tag in tags:
