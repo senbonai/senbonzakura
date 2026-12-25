@@ -142,6 +142,15 @@ class TestPlaintextCorpora:
             f"applies without the repository is a record that clears a file of the same name "
             f"anywhere, which is the opposite of what recording a PATH is for.")
 
+    def test_a_recorded_marker_with_no_suffix_is_read_as_text_only_by_its_path(self, tmp_path, monkeypatch):
+        """A marker with no suffix has no kind of its own, so only its recorded PATH gives it a reading."""
+        p = tmp_path / ".sbz-surface"
+        p.write_text("public\n", encoding="utf-8")
+        assert guard.handler_for(p) == guard.UNRECORDED
+        monkeypatch.setattr(guard, "repo_relative", lambda path: ".sbz-surface")
+        assert guard.handler_for(p) == guard.TEXT_CORPUS
+        assert guard.scan_file(p) == []
+
     def test_a_recorded_name_does_not_clear_a_file_somewhere_else(self, tmp_path):
         """The record is a PATH, so `elsewhere/constraints.txt` is not the recorded one.
 
