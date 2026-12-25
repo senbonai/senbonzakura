@@ -616,6 +616,11 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # a fixed https host, so the scheme cannot be influenced by anything a caller passes.
 "tools/packaging/vendor_llama.py" = ["E402", "S310"]
 
+# The vLLM worker is a standalone script run by a Python that has none of this project's
+# dependencies, so it is deliberately not a package: an `__init__.py` would let the engine import it
+# and pull in code that its own environment cannot load.
+"tools/vllm/worker.py" = ["INP001"]
+
 # S310 is the URL-scheme audit, and every URL this module opens is built from a literal
 # `http://127.0.0.1:` plus a port the kernel handed us, talking to a subprocess this module
 # started itself. No caller can influence the scheme or the host, so there is no `file:` to
