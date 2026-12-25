@@ -802,7 +802,14 @@ def _could_not_load(model_id, error):
     # slash, so `org/model` stays a hub id and only the shapes an id cannot have are claimed here.
     # The ambiguous middle, a bare `name` or a single-slash `a/b` that is not on disk, keeps the
     # hub advice, because that genuinely is the likelier reading of it.
-    if local:
+    if isinstance(error, safeweights.RemoteCodeRefusedError):
+        # A refused load of a model's own code is not a question of access, so the hub's token
+        # advice is wrong here. Remote code runs only inside the desktop app's sandbox, and
+        # `--trust-remote-code` cannot change that from this command.
+        advice = ("  Model code runs only inside the desktop app's sandbox, so this command refuses it "
+                  "whatever flags are given. If the installed transformers supports this "
+                  "architecture natively, no extra setting is needed.\n")
+    elif local:
         # AND IF THE FILES ARE STUBS, SAY SO, because "about the files themselves" is true and
         # unhelpful next to the one cause that accounts for most of it.
         stubs = _unfetched_lfs_files(model_id) if Path(model_id).is_dir() else []
