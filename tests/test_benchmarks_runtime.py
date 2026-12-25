@@ -121,6 +121,24 @@ def test_a_static_generation_record_names_the_request_without_asking_the_gate():
         "runtime": "static", "engine": "padded", "why_padded": "the static runtime was asked for"}
 
 
+def test_a_vllm_generation_record_names_vllm_as_the_engine_that_ran(monkeypatch):
+    from senbonzakura import vllm_backend
+
+    monkeypatch.setattr(vllm_backend, "worker_version", lambda: "0.35.0")
+    assert benchmarks._generation_record("generate", None, "vllm") == {
+        "runtime": "vllm", "engine": "vllm", "vllm_version": "0.35.0", "why_padded": None}
+
+
+def test_a_continuous_record_names_the_padded_engine_when_the_model_falls_back(monkeypatch):
+    from senbonzakura import greedy
+
+    monkeypatch.setattr(greedy, "why_not_continuous", lambda model: "the model has a convolution the kernel cannot take")
+    record = benchmarks._generation_record("generate", _Model(), "continuous")
+    assert record["runtime"] == "continuous"
+    assert record["engine"] == "padded"
+    assert record["why_padded"] == "the model has a convolution the kernel cannot take"
+
+
 def test_a_model_with_no_readable_device_gives_a_plain_reason_in_the_record():
     record = benchmarks._generation_record("generate", _Model(), "continuous")
     assert record["why_padded"] == ("continuous batching needs a CUDA card and this model is on a device that "

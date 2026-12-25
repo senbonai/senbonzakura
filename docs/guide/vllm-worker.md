@@ -23,6 +23,15 @@ imports vLLM, and the engine talks to it over a line protocol. Rendering the pro
 stop tokens and reading the replies all stay in the engine, so the replies are built the same way
 the transformers path builds them.
 
+## How the worker starts
+
+The engine has already initialised CUDA by the time it starts the worker, and a process forked from
+one cannot initialise CUDA again. So the worker starts fresh, with the `spawn` method: the engine sets
+`VLLM_WORKER_MULTIPROC_METHOD=spawn` in the worker's environment, unless you have already set that
+variable yourself, in which case your value is used. Before it starts the worker, the engine also
+collects garbage and empties its own CUDA cache, so a model it loaded for an earlier set does not
+take memory from vLLM. If that release fails, the run stops with the reason and no worker starts.
+
 ## Setting it up
 
 From the root of a source checkout of the engine:
