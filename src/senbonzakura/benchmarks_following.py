@@ -52,6 +52,9 @@ def mark_replies(items, replies, cut_off, *, max_new):
     if not counts:
         raise BenchmarkError("every reply was cut off or too long to mark, so there is no score; raise --max-new.")
     out = {"method": "generate", "task": "constraints", "headline": "acc", "max_new": max_new,
+           # `acc` is the prompt level LOOSE figure, which the name alone did not say. The strict
+           # figure is `prompt_strict`, and both are reported with their intervals.
+           "headline_means": "prompt level, loose",
            "scorer": agg["scorer"], "scorer_version": agg["scorer_version"],
            "acc": measure(counts["prompt_loose"], counts["prompts"]),
            "prompt_strict": measure(counts["prompt_strict"], counts["prompts"]),
