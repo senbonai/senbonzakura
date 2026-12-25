@@ -44,6 +44,20 @@ def _tiny_tokenizer():
     return tok
 
 
+def _tiny_hybrid_model(tok):
+    """A tiny LFM2-style model: convolution layers around one full attention layer, as the LFM family is built."""
+    from transformers import Lfm2Config, Lfm2ForCausalLM
+
+    torch.manual_seed(0)
+    cfg = Lfm2Config(vocab_size=len(tok), hidden_size=32, intermediate_size=64, num_hidden_layers=3,
+                     num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=512,
+                     layer_types=["conv", "full_attention", "conv"], pad_token_id=0, bos_token_id=1,
+                     eos_token_id=[2, 7, 11])
+    model = Lfm2ForCausalLM(cfg)
+    model.config._attn_implementation = "sdpa"
+    return model.eval()
+
+
 def _tiny_model(tok):
     from transformers import LlamaConfig, LlamaForCausalLM
 
@@ -179,6 +193,41 @@ def test_progress_is_logged_while_the_static_loop_runs(model, tok):
     lines, log = _logger()
     R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=6, runtime="static", log=log, heartbeat=0.0)
     assert any("capability probe:" in line for line in lines)
+
+
+# HYBRID MODELS: THE LIBRARY'S CACHE HOLDS FULL AND SLIDING ATTENTION ONLY
+
+def test_the_library_refuses_a_convolution_layer_at_start_which_is_why_the_gate_checks_first(tok):
+    model = _tiny_hybrid_model(tok)
+    with pytest.raises(ValueError, match="Invalid layer type: conv"):
+        model.init_continuous_batching(generation_config=G.generation_config(model, 4)[0],
+                                       continuous_batching_config=G._batching_config(0.1))
+
+
+def test_a_hybrid_model_runs_padded_with_the_plain_reason_and_the_same_texts(tok):
+    model = _tiny_hybrid_model(tok)
+    static_gens, static_trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="continuous", log=log)
+    assert gens == static_gens and trunc == static_trunc
+    assert any("its layers include conv, which the continuous batching cache" in line for line in lines)
+    record = R.engine_record(model)
+    assert record["engine"] == "padded"
+    assert "its layers include conv" in record["why_padded"]
+
+
+def test_a_model_with_only_attention_layers_is_not_refused_for_its_layers(tok):
+    model = _tiny_model(tok)
+    assert G._unsupported_layers(model) == []
+    assert "layers" not in (G.why_not_continuous(model) or "")
+    assert G._unsupported_layers(_FakeModel(_Manager([]))) == []
+    assert R.engine_record(model)["engine"] == "padded"
+
+
+def test_the_layer_reason_names_every_unsupported_layer_type_once_in_order(tok):
+    model = types.SimpleNamespace(config=types.SimpleNamespace(
+        layer_types=["conv", "sliding_attention", "conv", "mamba", "full_attention"]))
+    assert G._unsupported_layers(model) == ["conv", "mamba"]
 
 
 # FAKE MANAGER: ORDER, FAILURE, STALL

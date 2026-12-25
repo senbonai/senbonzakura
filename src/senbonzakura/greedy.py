@@ -64,6 +64,8 @@ STOP_SECONDS = 30.0
 PROGRESS_EVERY = 16
 #: The attention implementations continuous batching runs without switching to a downloaded kernel.
 ATTENTION_OK = ("sdpa", "eager", "paged|eager", "paged|sdpa")
+#: The layer types transformers' continuous batching cache allocates for (`ATTN_TYPE_TO_ALLOCATOR`, 5.26).
+CACHE_LAYER_TYPES = ("full_attention", "sliding_attention")
 
 
 class GenerationError(RuntimeError):
@@ -127,8 +129,20 @@ def _device_type(model):
     return getattr(device, "type", None) or "an unknown device"
 
 
+def _unsupported_layers(model):
+    """The layer types of this model that the continuous batching cache can't hold, sorted; empty when all can."""
+    layer_types = getattr(getattr(model, "config", None), "layer_types", None) or ()
+    return sorted({str(t) for t in layer_types if t not in CACHE_LAYER_TYPES})
+
+
 def why_not_continuous(model):
     """The reason continuous batching can't run this model, or None when it can."""
+    # Checked first, because it is a fact about the model rather than the card: transformers' cache holds full and
+    # sliding attention layers only, so a hybrid model (LFM2 and LFM3 have convolution layers) can't start on it.
+    layers = _unsupported_layers(model)
+    if layers:
+        return (f"its layers include {', '.join(layers)}, which the continuous batching cache of this transformers "
+                "release cannot hold, so padded batches are used")
     kind = _device_type(model)
     if kind != "cuda":
         return f"continuous batching needs a CUDA card and this model is on the {kind}"
