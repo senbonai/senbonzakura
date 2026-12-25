@@ -787,6 +787,14 @@ def build_parser(full=False):
     ap.add_argument("--uniform", dest="per_component", action="store_false",
                     help="apply ONE strength profile to both components instead of tuning them "
                          "separately.")
+    ap.add_argument("--profile-space", dest="profile_space", choices=["window", "broad"],
+                    default="window",
+                    help="the strength profiles the search may try. window (default): a peak in "
+                         "the --layer-lo to --layer-hi band, tapering to a small edge strength "
+                         "within a third of the depth. broad: a stronger peak in the later layers "
+                         "whose edge strength may stay close to the peak across most of the "
+                         "depth, so an edit spread over many blocks is reachable. Per component "
+                         "only.")
     ap.add_argument("--mlp-off", dest="mlp_off", action="store_true",
                     help="pin mlp.down_proj ablation to zero (attention-only). Tests the "
                          "'attention carries refusal, MLP carries capability' hypothesis and "

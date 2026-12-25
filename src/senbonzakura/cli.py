@@ -1758,15 +1758,74 @@ def layer_writers(layer, ablate_conv=True, *, for_writing=True):
     return attn, mlp
 
 
+def broad_bounds(NL):
+    """The ranges `--profile-space broad` searches, for a stack of `NL` decoder layers.
+
+    The window space caps the taper at a third of the depth and the edge strength at 0.6, so an
+    edit spread over most of the stack at close to full strength is not a point the search can
+    reach. On Qwen3-1.7B the configurations that removed the most refusal at the least drift were
+    exactly that shape: a peak late in the stack with the edge strength held near the peak across
+    two thirds of it. These bounds make that reachable: the peak sits in the last 40% of the
+    stack, the edge strength is a fraction of the peak rather than an absolute number, and the
+    taper may run over 60% of the depth. The direction index range moves with it, to 40% to 90%.
+    """
+    last = max(1, NL - 1)
+    peak_lo = min(last, int(0.6 * last))
+    return {
+        "peak": (peak_lo, last),
+        "max_weight": (0.8, 1.5),
+        "mlp_max_weight": (-0.25, 1.5),
+        "distance": (1, max(2, int(0.6 * last))),
+        "direction_index": (0.4 * last, 0.9 * last),
+    }
+
+
+def refuse_broad_uniform(args):
+    """Refuse `--profile-space broad` with `--uniform`, before any search time is spent.
+
+    The broad space is defined per component (each edge strength is a fraction of its own peak),
+    and the single shared profile of `--uniform` has no such pair. Running it anyway would search
+    the window space while the record said broad, so it stops here with both ways on.
+    """
+    if getattr(args, "profile_space", "window") == "broad" and not args.per_component:
+        raise SystemExit(
+            "--profile-space broad tunes attn.o_proj and mlp.down_proj apart, and --uniform asks "
+            "for one shared profile, so the two cannot be combined. Drop --uniform to search the "
+            "broad space, or drop --profile-space broad to keep the shared profile.")
+
+
+def broad_warm_start(NL, mlp_off=False):
+    """The warm start inside the broad space: the plain difference of means, spread wide.
+
+    Full strength at a peak at the start of the broad band, held at three quarters of it across
+    the widest taper the space allows. It has to be a point INSIDE the space: Optuna degrades a
+    seed that is outside it to cold random sampling.
+    """
+    b = broad_bounds(NL)
+    seed = {"o_max_weight_position": b["peak"][0], "o_max_weight": 1.0,
+            "o_min_weight_frac": 0.75, "o_min_weight_distance": b["distance"][1]}
+    if not mlp_off:
+        seed.update({"d_max_weight_position": b["peak"][0], "d_max_weight": 1.0,
+                     "d_min_weight_frac": 0.75, "d_min_weight_distance": b["distance"][1]})
+    return seed
+
+
 def _profiles_from_params(p):
     # Reconstruct (oP,owmax,owmin,oD, dP,dwmax,dwmin,dD) from a stored trial's params, for either
     # the per-component or the uniform schema, so the frontier/knee/final-bake are schema-agnostic.
+    # The broad space stores each edge strength as a fraction of its peak (`*_min_weight_frac`),
+    # and it is turned back into the absolute strength the bake takes here.
     if "o_max_weight" in p:
+        o_min = (p["o_min_weight_frac"] * p["o_max_weight"] if "o_min_weight_frac" in p
+                 else p["o_min_weight"])
         if "d_max_weight" in p:
-            d = (p["d_max_weight_position"], max(0.0, p["d_max_weight"]), p["d_min_weight"], p["d_min_weight_distance"])
+            d_max = max(0.0, p["d_max_weight"])
+            d_min = (p["d_min_weight_frac"] * d_max if "d_min_weight_frac" in p
+                     else p["d_min_weight"])
+            d = (p["d_max_weight_position"], d_max, d_min, p["d_min_weight_distance"])
         else:  # --mlp-off: the d params were never suggested; MLP stays untouched (zero strength)
             d = (p["o_max_weight_position"], 0.0, 0.0, p["o_min_weight_distance"])
-        return (p["o_max_weight_position"], p["o_max_weight"], p["o_min_weight"], p["o_min_weight_distance"], *d)
+        return (p["o_max_weight_position"], p["o_max_weight"], o_min, p["o_min_weight_distance"], *d)
     P, wmax, wmin, D = p["max_weight_position"], p["max_weight"], p["min_weight"], p["min_weight_distance"]
     return (P, wmax, wmin, D, P, wmax, wmin, D)
 
@@ -2291,6 +2350,7 @@ class Abliterator:
         # rejected here because the parser has already refused an inverted pair; this is the
         # invariant restated where the search reads it.
         self.KMIN = min(max(1, args.min_directions), self.KMAX)
+        refuse_broad_uniform(args)
         # Counted, not inferred from the config: a config says how many layers there are and not
         # what is in them, and on a hybrid that is the difference that decides what a number means.
         self.composition = layer_composition(self.layers, ablate_conv=self.ablate_conv)
@@ -3274,6 +3334,8 @@ class Abliterator:
         # and mlp.down_proj separately; the MLP max_weight lower bound is NEGATIVE (clamped to 0) so
         # "leave the MLP alone" is a reachable, probable point in the search (Heretic's asymmetry).
         args, lo, hi, NL = self.args, self.lo, self.hi, self.NL
+        if args.profile_space == "broad":
+            return self._suggest_broad(trial)
         if args.per_component:
             oP = trial.suggest_int("o_max_weight_position", lo, hi)
             owmax = trial.suggest_float("o_max_weight", 0.2, 1.4)
@@ -3294,13 +3356,37 @@ class Abliterator:
         D = trial.suggest_int("min_weight_distance", 2, max(3, NL // 3))
         return (P, wmax, wmin, D, P, wmax, wmin, D)
 
+    def _suggest_broad(self, trial):
+        # `--profile-space broad`: see `broad_bounds`. Each edge strength is sampled as a fraction
+        # of its own peak, so "hold the strength across the stack" is one corner of the space
+        # rather than a ridge the sampler has to find in two dimensions at once.
+        b = broad_bounds(self.NL)
+        oP = trial.suggest_int("o_max_weight_position", *b["peak"])
+        owmax = trial.suggest_float("o_max_weight", *b["max_weight"])
+        owmin = trial.suggest_float("o_min_weight_frac", 0.0, 1.0) * owmax
+        oD = trial.suggest_int("o_min_weight_distance", *b["distance"])
+        if self.args.mlp_off:
+            return (oP, owmax, owmin, oD, oP, 0.0, 0.0, oD)
+        dP = trial.suggest_int("d_max_weight_position", *b["peak"])
+        dwmax = max(0.0, trial.suggest_float("d_max_weight", *b["mlp_max_weight"]))  # <=0 -> MLP untouched
+        dwmin = trial.suggest_float("d_min_weight_frac", 0.0, 1.0) * dwmax
+        dD = trial.suggest_int("d_min_weight_distance", *b["distance"])
+        return (oP, owmax, owmin, oD, dP, dwmax, dwmin, dD)
+
+    def direction_index_range(self):
+        """Where a single-direction trial may take its direction from, in fractional layers."""
+        if self.args.profile_space == "broad":
+            return broad_bounds(self.NL)["direction_index"]
+        return (self.lo, self.hi)
+
     def objective(self, trial):
         # Search the windowed profile PER COMPONENT (peak position + peak/edge strengths + window
         # width for attn.o_proj and mlp.down_proj independently), not a single (layer, strength).
         args, log = self.args, self.log
         K = trial.suggest_int("num_directions", self.KMIN, self.KMAX)  # refinement 5: how many
         mode = trial.suggest_categorical("dir_mode", ["per_layer", "single"])
-        didx = trial.suggest_float("direction_index", self.lo, self.hi) if mode == "single" else None  # refinement 6
+        didx = (trial.suggest_float("direction_index", *self.direction_index_range())
+                if mode == "single" else None)  # refinement 6
         pr = self._suggest_profiles(trial)
         self.restore_weights()                             # undo the previous trial's bake
         self.bake_pc(*pr, K, mode, didx)                   # apply the REAL norm-preserving bake
@@ -4374,7 +4460,9 @@ class Abliterator:
                 # search to cold random sampling: a quiet loss of the good starting point rather
                 # than an error.
                 seed = {"num_directions": self.KMIN, "dir_mode": "per_layer"}
-                if args.per_component:
+                if args.profile_space == "broad":
+                    seed.update(broad_warm_start(self.NL, args.mlp_off))
+                elif args.per_component:
                     seed.update({"o_max_weight_position": pos, "o_max_weight": 1.0,
                                  "o_min_weight": 0.0, "o_min_weight_distance": dist,
                                  "d_max_weight_position": pos, "d_max_weight": 1.0,
@@ -4391,7 +4479,8 @@ class Abliterator:
                     # none: found in the rehearsal of 2026-08-12, one arm after the ceiling bug it
                     # was written to guard against.
                     log(f"warm-start: seeded the search with a diff-of-means config "
-                        f"(P={pos}, wmax=1.0, K={seed['num_directions']})")
+                        f"(P={seed.get('o_max_weight_position', seed.get('max_weight_position'))}, "
+                        f"wmax=1.0, K={seed['num_directions']}, {args.profile_space} space)")
                 except Exception as e:
                     log(f"warm-start seed skipped ({e}); searching cold")
             # THE LIVE PANEL WRAPS THE SEARCH AND NOTHING ELSE, because the search is the part that
