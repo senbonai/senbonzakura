@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The benchmark generation seam: the runtimes agree, a failed request is contained, and a stall is a timeout.
+"""The benchmark generation seam: the runtimes agree, a failed continuous run falls back, and the gate reads head sizes.
 
 Everything runs on CPU with a tiny random Llama and a character tokenizer, both built here with no download.
 Continuous batching is a CUDA feature in `greedy.py`, so the CUDA gate and the memory read are patched to say
@@ -286,6 +286,13 @@ def test_the_layer_reason_names_every_unsupported_layer_type_once_in_order(tok):
     assert G._unsupported_layers(model) == ["conv", "mamba"]
 
 
+def _with_manager(tok, manager):
+    """A real tiny model, so a padded fallback can generate, whose continuous batching manager is the fake."""
+    model = _tiny_model(tok)
+    model.init_continuous_batching = lambda **_kwargs: manager
+    return model
+
+
 # FAKE MANAGER: ORDER, FAILURE, STALL
 
 class _Result:
@@ -367,32 +374,75 @@ def test_replies_stay_in_prompt_order_when_they_complete_out_of_order(tok, cuda_
         assert trunc[i] is (i % 2 != 0), i
 
 
-def test_a_failed_request_is_indeterminate_and_the_other_replies_are_kept(tok, cuda_like):
+def test_a_failed_reply_abandons_continuous_and_regenerates_the_run_in_padded_batches(tok, cuda_like):
     budget = 6
+    static_gens, static_trunc = R.generate(_tiny_model(tok), tok, PROMPTS, "cpu", batch=4, max_new=budget,
+                                           runtime="static")
     results = [_Result(f"req_{i}", _expected(i, budget), error=("boom" if i == 1 else None))
                for i in range(len(PROMPTS))]
-    model = _FakeModel(_Manager(results))
+    model = _with_manager(tok, _Manager(results))
     lines, log = _logger()
     gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=budget, runtime="continuous", log=log)
-    assert gens[1] == "" and trunc[1] is True
-    assert trunc[0] is False and gens[0] == tok.decode([t for t in _expected(0, budget) if t != 2],
-                                                        skip_special_tokens=True)
-    assert len(gens) == len(PROMPTS)
-    assert any("item 1 failed and is marked indeterminate, because boom" in line for line in lines)
-    assert any("1 of 6 items failed" in line for line in lines)
+    # Nothing is indeterminate: the run is the padded run, item for item.
+    assert gens == static_gens and trunc == static_trunc
+    assert not any(" failed and is marked indeterminate" in line for line in lines)
+    expected = (f"generation: CONTINUOUS BATCHING FAILED, continuous batching failed at item 1 with 0 of "
+                f"{len(PROMPTS)} replies reported finished, because boom; the run is generated in padded batches "
+                "instead, for the rest of the run.")
+    assert any(line.startswith(expected) for line in lines)
+    record = R.engine_record(model)
+    assert record["engine"] == "padded"
+    assert record["why_padded"].startswith("continuous batching failed at item 1")
+    assert record["continuous_failure"] == {"item": 1, "after_replies": 0, "reason": "boom"}
 
 
-def test_a_generation_that_stalls_is_stopped_with_a_timeout(tok, cuda_like, monkeypatch):
+def test_a_failed_run_stays_padded_for_the_rest_of_the_run_on_that_model(tok, cuda_like):
+    budget = 6
+    results = [_Result(f"req_{i}", _expected(i, budget), error=("boom" if i == 0 else None))
+               for i in range(len(PROMPTS))]
+    model = _with_manager(tok, _Manager(results))
+    calls = []
+    real_init = model.init_continuous_batching
+    model.init_continuous_batching = lambda **kwargs: calls.append(1) or real_init(**kwargs)
+    R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=budget, runtime="continuous")
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=budget, runtime="continuous", log=log)
+    assert calls == [1], "the second set must not try continuous batching again"
+    assert len(gens) == len(trunc) == len(PROMPTS)
+    assert any("padded batches for this run, because continuous batching failed at item 0" in line for line in lines)
+
+
+def test_a_failure_on_a_model_that_cannot_be_remembered_falls_back_for_that_call_only(tok, cuda_like, monkeypatch):
+    budget = 6
+    results = [_Result(f"req_{i}", _expected(i, budget), error=("boom" if i == 0 else None))
+               for i in range(len(PROMPTS))]
+    monkeypatch.setattr(R, "_remember", lambda *_args: False)
+    lines, log = _logger()
+    gens, trunc = R.generate(_with_manager(tok, _Manager(results)), tok, PROMPTS, "cpu", batch=4, max_new=budget,
+                             runtime="continuous", log=log)
+    assert len(gens) == len(trunc) == len(PROMPTS)
+    assert any("for this call only, because this model can't be remembered between calls" in line for line in lines)
+
+
+def test_a_generation_that_stalls_falls_back_to_padded_batches_and_says_so(tok, cuda_like, monkeypatch):
     monkeypatch.setattr(G, "STALL_SECONDS", 0.0)
-    model = _FakeModel(_Manager([]))  # nothing ever finishes, and the thread is still running
-    with pytest.raises(G.GenerationError, match="no reply finished"):
-        R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous")
+    static_gens, static_trunc = R.generate(_tiny_model(tok), tok, PROMPTS[:2], "cpu", batch=2, max_new=4,
+                                           runtime="static")
+    model = _with_manager(tok, _Manager([]))  # nothing ever finishes, and the thread is still running
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous", log=log)
+    assert gens == static_gens and trunc == static_trunc
+    assert any("in the generation with 0 of 2 replies reported finished, because no reply finished" in line
+               for line in lines)
+    assert R.engine_record(model)["continuous_failure"]["item"] is None
 
 
-def test_a_dead_generation_thread_stops_the_run(tok, cuda_like):
-    model = _FakeModel(_Manager([], running=False))
-    with pytest.raises(G.GenerationError, match="generation thread stopped"):
-        R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous")
+def test_a_dead_generation_thread_falls_back_to_padded_batches(tok, cuda_like):
+    lines, log = _logger()
+    model = _with_manager(tok, _Manager([], running=False))
+    gens, trunc = R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=4, runtime="continuous", log=log)
+    assert len(gens) == len(trunc) == 2
+    assert any("because the generation thread stopped with 2 replies still to write" in line for line in lines)
 
 
 def test_continuous_progress_is_logged_every_so_many_replies(tok, cuda_like):
@@ -433,3 +483,113 @@ def test_a_reply_with_no_stop_token_available_is_truncated(tok):
     gens, trunc = R._finish(_NoStops(), tok, [[5, 6]])
     assert trunc == [True]
     assert firsttoken.stop_token_ids(_NoStops(), tok) == set()
+
+
+# MIXED ATTENTION HEAD SIZES: GEMMA 4 GIVES ITS FULL ATTENTION LAYERS A LARGER HEAD
+
+class _PerLayerGuard:
+    """A heterogeneous config as transformers 5.26 gives it: the per-layer values are read from `per_layer_config`,
+    and reading the global `head_dim` raises, as it does on the real class.
+    """
+
+    def __init__(self, per_layer_head_dims, text_config=None):
+        self.num_hidden_layers = len(per_layer_head_dims)
+        self.per_layer_config = [types.SimpleNamespace(head_dim=d) for d in per_layer_head_dims]
+        self._text = text_config
+
+    def __getattr__(self, name):
+        if name == "head_dim":
+            raise RuntimeError("'head_dim' is a per-layer attribute and may vary across layers")
+        raise AttributeError(name)
+
+    def get_text_config(self):
+        return self._text if self._text is not None else self
+
+
+def _gemma4_like(sliding=256, full=512, layers=6):
+    """Five sliding layers of 256 and a full attention layer of 512, the 5 to 1 pattern Gemma 4 uses."""
+    return _PerLayerGuard([full if (i + 1) % 6 == 0 else sliding for i in range(layers)])
+
+
+def test_a_gemma4_like_config_with_two_head_sizes_is_refused_with_a_plain_reason():
+    model = types.SimpleNamespace(config=_gemma4_like())
+    assert G._head_sizes(model) == [256, 512]
+    reason = G.why_not_continuous(model)
+    assert reason == ("its attention layers use mixed head sizes (256, 512), which the continuous batching cache of "
+                      "this transformers release cannot hold, so padded batches are used")
+
+
+def test_a_global_head_dim_next_to_the_head_dim_also_counts_as_mixed():
+    model = types.SimpleNamespace(config=types.SimpleNamespace(head_dim=256, global_head_dim=512, layer_types=None))
+    assert G._head_sizes(model) == [256, 512]
+    assert "mixed head sizes (256, 512)" in G.why_not_continuous(model)
+
+
+def test_a_uniform_head_size_is_not_refused_for_its_head_sizes(tok):
+    uniform = types.SimpleNamespace(config=_PerLayerGuard([256] * 6))
+    assert G._head_sizes(uniform) == [256]
+    assert "mixed" not in (G.why_not_continuous(uniform) or "")
+    homogeneous = types.SimpleNamespace(config=types.SimpleNamespace(head_dim=64, num_hidden_layers=2))
+    assert G._head_sizes(homogeneous) == [64]
+    assert "mixed" not in (G.why_not_continuous(homogeneous) or "")
+
+
+def test_a_real_model_with_uniform_heads_has_one_head_size(tok):
+    model = _tiny_model(tok)
+    assert G._head_sizes(model) == [8]  # hidden 32 over 4 heads
+
+
+def test_a_config_that_declares_no_head_size_is_not_mixed():
+    assert G._head_sizes(types.SimpleNamespace(config=types.SimpleNamespace())) == []
+
+
+def test_a_multimodal_config_is_read_through_its_text_config():
+    text = _gemma4_like()
+    multimodal = types.SimpleNamespace(config=types.SimpleNamespace(
+        get_text_config=lambda: text, layer_types=None))
+    assert G._head_sizes(multimodal) == [256, 512]
+
+
+def test_the_real_gemma4_text_config_class_is_read_per_layer():
+    gemma4 = pytest.importorskip("transformers.models.gemma4.configuration_gemma4")
+    config = gemma4.Gemma4TextConfig(num_hidden_layers=6)
+    model = types.SimpleNamespace(config=config)
+    assert G._head_sizes(model) == [256, 512]
+    assert "mixed head sizes (256, 512)" in G.why_not_continuous(model)
+
+
+def test_a_gemma4_like_model_runs_padded_with_the_same_texts_and_the_reason_recorded(tok, monkeypatch):
+    model = _tiny_model(tok)
+    monkeypatch.setattr(G, "_head_sizes", lambda _model: [256, 512])
+    static_gens, static_trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
+    lines, log = _logger()
+    gens, trunc = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="continuous", log=log)
+    assert gens == static_gens and trunc == static_trunc
+    assert any("generation: padded batches, because its attention layers use mixed head sizes (256, 512)"
+               in line for line in lines)
+    record = R.engine_record(model)
+    assert record["engine"] == "padded"
+    assert record["why_padded"].startswith("its attention layers use mixed head sizes (256, 512)")
+    assert "continuous_failure" not in record
+
+
+def test_the_record_keeps_the_gate_reason_when_nothing_failed_on_a_continuous_run(tok, cuda_like):
+    model = _tiny_model(tok)
+    record = R.engine_record(model)
+    assert record["engine"] == "continuous" and record["why_padded"] is None
+    assert "continuous_failure" not in record
+
+
+def test_a_remembered_model_is_held_and_an_unremembered_one_is_not(tok):
+    class _Unhashable:
+        __hash__ = None
+
+    assert R._fell_back(_Unhashable()) is None
+    assert R._remember(_Unhashable(), "why", {}) is False
+    holder = _Manager([])
+    assert R._remember(_with_manager(tok, holder), "why", {"item": 0}) is True
+
+
+def test_the_engine_record_of_a_vllm_run_names_vllm_and_its_version(monkeypatch):
+    monkeypatch.setattr(R.vllm_backend, "worker_version", lambda: "0.0-test")
+    assert R.engine_record(None, runtime="vllm") == {"engine": "vllm", "vllm_version": "0.0-test", "why_padded": None}
