@@ -109,7 +109,7 @@ def test_the_companion_card_is_named_with_gguf_and_keeps_the_top_block_in_order(
     text = hubcard.build_gguf(qwen_facts())
     assert f'<h1 align="center">{GGUF_REPO}</h1>' in text
     assert text.index('img src="https://www.senbon.dev/mark.svg"') < text.index("<h1 align=") < text.index("<table>")
-    assert text.index("<table>") < text.index("img.shields.io/badge/refusal")
+    assert text.index("img.shields.io/badge/refusal") < text.index("<table>")
 
 
 def test_the_companion_evaluation_links_the_safetensors_repo_and_files_list_each_quant_with_its_sha256():

@@ -635,8 +635,8 @@ def _button(text, colour="5e2d91"):
     return f"https://img.shields.io/badge/{_shield(text)}-{colour}?style=for-the-badge"
 
 
-def _brand_lines(repo):
-    """The top of the card, as the published cards had it: the logo, the name, then the products table (two rows)."""
+def _head_lines(repo):
+    """The first thing on the card: the logo, then the centred name. The badges follow it, then the products table."""
     return [
         '<p align="center">',
         f'  <a href="{SITE}">',
@@ -646,6 +646,12 @@ def _brand_lines(repo):
         "",
         f'<h1 align="center">{repo}</h1>',
         "",
+    ]
+
+
+def _products_lines():
+    """The products table, two rows, shown after the badges."""
+    return [
         "<table>",
         "<tr>",
         "<td>",
@@ -672,9 +678,10 @@ def body(facts, repo):
     """The card body, after the front matter. The layout is fixed; only the facts fill it."""
     has_results = facts.sections is not None or facts.drift is not None
     parts = [
-        *_brand_lines(repo),
+        *_head_lines(repo),
         *badges_html(facts),
         "",
+        *_products_lines(),
         *_summary_lines(facts),
         "",
         "## Disclaimer",
@@ -1168,9 +1175,10 @@ def _gguf_limitations_lines(facts):
 
 def _gguf_body(facts, repo, safetensors_repo):
     return "\n".join([
-        *_brand_lines(repo),
+        *_head_lines(repo),
         *badges_html(facts),
         "",
+        *_products_lines(),
         *_gguf_summary_lines(facts, safetensors_repo),
         "",
         "## Disclaimer",
