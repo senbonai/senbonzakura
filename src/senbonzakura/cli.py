@@ -4174,7 +4174,7 @@ class Abliterator:
                 self.model, self.tok, list(chunk), self.dev,
                 batch=max(1, int(self.args.gen_batch)),
                 max_new=int(getattr(self.args, "capability_max_new", 512)),
-                log=self.log)
+                log=self.log, runtime="static")
             return list(zip(g, t, strict=True))
 
         # IN LENGTH ORDER BEFORE THE GOVERNOR CHUNKS IT, then put back. The governor takes

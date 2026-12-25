@@ -312,7 +312,7 @@ class _TooBigError(Exception):
     """The cache didn't fit at this pass size: the library said so before any reply finished. A smaller pass may."""
 
 
-def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, clock=time.monotonic):
+def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic):
     """`_continuous_once`, with smaller passes tried when the cache doesn't fit the card, from the last pass size
     that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
     """
@@ -320,7 +320,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, cloc
     for rung in range(engine.rung, len(BATCH_TOKEN_RUNGS)):
         try:
             result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung],
-                                      on_progress=on_progress, clock=clock)
+                                      on_progress=on_progress, on_failure=on_failure, clock=clock)
         except _TooBigError as exc:
             last = exc
             continue
@@ -330,7 +330,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, cloc
                          f"({last})")
 
 
-def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, clock):
+def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
     Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
@@ -338,6 +338,8 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
     `prompts` are token id lists, unpadded. `on_progress`, when given, is called as `(replies, seconds)` every
     `PROGRESS_EVERY` finished replies and at the end. Raises `_NotStartedError` when the manager can't start, and
     `GenerationError` when a reply fails, the generation thread dies, or no reply finishes for `STALL_SECONDS`.
+    With `on_failure(index, reason)` given, a failed reply is reported to it instead, its slot is `None` in the
+    result, and the other replies are kept.
     """
     import torch
 
@@ -361,6 +363,7 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
     engine.kv_cache_bytes = budget
     try:
         ids = manager.add_requests(inputs=[list(p) for p in prompts], max_new_tokens=int(max_new_tokens))
+        position = {rid: i for i, rid in enumerate(ids)}
         results = {}
         last = since = clock()
         pending = 0
@@ -378,8 +381,12 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
             if result.error is not None:
                 if not results and any(w in str(result.error) for w in SIZING_WORDS):
                     raise _TooBigError(str(result.error))
-                raise GenerationError(f"a reply failed: {result.error}")
-            results[result.request_id] = list(result.generated_tokens)
+                if on_failure is None:
+                    raise GenerationError(f"a reply failed: {result.error}")
+                on_failure(position[result.request_id], str(result.error))
+                results[result.request_id] = None
+            else:
+                results[result.request_id] = list(result.generated_tokens)
             last = now
             pending += 1
             if on_progress is not None and (pending == PROGRESS_EVERY or len(results) == len(ids)):
@@ -400,14 +407,16 @@ def _close(manager):
         manager.destroy()
 
 
-def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, log=print):
+def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, on_failure=None, log=print):
     """Each prompt's greedy reply tokens from `engine`. `prompts` thunks the token id lists, so the padded path,
     which encodes its own batches, never pays for them. `padded()` is the padded batch's own loop, run when the
     engine is padded or when continuous batching can't start (the engine then stays padded, logged once).
+    `on_failure` is passed to `continuous`: a failed reply is reported there and its slot is None.
     """
     if engine.continuous:
         try:
-            return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress)
+            return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress,
+                              on_failure=on_failure)
         except _NoMemoryError as exc:
             if not engine.succeeded:
                 engine.fall_back(str(exc), log)

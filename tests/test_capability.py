@@ -437,7 +437,7 @@ def test_the_probe_says_something_while_it_works(monkeypatch):
     rows = [[0, 0, 0, 9, 9, 2]]
     capability.generate_with_truncation(
         _FakeModel(rows), _FakeTok(), ["a", "b", "c"], "cpu", batch=1, max_new=3,
-        log=lines.append, heartbeat=0.0)
+        log=lines.append, heartbeat=0.0, runtime="static")
     assert len(lines) == 3, f"expected one line per batch at heartbeat=0, got {lines}"
     assert "1/3" in lines[0] and "3/3" in lines[-1]
     assert all("capability probe" in line for line in lines)
@@ -456,7 +456,7 @@ def test_the_heartbeat_is_rate_limited_rather_than_one_line_per_batch(monkeypatc
     lines = []
     capability.generate_with_truncation(
         _FakeModel([[0, 0, 0, 9, 9, 2]]), _FakeTok(), ["a", "b", "c"], "cpu", batch=1, max_new=3,
-        log=lines.append, heartbeat=3600.0)
+        log=lines.append, heartbeat=3600.0, runtime="static")
     # The first batch, and the last, which reports unconditionally so a run always ends on a
     # complete count rather than trailing off at whatever the interval last allowed.
     assert len(lines) == 2, f"expected the first and the final line only, got {lines}"
