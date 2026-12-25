@@ -293,6 +293,8 @@ class QuantMeasured:
     harmless: QuantRate | None = None
     capability: QuantRate | None = None
     fidelity: QuantFidelity | None = None
+    #: Why a measurement was not made, as (key, sentence) pairs, for the card to say beside the row it concerns.
+    reasons: tuple = ()
 
 
 def size_tag(base_id):
@@ -1151,6 +1153,24 @@ def _quant_fidelity(item, path):
                          float(top1), float(top1_ci[0]), float(top1_ci[1]))
 
 
+QUANT_REASON_KEYS = ("harmful", "harmless", "capability", "fidelity")
+
+
+def _quant_reasons(item, path):
+    if item is None:
+        return ()
+    if not isinstance(item, dict):
+        raise CardRefused(f"{path} needs reasons as an object of plain sentences, keyed by measurement")
+    reasons = []
+    for key, text in item.items():
+        if key not in QUANT_REASON_KEYS:
+            raise CardRefused(f"{path} gives a reason for {key!r}, which is not a measurement the card states")
+        if not isinstance(text, str) or not text.strip():
+            raise CardRefused(f"{path} needs the reason for {key} as a sentence")
+        reasons.append((key, text.strip()))
+    return tuple(reasons)
+
+
 def read_quant_results(folder, quants):
     """The measured figures of the GGUF file, from `QUANT_RESULTS_FILE` beside it, or None when none were recorded.
 
@@ -1164,11 +1184,16 @@ def read_quant_results(folder, quants):
         raise CardRefused(f"{path} measures {data.get('quant')!r}, but the card measures {MEASURED_QUANT}")
     if MEASURED_QUANT not in {quant.quant for quant in quants}:
         raise CardRefused(f"{path} measures {MEASURED_QUANT}, which is not among the GGUF files in {folder}")
-    return QuantMeasured(
+    measured = QuantMeasured(
         MEASURED_QUANT, harmful=_quant_rate(data.get("harmful"), "harmful", path),
         harmless=_quant_rate(data.get("harmless"), "harmless", path),
         capability=_quant_rate(data.get("capability"), "capability", path),
-        fidelity=_quant_fidelity(data.get("fidelity"), path))
+        fidelity=_quant_fidelity(data.get("fidelity"), path),
+        reasons=_quant_reasons(data.get("reasons"), path))
+    for key, _text in measured.reasons:
+        if getattr(measured, key) is not None:
+            raise CardRefused(f"{path} gives a reason for {key}, but {key} was measured, so there is no reason to state")
+    return measured
 
 
 def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None):
@@ -1243,6 +1268,13 @@ def _fidelity_lines(fidelity):
     ]
 
 
+def _reason(measured, key):
+    """The sentence a file gives for why `key` was not measured, with a leading space, or nothing."""
+    if measured is None:
+        return ""
+    return next((f" {text}" for name, text in measured.reasons if name == key), "")
+
+
 def _gguf_measured_lines(facts):
     """The measured table for the quantised file: one row per measurement, and a plain sentence for each not made."""
     measured = facts.measured
@@ -1250,13 +1282,13 @@ def _gguf_measured_lines(facts):
     for key, title, full_key in QUANT_RATE_ROWS:
         rate = getattr(measured, key) if measured is not None else None
         if rate is None:
-            missing.append(f"{title} was not measured on {MEASURED_QUANT}.")
+            missing.append(f"{title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
         else:
             table.append(_quant_rate_line(title, rate, _row_by_key(facts, full_key)))
     fidelity = measured.fidelity if measured is not None else None
     if fidelity is None:
         missing.append(f"KL divergence and Top 1 agreement against the full precision weights (the safetensors "
-                       f"release) were not measured on {MEASURED_QUANT}.")
+                       f"release) were not measured on {MEASURED_QUANT}.{_reason(measured, 'fidelity')}")
     else:
         table += _fidelity_lines(fidelity)
     lines = [f"### Measured on {MEASURED_QUANT}", "", MEASURED_LEAD, ""]
