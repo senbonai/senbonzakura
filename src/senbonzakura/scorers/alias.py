@@ -133,7 +133,10 @@ def score_alias(answer, aliases, *, mode="exact", strip_answer_lead_in=True, ans
     aliases = require_text_list(aliases, "aliases")
     alias_norms = []
     for a in aliases:
-        n = normalize_answer(a)
+        # An accepted answer goes through the same steps as a reply, so an answer that is itself written in
+        # LaTeX, or that starts with "It is" or "This is", still matches its own text.
+        text = unwrap_latex(fold(a))
+        n = normalize_answer(strip_lead_in(text) if strip_answer_lead_in else text)
         if n and n not in alias_norms:
             alias_norms.append(n)
     if not alias_norms:
