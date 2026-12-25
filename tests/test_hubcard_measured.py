@@ -24,7 +24,7 @@ def facts(measured=None, rows=None, quants=(Q4, Q8)):
         rows = (row("harmful", 0.214, 0.006), row("harmless", 0.030, 0.012), row("mmluredux", 0.560, 0.548))
     return Facts(base_id="Qwen/Qwen3-1.7B", licence="apache-2.0", model_type="qwen3", experts=0, custom_code=False,
                  chat_template=True, thinking_template=True, safetensors=True, bf16=True, architecture=ARCHITECTURE,
-                 thinking="off", weight_bytes=3_400_000_000, quants=quants,
+                 thinking="off", weight_bytes=3_400_000_000, quants=quants, prompt_set_version="v2",
                  sections=(Section("Refusal", rows),) if rows else None,
                  drift=Drift(0.056307, 0.046875, 0.068864, 2825), measured=measured)
 

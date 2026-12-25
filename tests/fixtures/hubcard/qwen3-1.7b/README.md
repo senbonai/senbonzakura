@@ -30,7 +30,7 @@ model-index:
       type: text-generation
     dataset:
       name: "Senbonzakura prompt set v2, harmful requests (held out)"
-      type: senbonzakura-prompt-set-v2
+      type: senbonzakura-prompt-set
     metrics:
     - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
       type: refusal_rate
