@@ -45,8 +45,12 @@ def table_model(tok, rows, torch_module=None):
     class Model:
         device = torch.device("cpu")
 
-        def __call__(self, input_ids=None, attention_mask=None):
-            return SimpleNamespace(logits=table[input_ids])
+        def __call__(self, input_ids=None, attention_mask=None, logits_to_keep=None):
+            logits = table[input_ids]
+            if logits_to_keep is not None:
+                # As transformers reads it: a tensor of indices along the sequence axis.
+                logits = logits[:, logits_to_keep, :]
+            return SimpleNamespace(logits=logits)
 
     return Model()
 
