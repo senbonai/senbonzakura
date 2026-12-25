@@ -467,6 +467,15 @@ def test_remote_code_on_the_weights_is_refused_in_plain_words(plain_stubs, monke
         cli.load_model_and_tokenizer("org/m", device="cpu")
 
 
+def test_a_refused_remote_code_load_is_not_sent_to_the_hub_token_advice():
+    # Found by the release helper on 2026-12-25: `--trust-remote-code` was refused and the sentence
+    # then told the reader to pass a token, which is advice for a gated repository, not this.
+    refused = modelload.safeweights.RemoteCodeRefusedError(modelload.safeweights.REMOTE_CODE_REFUSAL)
+    said = modelload._could_not_load("LiquidAI/LFM3-1.7B", refused)
+    assert "hf auth login" not in said and "--hf-token" not in said
+    assert "desktop app's sandbox" in said and "whatever flags are given" in said
+
+
 def test_a_backend_that_fails_when_used_is_a_sentence_and_a_plain_one_is_not_hidden(
         plain_stubs, monkeypatch, backends):
     monkeypatch.setattr(modelload, "_config_quantisation",
