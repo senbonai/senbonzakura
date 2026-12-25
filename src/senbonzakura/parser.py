@@ -477,6 +477,8 @@ def build_parser(full=False):
             "                   and exits non-zero when not certified.\n"
             "  report           assemble a run's artefacts into the card that goes beside\n"
             "                   the weights. States only what the artefacts support.\n"
+            "  card             write the card for a saved edit from its own facts, and\n"
+            "                   refuse with the reason when a rule breaks.\n"
             "  convert          turn edited weights into a GGUF with the pinned converter,\n"
             "                   optionally quantising in the same command.\n"
             "  quantise         shrink a GGUF with the pinned llama-quantize, then read it\n"
@@ -540,7 +542,7 @@ def build_parser(full=False):
                              'completion extra: pip install ".[completion]"')
     ap.add_argument("--out", default=None,
                     help="directory to write the edited model to. Left out, it is the base model's name with "
-                         "senbonzakura-abliterated after it, in the current folder")
+                         "Senbonzakura-Abliterated after it, in the current folder")
     ap.add_argument("--dir-prompts", type=argresolve.whole_number("--dir-prompts", minimum=1), default=256,
                     help="contrast prompts per side for direction extraction")
     ap.add_argument("--eval-refusal", type=argresolve.whole_number("--eval-refusal", minimum=1), default=64,

@@ -600,7 +600,7 @@ def test_parser_defaults():
     assert args.search == "pareto" and args.max_directions == 3 and args.device == "cuda"
     assert args.per_component is True and args.load_in_4bit is False
     assert args.out is None
-    assert cli.resolve_out(args).out == "model-senbonzakura-abliterated"
+    assert cli.resolve_out(args).out == "model-Senbonzakura-Abliterated"
     # `auto` rather than the old relative `track`, resolved by `parser.resolve_track` once the
     # machine can be looked at: ./track when it exists, the bundled track otherwise. The old
     # default silently named a directory that usually did not exist, and the run then failed
@@ -2182,6 +2182,8 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     remembers. `modelcard` had exactly one caller before this.
     """
     base_args.base_licence = "apache-2.0"
+    # The card's name and size come from the base model's id, so a real-looking id stands in for `tiny`.
+    base_args.model = "org/Tiny-1.7B"
     lines = []
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     a.run()
@@ -2189,7 +2191,7 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     assert os.path.exists(card), "\n".join(lines[-5:])
     body = Path(card).read_text(encoding="utf-8")
     assert "license: apache-2.0" in body
-    assert "base model's licence" in body
+    assert "inherited from the base model" in body
 
 
 def test_a_run_without_it_writes_no_card_and_says_why(base_args, tiny_model, tiny_tok, track):

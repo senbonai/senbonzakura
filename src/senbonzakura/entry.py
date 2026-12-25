@@ -91,6 +91,9 @@ DELEGATED: dict[str, tuple[str, str]] = {
     # How far a quantised build drifts from its full precision original: KLD, Top-1, perplexity.
     "fidelity": ("fidelity", "main"),
     "report": ("modelcard", "main"),
+    # The card for a saved edit, from its own facts: the name, the tags and the text follow the published
+    # rules, and the command refuses with the reason when one is broken (Q-828). The save path writes it too.
+    "card": ("hubcard", "main"),
     "judge": ("judge", "main"),
     "interactive": ("interactive", "run"),
     "quantise": ("quantise", "main"),
