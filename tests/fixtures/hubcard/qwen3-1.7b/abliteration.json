@@ -1,3 +1,5 @@
 {
-  "model": "Qwen/Qwen3-1.7B"
+  "model": "Qwen/Qwen3-1.7B",
+  "model_id": "Qwen/Qwen3-1.7B",
+  "model_revision": "0123456789abcdef0123456789abcdef01234567"
 }

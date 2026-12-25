@@ -1011,6 +1011,17 @@ def facts_from_folder(folder, licence, licence_link=None):
     base_id = abliteration.get("model")
     if not isinstance(base_id, str):
         raise CardRefused(f"{folder / 'abliteration.json'} names no base model, so the card cannot name its base")
+    # THE PROVENANCE MUST NAME THE HUB REPO AND THE COMMIT, or the card would describe a checkpoint nobody can fetch.
+    # A base loaded from a local folder records that folder, so the run has to be given the repo and commit it came
+    # from (--base-hub-id and --base-revision). Without them the card is refused, and it says which flag to pass.
+    if base_id.count("/") != 1 or not all(base_id.split("/")):
+        raise CardRefused(f"{folder / 'abliteration.json'} names {base_id!r} as its base, which is not a Hub id as "
+                          "owner/name, so the card cannot name the checkpoint it was made from. Pass --base-hub-id "
+                          "when the base is a local folder")
+    revision = abliteration.get("model_revision")
+    if not isinstance(revision, str) or not revision.strip():
+        raise CardRefused(f"{folder / 'abliteration.json'} names no revision for {base_id}, so the card cannot cite "
+                          "the commit it was made from. Pass --base-revision when the base is a local folder")
     config = _json_file(folder / "config.json", required=True)
     model_type = config.get("model_type")
     if not isinstance(model_type, str):
