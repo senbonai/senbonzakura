@@ -76,6 +76,12 @@ from .gguf_io import MAGIC as GGUF_MAGIC
 #: today, so an ordinary install does not carry it and the refusal below says what to do.
 SERVER_BIN = "llama-server"
 
+#: The server's reasoning switch, off, so its chat template renders the prompt the way the safetensors path does
+#: (`enable_thinking=False`). Left on, a thinking template ends the prompt with an opened reasoning block and the
+#: GGUF is measured on a different prompt. Verified against the pinned build: with this set, `/apply-template` matches
+#: transformers' rendering with thinking off, byte for byte, on both LFM3 and Qwen3.
+REASONING_OFF = {"LLAMA_ARG_REASONING": "off"}
+
 #: How long to wait for the server to answer `/health` before giving up. A model has to be read
 #: off disk first, so this is generous; it is a deadline rather than a loop without one, because
 #: baseline section 2.1 has no exception for a subprocess that never comes up.
@@ -337,7 +343,8 @@ class GgufRunner:
         self._log_file = os.fdopen(handle, "w+")
         self._keep_log = False
         try:
-            self._proc = subprocess.Popen(argv, stdout=self._log_file, stderr=subprocess.STDOUT)
+            self._proc = subprocess.Popen(argv, stdout=self._log_file, stderr=subprocess.STDOUT,
+                                          env={**os.environ, **REASONING_OFF})
         except OSError as e:
             self._log_file.close()
             self._discard_log()

@@ -270,6 +270,26 @@ def test_a_started_runner_answers_and_records_what_produced_the_answer(runner, m
     assert prov["model"]["file_type"] == "F16"
 
 
+def test_the_server_starts_with_reasoning_off_whatever_the_environment_says(runner, monkeypatch):
+    """A thinking template rendered with reasoning on ends the prompt inside a reasoning block, which the
+    safetensors path (enable_thinking=False) never sends. The server must start with it off, and an environment
+    that asks for it on must not win; everything else in the environment still reaches the server."""
+    started = {}
+
+    def popen(argv, **kwargs):
+        started.update(kwargs)
+        return _Proc()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    monkeypatch.setenv("LLAMA_ARG_REASONING", "on")
+    monkeypatch.setenv("SENBONZAKURA_TEST_MARKER", "kept")
+    _serve(monkeypatch, {})
+    with runner:
+        pass
+    assert started["env"]["LLAMA_ARG_REASONING"] == "off"
+    assert started["env"]["SENBONZAKURA_TEST_MARKER"] == "kept"
+
+
 def test_the_sampler_chain_is_cut_to_greedy_on_every_request(runner, monkeypatch):
     """The defaults carry repeat, dry, xtc and min-p. A measurement must carry none of them."""
     sent = []
