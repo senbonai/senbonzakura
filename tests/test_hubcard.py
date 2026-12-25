@@ -197,6 +197,27 @@ def test_an_e_that_is_not_a_size_prefix_is_refused(base):
         hubcard.size_tag(base)
 
 
+@pytest.mark.parametrize(("org", "brand"), [
+    ("moonshotai", "moonshot"), ("google", "google"), ("zai-org", "zai"), ("deepseek-ai", "deepseek"),
+    ("Qwen", "qwen"), ("openbmb", "openbmb"), ("nvidia", "nvidia"), ("tencent", "tencent"),
+    ("thinkingmachines", "thinking"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
+    ("inclusionAI", "inclusion"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
+    ("stepfun-ai", "stepfun"),
+])
+def test_every_watched_lab_has_its_family_brand(org, brand):
+    assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
+
+
+def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
+    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'unlisted-lab'"):
+        hubcard.family_brand("unlisted-lab/Some-Model-1B")
+
+
+def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
+    for org, brand in hubcard.BRANDS.items():
+        assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
+
+
 def test_the_size_value_reads_an_effective_size_as_its_billions():
     assert hubcard.size_value("e4b") == 4.0
     assert hubcard.size_value("1.7b") == 1.7
