@@ -190,7 +190,8 @@ _MACHINE_PATH = re.compile(r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp
                            r"|[A-Za-z]:[\\/])")
 _GPU = re.compile(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
 _REPO_FILE = re.compile(r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.index\.json|config\.json|"
-                        r"generation_config\.json|tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
+                        r"generation_config\.json|processor_config\.json|preprocessor_config\.json|"
+                        r"tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
                         r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
                         r"LICENSE.*)$")
 _COLLECTION_PATTERN = r"https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
@@ -725,14 +726,17 @@ def _model_details_lines(facts):
 
 
 def _files_lines(facts, has_results):
+    # The processor and preprocessor configs are the base's configuration (image and audio models read them), so they
+    # sit in the configuration row and never in the tokenizer row.
+    config_files = ("config.json", "generation_config.json", "processor_config.json", "preprocessor_config.json")
     groups = (
         ("weights", lambda name: name.endswith(".safetensors") or name == "model.safetensors.index.json",
          "the abliterated weights: changed by Senbonzakura"),
-        ("config", lambda name: name in ("config.json", "generation_config.json"),
+        ("config", lambda name: name in config_files,
          "the base model's configuration"),
         ("code", lambda name: name.endswith(".py"),
          "the base model's code files, used when the model loads with `trust_remote_code`"),
-        ("tokenizer", lambda name: name not in ("config.json", "generation_config.json")
+        ("tokenizer", lambda name: name not in config_files
          and not name.endswith((".safetensors", ".py")) and name != "model.safetensors.index.json"
          and not name.startswith("LICENSE"),
          "the base model's tokenizer and chat template"),
