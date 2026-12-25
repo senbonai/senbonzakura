@@ -233,10 +233,26 @@ def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
 
 
 def test_the_front_matter_for_other_licences_names_the_licence_file():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0", languages=("en",))
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", languages=("en",), files=("LICENSE",))
     lines = hubcard.front_matter(facts, hubcard.tags_for(facts))
     assert lines[1:4] == ["license: other", "license_name: lfm1.0", "license_link: LICENSE"]
     assert lines[4:6] == ["language:", "- en"]
+
+
+def test_the_front_matter_links_the_licence_address_when_one_is_given_and_the_repo_has_no_file():
+    """The MedGemma card wrote `license_link: LICENSE` for a repo with no LICENSE file. It must name the address."""
+    facts = qwen_facts(licence="other", licence_name="health", licence_link="https://example.org/terms",
+                       files=("config.json",))
+    lines = hubcard.front_matter(facts, hubcard.tags_for(facts))
+    assert lines[3] == 'license_link: "https://example.org/terms"'
+
+
+def test_an_other_licence_with_no_address_and_no_licence_file_is_refused_by_the_flag_to_pass():
+    facts = qwen_facts(licence="other", licence_name="health", files=("config.json",))
+    with pytest.raises(CardRefused, match="--base-licence-link"):
+        hubcard.front_matter(facts, hubcard.tags_for(facts))
+    with pytest.raises(CardRefused, match="--base-licence-link"):
+        hubcard.licence_text(facts)
 
 
 def test_a_front_matter_without_languages_leaves_the_field_out():
@@ -466,12 +482,12 @@ def test_the_licence_paragraph_names_the_title_and_the_link_when_given():
     facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0",
                        licence_link="https://example.org/licence")
     text = hubcard.licence_text(facts)
-    assert "[LFM Open License v1.0](LICENSE)" in text
+    assert "[LFM Open License v1.0](https://example.org/licence)" in text
     assert text.endswith("The licence text is at https://example.org/licence.")
 
 
 def test_the_licence_paragraph_falls_back_to_the_licence_name():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0")
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", files=("LICENSE",))
     assert "[lfm1.0](LICENSE)" in hubcard.licence_text(facts)
 
 
