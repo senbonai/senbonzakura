@@ -5488,8 +5488,8 @@ def _fit_final_eval_to_the_track(args, manifest, log):
 
     `--eval-refusal-final` became a default of 128 on 2026-09-17, because without it the winner
     is chosen on the same rows every trial was scored against and the reported figure describes
-    its own selection. The bundled track carries 132 rows in the harmful selection partition, so
-    128 fits, barely.
+    its own selection. The v1 track carried 132 rows in the harmful selection partition, so 128 fit,
+    barely; version 2.1 carries 600 search rows, so 128 fits with room.
 
     A smaller custom track does not, and the boundary guard would then refuse the run. That guard
     is right and its message is good, but refusing somebody for a number THIS PROJECT chose is

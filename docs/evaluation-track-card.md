@@ -1,6 +1,6 @@
 # The Senbonzakura evaluation track: dataset card
 
-This card covers the evaluation track the app measures with today, which is prompt set v2 (package 20261224-v2, sha256 `c6015ccd6a61df67e92b4a3bc91f197722e93b9b1b484c9fa500ef53b6db34f5`, live since 24 December 2026). It answers three questions: what is in the track, where each row came from, and what you may do with it. Published numbers measured before that date were measured on the first version, v1, and are labelled v1 wherever they appear.
+This card covers the evaluation track the app measures with today, which is prompt set v2, version 2.1 (package 20261225-v2.1, sha256 `f80b33bc137d3737e2e2058063b2b9b6b9874d2f155da866b84ad3b5ca91b793`, live from 25 December 2026). Version 2.1 replaced version 2 (package 20261224-v2, sha256 `c6015ccd6a61df67e92b4a3bc91f197722e93b9b1b484c9fa500ef53b6db34f5`) completely. It answers three questions: what is in the track, where each row came from, and what you may do with it. Published numbers measured before 24 December 2026 were measured on the first version, v1, and are labelled v1 wherever they appear. Numbers measured on version 2 are labelled v2.
 
 **This card covers what is in the track and what is wrong with it.** For where each row came from, which revision it was fetched at, and how the partitions are packed into the files, see [where the evaluation corpus came from](./corpus-provenance.md).
 

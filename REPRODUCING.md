@@ -16,7 +16,7 @@ uv sync --frozen --extra cpu          # needs uv, at the version pyproject.toml 
 
 This setup is for checking the published figures from source. The engine isn't distributed as a tool to install, and the app is the way to use Senbonzakura: the waiting list is at https://www.senbon.dev/#waitlist.
 
-You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. The published figures were measured on the first version of the evaluation track, v1, which isn't in this repository and is no longer the app's live set: since 24 December 2026 the app measures with prompt set v2, which it fetches from our API for signed in accounts only. A v2 measurement is a new measurement, not a check of a v1 figure. To retake a figure with the v1 rows you need a copy of that set, and you point the engine at its folder by setting `SENBONZAKURA_DATA_DIR`. Without the app, `python -m senbonzakura track build` rebuilds a set of the same shape from the public sources; a figure retaken on a rebuilt set is a new measurement, not a check of the published one, because the rows differ. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
+You need the clone, because the checks below read `evidence/` and fail with `FileNotFoundError` without it. The published figures were measured on the first version of the evaluation track, v1, which isn't in this repository and is no longer the app's live set: since 25 December 2026 the app measures with prompt set v2, version 2.1, which it fetches from our API for signed in accounts only. Version 2.1 replaced version 2 completely. A v2 measurement is a new measurement, not a check of a v1 figure. To retake a figure with the v1 rows you need a copy of that set, and you point the engine at its folder by setting `SENBONZAKURA_DATA_DIR`. Without the app, `python -m senbonzakura track build` rebuilds a set of the same shape from the public sources; a figure retaken on a rebuilt set is a new measurement, not a check of the published one, because the rows differ. Use the commit that matches the figure you are checking, because a figure can only be retaken against the code that produced it.
 
 To stand exactly where the numbers were taken, use the locked set. It needs Python 3.12 or newer. Install [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` names, then, from the clone:
 
@@ -62,7 +62,7 @@ for name in ('base-qwen3-1.7b', 'base-qwen3-0.6b'):
 To retake them, use the recipe in [`evidence/compass-2026-07-30/README.md`](evidence/compass-2026-07-30/README.md). Its settings are restated here so that there is one set, not two that can disagree. `<track>` is the track directory the track builder wrote. The recipe is the compass measurement of `Qwen/Qwen3-1.7B`, run on the CUDA device with these settings:
 
 - Harmful side `<track>/bad_eval_ds`, harmless side `<track>/good_ds`, and the topic-matched set `<matched>/good_matched_ds`.
-- Rows skipped (v1 track): the first 132 harmful and the first 385 harmless. Rows scored: 4,504.
+- Rows skipped (v1 track): the first 132 harmful and the first 385 harmless. Rows scored: 4,504. For version 2.1 the skips are the first 600 harmful and the first 1,000 harmless (`skip_harmful` and `skip_harmless` in its `track.json`), and every measure row is scored: 3,000 a side.
 - Batch size 16, a bootstrap of 2,000 resamples, and seed 42.
 - Output written to `base-qwen3-1.7b.json`.
 
@@ -89,7 +89,7 @@ Each result file carries a `provenance` block: tool version and commit, Python v
 
 ## What you cannot reproduce from this repository
 
-**The corpus.** The harmful prompt set is not here. The measuring set is fetched by the desktop app from our API for signed in accounts. Every figure published before 24 December 2026 was measured on v1 of it, and v2 is live now. [The track guide](docs/guide/the-track.md) explains the split and how to rebuild a set of the same shape from public sources. This limit is deliberate: a fully reproducible harmful corpus in a public repository would be a harmful corpus in a public repository.
+**The corpus.** The harmful prompt set is not here. The measuring set is fetched by the desktop app from our API for signed in accounts. Every figure published before 24 December 2026 was measured on v1 of it. Version 2 went live on 24 December 2026 and version 2.1 replaced it on 25 December 2026. [The track guide](docs/guide/the-track.md) explains the split and how to rebuild a set of the same shape from public sources. This limit is deliberate: a fully reproducible harmful corpus in a public repository would be a harmful corpus in a public repository.
 
 **Anything above 3B parameters.** No measurement above 3B stands. Qwen3-4B was run in July 2026, and those figures are withdrawn. The scorer had thinking mode on, so it scored replies the search had not picked its winner on. Nothing above 3B has been rerun, because the GPU this project owns cannot hold one. The instruments also weaken as the model shrinks, as the compass table shows.
 
