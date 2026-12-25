@@ -1,0 +1,201 @@
+"""The measured table of a GGUF card: the quantised figures beside the full model's, and what was not measured."""
+import json
+from dataclasses import replace
+
+import pytest
+
+from senbonzakura import hubcard
+from senbonzakura.hubcard import (CardRefused, Drift, Facts, Quant, QuantFidelity, QuantMeasured, QuantRate, Row,
+                                  Section)
+
+ARCHITECTURE = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied": True, "context": 40960}
+Q4 = Quant("Model-Senbonzakura-Abliterated-Q4_K_M.gguf", "Q4_K_M", 1_107_409_536, "a" * 64)
+Q8 = Quant("Model-Senbonzakura-Abliterated-Q8_0.gguf", "Q8_0", 1_834_426_752, "b" * 64)
+
+
+def row(key, base, abliterated, n=3000):
+    return Row(key=key, benchmark=key, sampling="all", n=n, n_abliterated=n, set_size=n, base=base,
+               abliterated=abliterated, dropped_base=0, dropped_abliterated=0, budget=None, change_low=-1.0,
+               change_high=1.0)
+
+
+def facts(measured=None, rows=None, quants=(Q4, Q8)):
+    if rows is None:
+        rows = (row("harmful", 0.214, 0.006), row("harmless", 0.030, 0.012), row("mmluredux", 0.560, 0.548))
+    return Facts(base_id="Qwen/Qwen3-1.7B", licence="apache-2.0", model_type="qwen3", experts=0, custom_code=False,
+                 chat_template=True, thinking_template=True, safetensors=True, bf16=True, architecture=ARCHITECTURE,
+                 thinking="off", weight_bytes=3_400_000_000, quants=quants,
+                 sections=(Section("Refusal", rows),) if rows else None,
+                 drift=Drift(0.056307, 0.046875, 0.068864, 2825), measured=measured)
+
+
+def full_measured():
+    return QuantMeasured(
+        "Q4_K_M",
+        harmful=QuantRate("harmful", 1000, 0.0625, 0.0490, 0.0797),
+        harmless=QuantRate("harmless", 500, 0.0200, 0.0110, 0.0360),
+        capability=QuantRate("capability", 1400, 0.5500, 0.5240, 0.5750),
+        fidelity=QuantFidelity(40000, 0.0123, 0.0110, 0.0137, 0.9612, 0.9580, 0.9640))
+
+
+def lines(facts_value):
+    return "\n".join(hubcard._gguf_measured_lines(facts_value))
+
+
+# ---------------------------------------------------------------- reading the file
+
+def write_results(folder, **changes):
+    data = {"quant": "Q4_K_M",
+            "harmful": {"n": 1000, "rate": 0.0625, "interval": [0.049, 0.0797]},
+            "harmless": {"n": 500, "rate": 0.02, "interval": [0.011, 0.036]},
+            "capability": {"n": 1400, "rate": 0.55, "interval": [0.524, 0.575]},
+            "fidelity": {"tokens": 40000, "kld": 0.0123, "kld_ci95": [0.011, 0.0137], "top1": 0.9612,
+                         "top1_ci95": [0.958, 0.964]}}
+    data.update(changes)
+    (folder / hubcard.QUANT_RESULTS_FILE).write_text(json.dumps(data), encoding="utf-8")
+    return folder
+
+
+def test_the_measured_figures_are_read_from_the_file_beside_the_gguf_files(tmp_path):
+    measured = hubcard.read_quant_results(write_results(tmp_path), [Q4, Q8])
+    assert measured.quant == "Q4_K_M"
+    assert measured.harmful == QuantRate("harmful", 1000, 0.0625, 0.049, 0.0797)
+    assert measured.fidelity == QuantFidelity(40000, 0.0123, 0.011, 0.0137, 0.9612, 0.958, 0.964)
+
+
+def test_a_folder_without_the_file_has_no_measurements(tmp_path):
+    assert hubcard.read_quant_results(tmp_path, [Q4]) is None
+
+
+def test_a_file_that_names_another_quantisation_is_refused(tmp_path):
+    with pytest.raises(CardRefused, match="measures 'Q8_0', but the card measures Q4_K_M"):
+        hubcard.read_quant_results(write_results(tmp_path, quant="Q8_0"), [Q4, Q8])
+
+
+def test_a_file_for_a_quantisation_not_in_the_folder_is_refused(tmp_path):
+    with pytest.raises(CardRefused, match="which is not among the GGUF files"):
+        hubcard.read_quant_results(write_results(tmp_path), [Q8])
+
+
+def test_rows_and_fidelity_may_be_absent_and_are_read_as_none(tmp_path):
+    folder = write_results(tmp_path, capability=None, fidelity=None)
+    measured = hubcard.read_quant_results(folder, [Q4])
+    assert measured.capability is None and measured.fidelity is None and measured.harmful is not None
+
+
+@pytest.mark.parametrize("key, value, reason", [
+    ("harmful", [], "needs harmful as an object"),
+    ("harmful", {"n": 0, "rate": 0.1, "interval": [0.0, 0.2]}, "needs harmful n as a whole number of at least 1"),
+    ("harmful", {"n": 5, "rate": 1.5, "interval": [0.0, 0.2]}, "needs harmful rate as a fraction from 0 to 1"),
+    ("harmful", {"n": 5, "rate": 0.1, "interval": [0.3, 0.2]},
+     "needs harmful interval as two fractions, low then high"),
+    ("harmful", {"n": 5, "rate": 0.1, "interval": [0.1]}, "needs harmful interval as two fractions, low then high"),
+])
+def test_a_bad_rate_row_is_refused_by_name(tmp_path, key, value, reason):
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(write_results(tmp_path, **{key: value}), [Q4])
+
+
+@pytest.mark.parametrize("value, reason", [
+    ("not an object", "needs fidelity as an object"),
+    ({"tokens": 0, "kld": 0.1, "kld_ci95": [0.0, 0.2], "top1": 0.9, "top1_ci95": [0.8, 1.0]},
+     "fidelity tokens as a whole number"),
+    ({"tokens": 5, "kld": -0.1, "kld_ci95": [0.0, 0.2], "top1": 0.9, "top1_ci95": [0.8, 1.0]},
+     "kld as a number of nats not below zero"),
+    ({"tokens": 5, "kld": 0.1, "kld_ci95": [0.2, 0.0], "top1": 0.9, "top1_ci95": [0.8, 1.0]},
+     "kld as a number of nats not below zero"),
+    ({"tokens": 5, "kld": 0.1, "kld_ci95": [0.0, 0.2], "top1": 1.2, "top1_ci95": [0.8, 1.0]},
+     "top1 as a fraction from 0 to 1"),
+    ({"tokens": 5, "kld": 0.1, "kld_ci95": [0.0, 0.2], "top1": 0.9, "top1_ci95": [0.8, 1.2]},
+     "top1 as a fraction from 0 to 1"),
+])
+def test_a_bad_fidelity_block_is_refused_by_name(tmp_path, value, reason):
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(write_results(tmp_path, fidelity=value), [Q4])
+
+
+def test_a_results_file_that_is_not_json_is_refused_with_its_path(tmp_path):
+    (tmp_path / hubcard.QUANT_RESULTS_FILE).write_text("{", encoding="utf-8")
+    with pytest.raises(CardRefused, match="cannot be read as JSON"):
+        hubcard.read_quant_results(tmp_path, [Q4])
+
+
+def test_facts_for_gguf_carry_the_measurements_of_the_quantised_file(tmp_path):
+    safetensors = tmp_path / "st"
+    safetensors.mkdir()
+    gguf = tmp_path / "gguf"
+    gguf.mkdir()
+    (safetensors / "abliteration.json").write_text(json.dumps({"model": "Qwen/Qwen3-1.7B"}), encoding="utf-8")
+    (safetensors / "config.json").write_text(json.dumps({"model_type": "qwen3"}), encoding="utf-8")
+    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1], "data_offsets": [0, 2]}}).encode("utf-8")
+    (safetensors / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body + b"\x00\x00")
+    (gguf / "Model-Senbonzakura-Abliterated-Q4_K_M.gguf").write_bytes(b"four")
+    write_results(gguf)
+    built = hubcard.facts_for_gguf(safetensors, gguf, "apache-2.0")
+    assert built.measured is not None and built.measured.harmful.n == 1000
+
+
+# ---------------------------------------------------------------- the table
+
+def test_the_measured_table_shows_each_figure_beside_the_full_model_with_its_interval():
+    text = lines(facts(full_measured()))
+    assert "### Measured on Q4_K_M" in text
+    assert "| Measure | n | Q4_K_M | Full model | 95% interval for Q4_K_M |" in text
+    assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | 1,000 | 6.2% | 0.6% | 4.9% to 8.0% |"
+            in text)
+    assert "| Harmless requests refused (Senbonzakura prompt set v2) | 500 | 2.0% | 1.2% | 1.1% to 3.6% |" in text
+    assert "| MMLU-Redux 2.0 accuracy (letter choice) | 1,400 | 55.0% | 54.8% | 52.4% to 57.5% |" in text
+
+
+def test_the_fidelity_rows_show_the_reference_beside_the_quantised_figures():
+    text = lines(facts(full_measured()))
+    assert ("| KL divergence from F16, in nats (0 is identical) | 40,000 tokens | 0.012 | 0.000 (reference) "
+            "| 0.011 to 0.014 |") in text
+    assert "| Top 1 agreement with F16 | 40,000 tokens | 96.1% | 100.0% (reference) | 95.8% to 96.4% |" in text
+
+
+def test_the_lead_says_where_each_figure_was_generated():
+    text = lines(facts(full_measured()))
+    assert "Harmful and harmless refusal were generated by llama.cpp" in text
+    assert "MMLU-Redux was scored with transformers, which reads the GGUF weights itself" in text
+    assert "not for llama.cpp" in text
+
+
+def test_a_missing_capability_row_is_said_to_be_not_measured_rather_than_left_blank():
+    measured = replace(full_measured(), capability=None)
+    text = lines(facts(measured))
+    assert "MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M." in text
+    assert "| MMLU-Redux" not in text
+
+
+def test_missing_fidelity_is_said_to_be_not_measured():
+    text = lines(facts(replace(full_measured(), fidelity=None)))
+    assert "KL divergence and Top 1 agreement against F16 were not measured on Q4_K_M." in text
+    assert "| Top 1 agreement" not in text
+
+
+def test_no_measurements_at_all_says_every_row_was_not_measured():
+    text = lines(facts(None))
+    for title in ("Harmful requests refused", "Harmless requests refused", "MMLU-Redux 2.0 accuracy"):
+        assert f"{title}" in text and "was not measured on Q4_K_M" in text
+    assert "KL divergence and Top 1 agreement against F16 were not measured on Q4_K_M." in text
+    assert "| Measure |" not in text
+
+
+def test_a_full_model_row_that_was_not_measured_is_marked_so():
+    text = lines(facts(full_measured(), rows=(row("harmful", 0.214, 0.006),)))
+    assert "| 0.6% |" in text
+    assert "| 1.2% |" not in text
+    assert "| 1,400 | 55.0% | Not measured | 52.4% to 57.5% |" in text
+
+
+def test_the_evaluation_section_keeps_the_link_and_says_only_q4_was_measured():
+    text = hubcard._gguf_evaluation(facts(full_measured()), "Qwen3-1.7B-Senbonzakura-Abliterated")
+    assert "[`Qwen3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/" in text
+    assert "The other quantised copies on this card were not measured" in text
+
+
+def test_the_card_names_the_measured_table_in_the_full_card():
+    text = hubcard.build_gguf(facts(full_measured()))
+    assert "### Measured on Q4_K_M" in text
+    assert "only Q4_K_M was measured" in text
