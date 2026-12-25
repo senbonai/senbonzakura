@@ -41,7 +41,7 @@ def find_routers(model):
     ]
     if not routers:
         raise ValueError(
-            "no mixture-of-experts router was found in this model, so there is no routing to check. The router "
+            "no mixture of experts router was found in this model, so there is no routing to check. The router "
             "check covers Qwen3-MoE, Mixtral, GraniteMoE, LFM2-MoE, GPT-OSS, GLM-4.7-Flash (glm4_moe_lite) and "
             "Gemma 4 with its MoE block; a dense model has no experts to edit per expert."
         )

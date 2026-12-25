@@ -198,7 +198,7 @@ def test_hooks_are_removed_when_the_forward_pass_raises():
 
 
 def test_a_model_with_no_router_is_refused_with_the_families_named():
-    with pytest.raises(ValueError, match=r"no mixture-of-experts router.*Qwen3-MoE"):
+    with pytest.raises(ValueError, match=r"no mixture of experts router.*Qwen3-MoE"):
         moecapture.RouterCapture(nn.Sequential(nn.Linear(4, 4)))
 
 
