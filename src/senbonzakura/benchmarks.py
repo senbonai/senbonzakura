@@ -588,7 +588,7 @@ def method_for(record, requested="auto"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by loglik.")
         return "loglik"
-    if kind in ("numeric", "exact", "mixed", "constraints"):
+    if kind in ("numeric", "exact", "mixed", "constraints", "schema", "phrases"):
         if requested not in ("auto", "generate"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by generate.")
@@ -692,6 +692,10 @@ def run_set(name, a, *, log=print, model_loader=None):
         from .benchmarks_following import score_constraint_set
         result.update(score_constraint_set(record, items, model, tok, a.device, batch=a.batch,
                                            max_new=a.max_new, log=log))
+    elif method == "generate" and record["kind"] in ("schema", "phrases"):
+        from .benchmarks_forms import score_phrase_set, score_schema_set
+        marker = score_schema_set if record["kind"] == "schema" else score_phrase_set
+        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log))
     elif method == "generate" and record["kind"] == "mixed":
         from .benchmarks_marking import score_mixed_set
         result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
