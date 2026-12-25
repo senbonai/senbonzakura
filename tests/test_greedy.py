@@ -146,7 +146,7 @@ def test_a_model_that_cannot_be_remembered_is_decided_each_time():
         __slots__ = ()
     lines = []
     engine = G.engine_for(Plain(), G.ENGINE_CONTINUOUS, lines.append)
-    assert not engine.continuous and "unknown device" in engine.why
+    assert not engine.continuous and "could not be read" in engine.why
     assert any("can't be remembered" in line for line in lines)
 
 
