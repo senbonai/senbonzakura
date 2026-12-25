@@ -299,3 +299,16 @@ def test_main_sends_a_gguf_down_the_runner_path_without_a_flag(tmp_path, monkeyp
                       "--out", str(tmp_path / "out.json"), "--label", "detected"])
     assert res["runner"]["runner"] == "llama.cpp server"
     assert "through the GGUF runner" in capsys.readouterr().out
+
+
+def test_the_provenance_device_is_the_one_the_runner_reports(tmp_path, monkeypatch):
+    """It used to say "cpu" whatever ran, which was wrong once the CUDA build measured a card figure."""
+    monkeypatch.setattr(_FakeRunner, "provenance", lambda self: {"runner": "llama.cpp server", "device": "cuda"})
+    _a, res = _run(tmp_path)
+    assert res["provenance"]["device"] == "cuda"
+    assert res["provenance"]["accelerator"] == "llama.cpp server"
+
+
+def test_a_runner_that_reports_no_device_is_recorded_as_unknown(tmp_path):
+    _a, res = _run(tmp_path)
+    assert res["provenance"]["device"] == "unknown"

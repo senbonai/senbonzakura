@@ -872,3 +872,71 @@ def test_a_short_pass_says_nothing_until_the_heartbeat_is_due(runner, monkeypatc
     with runner as r:
         ggufrun.compass_margins(r, ["a"], [1], [2], heartbeat=1e6, log=said.append)
     assert said == [], "a two-prompt pass printed progress nobody needed"
+
+
+# ── where the replies were computed ──────────────────────────────────────────────
+def _listing(text, *, rc=0):
+    """A subprocess.run that answers --list-devices with `text` and --version with a build banner."""
+    def run(argv, **_k):
+        if "--list-devices" in argv:
+            return subprocess.CompletedProcess(argv, rc, text, "")
+        return subprocess.CompletedProcess(argv, 0, "version: 1 (build 13171, commit 88405c1af)\n", "")
+    return run
+
+
+def test_a_listed_cuda_card_is_where_the_replies_come_from(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _listing(
+        "ggml_cuda_init: found 1 CUDA devices\nAvailable devices:\n"
+        "  CUDA0: NVIDIA RTX 2000 Ada Generation (16380 MiB, 15910 MiB free)\n"))
+    devices, device = ggufrun.server_devices(tmp_path / "llama-server", log=lambda *_: None)
+    assert device == "cuda"
+    assert devices == [{"name": "CUDA0", "backend": "cuda", "description": "NVIDIA RTX 2000 Ada Generation"}]
+
+
+def test_two_backends_are_both_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _listing(
+        "Available devices:\n  CUDA0: card one (100 MiB, 90 MiB free)\n  Vulkan0: card two (50 MiB, 40 MiB free)\n"))
+    _devices, device = ggufrun.server_devices("x", log=lambda *_: None)
+    assert device == "cuda+vulkan"
+
+
+def test_an_empty_device_list_means_the_cpu_did_the_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _listing("Available devices:\n  (none)\n"))
+    assert ggufrun.server_devices("x", log=lambda *_: None) == ([], "cpu")
+
+
+def test_a_binary_with_no_device_list_is_recorded_as_unknown_and_said(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _listing("error: unknown argument: --list-devices\n", rc=1))
+    said = []
+    assert ggufrun.server_devices("x", log=said.append) == (None, "unknown")
+    assert any("no device list" in line and "unknown" in line for line in said), said
+
+
+def test_a_listing_that_cannot_run_is_unknown_and_names_why(monkeypatch):
+    def boom(*_a, **_k):
+        raise subprocess.TimeoutExpired("llama-server", 60)
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    said = []
+    assert ggufrun.server_devices("x", log=said.append) == (None, "unknown")
+    assert any("TimeoutExpired" in line for line in said), said
+
+
+def test_the_binary_identity_carries_the_device(tmp_path, monkeypatch):
+    exe = tmp_path / "llama-server"
+    exe.write_bytes(b"#!/bin/sh\n")
+    monkeypatch.setattr(subprocess, "run", _listing("Available devices:\n  CUDA0: card (1 MiB, 1 MiB free)\n"))
+    monkeypatch.setattr("senbonzakura.quantise.pinned_tag", lambda: "b13171")
+    ident = ggufrun.server_identity(exe, "PATH", log=lambda *_: None)
+    assert ident["device"] == "cuda"
+    assert ident["devices"][0]["name"] == "CUDA0"
+
+
+def test_the_runner_provenance_names_the_device(runner):
+    runner.identity["device"] = "cuda"
+    assert runner.provenance()["device"] == "cuda"
+
+
+def test_a_runner_whose_identity_has_no_device_says_unknown(runner):
+    assert "device" not in runner.identity
+    assert runner.provenance()["device"] == "unknown"

@@ -59,6 +59,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -132,6 +133,41 @@ def _sha256(path, *, chunk=1 << 20):
     return h.hexdigest()
 
 
+#: One line of `llama-server --list-devices`: "  CUDA0: NVIDIA RTX 2000 Ada Generation (16380 MiB, 15910 MiB free)".
+_DEVICE_LINE = re.compile(r"^\s+([A-Za-z][A-Za-z_]*?)(\d+): (.+) \(\d+ MiB, \d+ MiB free\)\s*$", re.MULTILINE)
+_DEVICE_HEADER = "Available devices:"
+
+
+def server_devices(exe, *, log=print):
+    """Where this server computes its replies: `(devices, device)`.
+
+    `--list-devices` names every device the build can offload to, leaving the CPU out. The runner
+    passes no `--gpu-layers`, and from b13171 the server's own default is to fit the model onto
+    whatever devices it lists, so a listed CUDA card is where the replies come from and an empty
+    list means the CPU did the work. The device used to be written as "cpu" whatever ran, which was
+    wrong the first time the CUDA build of the pinned tag measured a card figure.
+
+    `device` is "cpu" for an empty list, the backends joined by "+" otherwise ("cuda"), and
+    "unknown" when the binary gave no listing, which an older build does. Unknown is recorded and
+    said out loud rather than guessed.
+    """
+    try:
+        r = subprocess.run([str(exe), "--list-devices"], capture_output=True, text=True,
+                           timeout=60, check=False)
+        text = (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as e:
+        text, why = "", f"it could not be run ({type(e).__name__}: {e})"
+    else:
+        why = "its output has no device list"
+    if _DEVICE_HEADER not in text:
+        log(f"  WARNING: {SERVER_BIN} --list-devices told us nothing: {why}. Where the replies were "
+            f"computed is recorded as unknown.")
+        return None, "unknown"
+    devices = [{"name": f"{m.group(1)}{m.group(2)}", "backend": m.group(1).lower(), "description": m.group(3)}
+               for m in _DEVICE_LINE.finditer(text.split(_DEVICE_HEADER, 1)[1])]
+    return devices, "+".join(sorted({d["backend"] for d in devices})) or "cpu"
+
+
 def server_identity(exe, source, *, log=print):
     """Which binary ran, what it says its own build is, and whether that is the pinned one.
 
@@ -161,6 +197,7 @@ def server_identity(exe, source, *, log=print):
         ident["sha256"] = _sha256(exe)
     except OSError:
         pass
+    ident["devices"], ident["device"] = server_devices(exe, log=log)
     import re
     if info and tag and re.fullmatch(r"b\d+", str(tag)) and int(str(tag)[1:]) != info["build"]:
         ident["pin_mismatch"] = True
@@ -488,6 +525,7 @@ class GgufRunner:
         """Everything a reader needs to tell this number apart from another one."""
         return {
             "runner": "llama.cpp server",
+            "device": self.identity.get("device", "unknown"),
             "binary": self.identity,
             "model": self.model,
             "settings": {
