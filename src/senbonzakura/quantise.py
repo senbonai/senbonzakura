@@ -1281,6 +1281,20 @@ def _computed_imatrix(a, *, log=print):
     from . import imatrix as _imatrix
 
     out = Path(a.source).with_suffix(".imatrix")
+    # A matrix already beside the source is REUSED when its sidecar shows it was computed for this model, this
+    # calibration text and this chunk count. Found 2026-12-25: a second K-quant from the same F16 file was refused
+    # with "exists. Pass --force", so the matrix could only be reused by passing its path by hand. A matrix that
+    # does not match is refused with the reason, rather than silently recomputed over or silently used.
+    if out.exists() and not a.force:
+        chunks = a.imatrix_chunks or _imatrix.DEFAULT_CHUNKS
+        ok, why = _imatrix.reusable(out, model=a.source, corpus=a.imatrix_corpus, path=a.imatrix_file,
+                                    chunks=chunks)
+        if not ok:
+            raise SystemExit(
+                f"--imatrix auto: {out} exists and cannot be reused, because {why}. Pass --force to compute "
+                f"it again, or --imatrix {out} to use it exactly as it is.")
+        log(f"  --imatrix auto: reusing {out.name}, computed from the same model, calibration and chunks")
+        return out
     argv = [str(a.source), "-o", str(out)]
     if a.imatrix_corpus:
         argv += ["--corpus", a.imatrix_corpus]
