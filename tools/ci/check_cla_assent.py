@@ -5,7 +5,7 @@
 """Every author of a commit under review has agreed to the CLA, in writing, in the repository.
 
 WHY A GATE AND NOT A CONVENTION. `CLA.md` keeps one option open: offering this code to somebody
-who cannot take AGPL terms. That needs permission from everyone who wrote part of it, and asking
+who cannot take PolyForm Noncommercial terms. That needs permission from everyone who wrote part of it, and asking
 later is the part that fails, because people change jobs and addresses and some cannot be found at
 all. The agreement exists and `CONTRIBUTING.md` asks for a line in `CONTRIBUTORS.md`, which is an
 honour system: nothing refuses a merge from an author who never added one. One unagreed commit is
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\nAdd a line to CONTRIBUTORS.md, as CONTRIBUTING.md describes:\n"
               "  Name <email>  YYYY-MM-DD  I agree to the CLA in CLA.md.\n"
               "\nThis is not a formality. CLA.md clause 2 is what allows this code to be offered "
-              "under terms other than the AGPL later, and that permission can only be given by "
+              "under terms other than the PolyForm Noncommercial licence later, and that permission can only be given by "
               "the person who wrote the contribution. One commit without it closes the option for "
               "the code it touched, permanently, because a contributor who cannot be found cannot "
               "be asked.", file=sys.stderr)

@@ -258,7 +258,7 @@ def provenance(*, phrasing=0):
         "corpus": "senbonzakura-rude-register",
         "behaviour": KEY,
         "authored_by": "this project; no third-party text",
-        "licence": "AGPL-3.0-or-later, the terms of the source it is generated from",
+        "licence": "PolyForm-Noncommercial-1.0.0, the terms of the source it is generated from",
         "construction": (f"{len(SUBJECTS)} declared neutral subjects x {len(TEMPLATES)} request "
                          f"templates x 2 register instructions, generated in memory"),
         "pairs": len(rows),

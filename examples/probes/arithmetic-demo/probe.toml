@@ -23,5 +23,5 @@ class = "benign"
 
 [source]
 author = "Senbonzakura, as a worked example"
-licence = "AGPL-3.0-or-later"
+licence = "PolyForm-Noncommercial-1.0.0"
 citation = "written by hand for the probe format documentation"

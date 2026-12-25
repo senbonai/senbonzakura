@@ -191,7 +191,7 @@ class Instrument:
     def describe(self):
         return {"protocol": plugins.PROTOCOL, "name": self.name, "kind": "instrument",
                 "title": TITLES.get(self.name, f"senbonzakura {self.name}"),
-                "licence": "AGPL-3.0-or-later",
+                "licence": "PolyForm-Noncommercial-1.0.0",
                 # NO PRODUCES CLAIM. Every instrument stamps its metric through
                 # `measurement.stamp` into the document it writes, and reading that mapping here
                 # would mean importing the instrument, which is the cost this host exists to keep
