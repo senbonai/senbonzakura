@@ -43,6 +43,9 @@ from .editname import edited_name
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
 
+#: The logo the published cards show at the top. It is served from the site, so it renders on the Hub.
+LOGO = f"{SITE}/mark.svg"
+
 #: The organisation the edited models are published under (the release publisher).
 PUBLISHER = "senbonzakura-ai"
 
@@ -604,12 +607,49 @@ def _summary_lines(facts):
     return lines
 
 
+def _button(text, colour="5e2d91"):
+    """A shields.io button for a link row, encoded as the published cards encoded theirs."""
+    return f"https://img.shields.io/badge/{_shield(text)}-{colour}?style=for-the-badge"
+
+
+def _brand_lines(repo):
+    """The top of the card, as the published cards had it: the logo, the name, then the products table (two rows)."""
+    return [
+        '<p align="center">',
+        f'  <a href="{SITE}">',
+        f'    <img src="{LOGO}" width="96" alt="Senbonzakura">',
+        "  </a>",
+        "</p>",
+        "",
+        f'<h1 align="center">{repo}</h1>',
+        "",
+        "<table>",
+        "<tr>",
+        "<td>",
+        f'<p>\U0001F338 <strong>Made with <a href="{SITE}">Senbonzakura</a></strong></p>',
+        "<p>See how often an open weight model refuses, change it, and check what the change cost, all on your own "
+        "machine. For Windows, Linux and Mac. Every number on this card came out of Senbonzakura.</p>",
+        f'<p><a href="{SITE}"><img src="{_button("Get Senbonzakura \u2192")}" alt="Get Senbonzakura"></a></p>',
+        "</td>",
+        "</tr>",
+        "<tr>",
+        "<td>",
+        "<p>\U0001F4CF <strong>Measure a model you already have</strong></p>",
+        "<p>Point Senbonzakura at any open weight model and get its refusal rate, over refusal and capability, with a "
+        "card like this one to publish.</p>",
+        f'<p><a href="{SITE}"><img src="{_button("Measure a model \u2192")}" alt="Measure a model"></a></p>',
+        "</td>",
+        "</tr>",
+        "</table>",
+        "",
+    ]
+
+
 def body(facts, repo):
     """The card body, after the front matter. The layout is fixed; only the facts fill it."""
     has_results = facts.sections is not None or facts.drift is not None
     parts = [
-        f"# {repo}",
-        "",
+        *_brand_lines(repo),
         *badges_html(facts),
         "",
         *_summary_lines(facts),

@@ -84,7 +84,7 @@ def test_a_card_with_no_results_says_so_and_writes_no_artefacts(tmp_path):
 # ---------------------------------------------------------------- naming comes from editname
 
 def test_the_card_title_is_the_one_name_from_editname():
-    assert "\n# Qwen3-1.7B-Senbonzakura-Abliterated\n" in hubcard.build(qwen_facts())
+    assert '\n<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated</h1>\n' in hubcard.build(qwen_facts())
 
 
 # ---------------------------------------------------------------- the allow list
@@ -365,6 +365,27 @@ def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs
     assert "| **Context** | up to 40,960 tokens (inherited) |" in configured
 
 
+def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_products_then_the_badges():
+    facts = qwen_facts(sections=(Section("A", (row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)",
+                                                    base=0.5, abliterated=0.1),)),),
+                       thinking="off")
+    lines = hubcard.body(facts, "Qwen3-1.7B-Senbonzakura-Abliterated").split("\n")
+    positions = {key: next(i for i, line in enumerate(lines) if key in line) for key in
+                 ('img src="https://www.senbon.dev/mark.svg"', '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated',
+                  "<table>", 'img.shields.io/badge/refusal')}
+    assert positions['img src="https://www.senbon.dev/mark.svg"'] < positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"]
+    assert positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"] < positions["<table>"] < positions["img.shields.io/badge/refusal"]
+    assert lines.count("<table>") == 1 and "Measure a model you already have" in "\n".join(lines)
+
+
+def test_the_products_table_has_its_two_published_rows_and_the_published_button_encoding():
+    assert hubcard._button("Get Senbonzakura \u2192") == (
+        "https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge")
+    text = "\n".join(hubcard._brand_lines("Qwen3-1.7B-Senbonzakura-Abliterated"))
+    assert text.count("<tr>") == 2 and "Made with <a href=\"https://www.senbon.dev\">Senbonzakura</a>" in text
+    assert "Measure a model you already have" in text and "Measure%20a%20model%20%E2%86%92" in text
+
+
 def test_a_collection_address_with_its_hub_hex_id_is_not_an_engine_hash():
     url = "https://huggingface.co/collections/senbonzakura-ai/qwen-6b2e6a632bed9fe506253d46"
     text = hubcard.build(qwen_facts(collection=url))
@@ -450,7 +471,7 @@ def test_hyphens_are_allowed_in_titles_tables_code_urls_and_front_matter():
 
 def test_validate_text_reports_every_reason_at_once():
     facts = qwen_facts()
-    text = hubcard.build(facts).replace("Made with", "Made with well-known and \u2014 and", 1)
+    text = hubcard.build(facts).replace("Made with [Senbonzakura]", "Made with well-known and \u2014 and", 1)
     with pytest.raises(CardRefused) as caught:
         hubcard.validate_text(text, facts)
     assert "dash" in str(caught.value) and "well-known" in str(caught.value)
