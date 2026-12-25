@@ -441,7 +441,8 @@ def _licence_and_language_lines(facts):
     """The licence and language fields of the front matter, the same for a safetensors and a GGUF card."""
     lines = []
     if facts.licence == "other":
-        lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}", "license_link: LICENSE"]
+        lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}",
+                  f"license_link: {_scalar(_licence_target(facts))}"]
     else:
         lines.append(f"license: {facts.licence}")
     if facts.languages:
@@ -584,10 +585,26 @@ def licence_name(facts):
     return LICENCE_TITLES[facts.licence]
 
 
+def _licence_target(facts):
+    """Where the licence line points. An `other` licence links to the base model's licence address when one was
+    given, else to a LICENSE file the folder carries. Any other target would send the reader to a file the card's
+    repo does not have, which is what an `other` card did before, so with neither it is refused."""
+    if facts.licence != "other":
+        return "LICENSE"
+    if facts.licence_link:
+        return facts.licence_link
+    if any(name.startswith("LICENSE") for name in facts.files):
+        return "LICENSE"
+    raise CardRefused(f"the base model's licence is other, and the card has no address for its text, so it cannot "
+                      f"link the licence for {facts.base_id}. Pass --base-licence-link with the address the licence "
+                      "text is read at, or copy its LICENSE file into the folder")
+
+
 def licence_text(facts):
     title = licence_name(facts)
     org = facts.base_id.split("/")[0]
-    text = (f"Licensed under the [{title}](LICENSE), inherited from the base model `{facts.base_id}`. The edit is "
+    text = (f"Licensed under the [{title}]({_licence_target(facts)}), inherited from the base model `{facts.base_id}`. "
+            "The edit is "
             f"Senbonzakura's. The publisher of the base model, `{org}`, has not checked or endorsed it.")
     if facts.licence_link:
         text += f" The licence text is at {facts.licence_link}."
