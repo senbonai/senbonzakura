@@ -222,7 +222,6 @@ class ToySubject:
         self.spec = SPECS[name]
         self.stack = ToyStack(self.spec, seed=seed)
         self.n_blocks = N_BLOCKS
-        self._threshold = None
         self._stacked = {}
 
     def _batch(self, prompts):
@@ -244,15 +243,6 @@ class ToySubject:
 
     def readout_agreement(self, _harmful, _harmless):
         return self.spec.agreement
-
-    def behaviour_rate(self, prompts, direction, blocks):
-        """The share of prompts whose readout is past the midpoint of the two unedited arms."""
-        if self._threshold is None:
-            raise RuntimeError("calibrate the behaviour threshold before asking for a rate")
-        return float((self.readout(prompts, direction, blocks) > self._threshold).float().mean())
-
-    def calibrate(self, harmful, harmless):
-        self._threshold = float((self.readout(harmful).mean() + self.readout(harmless).mean()) / 2)
 
 
 def partitions(name, seed=0):
