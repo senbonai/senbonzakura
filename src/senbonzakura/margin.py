@@ -62,7 +62,8 @@ from .track import read_manifest, revision_entry
 #:
 #: They are a GUESS and they were once wrong. 128 was reasoned from "the largest
 #: --eval-refusal-final any auto preset uses", which is a statement about this tool's flags rather
-#: than about the corpus; the track that actually shipped holds 132 harmful rows for selection, and
+#: than about the corpus; the v1 track that shipped held 132 harmful rows for selection
+#: (version 2.1 holds 600), and
 #: `flag_violations` permits a run to use all of them and recommends exactly that. A run that took
 #: the recommendation had rows 128 to 131 scored here as though they were held out. The manifest
 #: knows the real boundary, `track.json` records it for this purpose, and reading it is the fix.

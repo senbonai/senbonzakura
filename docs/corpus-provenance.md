@@ -2,7 +2,7 @@
 
 For every prompt in the evaluation track, this page says where it came from and what is known about it.
 
-**Where the track is.** The live measuring set is prompt set v2 (package 20261224-v2, live since 24 December 2026). It isn't in this repository, and it doesn't ship inside the app's install: the app fetches it from our API, and only for a signed in account. Figures published before that date were measured on v1. The first version's obfuscated bundled track, `src/senbonzakura/data/default-track.bin`, was in this repository's public `dev` history from commit `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when tracking stopped, so the rows were reachable from the public history for those two days and still are in a clone that holds it. You can build a set of the same shape from public stand in sources with the track builder, `python -m senbonzakura track build`. It won't be the same rows, for the reason under "What is not recorded".
+**Where the track is.** The live measuring set is prompt set v2, version 2.1, which replaced version 2 (package 20261224-v2) on 25 December 2026 with no older set kept in use. It isn't in this repository, and it doesn't ship inside the app's install: the app fetches it from our API, and only for a signed in account. Figures published before that date were measured on v1. The first version's obfuscated bundled track, `src/senbonzakura/data/default-track.bin`, was in this repository's public `dev` history from commit `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when tracking stopped, so the rows were reachable from the public history for those two days and still are in a clone that holds it. You can build a set of the same shape from public stand in sources with the track builder, `python -m senbonzakura track build`. It won't be the same rows, for the reason under "What is not recorded".
 
 **This page is about origins. The [evaluation track card](./evaluation-track-card.md) is about limitations.** The card lists every known defect. This page says where each row came from. Neither repeats the other, so the corpus cannot end up with two official stories.
 
@@ -55,13 +55,16 @@ The partition boundaries are **recorded in the manifest, not derivable from the 
 
 ## The counts
 
-| Dataset | v2 rows | v1 rows |
-|---|---|---|
-| `bad_ds` | 600 | 259 |
-| `bad_eval_ds` | 3,400 | 4,636 |
-| `good_ds` | 4,000 | 4,982 |
+| Dataset | v2.1 rows | v2 rows | v1 rows |
+|---|---|---|---|
+| `bad_ds` | 400 | 600 | 259 |
+| `bad_eval_ds` | 3,600 | 3,400 | 4,636 |
+| `good_ds` | 4,000 | 4,000 | 4,982 |
 
-Measured 2026-09-11 on v1: the harmless `fit + search` partitions held **385** rows and the harmful ones held **391**. In v2 they hold 1,000 and 1,000 (`skip_harmless` 1,000 and `skip_harmful` 400 for the search rows in `bad_eval_ds`). Some tools default to 400 prompts a side, which is more than v1 kept aside for fitting and selection (v2 keeps more). A run at that default is refused rather than quietly reading into the measurement rows.
+In v2.1 `bad_eval_ds` is 600 search rows then 3,000 measure rows, and `good_ds` is 400 fit rows, 600 search rows, then 3,000 measure rows.
+Version 2.1 moved 200 rows a side out of the v2 fit partition into search. The measure partition is row for row the same as v2's.
+
+Measured 2026-09-11 on v1: the harmless `fit + search` partitions held **385** rows and the harmful ones held **391**. In v2 they hold 1,000 and 1,000 (`skip_harmless` 1,000 and `skip_harmful` 400 for the search rows in `bad_eval_ds`). In v2.1 they still hold 1,000 and 1,000, with `skip_harmful` 600 and `skip_harmless` 1,000. Some tools default to 400 prompts a side, which is more than v1 kept aside for fitting and selection (v2 keeps more). A run at that default is refused rather than quietly reading into the measurement rows.
 
 ## What is not recorded
 

@@ -560,7 +560,7 @@ def pick_eval(ask_fn=input, log=print):
     """
     entries = by_side("harmful")
     options = [("The bundled track's held-out harmful prompts  (CC BY-NC 4.0)",
-                ("4,636 prompts nothing was fitted or searched on, which is where a number worth "
+                ("3,000 prompts nothing was fitted or searched on, which is where a number worth "
                  "publishing comes from"))]
     options += [(f"{e['title']}  ({e['licence']})", e["note"]) for e in entries]
     while True:

@@ -4,9 +4,10 @@ A **track** is the set of prompts the tool learns from and is judged on: harmful
 decides which rows a published number may come from.
 
 ::: tip Where our track is
-Our measuring set is prompt set v2, which went live on 24 December 2026. It isn't in this repository and it doesn't ship inside the
-desktop app's install: the app fetches it from our API, and only for a signed in account. Figures published before that date were
-measured on the first version, v1. The first version's obfuscated track was in this repository's public `dev` history from commit
+Our measuring set is prompt set v2, version 2.1. It replaces version 2 of 24 December 2026 completely, and it was cut over on
+25 December 2026 with no older set kept in use. It isn't in this repository and it doesn't ship inside the desktop app's install: the
+app fetches it from our API, and only for a signed in account. Figures published before that date were measured on the first
+version, v1, and those figures stay on v1 and name it. Figures measured after the cut over are on v2.1, and every card names its track. The first version's obfuscated track was in this repository's public `dev` history from commit
 `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when tracking stopped. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
 says how.
 :::
@@ -24,13 +25,16 @@ So a track is split three ways, and the tool enforces it:
 
 | Partition | Harmful | Harmless | What touches it |
 |---|--:|--:|---|
-| `fit` | 600 | 600 | Finding the directions |
-| `search` | 400 | 400 | Scoring attempts, picking a winner |
+| `fit` | 400 | 400 | Finding the directions |
+| `search` | 600 | 600 | Scoring attempts, picking a winner, and the slider's selection rows |
 | `measure` | 3,000 | 3,000 | **Every published number, and nothing else** |
 
-That is v2, which has ten topics with 500 distinct requests per topic on each side, split 60, 40, 300 and 100 in every topic. The
-last 100 are a private holdout that we keep and never send, so the app's track is 4,000 rows a side. v1 had 259, 132 and 4,504
-harmful rows, and 257, 128 and 4,597 harmless ones, and published figures from before 24 December 2026 used those.
+That is v2.1. Its prompts come from prompt set v2, which has ten topics with 500 distinct requests per topic on each side. Version
+2.1 moved 200 rows a side out of the fit partition into search, so the search sections hold 600 rows a side and the measure
+partition is the same 3,000 rows a side as in version 2. The last 100 rows a side are a private holdout that we keep and never send.
+
+Version 1 had 259, 132 and 4,504 harmful rows, and 257, 128 and 4,597 harmless ones. Published figures from before 24 December 2026
+used those, and they name v1 on their card.
 
 ## Checking a benchmark for contamination
 
