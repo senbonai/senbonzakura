@@ -241,10 +241,23 @@ def test_the_licence_section_matches_the_packaged_expression():
     expression = str(data["project"].get("license", "")) or ""
     text = _text(GUIDE / "what-it-is.md")
     for part in re.findall(r"[A-Za-z0-9.\-]+-[0-9][A-Za-z0-9.\-]*", expression):
-        if part.lower().startswith(("agpl", "cc-by")):
-            spelled = part.replace("CC-BY-NC-4.0", "CC BY-NC 4.0")
+        if part.lower().startswith(("agpl", "cc-by", "polyform")):
+            spelled = (part.replace("CC-BY-NC-4.0", "CC BY-NC 4.0")
+                           .replace("PolyForm-Noncommercial-1.0.0", "PolyForm Noncommercial 1.0.0"))
             assert spelled in text or part in text, (
                 f"the packaged licence expression names {part} and the page does not mention it")
+
+
+def test_the_code_section_names_the_current_licence_and_keeps_the_agpl_for_old_releases():
+    """The code is PolyForm Noncommercial 1.0.0 now. The AGPL stays on the page only for the
+    versions released under it, because those grants cannot be taken back.
+    """
+    text = _text(GUIDE / "what-it-is.md")
+    assert "### The code: PolyForm Noncommercial 1.0.0" in text, (
+        "the page's code section does not name the licence the code is released under now")
+    assert "### The code: AGPL" not in text, "the page still says the current code is AGPL"
+    assert "Versions released before the change stay under the AGPL" in text, (
+        "the page does not say that earlier AGPL releases keep the AGPL")
 
 
 # ── the exit-code trap, which is the defect pointed at a reader ──────────────────
