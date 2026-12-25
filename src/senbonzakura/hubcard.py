@@ -72,11 +72,11 @@ BRANDS = {
     "openbmb": "openbmb",
     "nvidia": "nvidia",
     "tencent": "tencent",
-    "thinkingmachines": "thinking",
+    "thinkingmachines": "thinkingmachines",
     "meta-models": "meta",
     "meta-llama": "meta",
     "baidu": "baidu",
-    "inclusionai": "inclusion",
+    "inclusionai": "inclusionai",
     "minimaxai": "minimax",
     "mistralai": "mistral",
     "liquidai": "liquid",
@@ -339,6 +339,11 @@ def size_value(size):
     return float(size[:-1].lstrip("e"))
 
 
+#: The product family an extra tag names, where the model type's own prefix is not the product's name. Everything
+#: else is the prefix itself (`gemma4` gives `gemma`, `qwen3` gives `qwen`). A Ling model's type is `bailing_moe`.
+PRODUCT_FAMILIES = {"bailing": "ling"}
+
+
 def family_brand(base_id):
     """The family tag for the base's publisher. A publisher with no entry in BRANDS is refused by name."""
     org = base_id.split("/")[0].lower()
@@ -375,8 +380,9 @@ def tags_for(facts, gguf=False):
     if facts.custom_code:
         tags.append("custom_code")
     family = _FAMILY.match(facts.model_type)
+    product = PRODUCT_FAMILIES.get(family.group(0), family.group(0)) if family else None
     tags.append(family_brand(facts.base_id))
-    for extra in (family.group(0) if family else None, f"{facts.model_type}-{size}"):
+    for extra in (product, f"{facts.model_type}-{size}"):
         if extra and extra not in tags:
             tags.append(extra)
     tags += ["abliteration", "decensored"]

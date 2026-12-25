@@ -200,8 +200,8 @@ def test_an_e_that_is_not_a_size_prefix_is_refused(base):
 @pytest.mark.parametrize(("org", "brand"), [
     ("moonshotai", "moonshot"), ("google", "google"), ("zai-org", "zai"), ("deepseek-ai", "deepseek"),
     ("Qwen", "qwen"), ("openbmb", "openbmb"), ("nvidia", "nvidia"), ("tencent", "tencent"),
-    ("thinkingmachines", "thinking"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
-    ("inclusionAI", "inclusion"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
+    ("thinkingmachines", "thinkingmachines"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
+    ("inclusionAI", "inclusionai"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
     ("stepfun-ai", "stepfun"),
 ])
 def test_every_watched_lab_has_its_family_brand(org, brand):
@@ -216,6 +216,16 @@ def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
 def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
     for org, brand in hubcard.BRANDS.items():
         assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
+
+
+@pytest.mark.parametrize(("model_type", "product"), [
+    ("bailing_moe", "ling"), ("gemma4", "gemma"), ("kimi_k2", "kimi"), ("llama", "llama"), ("qwen3", "qwen"),
+    ("lfm2", "lfm"),
+])
+def test_the_product_family_is_an_extra_tag_after_the_lab_brand(model_type, product):
+    tags = hubcard.tags_for(qwen_facts(base_id="inclusionAI/Model-1.5B", model_type=model_type))
+    assert "inclusionai" in tags and product in tags
+    assert "bailing" not in tags
 
 
 def test_the_size_value_reads_an_effective_size_as_its_billions():
