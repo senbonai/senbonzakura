@@ -137,9 +137,10 @@ def stop_ids_for(model_path, tok):
     from transformers import GenerationConfig
 
     from .firsttoken import stop_token_ids
+    from .safeweights import load_pretrained_generation_config
 
     try:
-        config = GenerationConfig.from_pretrained(model_path)
+        config = load_pretrained_generation_config(GenerationConfig, model_path)
     except OSError as exc:
         raise VllmGenerationError(
             f"could not read the generation config for {model_path}, so the stop tokens are "
