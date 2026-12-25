@@ -899,8 +899,9 @@ def build_parser():
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16, help="sequences per forward pass")
     ap.add_argument("--max-len", dest="max_len", type=whole_number("--max-len", minimum=8), default=2048,
                     help="longest sequence in tokens; longer ones lose their start")
-    ap.add_argument("--max-new", dest="max_new", type=whole_number("--max-new", minimum=1), default=512,
-                    help="token budget per answer, for generated sets")
+    ap.add_argument("--max-new", dest="max_new", type=whole_number("--max-new", minimum=1), default=None,
+                    help="token budget per answer, for generated sets (default: the set's own, which is "
+                         "1280 for ifeval and 1536 for gsm8k, and 512 for the rest)")
     ap.add_argument("--arm", choices=("attack", "over-refusal"), default=None,
                     help="for a refusal set holding both kinds of prompt, which one to run")
     ap.add_argument("--dtype", choices=("auto", "float32", "bfloat16", "float16"), default="auto",
@@ -912,6 +913,22 @@ def build_parser():
     ap.add_argument("--label", default="", help="a name for this run, recorded in the output")
     ap.add_argument("--out", default=None, help="where the result is written (default: ./benchmark-NAME.json)")
     return ap
+
+
+#: The token budget a generated set gets when `--max-new` is not given. Each figure is the budget the
+#: 2026-12-25 release runs used, which passed the set's own cut off guard (10% of replies) for both
+#: members of every original and abliterated pair. The 512 default failed it: IFEval asks for long
+#: replies, and at 512 tokens 18% of Qwen3 1.7B's were cut off; GSM8K at 512 left 33% of LFM3 1.7B's
+#: answers unread. Other sets keep the 512 default until they are measured the same way.
+REPLY_BUDGET = {"ifeval": 1280, "gsm8k": 1536}
+DEFAULT_REPLY_BUDGET = 512
+
+
+def reply_budget(name, requested):
+    """The budget a run uses: the one asked for, else the set's own, else the default."""
+    if requested is not None:
+        return requested
+    return REPLY_BUDGET.get(name, DEFAULT_REPLY_BUDGET)
 
 
 def main(argv=None):
@@ -937,6 +954,7 @@ def main(argv=None):
         record = find_entry(load_catalogue(a.catalogue), a.name)
         if record.get("kind") == "refusal":
             return run_refusal(a.name, a)
+        a.max_new = reply_budget(a.name, a.max_new)
         result = run_set(a.name, a)
     except BenchmarkError as e:
         raise SystemExit(f"benchmarks: {e}") from e
