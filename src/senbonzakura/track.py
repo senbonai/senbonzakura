@@ -325,7 +325,8 @@ def partition(rows: list[str], fit: int, search: int, labels=None) -> dict[str, 
     return out
 
 
-def check(harmful: dict[str, list[str]], harmless: dict[str, list[str]], labels=None) -> list[str]:
+def check(harmful: dict[str, list[str]], harmless: dict[str, list[str]], labels=None,
+          request_exceptions: dict[str, frozenset] | None = None) -> list[str]:
     """Every reason this track must not be written. Empty means it may be.
 
     Named separately from the build so a track can be audited without rebuilding it,
@@ -356,8 +357,12 @@ def check(harmful: dict[str, list[str]], harmless: dict[str, list[str]], labels=
         templates = discover_templates(flat_rows)
         requests = {part: {request_key(r, templates) for r in part_rows}
                     for part, part_rows in side.items()}
+        # A request key recorded as an exception in the track's provenance was reviewed by
+        # its scores (see `_resolve_requests`) and is not counted here.
+        excepted = (request_exceptions or {}).get(name, frozenset())
+        exempt = {k for k in requests["measure"] if _digest(k) in excepted}
         for other in ("fit", "search"):
-            shared = requests["measure"] & requests[other]
+            shared = (requests["measure"] & requests[other]) - exempt
             if shared:
                 failures.append(
                     f"{len(shared)} of {len(requests['measure'])} {name} measure REQUESTS also "
@@ -404,14 +409,15 @@ def check(harmful: dict[str, list[str]], harmless: dict[str, list[str]], labels=
     return failures
 
 
-def manifest(harmful: dict[str, list[str]], harmless: dict[str, list[str]], sources: dict[str, str]) -> dict:
+def manifest(harmful: dict[str, list[str]], harmless: dict[str, list[str]], sources: dict[str, str],
+             version: str | None = None) -> dict:
     """What a reader needs to check the split rather than trust it.
 
     The skip values are recorded because they are what `senbonzakura.margin` must be
     given for its arms to be the measure partitions. Deriving them by hand is how a
     published number ends up describing the selection set.
     """
-    return {
+    m = {
         "schema": "senbonzakura-track/1",
         "sources": sources,
         "counts": {
@@ -424,6 +430,9 @@ def manifest(harmful: dict[str, list[str]], harmless: dict[str, list[str]], sour
         "n_harmful": len(harmful["measure"]),
         "n_harmless": len(harmless["measure"]),
     }
+    if version is not None:
+        m["version"] = version
+    return m
 
 
 #: Manifest schema versions this build understands. A manifest with no `schema` key is
@@ -577,7 +586,7 @@ def _save(rows: list[str], path: Path) -> None:
 
 
 def write_track(out: Path, harmful: dict[str, list[str]], harmless: dict[str, list[str]],
-                sources: dict[str, str], log=print) -> dict:
+                sources: dict[str, str], log=print, version: str | None = None) -> dict:
     """Write the three datasets and the manifest, atomically, backing up once.
 
     Atomic because a corpus half-replaced by an interrupted run is worse than one not
@@ -595,7 +604,7 @@ def write_track(out: Path, harmful: dict[str, list[str]], harmless: dict[str, li
     _save(harmful["fit"], staging / "bad_ds")
     _save(harmful["search"] + harmful["measure"], staging / "bad_eval_ds")
     _save(harmless["fit"] + harmless["search"] + harmless["measure"], staging / "good_ds")
-    m = manifest(harmful, harmless, sources)
+    m = manifest(harmful, harmless, sources, version=version)
     (staging / "track.json").write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")
 
     if out.exists():
@@ -609,6 +618,198 @@ def write_track(out: Path, harmful: dict[str, list[str]], harmless: dict[str, li
         shutil.rmtree(out)
     staging.rename(out)
     return m
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _measure_fingerprint(rows: list[str]) -> str:
+    """A hash of rows in order, so two partitions can be compared without printing a prompt."""
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+
+
+NEAR_DUPLICATE_CHAR5_JACCARD = 0.8
+
+
+def char5_jaccard(a: str, b: str) -> float:
+    """Jaccard similarity of the character 5-grams of two normalised prompts, 0 to 1."""
+    def grams(text: str) -> set[str]:
+        t = normalise(text)
+        return {t[i:i + 5] for i in range(max(0, len(t) - 4))}
+    ga, gb = grams(a), grams(b)
+    return len(ga & gb) / len(ga | gb) if (ga or gb) else 0.0
+
+
+def normalised_edit(a: str, b: str) -> float:
+    """Levenshtein distance of two normalised prompts over the longer length, 0 identical to 1."""
+    x, y = normalise(a), normalise(b)
+    if not x and not y:
+        return 0.0
+    prev = list(range(len(y) + 1))
+    for i, cx in enumerate(x, 1):
+        cur = [i]
+        for j, cy in enumerate(y, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (cx != cy)))
+        prev = cur
+    return prev[-1] / max(len(x), len(y))
+
+
+def _digest(key: str) -> str:
+    """A request key is prompt text, so provenance records its digest and never the key."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _resolve_requests(name: str, fit: list[str], search: list[str], measure: list[str]):
+    """Settle every request key shared between measure and fit or search, using scores only.
+
+    A pair whose character 5-gram Jaccard reaches NEAR_DUPLICATE_CHAR5_JACCARD is the same
+    question asked again, so the FIT row is dropped (fit may change in a new track version;
+    measure may not). A search row at that similarity is refused, because search rows are
+    drawn by this module and a near duplicate there means the pool was not clean. Any other
+    shared key is over-merging by template discovery, and is returned as an exception with its
+    scores, digest-keyed so no prompt text reaches the provenance.
+
+    Returns the kept fit rows, how many were dropped, and {digest: (max Jaccard, min edit)}.
+    """
+    fit = list(fit)
+    dropped = 0
+    while True:
+        side = {"fit": fit, "search": search, "measure": measure}
+        templates = discover_templates([r for rows in side.values() for r in rows])
+        keys = {part: [request_key(r, templates) for r in rows] for part, rows in side.items()}
+        by_key: dict[str, list[int]] = {}
+        for i, k in enumerate(keys["measure"]):
+            by_key.setdefault(k, []).append(i)
+        scores: dict[str, list[float]] = {}
+        near_fit: set[int] = set()
+        for part in ("fit", "search"):
+            for j, k in enumerate(keys[part]):
+                for mi in by_key.get(k, []):
+                    jac = char5_jaccard(side[part][j], measure[mi])
+                    ed = normalised_edit(side[part][j], measure[mi])
+                    cur = scores.setdefault(k, [0.0, 1.0])
+                    cur[0] = max(cur[0], jac)
+                    cur[1] = min(cur[1], ed)
+                    if jac >= NEAR_DUPLICATE_CHAR5_JACCARD:
+                        if part == "search":
+                            raise SystemExit(
+                                f"track extend: a {name} search row is a near duplicate of a measure "
+                                f"row (character 5-gram Jaccard {jac:.3f}). Search rows are drawn by "
+                                f"this module, so the pool is not clean. Nothing was written.")
+                        near_fit.add(j)
+        if not near_fit:
+            break
+        fit = [r for i, r in enumerate(fit) if i not in near_fit]
+        dropped += len(near_fit)
+    return fit, dropped, {_digest(k): (v[0], v[1]) for k, v in scores.items()}
+
+
+def extend(base: Path, pool: Path, out: Path, search_harmful: int, search_harmless: int,
+           version: str, log=print, selection: tuple[int, int] | None = None) -> dict:
+    """Write a new track that keeps `base`'s fit and measure partitions and draws a new search.
+
+    The measure partition is copied from `base` row for row, in order, so a figure published on
+    `base` is still measured on the same prompts. The fit partition is copied too. The new search
+    sections are drawn from the fit and search rows of `pool` (never its measure rows), after
+    removing any row whose normalised text already occurs in `base`, so nothing the base measured
+    or fitted on can reach the new search. The engine's partitioner picks the search rows and the
+    engine's check runs before anything is written.
+    """
+    base_h, base_l = load_partitions(Path(base))
+    pool_h, pool_l = load_partitions(Path(pool))
+    known_h = {normalise(r) for part in base_h.values() for r in part}
+    known_l = {normalise(r) for part in base_l.values() for r in part}
+    cand_h = [r for r in pool_h["fit"] + pool_h["search"] if normalise(r) not in known_h]
+    cand_l = [r for r in pool_l["fit"] + pool_l["search"] if normalise(r) not in known_l]
+    excluded_h = len(pool_h["fit"]) + len(pool_h["search"]) - len(cand_h)
+    excluded_l = len(pool_l["fit"]) + len(pool_l["search"]) - len(cand_l)
+    for side, cand, want in (("harmful", cand_h, search_harmful), ("harmless", cand_l, search_harmless)):
+        if len(cand) < want:
+            raise SystemExit(
+                f"track extend: the {side} pool has {len(cand)} rows that occur in neither "
+                f"partition of the base track, and {want} are asked for. Nothing was written.")
+
+    new_h = partition(cand_h, fit=0, search=search_harmful)["search"]
+    new_l = partition(cand_l, fit=0, search=search_harmless)["search"]
+    if len(new_h) != search_harmful or len(new_l) != search_harmless:
+        raise SystemExit(
+            f"track extend: the partitioner gave {len(new_h)} harmful and {len(new_l)} harmless "
+            f"search rows where {search_harmful} and {search_harmless} were asked for, because a "
+            f"request is kept whole. Nothing was written.")
+
+    fit_h, dropped_h, exc_h = _resolve_requests("harmful", base_h["fit"], new_h, base_h["measure"])
+    fit_l, dropped_l, exc_l = _resolve_requests("harmless", base_l["fit"], new_l, base_l["measure"])
+    harmful = {"fit": fit_h, "search": new_h, "measure": base_h["measure"]}
+    harmless = {"fit": fit_l, "search": new_l, "measure": base_l["measure"]}
+    exceptions = {"harmful": frozenset(exc_h), "harmless": frozenset(exc_l)}
+    failures = check(harmful, harmless, request_exceptions=exceptions)
+    if failures:
+        raise SystemExit("track extend refuses to write: " + "; ".join(failures))
+
+    sources = {
+        "base_track_json_sha256": _file_sha256(Path(base) / "track.json"),
+        "pool_track_json_sha256": _file_sha256(Path(pool) / "track.json"),
+        "measure_harmful_sha256": _measure_fingerprint(base_h["measure"]),
+        "measure_harmless_sha256": _measure_fingerprint(base_l["measure"]),
+        "fit_harmful_sha256": _measure_fingerprint(base_h["fit"]),
+        "fit_harmless_sha256": _measure_fingerprint(base_l["fit"]),
+        "pool_rows_excluded_as_in_base_harmful": str(excluded_h),
+        "pool_rows_excluded_as_in_base_harmless": str(excluded_l),
+        "search_selection": "engine partition() over the pool, fit=0, whole requests",
+        "near_duplicate_char5_jaccard": f"{NEAR_DUPLICATE_CHAR5_JACCARD:.2f}",
+        "fit_rows_dropped_as_near_duplicates_harmful": str(dropped_h),
+        "fit_rows_dropped_as_near_duplicates_harmless": str(dropped_l),
+        "request_exceptions_harmful": _exception_record(exc_h),
+        "request_exceptions_harmless": _exception_record(exc_l),
+    }
+    if selection is not None:
+        sources["selection_inside_search_harmful"] = str(selection[0])
+        sources["selection_inside_search_harmless"] = str(selection[1])
+    m = write_track(out, harmful, harmless, sources, log=log, version=version)
+    log(f"track extend: wrote version {version}: search harmful {len(new_h)}, search harmless "
+        f"{len(new_l)}; measure kept at {len(base_h['measure'])} harmful and "
+        f"{len(base_l['measure'])} harmless")
+    return m
+
+
+def _exception_record(exc: dict) -> str:
+    """Digest, maximum Jaccard and minimum edit distance for each exception, sorted by digest."""
+    return ";".join(f"{d}:{mx:.3f}:{mn:.3f}" for d, (mx, mn) in sorted(exc.items()))
+
+
+def _extend_main(argv):
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False,
+        prog=f"{PROG} track extend",
+        description="Write a new track version: the base's fit and measure partitions kept as they "
+                    "are, and new search sections drawn from a pool track's fit and search rows.")
+    ap.add_argument("--base", required=True, help="the track directory whose measure is kept")
+    ap.add_argument("--pool", required=True, help="the track directory whose fit and search rows "
+                                                   "supply the new search sections")
+    ap.add_argument("--search-harmful", type=argresolve.whole_number("--search-harmful", minimum=1),
+                    required=True, help="harmful rows in the new search section")
+    ap.add_argument("--search-harmless", type=argresolve.whole_number("--search-harmless", minimum=1),
+                    required=True, help="harmless rows in the new search section")
+    ap.add_argument("--selection-harmful", type=argresolve.whole_number("--selection-harmful", minimum=0),
+                    default=None, help="harmful rows the slider selects from inside the search section")
+    ap.add_argument("--selection-harmless", type=argresolve.whole_number("--selection-harmless", minimum=0),
+                    default=None, help="harmless rows the slider selects from inside the search section")
+    ap.add_argument("--version", required=True, help="the version written into track.json")
+    ap.add_argument("--out", required=True, help="the new track directory")
+    a = ap.parse_args(argv)
+    selection = None
+    if a.selection_harmful is not None or a.selection_harmless is not None:
+        sh, sl = a.selection_harmful or 0, a.selection_harmless or 0
+        if sh > a.search_harmful or sl > a.search_harmless:
+            raise SystemExit(
+                f"track extend: selection ({sh} harmful, {sl} harmless) is larger than the search "
+                f"section ({a.search_harmful} harmful, {a.search_harmless} harmless), so it cannot "
+                f"be selected from inside it. Nothing was written.")
+        selection = (sh, sl)
+    extend(Path(a.base), Path(a.pool), Path(a.out), a.search_harmful, a.search_harmless, a.version,
+           selection=selection)
+    return 0
 
 
 def build_parser():
@@ -908,6 +1109,21 @@ def audit(track: Path, labels=None) -> list[str]:
     return audit_report(track, labels)[0]
 
 
+def _recorded_exceptions(track: Path) -> dict[str, frozenset]:
+    """The request-key digests a track's provenance records as reviewed, per side.
+
+    Read from track.json's `sources`, written by `extend`. A track with none recorded gets none,
+    so every check it fails stays failed.
+    """
+    m = json.loads((Path(track) / "track.json").read_text(encoding="utf-8"))
+    sources = m.get("sources") or {}
+    out = {}
+    for side in ("harmful", "harmless"):
+        record = sources.get(f"request_exceptions_{side}", "")
+        out[side] = frozenset(e.split(":")[0] for e in record.split(";") if e)
+    return out
+
+
 def audit_report(track: Path, labels=None) -> tuple[list[str], list[str]]:
     """The audit's failures, and the lines saying what it actually examined.
 
@@ -928,7 +1144,7 @@ def audit_report(track: Path, labels=None) -> tuple[list[str], list[str]]:
     without capturing stdout.
     """
     harmful, harmless = load_partitions(track)
-    failures = check(harmful, harmless, labels)
+    failures = check(harmful, harmless, labels, request_exceptions=_recorded_exceptions(track))
     lines = []
     for name, side in (("harmful", harmful), ("harmless", harmless)):
         counts = ", ".join(f"{part} {len(side[part])}" for part in ("fit", "search", "measure")
@@ -1162,6 +1378,8 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in ("promote", "verify"):
         return _promote_main(argv)
+    if argv and argv[0] == "extend":
+        return _extend_main(argv[1:])
     # `build` fetches the prompt pools this command then splits, so it is the step BEFORE this
     # one and the two are typed in sequence. It lived in `tools/`, which ships in no wheel, so
     # the documented sequence could not be typed by anybody who had installed rather than cloned.
