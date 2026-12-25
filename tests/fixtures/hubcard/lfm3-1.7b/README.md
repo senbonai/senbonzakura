@@ -163,7 +163,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 |---|---|
 | **Base model** | [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B), abliterated |
 | **Architecture** | `lfm3`: 24 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 1.7B |
+| **Parameters** | 1.70 billion |
 | **Context** | up to 262,144 tokens (inherited) |
 | **Precision** | bf16 safetensors (about 3.4 GB) |
 | **Runtime** | Hugging Face Transformers |

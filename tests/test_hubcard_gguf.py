@@ -171,9 +171,11 @@ def test_a_companion_with_a_banned_tag_or_a_dash_in_its_prose_is_refused():
 
 
 def test_a_companion_names_its_base_licence_in_the_file_table_and_the_licence_section():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0")
+    facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0",
+                       licence_link="https://example.org/licence")
     text = hubcard.build_gguf(facts)
     assert "license: other" in text and "LFM Open License v1.0" in text
+    assert 'license_link: "https://example.org/licence"' in text
 
 
 # ---------------------------------------------------------------- the command

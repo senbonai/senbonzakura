@@ -132,7 +132,7 @@ Search for `senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated-GGUF` in LM Studi
 |---|---|
 | **Base model** | [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated), the edited safetensors model |
 | **Architecture** | `lfm3`: 24 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 1.7B |
+| **Parameters** | 1.70 billion |
 | **Quantisations** | F16, Q4_K_M |
 | **Context** | up to 262,144 tokens (inherited) |
 | **Runtime** | llama.cpp, Ollama and LM Studio |
