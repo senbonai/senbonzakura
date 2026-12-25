@@ -114,6 +114,16 @@ def test_the_vllm_runtime_is_refused_as_not_installed_and_generates_nothing(mode
         R.generate(model, tok, PROMPTS, "cpu", batch=2, max_new=4, runtime="vllm")
 
 
+def test_model_path_is_accepted_and_ignored_by_static_and_continuous(model, tok, cuda_like):
+    plain = R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=6, runtime="static")
+    named = R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=6, runtime="static",
+                       model_path="/nowhere/model")
+    assert named == plain
+    cont = R.generate(model, tok, PROMPTS[:2], "cpu", batch=2, max_new=6, runtime="continuous",
+                      model_path="/nowhere/model")
+    assert cont == plain
+
+
 def test_the_static_runtime_reports_truncation_and_finish_per_item(model, tok):
     gens, truncated = R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=10, runtime="static")
     assert len(gens) == len(truncated) == len(PROMPTS)

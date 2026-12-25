@@ -126,7 +126,7 @@ def _device_type(model):
         parameters = getattr(model, "parameters", None)
         first = next(iter(parameters()), None) if callable(parameters) else None
         device = getattr(first, "device", None)
-    return getattr(device, "type", None) or "an unknown device"
+    return getattr(device, "type", None) or None
 
 
 def _unsupported_layers(model):
@@ -145,7 +145,8 @@ def why_not_continuous(model):
                 "release cannot hold, so padded batches are used")
     kind = _device_type(model)
     if kind != "cuda":
-        return f"continuous batching needs a CUDA card and this model is on the {kind}"
+        where = f"the {kind}" if kind else "a device that could not be read"
+        return f"continuous batching needs a CUDA card and this model is on {where}"
     if not callable(getattr(model, "init_continuous_batching", None)):
         return "this transformers release has no continuous batching"
     devices = set((getattr(model, "hf_device_map", None) or {}).values())

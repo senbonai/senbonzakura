@@ -10,7 +10,8 @@ penalties and fallbacks; this module reuses that machinery and does not write a 
 
 THE SEAM (the one signature a runtime has to meet):
 
-    generate(model, tok, prompts, device, *, batch, max_new, runtime="continuous", log=None, heartbeat=30.0)
+    generate(model, tok, prompts, device, *, batch, max_new, runtime="continuous", log=None, heartbeat=30.0,
+             model_path=None)
         -> (generations, truncated)
 
 `prompts` are user messages (strings). `generations` is a list of decoded reply texts, and `truncated` is a list of
@@ -19,6 +20,9 @@ bools, one per prompt, in the order the prompts were given. `truncated[i]` is Tr
 renders the chat template with `cli.render_chat`, encodes with `firsttoken.encode_rendered` (one start token,
 the 2048 token prompt limit), stops on `firsttoken.stop_token_ids`, and grades nothing. `batch` is used by the
 static runtime and ignored by the continuous one, whose concurrency the library sets.
+
+`model_path` is the path the model was loaded from, for a runtime that loads the weights itself (vllm). The static and
+continuous runtimes ignore it, and a runtime that needs it and is not given it must say so plainly.
 
 RUNTIMES. `static` is the old padded batch loop, kept so old rows can be reproduced and compared. `continuous`
 is the default. It runs `greedy.py`'s continuous batching where the card allows and falls back to the padded
@@ -58,13 +62,19 @@ class RuntimeNotInstalledError(RuntimeError):
     """The requested runtime is not available in this build, so the run stops before generating anything."""
 
 
-def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUNTIME, log=None, heartbeat=30.0):
-    """The seam. See the module docstring for the signature's contract."""
+def check_runtime(runtime):
+    """Raise before any model is loaded when the runtime is unknown or not installed in this build."""
     if runtime not in RUNTIMES:
         raise ValueError(f"{runtime!r} is not a generation runtime; the runtimes are {list(RUNTIMES)}")
     if runtime == RUNTIME_VLLM:
         raise RuntimeNotInstalledError("the vllm runtime is not installed in this build, so nothing was generated; "
-                                  "use runtime='continuous' or runtime='static'")
+                                       "use --runtime continuous or --runtime static")
+
+
+def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUNTIME, log=None, heartbeat=30.0,
+             model_path=None):
+    """The seam. See the module docstring for the signature's contract."""
+    check_runtime(runtime)
     if runtime == RUNTIME_STATIC:
         tokens = _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
                                 heartbeat=heartbeat)
