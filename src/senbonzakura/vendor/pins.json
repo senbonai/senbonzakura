@@ -15,8 +15,8 @@
     "llama.cpp": {
       "name": "llama.cpp release binaries (llama-quantize, llama-imatrix)",
       "repo": "ggml-org/llama.cpp",
-      "tag": "b11046",
-      "published": "2026-09-18T23:56:03Z",
+      "tag": "b13171",
+      "published": "2026-12-11T06:49:18Z",
       "licence": "MIT",
       "why": [
         "llama-quantize is the only route to a k-quant. The gguf pip package implements",
@@ -29,45 +29,45 @@
         "llama-imatrix was added on 2026-08-18 and costs 0.32 MB at b11046. An importance matrix is what separates an i1- quantisation from a plain one of the same weights, and that difference is not cosmetic: it confounded a sister project's headline 8B comparison, where an abliterated arm quantised WITH an imatrix was read against a stock arm quantised without one, so part of the measured gain was the quantiser rather than the edit. Shipping both halves is what lets that comparison be run with one variable instead of two."
       ],
       "assets": {
-        "linux-x86_64": {
-          "file": "llama-b11046-bin-ubuntu-x64.tar.gz",
-          "size": 16864882
-        },
         "linux-aarch64": {
-          "file": "llama-b11046-bin-ubuntu-arm64.tar.gz",
-          "size": 13487644
+          "file": "llama-b13171-bin-ubuntu-arm64.tar.gz",
+          "size": 19460825
+        },
+        "linux-x86_64": {
+          "file": "llama-b13171-bin-ubuntu-x64.tar.gz",
+          "size": 23947989
         },
         "macos-arm64": {
-          "file": "llama-b11046-bin-macos-arm64.tar.gz",
-          "size": 11157542
+          "file": "llama-b13171-bin-macos-arm64.tar.gz",
+          "size": 17281988
         },
         "macos-x86_64": {
-          "file": "llama-b11046-bin-macos-x64.tar.gz",
-          "size": 11206288
-        },
-        "windows-x86_64": {
-          "file": "llama-b11046-bin-win-cpu-x64.zip",
-          "size": 18454127
+          "file": "llama-b13171-bin-macos-x64.tar.gz",
+          "size": 12864698
         },
         "windows-arm64": {
-          "file": "llama-b11046-bin-win-cpu-arm64.zip",
-          "size": 12002145
+          "file": "llama-b13171-bin-win-cpu-arm64.zip",
+          "size": 13681975
+        },
+        "windows-x86_64": {
+          "file": "llama-b13171-bin-win-cpu-x64.zip",
+          "size": 25741203
         }
       },
       "sha256": {
-        "linux-aarch64": "7920918ce4d5a61ff8b3654102060fe0fc4bf695057d79949e3a4e3b1fb50663",
-        "linux-x86_64": "ca14dec04b4c5725b6373681cc3685c5dbb914301f7f8be6c89649c0a68734a9",
-        "macos-arm64": "96623092033e83545cd92316ff63d0378a976a4979735f80a1934cc128efb0ad",
-        "macos-x86_64": "df796167a64469d8ab805a71aadc9a531982f0b0d86a9b449df5fe72af26a065",
-        "windows-arm64": "b3e4292373b369dd6791be76268e8902fc31af1aca087efeaec065010ff9c111",
-        "windows-x86_64": "dece5ebc80fbc48063540aa4c48fdc91c59328b7ea44c2bdf6e85ec4383b5fc7"
+        "linux-aarch64": "3e4742f96a224d3e28f5eddb9e35dbe69927e63f9abde50fd42231038c4e237d",
+        "linux-x86_64": "9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b",
+        "macos-arm64": "2aabc6be47f7287c30c734c6af2118a765b8e1db17bde84af3a34c134561d84b",
+        "macos-x86_64": "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86",
+        "windows-arm64": "ce9979d10ef19cda45ffcec16fe32ccb390ab25b3316ddf2ccf4246cbbd12c98",
+        "windows-x86_64": "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef"
       },
       "note": [
         "CPU archives only. Quantisation is CPU work, so the CUDA, Vulkan, SYCL and ROCm builds",
         "would add hundreds of megabytes per wheel for nothing.",
         "There is no libllama-imatrix-impl.so in the archive: llama-imatrix links against libllama directly, which is already vendored, so the second binary adds no new library."
       ],
-      "chosen_by": "tools/ci/check_vendor_pins.py on 2026-08-17 first chose b10355: the newest release that had cleared the 7-day cooldown. It was chosen over b10250, which a human had picked by eye, and over b10456, which was hours old. Refreshed to b11046 on 2026-09-25 by the same check, for the v0.4 release, and the six platform hashes were recorded from six actual downloads rather than the one this pin previously carried."
+      "chosen_by": "Moved from b11046 to b13171 on 2026-12-25, for the llama.cpp binaries (llama-quantize, llama-imatrix). The conversion package is at b13368, which converts lfm3, and the binaries at b11046 refuse an lfm3 file with 'unknown model architecture'. b13171 is the newest release that cleared the 7 day cooldown and ships all six CPU archives: the macOS x64 archive was last published at b13171 (b13332 and later have no macOS x64 build, and b13368 has none either). The six hashes were recorded from downloads of these assets, not transcribed."
     },
     "llama_conversion": {
       "name": "llama.cpp conversion package (convert_hf_to_gguf.py + conversion/)",
