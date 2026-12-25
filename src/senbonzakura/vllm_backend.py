@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -127,16 +128,64 @@ def resolve_worker(explicit=None):
     return path
 
 
+_TEMPLATE_TOKEN = re.compile(r"<\|[^|<>\s]+\|>|<[^<>\s]+>")
+_END_OF_TURN_WORDS = ("end", "eot", "eos", "stop")
+
+
+def _template_end_ids(tok):
+    """Ids of the special tokens a chat template names for the end of an assistant turn.
+
+    Only names that read as an end marker count (`<|im_end|>`, `<end_of_turn>`, `<|eot_id|>`), and a
+    name the tokenizer does not know maps to its unknown token, which is not an end marker, so it is
+    left out.
+    """
+    template = getattr(tok, "chat_template", None)
+    if isinstance(template, dict):
+        template = " ".join(v for v in template.values() if isinstance(v, str))
+    if not isinstance(template, str):
+        return set()
+    unknown = getattr(tok, "unk_token_id", None)
+    ids = set()
+    for name in set(_TEMPLATE_TOKEN.findall(template)):
+        if not any(word in name.lower() for word in _END_OF_TURN_WORDS):
+            continue
+        token_id = tok.convert_tokens_to_ids(name)
+        if isinstance(token_id, int) and token_id != unknown:
+            ids.add(token_id)
+    return ids
+
+
+def _has_no_generation_config(model_path):
+    """True for a model folder that ships no generation_config.json. A Hub id is not a folder."""
+    path = Path(model_path)
+    return path.is_dir() and not (path / "generation_config.json").is_file()
+
+
 def stop_ids_for(model_path, tok):
     """The model's stop token ids, read the same way the transformers path reads them.
 
     vLLM holds the weights, so there is no transformers model to ask. The generation config is read
     from the model path, and `firsttoken.stop_token_ids` combines it with the tokenizer's end token
     exactly as it does for a loaded model.
+
+    A model folder with no generation_config.json (Qwen3.5 4B ships none) falls back to the
+    tokenizer's end token and the end-of-turn token its chat template names. If neither exists the
+    stop tokens are unknown, and that is refused with the reason.
     """
+    from .firsttoken import stop_token_ids
+
+    if _has_no_generation_config(model_path):
+        ids = stop_token_ids(SimpleNamespace(generation_config=None), tok) | _template_end_ids(tok)
+        if not ids:
+            raise VllmGenerationError(
+                f"{model_path} has no generation_config.json, and its tokenizer names neither an end "
+                f"token nor an end-of-turn token in its chat template, so the stop tokens are unknown "
+                f"and no reply can be marked finished."
+            )
+        return ids
+
     from transformers import GenerationConfig
 
-    from .firsttoken import stop_token_ids
     from .safeweights import load_pretrained_generation_config
 
     try:

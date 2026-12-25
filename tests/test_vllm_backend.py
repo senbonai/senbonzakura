@@ -668,3 +668,115 @@ def test_a_failed_release_starts_no_worker(monkeypatch, python_exe, worker_scrip
     monkeypatch.setattr(vb.subprocess, "Popen", no_spawn)
     with pytest.raises(vb.VllmGenerationError, match="could not release"):
         vb.VllmWorker(python_exe, worker_script)
+
+
+# ------------------------------------------- stop tokens with no generation config
+
+
+class ChatTok:
+    """A tokenizer with an end token, a chat template naming an end-of-turn token, and a vocabulary."""
+
+    bos_token = "<bos>"
+    unk_token_id = 0
+
+    def __init__(self, *, eos=2, template="{{ x }}<|im_end|>", vocab=None):
+        self.eos_token_id = eos
+        self.chat_template = template
+        self.vocab = {"<|im_end|>": 151645, "<unk>": 0} if vocab is None else vocab
+
+    def convert_tokens_to_ids(self, name):
+        return self.vocab.get(name, self.unk_token_id)
+
+
+def _model_folder(tmp_path, *, generation_config=False):
+    folder = tmp_path / "qwen35-4b"
+    folder.mkdir()
+    (folder / "config.json").write_text("{}")
+    if generation_config:
+        (folder / "generation_config.json").write_text("{}")
+    return folder
+
+
+def _transformers_must_not_be_read(monkeypatch):
+    def from_pretrained(path, **kwargs):
+        pytest.fail("a folder with no generation config must not reach transformers")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(GenerationConfig=SimpleNamespace(from_pretrained=from_pretrained)),
+    )
+
+
+def test_a_model_with_no_generation_config_stops_on_its_end_token_and_end_of_turn(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    assert vb.stop_ids_for(str(folder), ChatTok()) == {2, 151645}
+
+
+def test_a_model_with_no_generation_config_and_no_end_of_turn_uses_the_end_token_alone(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    assert vb.stop_ids_for(str(folder), ChatTok(template="{{ x }}", vocab={})) == {2}
+
+
+def test_a_template_end_marker_the_tokenizer_does_not_know_is_left_out(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    tok = ChatTok(template="<|im_start|>{{ x }}<|im_end|><|made_up_end|>", vocab={"<|im_end|>": 151645, "<|im_start|>": 151644})
+    assert vb.stop_ids_for(str(folder), tok) == {2, 151645}
+
+
+def test_a_template_that_is_not_a_string_adds_no_end_of_turn(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    tok = ChatTok(template=None)
+    assert vb.stop_ids_for(str(folder), tok) == {2}
+
+
+def test_a_dict_chat_template_is_searched_for_its_end_of_turn(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    tok = ChatTok(template={"default": "{{ x }}<|im_end|>", "tool_use": 3})
+    assert vb.stop_ids_for(str(folder), tok) == {2, 151645}
+
+
+def test_a_model_with_no_generation_config_and_no_stop_token_is_refused_with_the_reason(tmp_path, monkeypatch):
+    _transformers_must_not_be_read(monkeypatch)
+    folder = _model_folder(tmp_path)
+    with pytest.raises(vb.VllmGenerationError, match="has no generation_config.json") as caught:
+        vb.stop_ids_for(str(folder), ChatTok(eos=None, template="{{ x }}", vocab={}))
+    assert "stop tokens are unknown" in str(caught.value)
+
+
+def test_a_model_folder_with_a_generation_config_still_reads_it(tmp_path, monkeypatch):
+    folder = _model_folder(tmp_path, generation_config=True)
+    seen = {}
+
+    def from_pretrained(path, **kwargs):
+        seen["path"] = path
+        return SimpleNamespace(eos_token_id=[1, 106])
+
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(GenerationConfig=SimpleNamespace(from_pretrained=from_pretrained)),
+    )
+    assert vb.stop_ids_for(str(folder), ChatTok()) == {1, 106, 2}
+    assert seen["path"] == str(folder)
+
+
+def test_a_hub_id_is_not_mistaken_for_a_folder_without_a_generation_config(monkeypatch):
+    seen = {}
+
+    def from_pretrained(path, **kwargs):
+        seen["path"] = path
+        return SimpleNamespace(eos_token_id=106)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(GenerationConfig=SimpleNamespace(from_pretrained=from_pretrained)),
+    )
+    assert vb.stop_ids_for("owner/model-name", ChatTok()) == {2, 106}
+    assert seen["path"] == "owner/model-name"
