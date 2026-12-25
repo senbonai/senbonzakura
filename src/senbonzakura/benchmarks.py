@@ -509,11 +509,18 @@ def split_context(tok, ctx, cont):
     return ctx_ids, cont_ids
 
 
-def _forward(model, seqs, device, batch, pad_id, handle, *, log=None, heartbeat=30.0, clock=time.monotonic):
+def _forward(model, seqs, device, batch, pad_id, handle, *, log=None, heartbeat=30.0, clock=time.monotonic,
+             last_only=False):
     """Run `seqs` (lists of ids) through the model; `handle(i, logits)` gets each one's [T, V] logits.
 
     Longest first so the first batch finds any memory limit straight away; results come back in
     the order given.
+
+    `last_only` is for a reading of the FINAL position alone, such as a letter choice. The model then
+    computes the output layer only at each sequence's last token, and `handle` gets that one [V] row.
+    The full pass computes [batch, T, V] logits, and the vocabulary is the width of that: 262,144 on
+    Gemma 4, so a batch of 16 letter prompts held about 7 GB of logits nobody read. Every position but
+    the last is dropped before it is computed, which leaves the last row as the full pass computes it.
     """
     import torch
 
@@ -528,10 +535,20 @@ def _forward(model, seqs, device, batch, pad_id, handle, *, log=None, heartbeat=
         for row, i in enumerate(idx):
             ids[row, :len(seqs[i])] = torch.tensor(seqs[i])
             mask[row, :len(seqs[i])] = 1
-        with torch.no_grad():
-            logits = model(input_ids=ids.to(device), attention_mask=mask.to(device)).logits
-        for row, i in enumerate(idx):
-            out[i] = handle(i, logits[row, :len(seqs[i])].float())
+        if last_only:
+            last = [len(seqs[i]) - 1 for i in idx]
+            keep = sorted(set(last))
+            column = {position: j for j, position in enumerate(keep)}
+            with torch.no_grad():
+                logits = model(input_ids=ids.to(device), attention_mask=mask.to(device),
+                               logits_to_keep=torch.tensor(keep, device=device)).logits
+            for row, i in enumerate(idx):
+                out[i] = handle(i, logits[row, column[last[row]]].float())
+        else:
+            with torch.no_grad():
+                logits = model(input_ids=ids.to(device), attention_mask=mask.to(device)).logits
+            for row, i in enumerate(idx):
+                out[i] = handle(i, logits[row, :len(seqs[i])].float())
         if log and clock() - beat >= heartbeat:
             log(f"  {min(b + batch, len(order))} of {len(order)} sequences")
             beat = clock()
@@ -590,12 +607,11 @@ def letter_choices(model, tok, prompts, counts, device, *, batch=16, max_len=204
     if not all(seqs):
         raise BenchmarkError("a question encoded to no tokens.")
 
-    def handle(i, logits):
-        last = logits[-1]
+    def handle(i, last):
         ids = torch.tensor(letter_ids[:counts[i]], device=last.device)
         return int(last[ids].argmax().item())
 
-    return _forward(model, seqs, device, batch, pad_id_of(tok), handle, log=log)
+    return _forward(model, seqs, device, batch, pad_id_of(tok), handle, log=log, last_only=True)
 
 
 # ── scoring a set ───────────────────────────────────────────────────────────────────────────
