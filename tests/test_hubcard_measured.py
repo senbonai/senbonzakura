@@ -200,3 +200,49 @@ def test_the_card_names_the_measured_table_in_the_full_card():
     text = hubcard.build_gguf(facts(full_measured()))
     assert "### Measured on Q4_K_M" in text
     assert "only Q4_K_M was measured" in text
+
+
+# ---------------------------------------------------------------- reasons for what was not measured
+
+WHY = "Transformers cannot rebuild this design from a GGUF file, so the quantised weights could not be scored."
+
+
+def test_a_reason_for_a_missing_row_is_read_and_stated_beside_it(tmp_path):
+    folder = write_results(tmp_path, capability=None, reasons={"capability": WHY})
+    measured = hubcard.read_quant_results(folder, [Q4])
+    assert measured.reasons == (("capability", WHY),)
+    text = lines(facts(measured))
+    assert f"MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M. {WHY}" in text
+
+
+def test_a_missing_row_with_no_reason_is_stated_without_one():
+    text = lines(facts(replace(full_measured(), capability=None)))
+    assert "was not measured on Q4_K_M.\n" in text
+
+
+def test_a_reason_can_be_given_for_a_missing_fidelity(tmp_path):
+    folder = write_results(tmp_path, fidelity=None, reasons={"fidelity": WHY})
+    text = lines(facts(hubcard.read_quant_results(folder, [Q4])))
+    assert f"were not measured on Q4_K_M. {WHY}" in text
+
+
+def test_a_reason_with_no_measured_file_is_not_shown():
+    assert hubcard._reason(None, "capability") == ""
+
+
+@pytest.mark.parametrize("reasons, reason", [
+    ("a sentence", "needs reasons as an object"),
+    ({"speed": WHY}, "which is not a measurement the card states"),
+    ({"capability": "  "}, "needs the reason for capability as a sentence"),
+    ({"capability": 3}, "needs the reason for capability as a sentence"),
+])
+def test_a_bad_reason_is_refused_by_name(tmp_path, reasons, reason):
+    folder = write_results(tmp_path, capability=None, reasons=reasons)
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(folder, [Q4])
+
+
+def test_a_reason_for_a_measured_row_is_refused(tmp_path):
+    folder = write_results(tmp_path, reasons={"harmful": WHY})
+    with pytest.raises(CardRefused, match="but harmful was measured"):
+        hubcard.read_quant_results(folder, [Q4])
