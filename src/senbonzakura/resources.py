@@ -1037,12 +1037,50 @@ def cgroup_memory_current():
     The limit is a TOTAL and not an allowance: whatever the cgroup is already holding, this
     process's own resident pages included, is spent. Subtracting it is the difference between
     "the box permits 8 GB" and "8 GB is still going".
+
+    CLEAN PAGE CACHE IS NOT SPENT. The kernel's figure counts the file pages the cgroup has read
+    or written, and it drops the clean ones the moment anything needs the room. Counting them read
+    a rented 25 GB pod as having 0.0 GB left straight after it downloaded a 16 GB checkpoint, on
+    2026-12-25, so every model went to the slow path for memory that was there. What
+    `_reclaimable_file_cache` finds in the same directory's `memory.stat` is taken off.
     """
     for directory, name in _cgroup_paths():
-        got = _read_int(f"{directory}/{'memory.current' if name == 'memory.max' else 'memory.usage_in_bytes'}")
+        v2 = name == "memory.max"
+        got = _read_int(f"{directory}/{'memory.current' if v2 else 'memory.usage_in_bytes'}")
         if got is not None and got >= 0:
-            return got
+            return max(0, got - _reclaimable_file_cache(directory, v2=v2))
     return None
+
+
+#: The `memory.stat` keys for file pages, and the ones among them that can't be dropped at once,
+#: for cgroup v2 and v1 (v1's `total_` keys include the cgroup's children, as its usage does).
+_FILE_CACHE_KEYS = {
+    True: (("active_file", "inactive_file"), ("file_mapped", "file_dirty", "file_writeback")),
+    False: (("total_active_file", "total_inactive_file"),
+            ("total_mapped_file", "total_dirty", "total_writeback")),
+}
+
+
+def _reclaimable_file_cache(directory, *, v2):
+    """Bytes of clean, unmapped page cache in this cgroup, which the kernel reclaims on demand.
+
+    File pages less those mapped into a process (the loader may be reading them), dirty or under
+    writeback (they must reach the disk first). Nought when `memory.stat` is absent or unreadable,
+    which leaves the usage exactly as the kernel gave it: the old, cautious reading, never a larger
+    budget than the evidence supports.
+    """
+    try:
+        with open(f"{directory}/memory.stat", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return 0
+    stats = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            stats[parts[0]] = int(parts[1])
+    cache, pinned = _FILE_CACHE_KEYS[v2]
+    return max(0, sum(stats.get(k, 0) for k in cache) - sum(stats.get(k, 0) for k in pinned))
 
 
 def host_memory_budget(*, reserve=HOST_MEMORY_RESERVE):

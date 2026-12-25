@@ -132,6 +132,62 @@ def test_current_usage_is_none_when_the_file_is_absent(fake_cgroup):
     assert resources.cgroup_memory_current() is None
 
 
+GB = 10**9
+
+
+def test_clean_page_cache_is_not_counted_as_spent_on_v2(fake_cgroup):
+    """THE POD CASE: a 25 GB cgroup that has just downloaded 16 GB read as 0.0 GB left, because the
+    kernel's usage counts the downloaded file's pages. Clean, unmapped cache is dropped on demand.
+    Mapped, dirty and writeback pages stay counted: they can't be dropped at once.
+    """
+    stat = (f"anon {3 * GB}\nfile {21 * GB}\nactive_file {5 * GB}\ninactive_file {16 * GB}\n"
+            f"file_mapped {GB}\nfile_dirty {GB}\nfile_writeback 0\nnot a line\nshmem x\n")
+    fake_cgroup("0::/payload\n", {"payload/memory.max": str(25 * GB),
+                                  "payload/memory.current": str(24 * GB),
+                                  "payload/memory.stat": stat})
+    assert resources.cgroup_memory_current() == 24 * GB - (21 * GB - 2 * GB)
+
+
+def test_the_budget_counts_the_reclaimable_cache_as_room(fake_cgroup, monkeypatch):
+    fake_cgroup("0::/payload\n", {"payload/memory.max": str(25 * GB),
+                                  "payload/memory.current": str(24 * GB),
+                                  "payload/memory.stat": f"inactive_file {20 * GB}\n"})
+    monkeypatch.setattr(resources, "host_ram_available", lambda: 540 * GB)
+    assert resources.host_memory_budget(reserve=0) == (21 * GB, "cgroup")
+
+
+def test_v1_reads_the_hierarchical_totals(fake_cgroup):
+    stat = (f"active_file {9 * GB}\ntotal_active_file {2 * GB}\ntotal_inactive_file {3 * GB}\n"
+            f"total_mapped_file {GB}\ntotal_dirty 0\ntotal_writeback 0\n")
+    fake_cgroup("7:memory:/payload\n", {"memory/payload/memory.limit_in_bytes": str(8 * GB),
+                                        "memory/payload/memory.usage_in_bytes": str(6 * GB),
+                                        "memory/payload/memory.stat": stat})
+    assert resources.cgroup_memory_current() == 6 * GB - 4 * GB
+
+
+def test_no_memory_stat_leaves_the_usage_as_the_kernel_gave_it(fake_cgroup):
+    """The cautious old reading, never a larger budget than the evidence supports."""
+    fake_cgroup("0::/payload\n", {"payload/memory.max": str(8 * GB),
+                                  "payload/memory.current": str(2 * GB)})
+    assert resources._reclaimable_file_cache("/definitely/not/here", v2=True) == 0
+    assert resources.cgroup_memory_current() == 2 * GB
+
+
+def test_pinned_pages_beyond_the_cache_never_make_the_usage_grow(fake_cgroup):
+    """Counters are sampled one by one, so the pinned sum can exceed the cache for a moment."""
+    fake_cgroup("0::/payload\n", {"payload/memory.max": str(8 * GB),
+                                  "payload/memory.current": str(2 * GB),
+                                  "payload/memory.stat": f"inactive_file {GB}\nfile_dirty {3 * GB}\n"})
+    assert resources.cgroup_memory_current() == 2 * GB
+
+
+def test_cache_larger_than_the_usage_reads_as_nothing_spent(fake_cgroup):
+    fake_cgroup("0::/payload\n", {"payload/memory.max": str(8 * GB),
+                                  "payload/memory.current": str(GB),
+                                  "payload/memory.stat": f"inactive_file {3 * GB}\n"})
+    assert resources.cgroup_memory_current() == 0
+
+
 # ── combining the two bounds ──────────────────────────────────────────────────────────
 
 def test_with_no_cgroup_the_budget_is_meminfo_and_says_so(fake_cgroup, monkeypatch):
