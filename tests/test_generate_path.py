@@ -2,6 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """Tests for generate_with_path: the generation path the replies came from, fallback included."""
+from types import SimpleNamespace
+
 from senbonzakura import greedy, score
 
 
@@ -50,4 +52,24 @@ def test_the_refusal_result_is_stamped_with_the_path_it_used():
     from senbonzakura import reference
     stamped = reference.stamp({"n": 1}, greedy.ENGINE_PADDED)
     assert reference.recorded_path(stamped) == greedy.ENGINE_PADDED
+
+
+
+def _measure_args(**over):
+    base = dict(model="m", device="cpu", hf_token=None, trust_remote_code=False, load_in_4bit=False,
+                load_in_8bit=False, gguf_file=None, track="default", n=4, skip=0)
+    base.update(over)
+    return SimpleNamespace(**base)
+
+
+def test_measure_passes_reference_to_the_score_stage(tmp_path):
+    from senbonzakura import measure
+    argv = measure.stage_argv("score", _measure_args(reference=True), tmp_path)
+    assert argv[-1] == "--reference"
+
+
+def test_measure_leaves_reference_off_the_score_stage_by_default(tmp_path):
+    from senbonzakura import measure
+    argv = measure.stage_argv("score", _measure_args(reference=False), tmp_path)
+    assert "--reference" not in argv
 

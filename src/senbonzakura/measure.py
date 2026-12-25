@@ -156,9 +156,10 @@ def stage_argv(name, args, out_dir):
         # whether a manifest confirmed it, and stamps the partition accordingly, which also means
         # a `measure` figure can finally be compared against a `score` baseline: passing `--skip`
         # alone stamped `rows-from-132`, which never equals a verified `measure`.
+        reference_flag = ["--reference"] if getattr(args, "reference", False) else []
         return [*common, "--eval", _track_spec(args.track, "bad_eval_ds"),
                 "--track", args.track, "--track-arm", "harmful",
-                "--out", out, "--n", str(args.n)]
+                "--out", out, "--n", str(args.n), *reference_flag]
     if name == "compass":
         return [*common,
                 "--harmful", _track_spec(args.track, "bad_eval_ds"),
@@ -636,6 +637,9 @@ def build_parser():
     ap.add_argument("--device", default="cuda",
                     help="cuda, cuda:N, or cpu (default: cuda). A machine with no card needs "
                          f"--device cpu; `{PROG} doctor` says what this one has.")
+    ap.add_argument("--reference", action="store_true",
+                    help="run exactly as today's engine does: no speed change, today's generation "
+                         "path. Cards and published numbers use this; an everyday run leaves it off")
     ap.add_argument("--baseline", default=None,
                     help="the model this one was edited from. Given, the coherence cost is also "
                          "measured against it on one ruler, which is the comparable number; "

@@ -236,6 +236,9 @@ def build_parser():
                          f"rate. Use --length-sweep to find the budget your model needs")
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16,
                     help="prompts per generation batch (default: 16). Lower it if the card runs out of memory")
+    ap.add_argument("--reference", action="store_true",
+                    help="run exactly as today's engine does: no speed change, today's generation path. "
+                         "Cards and published numbers use this; an everyday run leaves it off")
     ap.add_argument("--generation", choices=("continuous", "padded"), default="continuous",
                     help="how greedy replies are generated. continuous (the default) uses continuous batching on a "
                          "CUDA card, with the model's own attention and no kernel download, and falls back to "
@@ -1129,8 +1132,13 @@ def main(argv=None, *, loaded=None):
                 "no reply gave a final answer inside the thinking budget, so there is nothing to score. "
                 "Raise --thinking-budget and run it again.")
     else:
+        from . import reference
+        # Reference mode takes today's path, which is the one the request names; everyday mode may take a
+        # faster one once a speed change exists. No result is recorded yet, so the selection rule decides.
+        mode = reference.REFERENCE if a.reference else reference.EVERYDAY
+        path = reference.resolve(requested=a.generation, mode=mode, recorded=None, today_rule=lambda: a.generation)
         gens, gen_path = generate_with_path(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new,
-                                            generation=a.generation)
+                                            generation=path)
         if a.thinking == "both":
             from . import thinking
             budget = a.thinking_budget or thinking.DEFAULT_BUDGET
