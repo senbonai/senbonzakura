@@ -1126,10 +1126,6 @@ class HFSubject:
         return self._execution_probe()[0]
 
     @property
-    def execution_counts(self):
-        return self._execution_probe()[1]
-
-    @property
     def looped(self):
         return self._execution_probe()[2]
 
