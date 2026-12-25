@@ -4,27 +4,19 @@ Licence: PolyForm-Noncommercial-1.0.0 (see LICENSE at the root of the repository
 
 THIRD-PARTY CODE IN THIS SUBPACKAGE: NONE.
 
-This file exists to answer a question rather than to make a claim, because the
-answer is easy to get wrong from the outside.
+This file records what third-party material this subpackage holds, so that a
+reader does not have to guess.
 
 `senbonzakura.checker` was the `senbonzakura-check` distribution until it was
-folded into the `senbonzakura` package. That package contains a keyword-marker
-list and a normalisation function copied verbatim from Heretic
-(https://github.com/p-e-w/heretic, AGPL-3.0-or-later), and it carries the
-section 5(a) statement of modification those files require, in its own
-THIRD-PARTY-NOTICES.md, which ships with every wheel.
+folded into the `senbonzakura` package. The code in this folder is the
+project's own.
 
-This subpackage contains neither of them. It names `heretic-keyword` as one of
-the declared estimators of the `refusal_rate` metric, so that a figure produced
-by that instrument can be read back and identified. That is a reference to a
-measurement, not a copy of the code that takes it.
+It names `heretic-keyword` as one of the declared estimators of the
+`refusal_rate` metric, so that a figure produced by that instrument can be read
+back and identified. That is a name for a measurement, not a copy of any code.
 
-So no statement of modification is reproduced here, and the absence is
-deliberate: repeating a notice that describes files this subpackage does not
-hold would tell a reader something untrue about it.
-
-The project's full third-party notices, covering Heretic, llama.cpp and ggml,
-the bundled corpora and the bundled evaluation track, are at:
+The project's third-party notices, covering llama.cpp and ggml, the bundled
+corpora and the bundled evaluation track, are at:
 
   https://github.com/senbonai/senbonzakura/blob/main/THIRD-PARTY-NOTICES.md
 

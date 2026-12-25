@@ -25,11 +25,9 @@ description = "The world's top open-weight AI model workshop. This is its open c
 readme = "README.md"
 requires-python = ">=3.11"
 license = "PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-4.0"
-# THIRD-PARTY-NOTICES.md carries the AGPL section 5(a) statement of modification: this work
-# includes code from Heretic and is not Heretic. Listing it here is what puts it INSIDE the
-# wheel. The 0.3.0 release on PyPI shipped LICENSE alone, so the statement existed in the
-# repository and was absent from the artefact anyone actually installs, which is the only place
-# section 5(a) asks for it.
+# THIRD-PARTY-NOTICES.md carries the notices for the third-party code and data this wheel ships
+# (llama.cpp, ggml and the bundled corpora). Listing it here is what puts it INSIDE the wheel,
+# where anyone who installs the package receives it.
 # APACHE-2.0.txt is here because Apache-2.0 section 4(a) requires the licence text itself to
 # travel with the work, and the bundled evaluation track carries an Apache-2.0 component.
 # Documenting the obligation in docs/ did not satisfy it: docs/ does not ship.
@@ -552,8 +550,8 @@ ignore = [
   "SIM103",   # the multi-branch predicates carry a comment per branch; collapsing
               # them into one boolean expression would delete the explanations
   "RUF001", "RUF003",  # the curly apostrophe in metrics.py is DATA, not typography:
-              # it is the character the verbatim Heretic normaliser folds to an
-              # ASCII quote. "Fixing" it would silently change what the metric matches
+              # the refusal normaliser folds it to an ASCII quote, so "fixing" it
+              # would silently change what the metric matches
   # Temporary. Type annotations are being adopted in one pass alongside the run()
   # decomposition (sprint decision D19); this comes off when that lands.
   "ANN",

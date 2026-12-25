@@ -113,8 +113,7 @@ def test_the_third_party_notices_ship_inside_the_distribution():
 
     The 0.3.0 wheel on PyPI listed LICENSE alone, so anyone who installed it received the licence
     and none of the notices. This asserts the file is listed for packaging and still carries the
-    credits it is listed for. (It carried an AGPL section 5(a) statement of modification while
-    Heretic's code was included; that code was removed on 2026-10-18.)
+    credits it is listed for.
     """
     from pathlib import Path
 
@@ -126,7 +125,7 @@ def test_the_third_party_notices_ship_inside_the_distribution():
 
     listed = cfg["project"]["license-files"]
     assert "THIRD-PARTY-NOTICES.md" in listed, (
-        "the statement of modification is not packaged, so an installed copy carries none")
+        "the third-party notices are not packaged, so an installed copy carries none")
 
     for name in listed:
         assert (root / name).is_file(), f"{name} is listed for packaging but does not exist"

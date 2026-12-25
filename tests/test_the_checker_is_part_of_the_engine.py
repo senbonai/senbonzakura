@@ -110,8 +110,8 @@ def test_the_checks_and_the_notice_are_package_data(main_cfg):
 
 
 def test_the_checker_ships_a_notice_saying_it_carries_no_third_party_code():
-    """The question an auditor asks of AGPL-derived work is what third-party code is in it and
-    whether section 5(a) applies. For the checker the answer is "none", and that answer was moved
+    """The question an auditor asks of a work is what third-party code is in it. For the checker
+    the answer is "none", and that answer was moved
     with it when the distribution was folded in rather than dropped.
 
     THE OPTION THAT WAS REJECTED, recorded because it is the intuitive one: shipping

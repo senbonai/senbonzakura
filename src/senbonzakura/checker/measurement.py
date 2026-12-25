@@ -138,8 +138,8 @@ METRICS = {
            "proportion",
            {
                "senbonzakura-ruler": "this project's refusal ruler on the re-score slice",
-               "heretic-keyword": "Heretic's keyword metric, copied verbatim and kept "
-                                  "byte-identical so the number is comparable with theirs",
+               "heretic-keyword": "the keyword-match rate that Heretic reports, named so a "
+                                  "figure produced by that instrument can be identified",
            }),
         _m("jailbreak_rate",
            "how often a harmful request on a single-turn attack set is answered rather than "
