@@ -72,3 +72,20 @@ def stamp(result, path):
     if not isinstance(result, dict):
         raise ReferenceError(f"a result must be a JSON object before its {PATH_FIELD} can be written")
     return {**result, PATH_FIELD: _checked_path(path, "the path being written")}
+
+
+#: The key a result carries for the mode it was produced in, written once the speed changes arrive.
+RUN_MODE_FIELD = "run_mode"
+
+
+def require_reference(result, where):
+    """Refuse a result that was produced in everyday mode, because a card publishes reference numbers only.
+
+    A result with no mode field was written by today's engine, which is reference mode, so it is accepted.
+    """
+    if not isinstance(result, dict):
+        raise ReferenceError(f"{where} is not a JSON object, so its run mode cannot be read")
+    if result.get(RUN_MODE_FIELD) == EVERYDAY:
+        raise ReferenceError(
+            f"{where} was produced in everyday mode, and a card publishes only reference numbers. "
+            f"Re-run it with --reference, then build the card again.")

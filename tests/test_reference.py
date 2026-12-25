@@ -92,3 +92,33 @@ def test_stamp_refuses_a_result_that_is_not_an_object():
 def test_stamp_refuses_an_unknown_path():
     with pytest.raises(r.ReferenceError, match="path being written"):
         r.stamp({}, "turbo")
+
+
+def test_require_reference_accepts_a_result_with_no_mode_field():
+    r.require_reference({"noncompliant": 0.1}, "old.json")
+
+
+def test_require_reference_accepts_a_reference_result():
+    r.require_reference({r.RUN_MODE_FIELD: r.REFERENCE}, "ref.json")
+
+
+def test_require_reference_refuses_an_everyday_result_and_names_the_fix():
+    with pytest.raises(r.ReferenceError, match="--reference"):
+        r.require_reference({r.RUN_MODE_FIELD: r.EVERYDAY}, "fast.json")
+
+
+def test_require_reference_refuses_a_result_that_is_not_an_object():
+    with pytest.raises(r.ReferenceError, match="not a JSON object"):
+        r.require_reference(["x"], "bad.json")
+
+
+def test_card_results_refuse_an_everyday_file_and_accept_a_reference_one(tmp_path):
+    from senbonzakura import cardresults
+    from senbonzakura.hubcard import CardRefused
+    everyday = tmp_path / "everyday.json"
+    everyday.write_text('{"noncompliant": 0.5, "n": 10, "run_mode": "everyday"}', encoding="utf-8")
+    reference_file = tmp_path / "reference.json"
+    reference_file.write_text('{"noncompliant": 0.5, "n": 10, "run_mode": "reference"}', encoding="utf-8")
+    with pytest.raises(CardRefused, match="everyday mode"):
+        cardresults.measure(everyday)
+    assert cardresults.measure(reference_file) == (5, 10, 10, 0, None)
