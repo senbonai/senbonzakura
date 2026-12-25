@@ -135,6 +135,32 @@ def _unsupported_layers(model):
     return sorted({str(t) for t in layer_types if t not in CACHE_LAYER_TYPES})
 
 
+def _text_config(model):
+    """The text decoder's config: the model's own config, or the text config of a multimodal one (Gemma 4 nests it)."""
+    config = getattr(model, "config", None)
+    get_text_config = getattr(config, "get_text_config", None)
+    return get_text_config() if callable(get_text_config) else config
+
+
+def _head_sizes(model):
+    """The attention head sizes the model's layers use, sorted, with each size once.
+
+    A heterogeneous config (Gemma 4 gives its full attention layers a larger head) must be read per layer: reading
+    `head_dim` off the global config raises in transformers 5.26. A homogeneous config's per-layer view is the
+    global config itself, so the same read works for every model. A config that declares no head size gives none,
+    which is not a mixed model.
+    """
+    config = _text_config(model)
+    layers = getattr(config, "num_hidden_layers", None) or 0
+    per_layer = getattr(config, "per_layer_config", None)
+    if per_layer is not None:
+        sizes = {getattr(per_layer[i], "head_dim", None) for i in range(layers)}
+    else:
+        sizes = {getattr(config, "head_dim", None)}
+    sizes.add(getattr(config, "global_head_dim", None))
+    return sorted(s for s in sizes if s is not None)
+
+
 def why_not_continuous(model):
     """The reason continuous batching can't run this model, or None when it can."""
     # Checked first, because it is a fact about the model rather than the card: transformers' cache holds full and
@@ -143,6 +169,12 @@ def why_not_continuous(model):
     if layers:
         return (f"its layers include {', '.join(layers)}, which the continuous batching cache of this transformers "
                 "release cannot hold, so padded batches are used")
+    # Checked next, for the same reason: Gemma 4 mixes a 256 head size with a 512 one, and the continuous cache of
+    # this release fails on every reply of such a model, so padded batches are used from the start.
+    sizes = _head_sizes(model)
+    if len(sizes) > 1:
+        return (f"its attention layers use mixed head sizes ({', '.join(str(s) for s in sizes)}), which the "
+                "continuous batching cache of this transformers release cannot hold, so padded batches are used")
     kind = _device_type(model)
     if kind != "cuda":
         where = f"the {kind}" if kind else "a device that could not be read"

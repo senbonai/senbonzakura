@@ -31,9 +31,13 @@ replies in a worker process from the vLLM environment named by `SBZ_VLLM_PYTHON`
 docs/guide/vllm-worker.md). When that environment is not set up it raises `RuntimeNotInstalledError` before any model
 loads, with the reason.
 
-A FAILED REQUEST DOES NOT DROP THE OTHERS. On the continuous runtime a reply that fails is reported through
-`on_failure`, logged with its item number and reason, and marked indeterminate (truncated, empty text). Every
-other reply in the run is kept. Only a stall, a dead generation thread or no reply at all stops the run.
+A FAILED CONTINUOUS RUN FALLS BACK, IT DOES NOT MARK ITEMS INDETERMINATE. On the continuous runtime, a reply that
+fails, a stall, or a dead generation thread abandons the continuous run. The failure is logged loudly with the item
+and the number of replies finished before it, the reason is written to the engine record, and the run is generated
+in padded batches instead. No reply is marked indeterminate because continuous batching failed. The fallback holds
+for the rest of the run on that model (see `_FELL_BACK`), so later sets do not retry continuous batching. A model
+whose config shows mixed attention head sizes goes to padded batches before generating (see
+`greedy.why_not_continuous`).
 
 EXPECTED EFFECT ON REAL RUNS. The continuous runtime removes the wait for the longest reply in each batch: a slot
 is refilled as soon as its reply ends, instead of idling until the batch's slowest reply finishes. Measured on
@@ -46,6 +50,7 @@ rebaseline and should say so.
 from __future__ import annotations
 
 import time
+import weakref
 
 from . import firsttoken, greedy, vllm_backend
 
@@ -62,6 +67,20 @@ MAX_PROMPT_TOKENS = 2048
 
 class RuntimeNotInstalledError(RuntimeError):
     """The requested runtime is not available in this build, so the run stops before generating anything."""
+
+
+class _ReplyFailedError(Exception):
+    """One continuous reply failed. Raised from `on_failure` so the continuous run is abandoned, not marked."""
+
+    def __init__(self, index, reason):
+        super().__init__(reason)
+        self.index = index
+        self.reason = reason
+
+
+#: Models whose continuous run failed, mapped to the record of why (a weak key, as `greedy` keeps its engines). A model
+#: here generates in padded batches for the rest of the run, and `engine_record` reports the failure.
+_FELL_BACK = weakref.WeakKeyDictionary()
 
 
 def check_runtime(runtime):
@@ -118,7 +137,11 @@ def engine_record(model, runtime=DEFAULT_RUNTIME):
     """
     if runtime == RUNTIME_VLLM:
         return {"engine": "vllm", "vllm_version": vllm_backend.worker_version(), "why_padded": None}
-    return greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).record()
+    record = greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).record()
+    failure = _fell_back(model)
+    if failure is not None:
+        record.update(engine=greedy.ENGINE_PADDED, why_padded=failure["why"], continuous_failure=failure["failure"])
+    return record
 
 
 def _encode(tok, prompts):
@@ -176,12 +199,27 @@ def _beat(log, done, total, elapsed, batch):
 
 
 def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
-    """The continuous runtime: `greedy` batching where it runs, the padded loop (same batch and device) where not."""
+    """The continuous runtime: `greedy` batching where it runs, the padded loop (same batch and device) where not.
+
+    A failure on a continuous run (a failed reply, a stall, a dead thread) abandons that run: the prompts are
+    generated in padded batches, the failure is logged with its item and how many replies had finished, and the
+    model keeps the padded batches for the rest of the run. Nothing is marked indeterminate for it.
+    """
     log = log or print
     total = len(prompts)
     started = time.monotonic()
     # `beat` holds the done count and the time of the last line, so the progress callback can rate limit itself.
-    beat = {"done": 0, "failed": 0, "last": started}
+    beat = {"done": 0, "last": started}
+
+    def padded():
+        return _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
+                              heartbeat=heartbeat)
+
+    failed_before = _fell_back(model)
+    if failed_before is not None:
+        log(f"generation: padded batches for this run, because {failed_before['why']}")
+        return _finish(model, tok, padded())
+
     engine = greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log)
 
     def on_progress(pending, _seconds):
@@ -192,17 +230,45 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
             _beat(log, beat["done"], total, now - started, batch)
 
     def on_failure(index, reason):
-        beat["failed"] += 1
-        log(f"generation: item {index} failed and is marked indeterminate, because {reason}")
+        raise _ReplyFailedError(index, reason)
 
-    tokens = greedy.replies(
-        model, lambda: _encode(tok, prompts), max_new, engine,
-        lambda: _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
-                               heartbeat=heartbeat),
-        on_progress=on_progress, on_failure=on_failure, log=log)
-    if beat["failed"]:
-        log(f"generation: {beat['failed']} of {total} items failed and are indeterminate, the rest are kept")
+    try:
+        tokens = greedy.replies(
+            model, lambda: _encode(tok, prompts), max_new, engine, padded,
+            on_progress=on_progress, on_failure=on_failure, log=log)
+    except (_ReplyFailedError, greedy.GenerationError) as exc:
+        index = exc.index if isinstance(exc, _ReplyFailedError) else None
+        reason = exc.reason if isinstance(exc, _ReplyFailedError) else str(exc)
+        where = f"at item {index}" if index is not None else "in the generation"
+        failure = {"item": index, "after_replies": beat["done"], "reason": reason}
+        why = (f"continuous batching failed {where} with {beat['done']} of {total} replies reported finished, because "
+               f"{reason}; the run is generated in padded batches instead")
+        kept = _remember(model, why, failure)
+        scope = ("for the rest of the run" if kept else
+                 "for this call only, because this model can't be remembered between calls")
+        log(f"generation: CONTINUOUS BATCHING FAILED, {why}, {scope}. Nothing is marked indeterminate for it, and "
+            "the replies already finished on continuous batching are discarded and generated again here.")
+        tokens = padded()
     return _finish(model, tok, tokens)
+
+
+def _remember(model, why, failure):
+    """Keep a failed continuous run's record for the model, so the rest of the run uses padded batches. False when
+    the model can't be held as a weak key, in which case only this call falls back.
+    """
+    try:
+        _FELL_BACK[model] = {"why": why, "failure": failure}
+    except TypeError:
+        return False
+    return True
+
+
+def _fell_back(model):
+    """The failure record for a model whose continuous run failed, or None."""
+    try:
+        return _FELL_BACK.get(model)
+    except TypeError:
+        return None
 
 
 def _finish(model, tok, tokens):
