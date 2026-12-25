@@ -35,7 +35,7 @@ Z = 1.959963984540054
 LLAMA_CPP = "llama.cpp server"
 #: The result file read for each measured row of the quantised card, in the folder it is given.
 QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json"}
-#: The fidelity file a quantised card reads, written by `senbonzakura fidelity` against the F16 build.
+#: The fidelity file a quantised card reads, written by `senbonzakura fidelity` against the full precision weights.
 FIDELITY_FILE = "fidelity.json"
 FIDELITY_KEYS = ("tokens", "kld", "kld_ci95", "top1", "top1_ci95")
 
@@ -185,7 +185,7 @@ def _scored_rate(path, *, llama_cpp):
 
 
 def _fidelity_block(path):
-    """The fidelity of the quantised file against F16, from a `fidelity` result read as a GGUF."""
+    """The fidelity of the quantised file against the full precision weights, from a `fidelity` result read as a GGUF."""
     data = _read(path)
     missing = [key for key in FIDELITY_KEYS if key not in data]
     if missing:
@@ -201,7 +201,7 @@ def build_quant_results(quant_dir, quant):
 
     A row whose file is absent is left out of the document, and the card then says that row was not measured. The
     refusal rows come from llama.cpp, the capability row from transformers on the same weights, and the fidelity row
-    from `senbonzakura fidelity` run with the F16 build as its base.
+    from `senbonzakura fidelity` run with the safetensors release as its base.
     """
     if quant != MEASURED_QUANT:
         raise CardRefused(f"the card measures {MEASURED_QUANT} only, so {quant} cannot be recorded here")
@@ -223,7 +223,8 @@ def quant_main(argv=None):
     parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", description=(
         "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
         "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers on the same weights, and "
-        "fidelity.json from `fidelity` against F16. Rows with no file are recorded as not measured."))
+        "fidelity.json from `fidelity` against the safetensors release. Rows with no file are recorded as "
+        "not measured."))
     parser.add_argument("--dir", required=True, metavar="DIR", help="the folder of the quantised file's result files")
     parser.add_argument("--quant", default=MEASURED_QUANT, help=f"the quantisation measured (default {MEASURED_QUANT})")
     parser.add_argument("--out", required=True, metavar="FILE",
