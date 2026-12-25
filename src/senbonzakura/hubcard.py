@@ -276,6 +276,12 @@ class Facts:
     quants: tuple | None = None
     #: The measurements of the quantised file (`MEASURED_QUANT`), for a GGUF companion card. None when none were recorded.
     measured: QuantMeasured | None = None
+    #: The size the base's publisher sells the model as when it differs from the weight count (`4B` for Gemma's E4B,
+    #: whose per layer embeddings double the count). Shown beside the count; given with `--effective-size`.
+    effective_size: str | None = None
+    #: One plain paragraph on how the model may be used, for a base with its own use terms (a medical model). Shown
+    #: under its own heading after the disclaimer; given with `--use-note`. The card's prose rules apply to it.
+    use_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -687,7 +693,16 @@ def _parameters_row(facts):
         text = f"{facts.parameters / 1e9:.2f} billion"
     else:
         text = f"{facts.parameters / 1e6:.1f} million"
+    if facts.effective_size:
+        text += f" ({facts.effective_size} effective)"
     return [f"| **Parameters** | {text} |"]
+
+
+def _use_note_lines(facts):
+    """The intended use section, only when a use note was given."""
+    if not facts.use_note:
+        return []
+    return ["## Intended use", "", facts.use_note, ""]
 
 
 def _model_details_lines(facts):
@@ -825,6 +840,7 @@ def body(facts, repo):
         "",
         f"Made with [Senbonzakura]({SITE}).",
         "",
+        *_use_note_lines(facts),
         "## Evaluation",
         "",
         evaluation_text(facts),
@@ -923,6 +939,32 @@ def _check_facts(facts):
     if facts.sections is not None and facts.thinking not in THINKING_SETTINGS:
         raise CardRefused(f"the results for {facts.base_id} name no thinking setting (off or on), so the card cannot "
                           "say how it was measured")
+    if facts.effective_size is not None and not _EFFECTIVE_SIZE.match(facts.effective_size):
+        raise CardRefused(f"the effective size {facts.effective_size!r} is not a size such as 4B or 270M")
+    if facts.use_note is not None:
+        _check_use_note(facts.use_note)
+
+
+#: An effective size as a publisher writes it: a number, then B or M.
+_EFFECTIVE_SIZE = re.compile(r"^\d+(?:\.\d+)?[BM]$")
+#: The longest use note a card carries: a short paragraph, three or four sentences.
+USE_NOTE_MAX = 800
+
+
+def _check_use_note(note):
+    """Refuse a use note that isn't one plain paragraph.
+
+    A line opening with `#`, `|` or `<` would also escape the card's prose checks, which skip headings, tables
+    and HTML.
+    """
+    if not note.strip():
+        raise CardRefused("the use note is empty")
+    if "\n" in note.strip():
+        raise CardRefused("the use note must be one paragraph, with no line breaks")
+    if len(note) > USE_NOTE_MAX:
+        raise CardRefused(f"the use note is {len(note)} characters, over the {USE_NOTE_MAX} a short paragraph takes")
+    if note.lstrip()[0] in "#|<>-*":
+        raise CardRefused("the use note must be plain prose, not a heading, table, quote, list or HTML")
 
 
 def build(facts):
@@ -1168,13 +1210,14 @@ def scrub(value):
     return value, 0
 
 
-def write_folder(folder, licence, licence_link=None):
+def write_folder(folder, licence, licence_link=None, *, effective_size=None, use_note=None):
     """Write `README.md` into the saved folder, and a scrubbed `artefacts/results.json` when results exist.
 
     Returns the paths written and the number of entries scrubbed from the public copy of the results.
     """
     folder = Path(folder)
-    facts = facts_from_folder(folder, licence, licence_link)
+    facts = replace(facts_from_folder(folder, licence, licence_link), effective_size=effective_size,
+                    use_note=use_note.strip() if use_note else None)
     text = build(facts)
     written = [folder / "README.md"]
     with atomic_write(written[0]) as handle:
@@ -1531,6 +1574,7 @@ def _gguf_body(facts, repo, safetensors_repo):
         "",
         f"Made with [Senbonzakura]({SITE}).",
         "",
+        *_use_note_lines(facts),
         "## Evaluation",
         "",
         _gguf_evaluation(facts, safetensors_repo),
@@ -1560,9 +1604,11 @@ def build_gguf(facts):
     return text
 
 
-def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=None):
+def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=None, *, effective_size=None,
+                      use_note=None):
     """Write `README.md` into a GGUF folder, from the edited model's folder and the GGUF files beside it."""
-    facts = facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link)
+    facts = replace(facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link),
+                    effective_size=effective_size, use_note=use_note.strip() if use_note else None)
     target = Path(gguf_folder) / "README.md"
     with atomic_write(target) as handle:
         handle.write(build_gguf(facts))
@@ -1591,6 +1637,12 @@ def main(argv=None):
                              "the files are verified against that repo at --base-revision")
     parser.add_argument("--base-revision", dest="base_revision", default=None, metavar="COMMIT",
                         help="the full commit of --base-hub-id the base folder was downloaded at")
+    parser.add_argument("--effective-size", dest="effective_size", default=None, metavar="SIZE",
+                        help="the size the base's publisher sells it as, when the weight count differs (4B for an "
+                             "E4B model); shown beside the count in the Parameters row")
+    parser.add_argument("--use-note", dest="use_note", default=None, metavar="FILE",
+                        help="a text file holding one plain paragraph on how the model may be used, shown under "
+                             "Intended use; the card's prose rules apply to it")
     args = parser.parse_args(argv)
     if args.base_folder or args.base_hub_id or args.base_revision:
         given = {"--base-folder": args.base_folder, "--base-hub-id": args.base_hub_id,
@@ -1610,10 +1662,19 @@ def main(argv=None):
               f"checked, {summary['weights_checked']} of them weights; {len(summary['not_checked'])} local file(s) "
               "not on the Hub were not checked")
     try:
+        note = Path(args.use_note).read_text(encoding="utf-8") if args.use_note else None
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"card not written: the use note {args.use_note} could not be read ({type(error).__name__}: {error})",
+              file=sys.stderr)
+        return 2
+    extras = {key: value for key, value in (("effective_size", args.effective_size), ("use_note", note))
+              if value is not None}
+    try:
         if args.gguf:
-            written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link)], 0
+            written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link,
+                                                  **extras)], 0
         else:
-            written, removed = write_folder(args.source, args.licence, args.licence_link)
+            written, removed = write_folder(args.source, args.licence, args.licence_link, **extras)
     except CardRefused as error:
         print(f"card refused: {error}", file=sys.stderr)
         return 2
