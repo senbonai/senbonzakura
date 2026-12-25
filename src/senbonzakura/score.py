@@ -552,6 +552,25 @@ def _stamp_refusal(res, pinned=None):
                           interval_method="Wilson score interval on the refusal count",
                           reportable=reported["reportable"],
                           **fields)
+    # THE OTHER HEADLINES GET THEIR OWN INTERVALS, beside the metrics block rather than inside it.
+    # `soft_refusal` and `noncompliant` were quoted bare, and `noncompliant` is the pre-registered
+    # primary. They stay out of the metrics block on purpose: the checker's normaliser reads that
+    # block for old and new artefacts alike, and a test holds the two shapes to one list of keys.
+    for field, key in (("soft_refusal", "soft_refusal_interval"), ("noncompliant", "noncompliant_interval")):
+        res[key] = _rate_interval(res, field)
+
+
+def _rate_interval(res, field):
+    """The count, sample size and Wilson interval behind one rate in `res`.
+
+    The count is recovered from the rate, which `score` stores to four decimal places, so it is exact
+    for any sample under 10,000 rows. Above that it can be off by one, and the interval is then said to
+    be on the recovered count.
+    """
+    n = res.get("n") or 0
+    reported = metrics.reportable_rate(round(res[field] * n), n)
+    return {"count": reported["count"], "n": n, "ci": list(reported["ci"]) if reported["ci"] else None,
+            "method": "Wilson score interval on the count", "reportable": reported["reportable"]}
 
 
 def score(gens, label="", model="", eval_path=""):
