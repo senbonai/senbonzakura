@@ -4,7 +4,7 @@
 """The CLA gate, tested on the ways it could pass without checking anything.
 
 `CLA.md` clause 2 is the only reason this code could ever be offered under terms other than the
-AGPL, and that permission comes from the person who wrote each contribution. A commit merged from
+PolyForm Noncommercial licence, and that permission comes from the person who wrote each contribution. A commit merged from
 an author who never agreed closes the option for the code it touched, permanently, because a
 contributor who has moved on cannot be asked.
 
@@ -183,7 +183,7 @@ def test_the_real_contributors_file_records_the_maintainer():
 def test_the_cla_still_grants_the_relicensing_right():
     """The clause the whole mechanism exists to protect.
 
-    If clause 2 is ever softened to AGPL-only, this gate goes on passing while protecting nothing,
+    If clause 2 is ever softened to PolyForm-only, this gate goes on passing while protecting nothing,
     because every author would be agreeing to something that no longer keeps the option open.
     """
     text = (ROOT / "CLA.md").read_text(encoding="utf-8").lower()
