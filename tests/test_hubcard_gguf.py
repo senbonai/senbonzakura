@@ -115,7 +115,8 @@ def test_the_companion_card_is_named_with_gguf_and_keeps_the_top_block_in_order(
 def test_the_companion_evaluation_links_the_safetensors_repo_and_files_list_each_quant_with_its_sha256():
     text = hubcard.build_gguf(qwen_facts())
     assert f"[`{SAFETENSORS_REPO}`](https://huggingface.co/senbonzakura-ai/{SAFETENSORS_REPO})" in text
-    assert "were not measured separately" in text
+    assert "were not measured, and a quantised model" in text
+    assert "### Measured on Q4_K_M" in text
     assert "| File | Quantisation | Size | SHA-256 |" in text
     assert f"| `Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf` | Q4_K_M | 1.11 GB | `{'a' * 64}` |" in text
     assert "Each snippet loads the default quantisation, `Q4_K_M`." in text
@@ -220,6 +221,23 @@ def test_the_lfm3_companion_card_is_reproduced_byte_for_byte(tmp_path):
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", b"fixture stand-in for the Q4 file")
     target = hubcard.write_gguf_folder(gguf, source, "other")
     golden = (FIXTURES / "lfm3-1.7b-gguf" / "README.md").read_bytes()
+    assert target.read_bytes() == golden
+
+
+def test_the_lfm3_card_with_a_measured_quantisation_is_reproduced_byte_for_byte(tmp_path):
+    """Q4_K_M has refusal and fidelity figures but no capability figure, so the card says that row was not measured."""
+    source = tmp_path / "edited"
+    shutil.copytree(FIXTURES / "lfm3-1.7b", source)
+    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_400_000_000]}})
+    body = body.encode("utf-8")
+    (source / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
+    gguf = tmp_path / "gguf"
+    gguf.mkdir()
+    write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf", b"fixture stand-in for the F16 file")
+    write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", b"fixture stand-in for the Q4 file")
+    shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / "gguf-results.json", gguf / hubcard.QUANT_RESULTS_FILE)
+    target = hubcard.write_gguf_folder(gguf, source, "other")
+    golden = (FIXTURES / "lfm3-1.7b-gguf-measured" / "README.md").read_bytes()
     assert target.read_bytes() == golden
 
 

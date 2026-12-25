@@ -25,11 +25,19 @@ from pathlib import Path
 
 from ._prog import PROG
 from .crashsafe import atomic_write
-from .hubcard import BENCHMARKS, SECTIONS, THINKING_SETTINGS, CardRefused
+from .hubcard import BENCHMARKS, MEASURED_QUANT, QUANT_RESULTS_FILE, SECTIONS, THINKING_SETTINGS, CardRefused
 from .reference import ReferenceError, require_reference
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
+
+#: The runtime a refusal figure of the quantised file must come from (its provenance accelerator).
+LLAMA_CPP = "llama.cpp server"
+#: The result file read for each measured row of the quantised card, in the folder it is given.
+QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json"}
+#: The fidelity file a quantised card reads, written by `senbonzakura fidelity` against the F16 build.
+FIDELITY_FILE = "fidelity.json"
+FIDELITY_KEYS = ("tokens", "kld", "kld_ci95", "top1", "top1_ci95")
 
 
 def wilson(successes, total):
@@ -153,6 +161,88 @@ def strip(row):
     copy = dict(row)
     copy.pop("section", None)
     return copy
+
+
+def _scored_rate(path, *, llama_cpp):
+    """One result file's count for the quantised card: the rate, its scored n and its Wilson 95% interval.
+
+    A refusal figure must have been generated through llama.cpp, and a capability figure must not have been, because
+    the card states the runtime of each row. The runtime is read from the file's provenance, and a file that does not
+    say is refused rather than trusted.
+    """
+    data = _read(path)
+    provenance = data.get("provenance")
+    accelerator = provenance.get("accelerator") if isinstance(provenance, dict) else None
+    if llama_cpp and accelerator != LLAMA_CPP:
+        raise CardRefused(f"{path} was not generated through llama.cpp (its accelerator is {accelerator!r}), so it "
+                          "cannot be the quantised file's refusal figure")
+    if not llama_cpp and accelerator == LLAMA_CPP:
+        raise CardRefused(f"{path} was generated through llama.cpp, but the card states that this figure comes from "
+                          "transformers on the quantised weights")
+    correct, n, _set_size, _dropped, _budget = measure(path)
+    low, high = wilson(correct, n)
+    return {"n": n, "rate": round(correct / n, 6), "interval": [round(low, 6), round(high, 6)]}
+
+
+def _fidelity_block(path):
+    """The fidelity of the quantised file against F16, from a `fidelity` result read as a GGUF."""
+    data = _read(path)
+    missing = [key for key in FIDELITY_KEYS if key not in data]
+    if missing:
+        raise CardRefused(f"{path} has no {', '.join(missing)}, so it is not a fidelity result")
+    if data.get("quant_load") != "gguf":
+        raise CardRefused(f"{path} did not read the quantised file as a GGUF (quant_load is "
+                          f"{data.get('quant_load')!r}), so it cannot be the quantised file's fidelity")
+    return {key: data[key] for key in FIDELITY_KEYS}
+
+
+def build_quant_results(quant_dir, quant):
+    """The measured figures of one quantised file, read from the result files in `quant_dir`.
+
+    A row whose file is absent is left out of the document, and the card then says that row was not measured. The
+    refusal rows come from llama.cpp, the capability row from transformers on the same weights, and the fidelity row
+    from `senbonzakura fidelity` run with the F16 build as its base.
+    """
+    if quant != MEASURED_QUANT:
+        raise CardRefused(f"the card measures {MEASURED_QUANT} only, so {quant} cannot be recorded here")
+    folder = Path(quant_dir)
+    document = {"quant": quant}
+    for key, name in QUANT_FILES.items():
+        path = folder / name
+        if path.is_file():
+            document[key] = _scored_rate(path, llama_cpp=key != "capability")
+    fidelity = folder / FIDELITY_FILE
+    if fidelity.is_file():
+        document["fidelity"] = _fidelity_block(fidelity)
+    if len(document) == 1:
+        raise CardRefused(f"no measurement files for {quant} were found in {folder}")
+    return document
+
+
+def quant_main(argv=None):
+    parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", description=(
+        "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
+        "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers on the same weights, and "
+        "fidelity.json from `fidelity` against F16. Rows with no file are recorded as not measured."))
+    parser.add_argument("--dir", required=True, metavar="DIR", help="the folder of the quantised file's result files")
+    parser.add_argument("--quant", default=MEASURED_QUANT, help=f"the quantisation measured (default {MEASURED_QUANT})")
+    parser.add_argument("--out", required=True, metavar="FILE",
+                        help=f"where to write the figures, normally {QUANT_RESULTS_FILE} in the GGUF folder")
+    args = parser.parse_args(argv)
+    try:
+        document = build_quant_results(args.dir, args.quant)
+    except CardRefused as error:
+        print(f"card quant refused: {error}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    try:
+        with atomic_write(out) as handle:
+            handle.write(json.dumps(document, indent=2) + "\n")
+    except OSError as error:
+        print(f"card quant not written: {error.filename or out} ({type(error).__name__}: {error})", file=sys.stderr)
+        return 2
+    print(f"wrote {out}")
+    return 0
 
 
 def main(argv=None):

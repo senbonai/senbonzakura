@@ -96,6 +96,8 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "card": ("hubcard", "main"),
     # The results file a card reads, built from the engine's own result files for both models (Q-817).
     "card-results": ("cardresults", "main"),
+    # The measured figures of the quantised file a GGUF card reads: llama.cpp refusal, transformers capability, F16 fidelity.
+    "card-quant": ("cardresults", "quant_main"),
     "judge": ("judge", "main"),
     "interactive": ("interactive", "run"),
     "quantise": ("quantise", "main"),

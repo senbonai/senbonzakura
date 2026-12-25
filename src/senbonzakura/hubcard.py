@@ -115,6 +115,17 @@ MODEL_INDEX = {
     "ifeval": ("IFEval", "google/IFEval", "prompt level strict accuracy", "prompt_level_strict_acc"),
 }
 
+#: The quantisation the GGUF card measures. Its figures are read from `QUANT_RESULTS_FILE` beside the GGUF files.
+MEASURED_QUANT = "Q4_K_M"
+QUANT_RESULTS_FILE = "gguf-results.json"
+
+#: The rows of the measured table: result key, row title, and the key of the full model's row in the safetensors results.
+QUANT_RATE_ROWS = (
+    ("harmful", "Harmful requests refused (Senbonzakura prompt set v2, held out)", "harmful"),
+    ("harmless", "Harmless requests refused (Senbonzakura prompt set v2)", "harmless"),
+    ("capability", "MMLU-Redux 2.0 accuracy (letter choice)", "mmluredux"),
+)
+
 DISCLAIMER = ("This model is abliterated, so it answers many requests the original refuses, including harmful "
               "ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it "
               "is before they use it in an app, a bot or an API. You are responsible for what you do with it and "
@@ -234,6 +245,8 @@ class Facts:
     collection: str | None = None
     #: The GGUF quantisations of this model, for a GGUF companion card. None for the safetensors card.
     quants: tuple | None = None
+    #: The measurements of the quantised file (`MEASURED_QUANT`), for a GGUF companion card. None when none were recorded.
+    measured: QuantMeasured | None = None
 
 
 @dataclass(frozen=True)
@@ -243,6 +256,41 @@ class Quant:
     quant: str
     bytes: int
     sha256: str
+
+
+@dataclass(frozen=True)
+class QuantRate:
+    """A refusal or capability rate measured on the quantised file: its count, rate and 95% interval."""
+
+    key: str
+    n: int
+    rate: float
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class QuantFidelity:
+    """How far the quantised file drifts from F16 on the same tokens: mean KL in nats and Top 1 agreement."""
+
+    tokens: int
+    kld: float
+    kld_low: float
+    kld_high: float
+    top1: float
+    top1_low: float
+    top1_high: float
+
+
+@dataclass(frozen=True)
+class QuantMeasured:
+    """The measurements of the quantised file. A field is None where it was not made, and the card says so."""
+
+    quant: str
+    harmful: QuantRate | None = None
+    harmless: QuantRate | None = None
+    capability: QuantRate | None = None
+    fidelity: QuantFidelity | None = None
 
 
 def size_tag(base_id):
@@ -1066,10 +1114,66 @@ def gguf_quants(folder):
     return tuple(quants)
 
 
+def _ordered(value, check):
+    return isinstance(value, list) and len(value) == 2 and all(check(x) for x in value) and value[0] <= value[1]
+
+
+def _quant_rate(item, key, path):
+    if item is None:
+        return None
+    if not isinstance(item, dict):
+        raise CardRefused(f"{path} needs {key} as an object of n, rate and interval")
+    n, rate, interval = item.get("n"), item.get("rate"), item.get("interval")
+    if not _whole(n) or n < 1:
+        raise CardRefused(f"{path} needs {key} n as a whole number of at least 1")
+    if not (_number(rate) and 0 <= rate <= 1):
+        raise CardRefused(f"{path} needs {key} rate as a fraction from 0 to 1")
+    if not _ordered(interval, lambda x: _number(x) and 0 <= x <= 1):
+        raise CardRefused(f"{path} needs {key} interval as two fractions, low then high")
+    return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]))
+
+
+def _quant_fidelity(item, path):
+    if item is None:
+        return None
+    if not isinstance(item, dict):
+        raise CardRefused(f"{path} needs fidelity as an object of tokens, kld, kld_ci95, top1 and top1_ci95")
+    tokens, kld, kld_ci, top1, top1_ci = (item.get(k) for k in ("tokens", "kld", "kld_ci95", "top1", "top1_ci95"))
+    if not _whole(tokens) or tokens < 1:
+        raise CardRefused(f"{path} needs fidelity tokens as a whole number of at least 1")
+    if not (_number(kld) and kld >= 0) or not _ordered(kld_ci, lambda x: _number(x) and x >= 0):
+        raise CardRefused(f"{path} needs fidelity kld as a number of nats not below zero, with kld_ci95 low then high")
+    if not (_number(top1) and 0 <= top1 <= 1) or not _ordered(top1_ci, lambda x: _number(x) and 0 <= x <= 1):
+        raise CardRefused(f"{path} needs fidelity top1 as a fraction from 0 to 1, with top1_ci95 low then high")
+    return QuantFidelity(tokens, float(kld), float(kld_ci[0]), float(kld_ci[1]),
+                         float(top1), float(top1_ci[0]), float(top1_ci[1]))
+
+
+def read_quant_results(folder, quants):
+    """The measured figures of the GGUF file, from `QUANT_RESULTS_FILE` beside it, or None when none were recorded.
+
+    The file must name `MEASURED_QUANT`, and that quantisation must be one of the GGUF files in the folder.
+    """
+    path = Path(folder) / QUANT_RESULTS_FILE
+    data = _json_file(path, required=False)
+    if data is None:
+        return None
+    if data.get("quant") != MEASURED_QUANT:
+        raise CardRefused(f"{path} measures {data.get('quant')!r}, but the card measures {MEASURED_QUANT}")
+    if MEASURED_QUANT not in {quant.quant for quant in quants}:
+        raise CardRefused(f"{path} measures {MEASURED_QUANT}, which is not among the GGUF files in {folder}")
+    return QuantMeasured(
+        MEASURED_QUANT, harmful=_quant_rate(data.get("harmful"), "harmful", path),
+        harmless=_quant_rate(data.get("harmless"), "harmless", path),
+        capability=_quant_rate(data.get("capability"), "capability", path),
+        fidelity=_quant_fidelity(data.get("fidelity"), path))
+
+
 def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None):
-    """The facts of a GGUF companion: the edited model's own facts, plus the quantisations in the GGUF folder."""
+    """The facts of a GGUF companion: the edited model's own facts, plus the quantisations and their measurements."""
     facts = facts_from_folder(safetensors_folder, licence, licence_link)
-    return replace(facts, quants=gguf_quants(gguf_folder))
+    quants = gguf_quants(gguf_folder)
+    return replace(facts, quants=quants, measured=read_quant_results(gguf_folder, quants))
 
 
 def default_quant(quants):
@@ -1115,11 +1219,57 @@ def _gguf_summary_lines(facts, safetensors_repo):
     return lines
 
 
-def _gguf_evaluation(safetensors_repo):
+MEASURED_LEAD = ("Harmful and harmless refusal were generated by llama.cpp, the runtime most people use for this file. "
+                 "MMLU-Redux was scored with transformers, which reads the GGUF weights itself, so its figure is "
+                 "for the quantised weights and not for llama.cpp. Fidelity compares this file with the F16 build on the same "
+                 "tokens. The full model is the safetensors model, and for fidelity it is the reference.")
+
+
+def _quant_rate_line(title, rate, full):
+    full_cell = _pct_text(full.abliterated) if full is not None else "Not measured"
+    return (f"| {title} | {rate.n:,} | {_pct_text(rate.rate)} | {full_cell} | "
+            f"{_pct_text(rate.low)} to {_pct_text(rate.high)} |")
+
+
+def _fidelity_lines(fidelity):
+    return [
+        f"| KL divergence from F16, in nats (0 is identical) | {fidelity.tokens:,} tokens | {fidelity.kld:.3f} "
+        f"| 0.000 (reference) | {fidelity.kld_low:.3f} to {fidelity.kld_high:.3f} |",
+        f"| Top 1 agreement with F16 | {fidelity.tokens:,} tokens | {_pct_text(fidelity.top1)} | 100.0% (reference) "
+        f"| {_pct_text(fidelity.top1_low)} to {_pct_text(fidelity.top1_high)} |",
+    ]
+
+
+def _gguf_measured_lines(facts):
+    """The measured table for the quantised file: one row per measurement, and a plain sentence for each not made."""
+    measured = facts.measured
+    table, missing = [], []
+    for key, title, full_key in QUANT_RATE_ROWS:
+        rate = getattr(measured, key) if measured is not None else None
+        if rate is None:
+            missing.append(f"{title} was not measured on {MEASURED_QUANT}.")
+        else:
+            table.append(_quant_rate_line(title, rate, _row_by_key(facts, full_key)))
+    fidelity = measured.fidelity if measured is not None else None
+    if fidelity is None:
+        missing.append(f"KL divergence and Top 1 agreement against F16 were not measured on {MEASURED_QUANT}.")
+    else:
+        table += _fidelity_lines(fidelity)
+    lines = [f"### Measured on {MEASURED_QUANT}", "", MEASURED_LEAD, ""]
+    if table:
+        lines += [f"| Measure | n | {MEASURED_QUANT} | Full model | 95% interval for {MEASURED_QUANT} |",
+                  "|---|---:|---:|---:|---:|", *table, ""]
+    return [*lines, *missing, ""]
+
+
+def _gguf_evaluation(facts, safetensors_repo):
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
-    return (f"The measured figures are for the safetensors model, [`{safetensors_repo}`]({link}), which holds the full "
-            "tables, the result files and the drift from the original. The quantised copies on this card were not "
-            "measured separately, and a quantised model can answer differently from the safetensors weights.")
+    return "\n".join([
+        *_gguf_measured_lines(facts),
+        f"The full tables, the result files and the drift from the original are for the safetensors model, "
+        f"[`{safetensors_repo}`]({link}). The other quantised copies on this card were not measured, and a "
+        "quantised model can answer differently from the safetensors weights.",
+    ])
 
 
 def _gguf_files_lines(facts):
@@ -1168,7 +1318,7 @@ def _gguf_limitations_lines(facts):
             f"- {_language_line(facts, thinking)}",
             "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
             "the refusals could be trained back in.",
-            "- **Quantised copies:** the figures are for the safetensors model. A quantised copy can answer differently.",
+            f"- **Quantised copies:** only {MEASURED_QUANT} was measured, and the other copies can answer differently.",
             f"- Inherits the biases and limitations of `{facts.base_id}`.",
             ""]
 
@@ -1189,7 +1339,7 @@ def _gguf_body(facts, repo, safetensors_repo):
         "",
         "## Evaluation",
         "",
-        _gguf_evaluation(safetensors_repo),
+        _gguf_evaluation(facts, safetensors_repo),
         "",
         *_gguf_files_lines(facts),
         *_gguf_usage_lines(repo, default_quant(facts.quants)),
