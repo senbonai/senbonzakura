@@ -322,12 +322,12 @@ def paired_interval(doc_a, doc_b, *, seed=0, draws=BOOTSTRAP_DRAWS):
     if doc_a.get("prompt_ids") != doc_b.get("prompt_ids"):
         raise ValueError("the two results do not measure the same prompts in the same order, so they cannot be "
                          "paired. Measure both on one prompt file, with the same track arm.")
-    a = torch.tensor(doc_a["kl_per_prompt"], dtype=torch.float64)
-    b = torch.tensor(doc_b["kl_per_prompt"], dtype=torch.float64)
-    n = int(a.shape[0])
+    kl_first = torch.tensor(doc_a["kl_per_prompt"], dtype=torch.float64)
+    kl_second = torch.tensor(doc_b["kl_per_prompt"], dtype=torch.float64)
+    n = int(kl_first.shape[0])
     if n < 2:
         raise ValueError(f"only {n} prompt is measured, which is too few for an interval.")
-    diff = b - a
+    diff = kl_second - kl_first
     g = torch.Generator(device="cpu").manual_seed(int(seed))
     means = torch.stack([diff[torch.randint(n, (n,), generator=g)].mean() for _ in range(draws)])
     lo, hi = (float(x) for x in torch.quantile(means, torch.tensor([0.025, 0.975], dtype=torch.float64)))
