@@ -72,6 +72,13 @@ def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUN
     return _continuous(model, tok, prompts, device, batch=batch, max_new=max_new, log=log, heartbeat=heartbeat)
 
 
+def engine_record(model):
+    """What a run record says about how this model's replies were generated: the engine, and for a padded run the
+    plain reason. A benchmark run record writes this next to its numbers, so a run that fell back is visible.
+    """
+    return greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).record()
+
+
 def _encode(tok, prompts):
     """Each prompt as its own unpadded token id list, rendered and cut the way the padded path cuts it."""
     from .cli import render_chat
