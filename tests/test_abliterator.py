@@ -2183,7 +2183,7 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     """
     base_args.base_licence = "apache-2.0"
     # The card's name and size come from the base model's id, so a real-looking id stands in for `tiny`.
-    base_args.model = "org/Tiny-1.7B"
+    base_args.model = "Qwen/Tiny-1.7B"
     lines = []
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     a.run()

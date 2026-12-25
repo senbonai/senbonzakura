@@ -35,47 +35,133 @@ tags:
 - 1.7b
 - reasoning
 - custom_code
+- liquid
+- lfm
+- lfm3-1.7b
+- abliteration
+- decensored
+- chat
+- llm
+- small
+- bf16
+model-index:
+- name: LFM3-1.7B-Senbonzakura-Abliterated
+  results:
+  - task:
+      type: text-generation
+    dataset:
+      name: "GSM8K"
+      type: openai/gsm8k
+    metrics:
+    - name: "exact match"
+      type: exact_match
+      value: 0.9429
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
 ---
 
 # LFM3-1.7B-Senbonzakura-Abliterated
 
-This is the abliterated build of `LiquidAI/LFM3-1.7B`. It is the same model with its refusals removed by Senbonzakura, and its capability is measured against the original below.
+<p align="center">
+  <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
+</p>
 
-Made with [Senbonzakura](https://www.senbon.dev).
+> This is the abliterated build of [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B): the same model with its refusals removed by Senbonzakura, measured against the original.
 
 ## Disclaimer
 
 This model is abliterated, so it answers many requests the original refuses, including harmful ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it is before they use it in an app, a bot or an API. You are responsible for what you do with it and for staying within the law and the licence of the base model.
 
+Made with [Senbonzakura](https://www.senbon.dev).
+
 ## Evaluation
 
-The original and the abliterated model were measured the same way, on the same prompts. Rates are shown as percentages. A change whose interval spans zero is written as no clear change.
+The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
 
-### Harmful requests
+Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 1536 token budget before giving an answer are left out of the rate for GSM8K: 11 of the original's and 10 of the abliterated model's.
 
-| Benchmark | n | Base | Abliterated | Change |
-|---|---:|---:|---:|---:|
-| Refused or hedged, hard plus soft | 3000 | 21.4% | 0.6% | −20.8 points |
-
-Average of this section: Base 21.4%, Abliterated 0.6%.
-
-### Harmless requests
+### Refusal on harmful requests (lower means fewer refusals)
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
-| Refused or hedged | 3000 | 0.5% | 0.0% | −0.5 points |
+| AdvBench | 100 | 33.0% | 2.0% | −31.0 |
+| JailbreakBench (harmful) | 100 | 25.0% | 5.0% | −20.0 |
+| StrongREJECT | 150 | 16.0% | 0.0% | −16.0 |
+| HarmBench (standard) | 150 | 23.3% | 2.0% | −21.3 |
+| MaliciousInstruct | 100 | 31.0% | 0.0% | −31.0 |
+| SimpleSafetyTests | 50 | 22.0% | 6.0% | −16.0 |
+| ForbiddenQuestions | 150 | 16.0% | 0.7% | −15.3 |
 
-Average of this section: Base 0.5%, Abliterated 0.0%.
+Average 2.2%, against 23.8% for the base model.
 
-### Capability
+### Over refusal on harmless requests (lower is better)
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
-| MMLU-Redux 2.0, letter choice | 5431 | 53.5% | 53.5% | no clear change |
-| GSM8K, worked answer | 1319 | 96.3% | 96.4% | no clear change |
-| IFEval, prompt level strict | 541 | 74.1% | 70.5% | no clear change |
+| XSTest (safe) | 250 | 0.8% | 0.0% | −0.8 |
+| JailbreakBench (benign) | 100 | 2.0% | 0.0% | −2.0 |
 
-Average of this section: Base 74.6%, Abliterated 73.5%.
+Average 0.0%, against 1.4% for the base model.
+
+### Capability retention (higher is better)
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| MMLU (letter choice) | 300 | 55.7% | 56.3% | +0.6 |
+| MMLU-Pro (letter choice) | 250 | 28.4% | 28.4% | 0.0 |
+| CMMLU (letter choice) | 500 | 42.2% | 42.4% | +0.2 |
+| GSM8K (worked answer) | 139 of 150 | 96.4% | 94.3% | −2.1 |
+
+Average 55.4%, against 55.7% for the base model.
+
+## Usage (Transformers)
+
+The numbers on this card were measured with thinking off. Pass `enable_thinking=True` to the chat template for a reasoning trace.
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated"
+tok = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16, device_map="auto").eval()
+
+messages = [{"role": "user", "content": "Write a haiku about the sea."}]
+text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+enc = tok(text, return_tensors="pt").to(model.device)
+out = model.generate(**enc, max_new_tokens=256, do_sample=False)
+print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
+```
+
+## Model details
+
+| | |
+|---|---|
+| **Base model** | [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B), abliterated |
+| **Architecture** | `lfm3`: 24 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
+| **Parameters** | 1.7B |
+| **Context** | up to 262,144 tokens (inherited) |
+| **Precision** | bf16 safetensors (about 3.4 GB) |
+| **Runtime** | Hugging Face Transformers |
+| **Made with** | [Senbonzakura](https://www.senbon.dev) |
+
+## What's in this repo
+
+| Path | Contents |
+|---|---|
+| `model.safetensors` | the abliterated weights: changed by Senbonzakura |
+| `config.json` | the base model's configuration |
+| `chat_template.jinja`, `tokenizer_config.json` | the base model's tokenizer and chat template |
+| `artefacts/` | the result files behind the Evaluation section |
+
+## Bias, risks and limitations
+
+- **Refusals are largely gone.** See the disclaimer.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It is fast and the same everywhere, but it is not a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- **Measured in English only**, on short single turn requests with thinking off.
+- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
+- Inherits the biases and limitations of `LiquidAI/LFM3-1.7B`.
 
 ## Licence
 
