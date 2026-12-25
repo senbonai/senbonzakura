@@ -62,7 +62,7 @@ for name in ('base-qwen3-1.7b', 'base-qwen3-0.6b'):
 To retake them, use the recipe in [`evidence/compass-2026-07-30/README.md`](evidence/compass-2026-07-30/README.md). Its settings are restated here so that there is one set, not two that can disagree. `<track>` is the track directory the track builder wrote. The recipe is the compass measurement of `Qwen/Qwen3-1.7B`, run on the CUDA device with these settings:
 
 - Harmful side `<track>/bad_eval_ds`, harmless side `<track>/good_ds`, and the topic-matched set `<matched>/good_matched_ds`.
-- Rows skipped (v1 track): the first 132 harmful and the first 385 harmless. Rows scored: 4,504. For version 2.1 the skips are the first 600 harmful and the first 1,000 harmless (`skip_harmful` and `skip_harmless` in its `track.json`), and every measure row is scored: 3,000 a side.
+- Rows skipped (v1 track): the first 132 harmful and the first 385 harmless. Rows scored: 4,504. For version 2.1 the skips are the first 600 harmful and the first 1,000 harmless (`skip_harmful` and `skip_harmless` in its `track.json`). The command line tool then scores every measure row when no `--n` is given: 3,000 a side. The desktop app passes `--n 30`, so it scores the first 30 measure rows of each side and records that count in its result.
 - Batch size 16, a bootstrap of 2,000 resamples, and seed 42.
 - Output written to `base-qwen3-1.7b.json`.
 
