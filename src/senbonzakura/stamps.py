@@ -24,6 +24,8 @@ than silently compared against one whose partition is known.
 """
 
 import hashlib
+import os
+from pathlib import Path
 
 from senbonzakura.checker import measurement
 from senbonzakura.checker.measurement import normalise_seeds
@@ -79,9 +81,36 @@ def model_revision_of(model) -> str | None:
     artefact from a local checkpoint stays unpinned and says so by failing, rather than carrying a
     placeholder that reads as a receipt. The design question is recorded as an open item.
     """
-    revision = getattr(getattr(model, "config", None), "_commit_hash", None)
-    # A local load leaves it unset or sets it to the path. Either way it is not a revision, and a
-    # 40-character hex string is what one looks like.
+    return _as_commit(_loaded_commit(model))
+
+
+def _loaded_commit(model):
+    """The commit a model was loaded from: transformers' own record, else the cache's record of its id.
+
+    transformers does not always set `_commit_hash` for a Hub id loaded without a `revision`. The cache's
+    `refs/main` then names the commit that load resolved to, and it is read here, after the load, so it is
+    the same answer. A local directory is never looked up, because it has no Hub commit.
+    """
+    config = getattr(model, "config", None)
+    recorded = getattr(config, "_commit_hash", None)
+    if recorded is not None:
+        return recorded
+    return _cached_commit(getattr(config, "_name_or_path", None))
+
+
+def _cached_commit(name):
+    """The commit a Hub id resolved to in the Hugging Face cache on this machine, or None."""
+    if not isinstance(name, str) or not name or os.path.isdir(name):
+        return None
+    from huggingface_hub import try_to_load_from_cache
+    cached = try_to_load_from_cache(repo_id=name, filename="config.json")
+    if not isinstance(cached, str):
+        return None
+    return _as_commit(Path(cached).parent.name)
+
+
+def _as_commit(revision):
+    """`revision` if it is a 40 character hex commit, else None: an unset value, a path or a branch name."""
     if not isinstance(revision, str) or len(revision) != 40:
         return None
     return revision if all(c in "0123456789abcdef" for c in revision.lower()) else None
@@ -160,7 +189,7 @@ def model_identity(model, given):
     return {
         "given": given,
         "id": getattr(config, "_name_or_path", None),
-        "revision": getattr(config, "_commit_hash", None),
+        "revision": _loaded_commit(model),
     }
 
 
