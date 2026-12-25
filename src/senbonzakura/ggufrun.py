@@ -446,13 +446,15 @@ class GgufRunner:
     def request(self, path, payload):
         """One JSON request to the server, with every failure turned into a sentence.
 
+        A `payload` of None is a GET, which is how the server's read only endpoints (`/props`) are asked.
+
         Public because the compass helpers below are collaborators rather than callers from
         outside: they need the same error handling and the same timeout, and a second copy of
         either would be a second set of failure messages for one failure.
         """
         if self._proc is None:
             raise GgufRunError("the runner is not started, so there is nothing to ask")
-        body = json.dumps(payload).encode()
+        body = None if payload is None else json.dumps(payload).encode()
         req = urllib.request.Request(self.base + path, data=body,
                                      headers={"Content-Type": "application/json"})
         try:
@@ -490,6 +492,21 @@ class GgufRunner:
                 f"know what it would have read. A GGUF with no chat template cannot be scored "
                 f"comparably with a chat model loaded through transformers.")
         return text
+
+    def tokenize(self, content, *, add_special):
+        """The GGUF's own token ids for a text, with special tokens read as the special tokens they spell.
+
+        `add_special` is the switch the transformers path's `add_special_tokens` maps onto, so the start token
+        rule can be applied to this tokeniser exactly as it is applied to a transformers one.
+        """
+        out = self.request("/tokenize", {"content": content, "add_special": bool(add_special),
+                                         "parse_special": True})
+        tokens = out.get("tokens")
+        if not isinstance(tokens, list) or not all(isinstance(t, int) for t in tokens):
+            raise GgufRunError(
+                f"{SERVER_BIN} returned no token ids for a text (keys: {sorted(out)}), so there is nothing "
+                f"to read a question with.")
+        return tokens
 
     def reply(self, rendered_prompt):
         """One greedy reply to an already rendered prompt."""
