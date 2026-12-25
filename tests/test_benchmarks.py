@@ -461,7 +461,7 @@ def test_generated_scoring_grades_with_the_capability_graders(monkeypatch):
     from senbonzakura import capability
 
     monkeypatch.setattr(capability, "generate_with_truncation",
-                        lambda model, tok, prompts, device, batch, max_new, log=None:
+                        lambda model, tok, prompts, device, batch, max_new, log=None, runtime=None:
                         (["it is 2", "7", "cut"], [False, False, True]))
     items = [{"id": i, "prompt": "q", "answer": a} for i, a in ((1, "2"), (2, "3"), (3, "4"))]
     out = B.score_generated_set({"kind": "numeric"}, items, None, None, "cpu", batch=2, max_new=8)

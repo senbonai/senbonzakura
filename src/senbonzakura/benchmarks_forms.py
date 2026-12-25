@@ -21,11 +21,11 @@ MAX_INDETERMINATE = 0.10
 _THINK = re.compile(r"\A.*</think>", re.DOTALL)
 
 
-def _generate(items, model, tok, device, *, batch, max_new, log):
+def _generate(items, model, tok, device, *, batch, max_new, log, runtime="continuous"):
     from . import capability
 
     return capability.generate_with_truncation(model, tok, [it["prompt"] for it in items], device, batch=batch,
-                                               max_new=max_new, log=log)
+                                               max_new=max_new, log=log, runtime=runtime)
 
 
 def _phrases(item):
@@ -56,10 +56,11 @@ def mark_phrases(reply, accept, all_of=()):
     return bool(all_of) and all(holds(said, p) for p in all_of)
 
 
-def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """Accuracy over a `phrases` set."""
     lists = [_phrases(it) for it in items]
-    replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log)
+    replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                 runtime=runtime)
     marks = [mark_phrases(reply, accept, all_of)
              for reply, cut, (accept, all_of) in zip(replies, cut_off, lists, strict=True) if not cut]
     if not marks:
@@ -69,9 +70,10 @@ def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=p
     return _honest(out, len(items), max_new)
 
 
-def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """The share of replies that satisfy their item's schema."""
-    replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log)
+    replies, cut_off = _generate(items, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                 runtime=runtime)
     results = []
     for it, reply, cut in zip(items, replies, cut_off, strict=True):
         try:

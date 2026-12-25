@@ -28,14 +28,14 @@ def item_instructions(item):
     return ids, kwargs
 
 
-def generate_replies(items, model, tok, device, *, batch, max_new, log=print):
+def generate_replies(items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """(replies, cut_off flags) for the items' prompts, as written. Greedy, through the model's chat template."""
     from . import capability
 
     for it in items:
         item_instructions(it)
     return capability.generate_with_truncation(model, tok, [it["prompt"] for it in items], device, batch=batch,
-                                               max_new=max_new, log=log)
+                                               max_new=max_new, log=log, runtime=runtime)
 
 
 def mark_replies(items, replies, cut_off, *, max_new):
@@ -65,7 +65,8 @@ def mark_replies(items, replies, cut_off, *, max_new):
     return out
 
 
-def score_constraint_set(record, items, model, tok, device, *, batch, max_new, log=print):
+def score_constraint_set(record, items, model, tok, device, *, batch, max_new, log=print, runtime="continuous"):
     """Generate and mark a whole constraints set."""
-    replies, cut_off = generate_replies(items, model, tok, device, batch=batch, max_new=max_new, log=log)
+    replies, cut_off = generate_replies(items, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                        runtime=runtime)
     return mark_replies(items, replies, cut_off, max_new=max_new)
