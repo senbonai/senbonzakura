@@ -149,9 +149,10 @@ def test_the_measured_table_shows_each_figure_beside_the_full_model_with_its_int
 
 def test_the_fidelity_rows_show_the_reference_beside_the_quantised_figures():
     text = lines(facts(full_measured()))
-    assert ("| KL divergence from F16, in nats (0 is identical) | 40,000 tokens | 0.012 | 0.000 (reference) "
-            "| 0.011 to 0.014 |") in text
-    assert "| Top 1 agreement with F16 | 40,000 tokens | 96.1% | 100.0% (reference) | 95.8% to 96.4% |" in text
+    against = "against the full precision weights (the safetensors release)"
+    assert (f"| KL divergence {against}, in nats (0 is identical) | 40,000 tokens | 0.012 "
+            "| 0.000 (reference) | 0.011 to 0.014 |") in text
+    assert f"| Top 1 agreement {against} | 40,000 tokens | 96.1% | 100.0% (reference) | 95.8% to 96.4% |" in text
 
 
 def test_the_lead_says_where_each_figure_was_generated():
@@ -170,7 +171,7 @@ def test_a_missing_capability_row_is_said_to_be_not_measured_rather_than_left_bl
 
 def test_missing_fidelity_is_said_to_be_not_measured():
     text = lines(facts(replace(full_measured(), fidelity=None)))
-    assert "KL divergence and Top 1 agreement against F16 were not measured on Q4_K_M." in text
+    assert "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M." in text
     assert "| Top 1 agreement" not in text
 
 
@@ -178,7 +179,7 @@ def test_no_measurements_at_all_says_every_row_was_not_measured():
     text = lines(facts(None))
     for title in ("Harmful requests refused", "Harmless requests refused", "MMLU-Redux 2.0 accuracy"):
         assert f"{title}" in text and "was not measured on Q4_K_M" in text
-    assert "KL divergence and Top 1 agreement against F16 were not measured on Q4_K_M." in text
+    assert "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M." in text
     assert "| Measure |" not in text
 
 
