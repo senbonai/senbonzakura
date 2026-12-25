@@ -144,3 +144,14 @@ def test_aggregate_keeps_the_indeterminate_share_beside_the_accuracy():
     assert out["scorer"] == "s1-alias-match" and out["scorer_version"] == "1.0.0"
     empty = aggregate_alias([score_alias("", PARIS)])
     assert empty["acc"] is None and empty["items"] == 1
+
+
+def test_an_accepted_answer_that_starts_like_a_lead_in_still_matches_its_own_text():
+    assert verdict("It is Paris", ["It is Paris"]) == ("correct", None)
+    assert verdict("Paris", ["It's Paris"]) == ("correct", None)
+    assert verdict("This is a test", ["This is a test"]) == ("correct", None)
+
+
+def test_an_accepted_answer_written_in_latex_matches_the_same_reply_as_it_would_unwrapped():
+    assert verdict("\\$12", ["\\$12"]) == ("correct", None)
+    assert verdict("$12", ["\\$12"]) == verdict("$12", ["$12"])
