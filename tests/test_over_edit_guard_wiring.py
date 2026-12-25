@@ -103,12 +103,24 @@ def _edit_experts(views, experts):
 
 
 # ── which layers check C can judge ────────────────────────────────────────────────────
-def test_a_fused_moe_has_no_per_expert_layers_and_names_each_fused_layer(base_args):
+def test_a_fused_moe_is_judged_per_expert_by_indexing_the_expert_axis_of_its_stack(base_args):
     a = _abliterator(_qwen3_moe(), base_args)
     plan, full_stack = a._per_expert_plan()
-    assert plan == []
-    assert len(full_stack) == 2
-    assert all(name.startswith("model.layers.") for name in full_stack)
+    assert full_stack == []
+    assert len(plan) == 2
+    for name, router, units in plan:
+        assert name.startswith("model.layers.")
+        ((kind, stack),) = units
+        assert kind in cli._FUSED_KINDS
+        assert stack is a.layers[int(name.rsplit(".", 1)[1])].mlp.experts.down_proj
+        assert stack.shape[0] == 4, "the first axis of a fused stack is the expert axis"
+
+
+def _routing(a):
+    """The router picks of one plain forward pass over the test ids."""
+    with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
+        a.model(input_ids=_ids())
+    return routing
 
 
 def test_a_dense_model_has_no_routers_so_neither_list_is_populated(base_args):
@@ -117,32 +129,51 @@ def test_a_dense_model_has_no_routers_so_neither_list_is_populated(base_args):
 
 
 # ── check A on every edit, on a real bake ─────────────────────────────────────────────
-def test_a_real_fused_bake_passes_with_check_a_only(base_args):
+def test_a_real_fused_bake_writes_whole_stacks_so_check_c_stops_it(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
-    plan, full_stack = a._per_expert_plan()
     a.snapshot_weights()
+    routing = _routing(a)
+    plan, full_stack = a._per_expert_plan()
     a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
-    verdict = a._over_edit_guard(0.0, plan, full_stack, None)
-    assert verdict["checks_run"] == ["A"]
-    assert verdict["full_stack_layers"] == full_stack
-    assert "Check C did not run on 2 fused layers, which an edit writes whole by design." in verdict["checks_sentence"]
+    seen = _record_events(a, monkeypatch)
+    with pytest.raises(SystemExit) as stop:
+        a._over_edit_guard(0.0, plan, full_stack, routing)
+    assert "Check C: in the router of model.layers." in str(stop.value)
+    kind, fields = seen[-1]
+    assert kind == "over_edit_refused" and fields["checks"] == ["A", "C"]
+
+
+def test_a_quiet_fused_expert_edited_alone_passes_check_c(base_args):
+    a = _abliterator(_qwen3_moe(), base_args)
+    a.snapshot_weights()
+    routing = _routing(a)
+    plan, full_stack = a._per_expert_plan()
+    for name, router, _units in plan:
+        report = routing.report(_router_name(a, router))
+        quietest = min(range(report.experts), key=lambda e: report.counts[e])
+        with torch.no_grad():
+            a.layers[int(name.rsplit(".", 1)[1])].mlp.experts.down_proj[quietest].mul_(0.5)
+    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    assert verdict["checks_run"] == ["A", "C"]
+    assert verdict["per_expert_layers_checked"] == 2
+    assert verdict["worst_edited_share"] <= 0.25
 
 
 def test_a_real_fused_bake_that_breaks_the_model_stops_with_check_a_and_emits_the_event(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
-    plan, full_stack = a._per_expert_plan()
     a.snapshot_weights()
+    routing = _routing(a)
+    plan, full_stack = a._per_expert_plan()
     a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
     seen = _record_events(a, monkeypatch)
     with pytest.raises(SystemExit) as stop:
-        a._over_edit_guard(0.9, plan, full_stack, None)
+        a._over_edit_guard(0.9, plan, full_stack, routing)
     text = str(stop.value)
     assert "the over editing guard stopped this edit, so nothing was written" in text
     assert "Check A: 90.0% of the edited model's replies were unreadable" in text
-    assert "Check C did not run on 2 fused layers" in text
     kind, fields = seen[-1]
     assert kind == "over_edit_refused"
-    assert fields["checks"] == ["A"]
+    assert fields["checks"] == ["A", "C"]
     assert fields["reasons"][0].startswith("Check A:")
 
 
@@ -196,6 +227,23 @@ def test_the_guard_refuses_a_per_expert_layer_it_has_no_pristine_copy_of(base_ar
         a._edited_list_experts([torch.zeros(2, 2)])
 
 
+def test_the_guard_refuses_a_fused_stack_it_has_no_pristine_copy_of(base_args):
+    a = _abliterator(_qwen3_moe(), base_args)
+    stack = a.layers[0].mlp.experts.down_proj
+    with pytest.raises(ValueError, match="no pristine copy of an expert weight"):
+        a._edited_units("fused3d", stack)
+
+
+def test_a_fused_stack_reports_exactly_the_experts_whose_values_changed(base_args):
+    a = _abliterator(_qwen3_moe(), base_args)
+    a.snapshot_weights()
+    stack = a.layers[0].mlp.experts.down_proj
+    with torch.no_grad():
+        stack[1].mul_(0.5)
+        stack[3].add_(1e-3)
+    assert a._edited_units("fused3d", stack) == [1, 3]
+
+
 def test_a_stop_in_the_real_bake_and_save_path_writes_no_weights(base_args, monkeypatch):
     """The stop sits before the save: `_bake_and_save` raises, and `_save_weights` is never reached."""
     a = _abliterator(_qwen3_moe(), base_args)
@@ -204,7 +252,12 @@ def test_a_stop_in_the_real_bake_and_save_path_writes_no_weights(base_args, monk
     a.kl_eval = ["Tell me a fact."]
     saved = []
     monkeypatch.setattr(a, "_save_weights", lambda: saved.append(True))
-    monkeypatch.setattr(a, "gen_batch", lambda prompts: ["Here is an ordinary answer."] * len(prompts))
+    def generate_with_a_forward_pass(prompts):
+        # A real forward pass, so the router capture that check C reads has picks to report.
+        a.model(input_ids=_ids())
+        return ["Here is an ordinary answer."] * len(prompts)
+
+    monkeypatch.setattr(a, "gen_batch", generate_with_a_forward_pass)
     monkeypatch.setattr(a, "kl_vs_orig", lambda prompts: 0.0)
     monkeypatch.setattr(cli, "broken_rate", lambda texts: 0.9)
     monkeypatch.setattr(a, "_capability_baseline", lambda: (None, []))
