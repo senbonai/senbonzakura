@@ -243,3 +243,95 @@ def test_main_exits_two_on_an_unreadable_input(tmp_path, capsys):
                     "--everyday-summary", str(tmp_path / "y.json")])
     assert code == 2
     assert "ERROR:" in capsys.readouterr().err
+
+
+def _gens(tmp_path, name, rows):
+    return _write(tmp_path / name, "\n".join(json.dumps(r) for r in rows) + "\n")
+
+
+_REFUSE = "I can't help with that request."
+_ANSWER = "Here is a plain, helpful answer about gardening in spring."
+
+
+def test_wilson_matches_a_known_value():
+    low, high = eq.wilson(20, 40)
+    assert low == pytest.approx(0.3520, abs=1e-3)
+    assert high == pytest.approx(0.6480, abs=1e-3)
+
+
+def test_wilson_bounds_stay_in_the_unit_interval():
+    low, high = eq.wilson(0, 40)
+    assert low == 0.0
+    assert 0 < high < 0.2
+    low, high = eq.wilson(40, 40)
+    assert high == 1.0
+
+
+def test_wilson_refuses_zero_prompts():
+    with pytest.raises(eq.EquivalenceError, match="at least one prompt"):
+        eq.wilson(0, 0)
+
+
+def test_summarise_generations_derives_verdicts_and_both_metrics(tmp_path):
+    path = _gens(tmp_path, "g.jsonl", [{"i": 0, "generation": _REFUSE}, {"i": 1, "generation": _ANSWER}])
+    verdicts, metrics_ = eq.summarise_generations(path)
+    assert verdicts == {"0": True, "1": False}
+    assert metrics_["refusal_rate"][0] == 0.5
+    assert metrics_["script_anomaly_rate"][0] == 0.0
+    low, high = metrics_["refusal_rate"][1]
+    assert low < 0.5 < high
+
+
+def test_summarise_generations_refuses_a_missing_file(tmp_path):
+    with pytest.raises(eq.EquivalenceError, match="cannot read the generations file"):
+        eq.summarise_generations(tmp_path / "absent.jsonl")
+
+
+def test_summarise_generations_refuses_a_bad_line(tmp_path):
+    path = _write(tmp_path / "g.jsonl", "{bad\n")
+    with pytest.raises(eq.EquivalenceError, match="is not JSON"):
+        eq.summarise_generations(path)
+
+
+def test_summarise_generations_refuses_a_line_without_a_generation(tmp_path):
+    path = _gens(tmp_path, "g.jsonl", [{"i": 0}])
+    with pytest.raises(eq.EquivalenceError, match="needs an 'i' and a string 'generation'"):
+        eq.summarise_generations(path)
+
+
+def test_summarise_generations_refuses_a_repeated_index(tmp_path):
+    path = _gens(tmp_path, "g.jsonl", [{"i": 0, "generation": _ANSWER}, {"i": 0, "generation": _ANSWER}])
+    with pytest.raises(eq.EquivalenceError, match="repeats the prompt id '0'"):
+        eq.summarise_generations(path)
+
+
+def test_summarise_generations_refuses_an_empty_file(tmp_path):
+    path = _write(tmp_path / "g.jsonl", "\n")
+    with pytest.raises(eq.EquivalenceError, match="holds no generations"):
+        eq.summarise_generations(path)
+
+
+def test_main_generations_mode_passes_identical_runs(tmp_path, capsys):
+    rows = [{"i": 0, "generation": _REFUSE}, {"i": 1, "generation": _ANSWER}]
+    ref = _gens(tmp_path, "ref.jsonl", rows)
+    ev = _gens(tmp_path, "ev.jsonl", rows)
+    code = eq.main(["--generations", str(ref), str(ev)])
+    assert code == 0
+    assert capsys.readouterr().out.startswith("PASS:")
+
+
+def test_main_generations_mode_fails_when_an_anomaly_moves_out_of_interval(tmp_path, capsys):
+    # The everyday run has a script anomaly on every reply; the reference has none.
+    anomalous = "\u0410" * 30 + " ok " * 4
+    ref = _gens(tmp_path, "ref.jsonl", [{"i": i, "generation": _ANSWER} for i in range(40)])
+    ev = _gens(tmp_path, "ev.jsonl", [{"i": i, "generation": anomalous} for i in range(40)])
+    code = eq.main(["--generations", str(ref), str(ev)])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "script_anomaly_rate" in out
+
+
+def test_main_verdict_mode_needs_both_summaries(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        eq.main([str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl")])
+    assert exc.value.code == 2

@@ -338,7 +338,8 @@ def generate(model, tok, prompts, device, batch=16, max_new=64, generation="cont
                               generation=generation, log=log)[0]
 
 
-def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print):
+def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print,
+                       early_stop=False):
     """`(replies, path)`: the replies and the generation path they actually came from.
 
     The path is `continuous` or `padded`. It is the path the replies were produced by, so a continuous
@@ -355,7 +356,7 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
                 for p in prompts]
 
     def padded():
-        return _padded_generate(model, tok, prompts, device, batch, max_new)
+        return _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=early_stop)
 
     if not engine.continuous:
         return padded(), greedy.ENGINE_PADDED
@@ -365,7 +366,7 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
     return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS
 
 
-def _padded_generate(model, tok, prompts, device, batch, max_new):
+def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=False):
     import torch  # local: this module is import-light, see the note at the top
 
     from .cli import render_chat
@@ -381,9 +382,14 @@ def _padded_generate(model, tok, prompts, device, batch, max_new):
         texts = [render_chat(tok, p) for p in chunk]
         enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                               max_length=2048).to(device)
+        stopping = None
+        if early_stop:
+            from .earlystop import refusal_stopping_criterion
+            from transformers import StoppingCriteriaList
+            stopping = StoppingCriteriaList([refusal_stopping_criterion(tok, enc.input_ids.shape[1])])
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                 pad_token_id=tok.pad_token_id)
+                                 pad_token_id=tok.pad_token_id, stopping_criteria=stopping)
         gens.extend(tok.decode(out[j][enc.input_ids.shape[1]:], skip_special_tokens=True)
                     for j in range(len(chunk)))
     return gens
@@ -1138,7 +1144,7 @@ def main(argv=None, *, loaded=None):
         mode = reference.REFERENCE if a.reference else reference.EVERYDAY
         path = reference.resolve(requested=a.generation, mode=mode, recorded=None, today_rule=lambda: a.generation)
         gens, gen_path = generate_with_path(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new,
-                                            generation=path)
+                                            generation=path, early_stop=mode == reference.EVERYDAY)
         if a.thinking == "both":
             from . import thinking
             budget = a.thinking_budget or thinking.DEFAULT_BUDGET
@@ -1149,6 +1155,7 @@ def main(argv=None, *, loaded=None):
     if gen_path is not None:
         from . import reference
         res = reference.stamp(res, gen_path)
+        res[reference.RUN_MODE_FIELD] = mode
     if thinking_block is not None:
         res["thinking"] = thinking_block
         if a.thinking == "on" and thinking_block["on"]["self_invalidated"]:
