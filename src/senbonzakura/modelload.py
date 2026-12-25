@@ -1170,18 +1170,48 @@ def unpack_gguf_if_needed(source, gguf_file, *, revision=None, log=None, fetch=N
     return str(out)
 
 
+#: The models a `holding_models()` block has loaded, keyed by their settings; None outside such a block.
+_HELD = None
+
+
+@contextlib.contextmanager
+def holding_models():
+    """Keep each model loaded inside this block, and hand it back to any later load with the same settings.
+
+    A measurement run loads the same model once per stage. Inside this block the second and later stages
+    get the model the first one loaded, so the weights are read once. Outside it, every call loads afresh,
+    which is what a reference run does. Nested blocks share the outer one.
+    """
+    global _HELD
+    if _HELD is not None:
+        yield
+        return
+    _HELD = {}
+    try:
+        yield
+    finally:
+        _HELD = None
+
+
 def load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
                              trust_remote_code=False, attn_impl=None, log=None,
                              chat_template=None, needs_chat_template=True,
                              offload_dir=None, revision=None, load_in_8bit=False,
                              gguf_file=None, forward_only=True, dtype=None):
+    key = (model_id, device, load_in_4bit, trust_remote_code, attn_impl, chat_template, needs_chat_template,
+           offload_dir, revision, load_in_8bit, gguf_file, forward_only, dtype)
+    if _HELD is not None and key in _HELD:
+        return _HELD[key]
     with load_heartbeat(log, "checks before the weights"):
-        return _load_model_and_tokenizer(
+        loaded = _load_model_and_tokenizer(
             model_id, device=device, load_in_4bit=load_in_4bit,
             trust_remote_code=trust_remote_code, attn_impl=attn_impl, log=log,
             chat_template=chat_template, needs_chat_template=needs_chat_template,
             offload_dir=offload_dir, revision=revision, load_in_8bit=load_in_8bit,
             gguf_file=gguf_file, forward_only=forward_only, dtype=dtype)
+    if _HELD is not None:
+        _HELD[key] = loaded
+    return loaded
 
 
 def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
