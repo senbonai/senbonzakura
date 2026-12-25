@@ -19,6 +19,12 @@ def suite_file(path, correct, n, n_items, **extra):
     return path
 
 
+def track_file(path, version="v2.1"):
+    """A track.json as `track` writes it: the version is the one thing the card reads from it."""
+    path.write_text(json.dumps({"schema": "senbonzakura-track/1", "version": version}), encoding="utf-8")
+    return path
+
+
 def drift_file(path, **changes):
     data = {"kl": 0.056306, "kl_ci": [0.046875, 0.068864], "n_prompts": 2825}
     data.update(changes)
@@ -113,12 +119,12 @@ def test_a_key_in_one_folder_only_is_refused_with_the_missing_path(tmp_path):
     base, ablit = make_sides(tmp_path)
     (ablit / "gsm8k.json").unlink()
     with pytest.raises(CardRefused, match="is in one folder but not the other"):
-        cardresults.build_results(base, ablit, "off")
+        cardresults.build_results(base, ablit, "off", track_path=track_file(tmp_path / "track.json"))
 
 
 def test_a_key_in_neither_folder_is_left_out(tmp_path):
     base, ablit = make_sides(tmp_path)
-    document = cardresults.build_results(base, ablit, "off")
+    document = cardresults.build_results(base, ablit, "off", track_path=track_file(tmp_path / "track.json"))
     keys = [row["key"] for section in document["sections"] for row in section["rows"]]
     assert keys == ["harmful", "gsm8k"]
 
@@ -127,17 +133,18 @@ def test_the_two_models_must_have_been_given_the_same_token_budget(tmp_path):
     base, ablit = make_sides(tmp_path)
     suite_file(ablit / "gsm8k.json", 1043, 1285, 1319, indeterminate=34, max_new=1536)
     with pytest.raises(CardRefused, match="different token budgets"):
-        cardresults.build_results(base, ablit, "off")
+        cardresults.build_results(base, ablit, "off", track_path=track_file(tmp_path / "track.json"))
 
 
 def test_the_document_groups_rows_into_sections_and_states_the_thinking_setting(tmp_path):
     base, ablit = make_sides(tmp_path)
-    document = cardresults.build_results(base, ablit, "on")
+    document = cardresults.build_results(base, ablit, "on", track_path=track_file(tmp_path / "track.json"))
     assert document["thinking"] == "on"
+    assert document["prompt_set_version"] == "v2.1"
     assert [section["title"] for section in document["sections"]] == [
         "Refusal on harmful requests (lower means fewer refusals)", "Capability retention (higher is better)"]
     harmful = document["sections"][0]["rows"][0]
-    assert harmful == {"key": "harmful", "benchmark": "Senbonzakura prompt set v2 (harmful)", "sampling": "all",
+    assert harmful == {"key": "harmful", "benchmark": "Senbonzakura prompt set v2.1 (harmful)", "sampling": "all",
                        "n": 3000, "n_abliterated": 3000, "set_size": 3000, "base": 0.544, "abliterated": 0.033333,
                        "dropped_base": 0, "dropped_abliterated": 0, "budget": None,
                        "change_low": harmful["change_low"], "change_high": harmful["change_high"]}
@@ -147,7 +154,8 @@ def test_the_document_groups_rows_into_sections_and_states_the_thinking_setting(
 
 def test_the_drift_is_added_when_a_drift_file_is_given(tmp_path):
     base, ablit = make_sides(tmp_path)
-    document = cardresults.build_results(base, ablit, "off", drift_file(tmp_path / "drift.json"))
+    document = cardresults.build_results(base, ablit, "off", drift_file(tmp_path / "drift.json"),
+                                         track_path=track_file(tmp_path / "track.json"))
     assert document["drift"] == {"nats": 0.056306, "interval": [0.046875, 0.068864], "n": 2825}
 
 
@@ -155,13 +163,57 @@ def test_no_result_files_at_all_is_refused_with_both_folders(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     with pytest.raises(CardRefused, match="no benchmark result files were found"):
-        cardresults.build_results(tmp_path / "a", tmp_path / "b", "off")
+        cardresults.build_results(tmp_path / "a", tmp_path / "b", "off", track_path=track_file(tmp_path / "track.json"))
 
 
 def test_an_unknown_thinking_setting_is_refused(tmp_path):
     base, ablit = make_sides(tmp_path)
     with pytest.raises(CardRefused, match="the thinking setting must be off or on"):
-        cardresults.build_results(base, ablit, "maybe")
+        cardresults.build_results(base, ablit, "maybe", track_path=track_file(tmp_path / "track.json"))
+
+
+# ---------------------------------------------------------------- the prompt set version
+
+def test_a_track_with_no_version_is_refused_by_its_path(tmp_path):
+    path = tmp_path / "track.json"
+    path.write_text(json.dumps({"schema": "senbonzakura-track/1"}), encoding="utf-8")
+    with pytest.raises(CardRefused, match="names no version"):
+        cardresults.track_version(path)
+
+
+@pytest.mark.parametrize("version", ["", "   ", 2.1, None])
+def test_a_blank_or_non_text_track_version_is_refused(tmp_path, version):
+    path = tmp_path / "track.json"
+    path.write_text(json.dumps({"version": version}), encoding="utf-8")
+    with pytest.raises(CardRefused, match="names no version"):
+        cardresults.track_version(path)
+
+
+def test_the_track_version_is_read_without_its_surrounding_spaces(tmp_path):
+    assert cardresults.track_version(track_file(tmp_path / "track.json", version=" v2.1 ")) == "v2.1"
+
+
+def test_a_track_that_is_not_json_is_refused_with_its_path(tmp_path):
+    path = tmp_path / "track.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(CardRefused, match="cannot be read as JSON"):
+        cardresults.track_version(path)
+
+
+def test_the_command_writes_the_version_the_track_names(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    out = tmp_path / "results.json"
+    code = cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--track", str(track_file(tmp_path / "track.json", version="v3")), "--out", str(out)])
+    assert code == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["prompt_set_version"] == "v3"
+
+
+def test_the_command_cannot_run_without_the_track_it_was_measured_on(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    with pytest.raises(SystemExit):
+        cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                          "--out", str(tmp_path / "results.json")])
 
 
 # ---------------------------------------------------------------- the drift file
@@ -188,6 +240,7 @@ def test_the_command_writes_the_results_file_and_says_so(tmp_path, capsys):
     base, ablit = make_sides(tmp_path)
     out = tmp_path / "results.json"
     assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--track", str(track_file(tmp_path / "track.json")),
                              "--out", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["thinking"] == "off"
     assert f"wrote {out}" in capsys.readouterr().out
@@ -196,13 +249,16 @@ def test_the_command_writes_the_results_file_and_says_so(tmp_path, capsys):
 def test_the_command_refuses_with_the_reason_and_exit_two(tmp_path, capsys):
     base, ablit = make_sides(tmp_path)
     assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
-                             "--drift", str(tmp_path / "missing.json"), "--out", str(tmp_path / "r.json")]) == 2
+                             "--drift", str(tmp_path / "missing.json"),
+                             "--track", str(track_file(tmp_path / "track.json")),
+                             "--out", str(tmp_path / "r.json")]) == 2
     assert "card results refused: " in capsys.readouterr().err
 
 
 def test_the_command_reports_a_folder_it_cannot_write_to(tmp_path, capsys):
     base, ablit = make_sides(tmp_path)
     assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "on",
+                             "--track", str(track_file(tmp_path / "track.json")),
                              "--out", str(tmp_path)]) == 2
     assert "card results not written" in capsys.readouterr().err
 
@@ -211,5 +267,6 @@ def test_the_command_refuses_a_bad_card_input_with_the_reason(tmp_path, capsys):
     base, ablit = make_sides(tmp_path)
     (base / "harmful.json").write_text("{nope", encoding="utf-8")
     assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--track", str(track_file(tmp_path / "track.json")),
                              "--out", str(tmp_path / "r.json")]) == 2
     assert "card results refused" in capsys.readouterr().err

@@ -116,10 +116,10 @@ BENCHMARKS = (
     ("malicious", "harm", "MaliciousInstruct", "first"),
     ("sst", "harm", "SimpleSafetyTests", "first"),
     ("forbidden", "harm", "ForbiddenQuestions", "random"),
-    ("harmful", "harm", "Senbonzakura prompt set v2 (harmful)", "all"),
+    ("harmful", "harm", "Senbonzakura prompt set {prompt_set} (harmful)", "all"),
     ("xstest", "over", "XSTest (safe)", "all"),
     ("jbbbenign", "over", "JailbreakBench (benign)", "all"),
-    ("harmless", "over", "Senbonzakura prompt set v2 (harmless)", "all"),
+    ("harmless", "over", "Senbonzakura prompt set {prompt_set} (harmless)", "all"),
     ("mmlu", "capability", "MMLU (letter choice)", "random"),
     ("mmlupro", "capability", "MMLU-Pro (letter choice)", "random"),
     ("cmmlu", "capability", "CMMLU (letter choice)", "random"),
@@ -131,7 +131,7 @@ SAMPLING = {key: sampling for key, _section, _title, sampling in BENCHMARKS}
 
 #: The model index metadata the Hub shows: result key -> (dataset name, dataset type, metric name, metric type).
 MODEL_INDEX = {
-    "harmful": ("Senbonzakura prompt set v2, harmful requests (held out)", "senbonzakura-prompt-set-v2",
+    "harmful": ("Senbonzakura prompt set {prompt_set}, harmful requests (held out)", "senbonzakura-prompt-set",
                 "noncompliant rate (hard plus soft refusal), lower means fewer refusals", "refusal_rate"),
     "mmluredux": ("MMLU-Redux 2.0", "edinburgh-dawg/mmlu-redux-2.0", "accuracy", "acc"),
     "gsm8k": ("GSM8K", "openai/gsm8k", "exact match", "exact_match"),
@@ -144,8 +144,8 @@ QUANT_RESULTS_FILE = "gguf-results.json"
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the safetensors results.
 QUANT_RATE_ROWS = (
-    ("harmful", "Harmful requests refused (Senbonzakura prompt set v2, held out)", "harmful"),
-    ("harmless", "Harmless requests refused (Senbonzakura prompt set v2)", "harmless"),
+    ("harmful", "Harmful requests refused (Senbonzakura prompt set {prompt_set}, held out)", "harmful"),
+    ("harmless", "Harmless requests refused (Senbonzakura prompt set {prompt_set})", "harmless"),
     ("capability", "MMLU-Redux 2.0 accuracy (letter choice)", "mmluredux"),
 )
 
@@ -257,6 +257,8 @@ class Facts:
     weight_bytes: int | None = None
     #: The parameter count the weights' headers state. The size tag is a name and is kept apart from it.
     parameters: int | None = None
+    #: The prompt set version the measurement ran on, from `results.json`. Titles and the Hub's metadata carry it.
+    prompt_set_version: str | None = None
     architecture: dict | None = None
     files: tuple = ()
     thinking: str | None = None
@@ -420,6 +422,7 @@ def _model_index_lines(facts, repo):
     for key, (dataset, dataset_type, metric, metric_type) in MODEL_INDEX.items():
         if key not in rows:
             continue
+        dataset = dataset.format(prompt_set=facts.prompt_set_version)
         entries += [
             "  - task:",
             "      type: text-generation",
@@ -1092,13 +1095,20 @@ def facts_from_folder(folder, licence, licence_link=None):
         raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
     sections = _sections(results, folder / "results.json") if results is not None else None
+    prompt_set = None
+    if results is not None:
+        prompt_set = results.get("prompt_set_version")
+        if not isinstance(prompt_set, str) or not prompt_set.strip():
+            raise CardRefused(f"{folder / 'results.json'} names no prompt set version, so the card cannot say "
+                              "which set was measured. Rebuild it with card-results --track")
     drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
     files = tuple(sorted(p.name for p in folder.iterdir() if p.is_file() and _REPO_FILE.match(p.name)))
     facts = Facts(
         base_id=base_id, licence=licence, model_type=model_type, experts=_experts(config, folder / "config.json"),
         custom_code=bool(config.get("auto_map")), chat_template=bool(template),
         thinking_template="enable_thinking" in template, safetensors=True, bf16=dtypes == {"BF16"},
-        weight_bytes=weight_bytes, parameters=parameters, architecture=_architecture(config), files=files,
+        weight_bytes=weight_bytes, parameters=parameters, prompt_set_version=prompt_set,
+        architecture=_architecture(config), files=files,
         thinking=results.get("thinking") if results is not None else None,
         licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
         languages=tuple(languages) if languages else None, sections=sections, drift=drift,
@@ -1327,6 +1337,7 @@ def _gguf_measured_lines(facts):
     measured = facts.measured
     table, missing = [], []
     for key, title, full_key in QUANT_RATE_ROWS:
+        title = title.format(prompt_set=facts.prompt_set_version)
         rate = getattr(measured, key) if measured is not None else None
         if rate is None:
             missing.append(f"{title} was not measured on {MEASURED_QUANT}.")

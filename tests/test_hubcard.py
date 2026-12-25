@@ -883,6 +883,27 @@ def test_a_tensor_with_no_dtype_or_offsets_is_refused_by_name(tmp_path):
         hubcard.facts_from_folder(folder, "apache-2.0")
 
 
+def test_a_results_file_that_names_no_prompt_set_version_is_refused_with_the_command_to_rebuild_it(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    del data["prompt_set_version"]
+    write_json(folder / "results.json", data)
+    with pytest.raises(CardRefused, match="names no prompt set version.*card-results --track"):
+        hubcard.facts_from_folder(folder, "apache-2.0")
+
+
+def test_the_prompt_set_version_is_read_from_the_results_and_named_in_the_hub_metadata(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    data["prompt_set_version"] = "v2.1"
+    write_json(folder / "results.json", data)
+    facts = hubcard.facts_from_folder(folder, "apache-2.0")
+    assert facts.prompt_set_version == "v2.1"
+    metadata = "\n".join(hubcard._model_index_lines(facts, "owner/name"))
+    assert "Senbonzakura prompt set v2.1, harmful requests (held out)" in metadata
+    assert "type: senbonzakura-prompt-set" in metadata
+
+
 def test_an_architecture_with_no_layer_count_or_width_has_none(tmp_path):
     assert hubcard._architecture({"hidden_size": 8}) is None
     assert hubcard._architecture({"num_hidden_layers": 2}) is None
