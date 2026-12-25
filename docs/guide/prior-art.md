@@ -13,7 +13,7 @@ project, responds to that paper.
 
 **[Heretic](https://github.com/p-e-w/heretic) by p-e-w** turned it into a tool with an automated search: Optuna over
 layer positions and strengths, minimising refusals against KL divergence together. Our search refines that one, and
-the keyword metric we report is copied from it, which is why this project is AGPL.
+the keyword metric we report is copied from it.
 
 ## The two papers that already said "more than one"
 

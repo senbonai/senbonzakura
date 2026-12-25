@@ -71,10 +71,19 @@ Two things follow:
 
 ## Three licences, and they are not the same one
 
-### The code: AGPL-3.0-or-later
+### The code: PolyForm Noncommercial 1.0.0
 
-**If you run a modified version of this code as a network service, the AGPL's section 13 obliges you
-to offer your modified source to the people using it over that network.**
+The code is free to use for personal, research, study and other noncommercial purposes, such as
+hobby projects and use by charities, schools and public bodies. For a commercial setting, ask the
+author for a commercial licence. The full terms are in [LICENSE](https://github.com/senbonai/senbonzakura/blob/main/LICENSE).
+
+### Earlier versions: AGPL-3.0-or-later
+
+Versions released before the change stay under the AGPL, and nothing about that licence has changed
+for them. For those versions this applies:
+
+**If you run a modified version of an AGPL release of this code as a network service, the AGPL's
+section 13 obliges you to offer your modified source to the people using it over that network.**
 
 | What you are doing | Does section 13 bite? |
 |---|---|
@@ -83,9 +92,7 @@ to offer your modified source to the people using it over that network.**
 | Running an unmodified copy as a service | No, there is nothing modified to offer |
 | Running a **modified** copy as a service other people use over a network | **Yes.** Your modifications have to be offered to those users |
 
-So it bites an uncensoring-as-a-service business, and it does not bite an internal user. The licence is
-AGPL because the code embeds a keyword metric copied from [Heretic](https://github.com/p-e-w/heretic),
-which is AGPL.
+So it bites an uncensoring-as-a-service business, and it does not bite an internal user.
 
 ### The evaluation track: CC BY-NC 4.0
 

@@ -7,8 +7,8 @@ Fetched 2026-10-02 from https://www.llama.com/llama3/license/, which redirects t
 https://dev.meta.com/llama/llama3/license. Extracted from the rendered page's own paragraphs, not
 transcribed and not summarised: a paraphrase of licence-operative text is not a copy of it.
 
-This file is the licence of a BASE MODEL, not of this project. Senbonzakura is AGPL-3.0-or-later
-AND CC-BY-NC-4.0. This text applies to any Llama-derived checkpoint and carries obligations the
+This file is the licence of a BASE MODEL, not of this project. Senbonzakura is PolyForm
+Noncommercial 1.0.0 and CC BY-NC 4.0. This text applies to any Llama-derived checkpoint and carries obligations the
 code's own licence does not.
 
 -----------------------------------------------------------------------------------------------

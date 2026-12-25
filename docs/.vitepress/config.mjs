@@ -2,7 +2,7 @@
 // Senbonzakura documentation site.
 //
 // Built under a standing rule: every project with readers who are not its author ships built
-// documentation. senbonzakura is public and AGPL, so this deploys to GitHub Pages. npm lives in
+// documentation. senbonzakura is public and source available under PolyForm Noncommercial, so this deploys to GitHub Pages. npm lives in
 // this directory and nowhere else; nothing here reaches the Python wheel, which is built from
 // `src/` alone.
 //

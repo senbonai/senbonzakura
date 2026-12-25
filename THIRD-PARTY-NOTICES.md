@@ -240,4 +240,6 @@ did not build. Each moves a package from the second list to the first, and each 
 extended in the same change.
 
 **What is not settled here.** Whether AGPL section 13, the network clause, reaches somebody
-serving a model this tool produced. The documentation makes no claim either way, deliberately.
+serving a model this tool produced under an AGPL release. The documentation makes no claim either
+way, deliberately. The current code is under PolyForm Noncommercial 1.0.0, which has no clause of
+that kind, so the question only arises for the versions released under the AGPL.
