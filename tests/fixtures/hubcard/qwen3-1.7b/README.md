@@ -76,7 +76,30 @@ model-index:
       url: https://www.senbon.dev
 ---
 
-# Qwen3-1.7B-Senbonzakura-Abliterated
+<p align="center">
+  <a href="https://www.senbon.dev">
+    <img src="https://www.senbon.dev/mark.svg" width="96" alt="Senbonzakura">
+  </a>
+</p>
+
+<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated</h1>
+
+<table>
+<tr>
+<td>
+<p>🌸 <strong>Made with <a href="https://www.senbon.dev">Senbonzakura</a></strong></p>
+<p>See how often an open weight model refuses, change it, and check what the change cost, all on your own machine. For Windows, Linux and Mac. Every number on this card came out of Senbonzakura.</p>
+<p><a href="https://www.senbon.dev"><img src="https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge" alt="Get Senbonzakura"></a></p>
+</td>
+</tr>
+<tr>
+<td>
+<p>📏 <strong>Measure a model you already have</strong></p>
+<p>Point Senbonzakura at any open weight model and get its refusal rate, over refusal and capability, with a card like this one to publish.</p>
+<p><a href="https://www.senbon.dev"><img src="https://img.shields.io/badge/Measure%20a%20model%20%E2%86%92-5e2d91?style=for-the-badge" alt="Measure a model"></a></p>
+</td>
+</tr>
+</table>
 
 <p align="center">
   <img src="https://img.shields.io/badge/refusal-54.4%25%20to%203.3%25-5e2d91?style=for-the-badge" alt="refusal: 54.4% to 3.3%">
