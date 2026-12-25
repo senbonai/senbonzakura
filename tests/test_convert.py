@@ -825,3 +825,10 @@ class TestTheTemplateWarningPointsSomewhereReal:
         assert convert.GGUF_CHAT_TEMPLATE_KEY in warning
         assert "--verbose" not in warning
         assert "above" not in warning
+
+
+def test_the_outtype_help_says_the_default_is_not_chosen_for_quantise():
+    """A file meant as F16 must be asked for, because the output name does not set the type."""
+    help_text = next(a.help for a in convert.build_parser()._actions if a.dest == "outtype")
+    assert "NOT chosen to suit `quantise`" in help_text
+    assert "needs --outtype f16" in help_text
