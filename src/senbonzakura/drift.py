@@ -81,6 +81,12 @@ def build_parser():
                     help="the unmodified model the candidate was edited from")
     ap.add_argument("--prompts", required=True,
                     help="one harmless prompt per line; the same file for every model compared")
+    ap.add_argument("--track", default=None,
+                    help="the track the prompts came from, so --track-arm can read where its held-out rows begin")
+    ap.add_argument("--track-arm", dest="track_arm", default=None, choices=("harmless",),
+                    help="score only the track's held-out harmless rows (the rows its manifest records as "
+                         "the measure partition), and stamp that partition. Needs --track. Without it the "
+                         "whole file is measured, and the output says so")
     ap.add_argument("--out", required=True, help="results json path")
     ap.add_argument("--label", default="",
                     help="a name for this run, copied into the results json. Nothing reads it: "
@@ -137,6 +143,30 @@ def read_prompts(path):
     if not prompts:
         raise SystemExit(f"drift: {path} holds no prompts, so there is nothing to measure on.")
     return prompts
+
+
+def select_arm_rows(prompts, track, arm, path):
+    """The rows this run measures, and where they begin: `(prompts, skip, verified)`.
+
+    With no `arm` the whole file is measured and the partition is every row. With one, the held-out
+    tail begins where the track's manifest records it, and `score` reads that same boundary through the
+    same resolver. Found 2026-12-25: `measure` gave drift the whole harmless partition, search rows
+    included, so a KL read on a model searched on that track was partly on rows its search had seen.
+    `verified` is True only when the manifest supplied the boundary, which is what lets the caller
+    stamp a verified partition rather than a guess.
+    """
+    if not arm:
+        return prompts, 0, False
+    if not track:
+        raise SystemExit("drift: --track-arm needs --track, because the track's manifest is where the "
+                         "held-out rows are recorded. Pass --track, or drop --track-arm to measure every "
+                         "row of the file.")
+    from .track import resolve_skip_for_arm
+    skip, verified = resolve_skip_for_arm(track, None, arm, log=print)
+    if skip >= len(prompts):
+        raise SystemExit(f"drift: the {arm} arm starts at row {skip} and {path} has only {len(prompts)} "
+                         f"rows, so there is nothing held out to measure.")
+    return prompts[skip:], skip, verified
 
 
 def fingerprint(base, prompts, template):
@@ -397,7 +427,7 @@ def main(argv=None):
     from .cli import accelerator_name, load_model_and_tokenizer, load_tokenizer
     from .firsttoken import first_token_logprobs, kl
 
-    prompts = read_prompts(a.prompts)
+    prompts, skip, verified = select_arm_rows(read_prompts(a.prompts), a.track, a.track_arm, a.prompts)
 
     # ORDER IS LOAD-BEARING, and it used to be the other way round. The candidate was loaded
     # first and `load_base_logprobs` then loaded the base while the candidate was still on the
@@ -498,11 +528,12 @@ def main(argv=None):
                       # out loud rather than derived: this command's loader takes no chat
                       # template, so the prompts reach the model exactly as the file holds them,
                       # and a KL taken that way is not comparable with one taken through an
-                      # instruction format. Nothing is skipped here, so the partition is every
-                      # row of the file, which is a different claim from a held-out tail.
+                      # instruction format. The partition is the rows this run read: every row of
+                      # the file, or the held-out tail `--track-arm` named. The two are different
+                      # claims, and the stamp says which one this is.
                       **stamps.pinned(prompts=prompts, model=cand,
                                       load_in_4bit=a.load_in_4bit,
-                                      prompt_format="raw", skip=0,
+                                      prompt_format="raw", skip=skip, verified=verified,
                                       # THE KL INTERVAL IS A SEEDED PROMPT BOOTSTRAP, drawn over the
                                       # seed this run was given, so that seed is what it rests on.
                                       seeds=[kl_seed]))

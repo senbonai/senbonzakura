@@ -174,8 +174,12 @@ def stage_argv(name, args, out_dir):
     if name == "capability":
         return [*common, "--out", out, "--n", str(args.capability_n)]
     if name == "drift":
+        # `--track-arm harmless` IS NOT OPTIONAL, for the reason `score` gives for its `--skip`: `good_ds`
+        # is the search rows followed by the held-out rows, and without the arm drift reads all of it.
+        # The partition is then stamped as the held-out tail the track recorded, not as every row.
         return [*common, "--base", args.baseline,
-                "--prompts", _track_spec(args.track, "good_ds"), "--out", out]
+                "--prompts", _track_spec(args.track, "good_ds"),
+                "--track", args.track, "--track-arm", "harmless", "--out", out]
     if name == "validate":
         # `e1` AND NOT `all`, which is the command's own default. `all` is e1 to e4 plus transfer
         # and reach, several of which bake the model across a grid of strengths; as a stage of a
