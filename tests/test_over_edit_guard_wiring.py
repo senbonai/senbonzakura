@@ -14,7 +14,7 @@ import json
 import pytest
 import torch
 
-from senbonzakura import cli, moecapture, moeguard
+from senbonzakura import cli, expertrouter, moecapture, moeguard
 
 transformers = pytest.importorskip("transformers")
 
@@ -102,6 +102,20 @@ def _edit_experts(views, experts):
                 pieces[e].mul_(0.5)
 
 
+class _RoutingSetByHand:
+    """Router picks set by hand: every layer's report is the same one, whatever the real model routed.
+
+    The tiny model picks 2 of 4 experts a token, so no single edit on it can run more than 1/2 above chance,
+    and the 1/2 setting can never stop it. A concentrated report is the only way to test a stop on the wiring.
+    """
+
+    def __init__(self, report):
+        self._report = report
+
+    def report(self, _name):
+        return self._report
+
+
 # ── which layers check C can judge ────────────────────────────────────────────────────
 def test_a_fused_moe_is_judged_per_expert_by_indexing_the_expert_axis_of_its_stack(base_args):
     a = _abliterator(_qwen3_moe(), base_args)
@@ -129,18 +143,16 @@ def test_a_dense_model_has_no_routers_so_neither_list_is_populated(base_args):
 
 
 # ── check A on every edit, on a real bake ─────────────────────────────────────────────
-def test_a_real_fused_bake_writes_whole_stacks_so_check_c_stops_it(base_args, monkeypatch):
+def test_a_real_fused_bake_writes_whole_stacks_which_read_as_chance_so_check_c_passes_them(base_args):
     a = _abliterator(_qwen3_moe(), base_args)
     a.snapshot_weights()
     routing = _routing(a)
     plan, full_stack = a._per_expert_plan()
     a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
-    seen = _record_events(a, monkeypatch)
-    with pytest.raises(SystemExit) as stop:
-        a._over_edit_guard(0.0, plan, full_stack, routing)
-    assert "Check C: in the router of model.layers." in str(stop.value)
-    kind, fields = seen[-1]
-    assert kind == "over_edit_refused" and fields["checks"] == ["A", "C"]
+    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    assert verdict["checks_run"] == ["A", "C"]
+    assert verdict["per_expert_layers_checked"] == 2
+    assert verdict["worst_excess_over_chance"] <= 0.0
 
 
 def test_a_quiet_fused_expert_edited_alone_passes_check_c(base_args):
@@ -156,7 +168,7 @@ def test_a_quiet_fused_expert_edited_alone_passes_check_c(base_args):
     verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["per_expert_layers_checked"] == 2
-    assert verdict["worst_edited_share"] <= 0.25
+    assert verdict["worst_excess_over_chance"] <= 0.0
 
 
 def test_a_real_fused_bake_that_breaks_the_model_stops_with_check_a_and_emits_the_event(base_args, monkeypatch):
@@ -196,24 +208,40 @@ def test_check_c_passes_a_per_expert_edit_that_leaves_the_busy_experts_alone(bas
     verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["per_expert_layers_checked"] == 2
-    assert verdict["worst_edited_share"] <= 0.25
+    assert verdict["worst_excess_over_chance"] <= 0.0
 
 
-def test_check_c_stops_a_per_expert_edit_that_moves_most_of_the_routing(base_args, monkeypatch):
+def test_check_c_passes_a_whole_layer_per_expert_edit_because_it_reads_as_chance(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
     views = _per_expert_layout(monkeypatch, a)
     plan, full_stack = a._per_expert_plan()
     ids = _ids()
     with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
         a.model(input_ids=ids)
+    # Every expert of every layer is edited: the whole layer reads as chance, so C passes it at the 50% setting.
     _edit_experts(views, range(4))
+    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    assert verdict["checks_run"] == ["A", "C"]
+    assert verdict["worst_excess_over_chance"] == 0.0
+
+
+def test_check_c_stops_a_per_expert_edit_on_the_experts_refusals_route_to(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    views = _per_expert_layout(monkeypatch, a)
+    plan, full_stack = a._per_expert_plan()
+    # Every pick lands on expert 0, so editing expert 0 alone takes all the picks against a chance of 1 in 4.
+    routing = _RoutingSetByHand(expertrouter.report_from_indices(torch.zeros(8, 1, dtype=torch.long), experts=4))
+    _edit_experts(views, [0])
     seen = _record_events(a, monkeypatch)
     with pytest.raises(SystemExit) as stop:
         a._over_edit_guard(0.0, plan, full_stack, routing)
     text = str(stop.value)
     assert "Check C: in the router of model.layers." in text
-    assert "above the 50% setting" in text
-    assert "Check C, the share of refusal prompt expert picks on edited experts against a 50% setting, ran on 2 per expert layers." in text
+    assert "75.0% above what chance gives them, past the 50% setting" in text
+    assert (
+        "Check C, the excess of refusal prompt expert picks on edited experts over chance, against a 50% setting, "
+        "ran on 2 per expert layers."
+    ) in text
     kind, fields = seen[-1]
     assert kind == "over_edit_refused"
     assert fields["checks"] == ["A", "C"]

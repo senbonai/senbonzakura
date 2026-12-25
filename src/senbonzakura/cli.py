@@ -4749,9 +4749,10 @@ class Abliterator:
     def _over_edit_guard(self, breakage, plan, full_stack, routing):
         """Run the over editing guard on the baked weights, before anything is written.
 
-        CHECKS. Check A, the breakage ceiling, runs on every edit. Check C, the share of refusal prompt expert picks
-        that land on experts the edit changed, runs only on the per expert layers in `plan`, because a fused stack is
-        edited whole by design and C would fire on every one. The verdict and the stop both say which checks ran.
+        CHECKS. Check A, the breakage ceiling, runs on every edit. Check C, how far the refusal prompt expert picks on
+        the experts the edit changed run above chance, runs only on the per expert layers in `plan`, because a fused
+        stack is edited whole by design and C would judge every one as chance. The verdict and the stop both say which
+        checks ran.
 
         Returns the verdict when the edit passes. When it stops, it emits `over_edit_refused` with the plain reasons and
         the checks that ran, and raises SystemExit, so nothing after this point writes the model.
