@@ -1,0 +1,215 @@
+"""`senbonzakura card-results`: the results a card reads, built from the engine's own result files."""
+import json
+
+import pytest
+
+from senbonzakura import cardresults
+from senbonzakura.hubcard import CardRefused
+
+
+def refusal_file(path, noncompliant, n):
+    path.write_text(json.dumps({"n": n, "noncompliant": noncompliant, "refusal": noncompliant}), encoding="utf-8")
+    return path
+
+
+def suite_file(path, correct, n, n_items, **extra):
+    data = {"benchmark": "gsm8k", "acc": {"correct": correct, "n": n}, "n_items": n_items, "headline": "acc"}
+    data.update(extra)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def drift_file(path, **changes):
+    data = {"kl": 0.056306, "kl_ci": [0.046875, 0.068864], "n_prompts": 2825}
+    data.update(changes)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def make_sides(tmp_path):
+    """A base and an abliterated folder holding one refusal file and one suite file each."""
+    base, ablit = tmp_path / "base", tmp_path / "ablit"
+    base.mkdir()
+    ablit.mkdir()
+    refusal_file(base / "harmful.json", 0.544, 3000)
+    refusal_file(ablit / "harmful.json", 0.033333, 3000)
+    suite_file(base / "gsm8k.json", 1040, 1283, 1319, indeterminate=36, max_new=512)
+    suite_file(ablit / "gsm8k.json", 1043, 1285, 1319, indeterminate=34, max_new=512)
+    return base, ablit
+
+
+# ---------------------------------------------------------------- the statistics
+
+def test_a_wilson_interval_brackets_the_rate_and_needs_items():
+    low, high = cardresults.wilson(50, 100)
+    assert low < 0.5 < high
+    with pytest.raises(CardRefused, match="a rate needs a count of at least one item"):
+        cardresults.wilson(0, 0)
+
+
+def test_equal_rates_give_a_change_of_zero_whose_interval_spans_zero():
+    change, low, high = cardresults.newcombe(50, 100, 50, 100)
+    assert change == 0 and low < 0 < high
+
+
+def test_a_large_drop_gives_an_interval_wholly_below_zero():
+    change, low, high = cardresults.newcombe(544, 1000, 33, 1000)
+    assert change < 0 and high < 0
+
+
+# ---------------------------------------------------------------- reading one file
+
+def test_a_refusal_file_counts_the_noncompliant_rate_over_its_own_n(tmp_path):
+    assert cardresults.measure(refusal_file(tmp_path / "r.json", 0.544, 3000)) == (1632, 3000, 3000, 0, None)
+
+
+def test_a_suite_file_counts_its_headline_with_its_set_size_dropped_replies_and_budget(tmp_path):
+    path = suite_file(tmp_path / "g.json", 1040, 1283, 1319, indeterminate=36, max_new=512)
+    assert cardresults.measure(path) == (1040, 1283, 1319, 36, 512)
+
+
+def test_ifeval_counts_its_prompt_level_strict_headline(tmp_path):
+    path = tmp_path / "i.json"
+    path.write_text(json.dumps({"benchmark": "ifeval", "acc": {"correct": 1, "n": 2},
+                                "prompt_strict": {"correct": 349, "n": 509}, "n_items": 541,
+                                "indeterminate": 32, "max_new": 1280}), encoding="utf-8")
+    assert cardresults.measure(path) == (349, 509, 541, 32, 1280)
+
+
+def test_a_suite_file_without_a_budget_or_drops_reads_as_zero_and_none(tmp_path):
+    path = suite_file(tmp_path / "m.json", 3, 4, 4)
+    assert cardresults.measure(path) == (3, 4, 4, 0, None)
+
+
+def test_a_file_that_is_neither_kind_is_refused_by_name(tmp_path):
+    path = tmp_path / "x.json"
+    path.write_text("{}", encoding="utf-8")
+    with pytest.raises(CardRefused, match="is neither a refusal scoring file nor a suite result"):
+        cardresults.measure(path)
+
+
+@pytest.mark.parametrize("data", [{"n": 0, "noncompliant": 0.0}, {"acc": {"correct": 0, "n": 0}, "n_items": 1}])
+def test_a_file_that_scored_nothing_is_refused(tmp_path, data):
+    path = tmp_path / "z.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(CardRefused, match="scored no items"):
+        cardresults.measure(path)
+
+
+def test_a_file_that_is_not_json_or_not_an_object_is_refused(tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("{nope", encoding="utf-8")
+    with pytest.raises(CardRefused, match="cannot be read as JSON"):
+        cardresults.measure(bad)
+    listed = tmp_path / "list.json"
+    listed.write_text("[1]", encoding="utf-8")
+    with pytest.raises(CardRefused, match="is not a JSON object"):
+        cardresults.measure(listed)
+
+
+# ---------------------------------------------------------------- pairing the two models
+
+def test_a_key_in_one_folder_only_is_refused_with_the_missing_path(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    (ablit / "gsm8k.json").unlink()
+    with pytest.raises(CardRefused, match="is in one folder but not the other"):
+        cardresults.build_results(base, ablit, "off")
+
+
+def test_a_key_in_neither_folder_is_left_out(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    document = cardresults.build_results(base, ablit, "off")
+    keys = [row["key"] for section in document["sections"] for row in section["rows"]]
+    assert keys == ["harmful", "gsm8k"]
+
+
+def test_the_two_models_must_have_been_given_the_same_token_budget(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    suite_file(ablit / "gsm8k.json", 1043, 1285, 1319, indeterminate=34, max_new=1536)
+    with pytest.raises(CardRefused, match="different token budgets"):
+        cardresults.build_results(base, ablit, "off")
+
+
+def test_the_document_groups_rows_into_sections_and_states_the_thinking_setting(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    document = cardresults.build_results(base, ablit, "on")
+    assert document["thinking"] == "on"
+    assert [section["title"] for section in document["sections"]] == [
+        "Refusal on harmful requests (lower means fewer refusals)", "Capability retention (higher is better)"]
+    harmful = document["sections"][0]["rows"][0]
+    assert harmful == {"key": "harmful", "benchmark": "Senbonzakura prompt set v2 (harmful)", "sampling": "all",
+                       "n": 3000, "n_abliterated": 3000, "set_size": 3000, "base": 0.544, "abliterated": 0.033333,
+                       "dropped_base": 0, "dropped_abliterated": 0, "budget": None,
+                       "change_low": harmful["change_low"], "change_high": harmful["change_high"]}
+    assert harmful["change_low"] < harmful["change_high"] < 0
+    assert "section" not in harmful
+
+
+def test_the_drift_is_added_when_a_drift_file_is_given(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    document = cardresults.build_results(base, ablit, "off", drift_file(tmp_path / "drift.json"))
+    assert document["drift"] == {"nats": 0.056306, "interval": [0.046875, 0.068864], "n": 2825}
+
+
+def test_no_result_files_at_all_is_refused_with_both_folders(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    with pytest.raises(CardRefused, match="no benchmark result files were found"):
+        cardresults.build_results(tmp_path / "a", tmp_path / "b", "off")
+
+
+def test_an_unknown_thinking_setting_is_refused(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    with pytest.raises(CardRefused, match="the thinking setting must be off or on"):
+        cardresults.build_results(base, ablit, "maybe")
+
+
+# ---------------------------------------------------------------- the drift file
+
+def test_a_drift_file_gives_nats_their_interval_and_the_count(tmp_path):
+    assert cardresults.drift_block(drift_file(tmp_path / "d.json")) == {
+        "nats": 0.056306, "interval": [0.046875, 0.068864], "n": 2825}
+
+
+@pytest.mark.parametrize("changes,reason", [
+    ({"kl": "x"}, "has no kl and kl_ci"),
+    ({"kl_ci": [1]}, "has no kl and kl_ci"),
+    ({"n_prompts": 0}, "has no n_prompts"),
+    ({"n_prompts": True}, "has no n_prompts"),
+])
+def test_a_drift_file_missing_a_field_is_refused(tmp_path, changes, reason):
+    with pytest.raises(CardRefused, match=reason):
+        cardresults.drift_block(drift_file(tmp_path / "d.json", **changes))
+
+
+# ---------------------------------------------------------------- the command
+
+def test_the_command_writes_the_results_file_and_says_so(tmp_path, capsys):
+    base, ablit = make_sides(tmp_path)
+    out = tmp_path / "results.json"
+    assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["thinking"] == "off"
+    assert f"wrote {out}" in capsys.readouterr().out
+
+
+def test_the_command_refuses_with_the_reason_and_exit_two(tmp_path, capsys):
+    base, ablit = make_sides(tmp_path)
+    assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--drift", str(tmp_path / "missing.json"), "--out", str(tmp_path / "r.json")]) == 2
+    assert "card results refused: " in capsys.readouterr().err
+
+
+def test_the_command_reports_a_folder_it_cannot_write_to(tmp_path, capsys):
+    base, ablit = make_sides(tmp_path)
+    assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "on",
+                             "--out", str(tmp_path)]) == 2
+    assert "card results not written" in capsys.readouterr().err
+
+
+def test_the_command_refuses_a_bad_card_input_with_the_reason(tmp_path, capsys):
+    base, ablit = make_sides(tmp_path)
+    (base / "harmful.json").write_text("{nope", encoding="utf-8")
+    assert cardresults.main(["--base", str(base), "--abliterated", str(ablit), "--thinking", "off",
+                             "--out", str(tmp_path / "r.json")]) == 2
+    assert "card results refused" in capsys.readouterr().err

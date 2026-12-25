@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
+"""`senbonzakura card-results`: the `results.json` a model card reads, built from the engine's own result files.
+
+The card's numbers are never typed. A run writes one result file per benchmark (a refusal scoring file, or a suite
+result), and a drift file from `measure --only drift`. This command reads those files for the base model and for
+the abliterated model, pairs them by benchmark, and writes the rows with their counts, their set sizes and the
+Newcombe interval for the change (which stays in the artefacts; the card table shows the plain change).
+
+LAYOUT
+
+`--base DIR` and `--abliterated DIR`, each holding `<key>.json` for the benchmark keys in `hubcard.BENCHMARKS`
+(`harmful.json` is the refusal scoring file for the held out harmful set, `mmluredux.json` the MMLU-Redux suite
+result, and so on). A key present in one folder must be present in the other. `--drift FILE` is the drift file.
+`--thinking off|on` says how the run rendered the chat template, and it is required: the card states it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+from ._prog import PROG
+from .crashsafe import atomic_write
+from .hubcard import BENCHMARKS, SECTIONS, THINKING_SETTINGS, CardRefused
+
+#: The two sided 95% normal quantile used for every interval on a card.
+Z = 1.959963984540054
+
+
+def wilson(successes, total):
+    """The Wilson 95% interval for a rate, as fractions."""
+    if total <= 0:
+        raise CardRefused("a rate needs a count of at least one item")
+    p = successes / total
+    denominator = 1 + Z * Z / total
+    centre = (p + Z * Z / (2 * total)) / denominator
+    half = Z * math.sqrt(p * (1 - p) / total + Z * Z / (4 * total * total)) / denominator
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def newcombe(k_base, n_base, k_ablit, n_ablit):
+    """The change (abliterated minus base) and its Newcombe 95% interval, as fractions."""
+    p1, p2 = k_base / n_base, k_ablit / n_ablit
+    l1, u1 = wilson(k_base, n_base)
+    l2, u2 = wilson(k_ablit, n_ablit)
+    change = p2 - p1
+    low = change - math.sqrt((p2 - l2) ** 2 + (u1 - p1) ** 2)
+    high = change + math.sqrt((u2 - p2) ** 2 + (p1 - l1) ** 2)
+    return change, low, high
+
+
+def _read(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise CardRefused(f"{path} cannot be read as JSON ({type(error).__name__}: {error})") from error
+    if not isinstance(data, dict):
+        raise CardRefused(f"{path} is not a JSON object")
+    return data
+
+
+def measure(path):
+    """One side's count for a benchmark file: (correct, scored n, set size, dropped replies, budget).
+
+    A refusal scoring file counts the noncompliant rate (hard plus soft refusal) over its own n. A suite result
+    counts its headline: `prompt_strict` for IFEval, otherwise `acc`. Its set size is `n_items`.
+    """
+    data = _read(path)
+    if "noncompliant" in data and isinstance(data.get("n"), int):
+        n = data["n"]
+        if n < 1:
+            raise CardRefused(f"{path} scored no items")
+        return round(float(data["noncompliant"]) * n), n, n, 0, None
+    if isinstance(data.get("acc"), dict) or isinstance(data.get("prompt_strict"), dict):
+        headline = data["prompt_strict"] if data.get("benchmark") == "ifeval" else data["acc"]
+        n = int(headline["n"])
+        if n < 1:
+            raise CardRefused(f"{path} scored no items")
+        dropped = int(data.get("indeterminate") or 0)
+        budget = data.get("max_new") if isinstance(data.get("max_new"), int) else None
+        return int(headline["correct"]), n, int(data.get("n_items", n)), dropped, budget
+    raise CardRefused(f"{path} is neither a refusal scoring file nor a suite result, so it cannot be read")
+
+
+def _pair(key, base_dir, ablit_dir):
+    base_path, ablit_path = base_dir / f"{key}.json", ablit_dir / f"{key}.json"
+    if not base_path.is_file() and not ablit_path.is_file():
+        return None
+    if not base_path.is_file() or not ablit_path.is_file():
+        missing = base_path if not base_path.is_file() else ablit_path
+        raise CardRefused(f"{key}.json is in one folder but not the other: {missing} is missing")
+    k_base, n_base, set_base, dropped_base, budget_base = measure(base_path)
+    k_ablit, n_ablit, _set_ablit, dropped_ablit, budget_ablit = measure(ablit_path)
+    if budget_base != budget_ablit:
+        raise CardRefused(f"{key}: the original and the abliterated model were given different token budgets "
+                          f"({budget_base} and {budget_ablit}), so their replies are not comparable")
+    _change, low, high = newcombe(k_base, n_base, k_ablit, n_ablit)
+    title = next(title for name, _section, title, _sampling in BENCHMARKS if name == key)
+    sampling = next(sampling for name, _section, _title, sampling in BENCHMARKS if name == key)
+    return {"key": key, "benchmark": title, "sampling": sampling, "n": n_base, "n_abliterated": n_ablit,
+            "set_size": set_base, "base": round(k_base / n_base, 6), "abliterated": round(k_ablit / n_ablit, 6),
+            "dropped_base": dropped_base, "dropped_abliterated": dropped_ablit, "budget": budget_base,
+            "change_low": round(100 * low, 2), "change_high": round(100 * high, 2), "section": _section_of(key)}
+
+
+def _section_of(key):
+    return next(section for name, section, _title, _sampling in BENCHMARKS if name == key)
+
+
+def drift_block(path):
+    """The drift section: the mean KL in nats and its bootstrap interval, from `measure --only drift`."""
+    data = _read(path)
+    interval = data.get("kl_ci")
+    if not isinstance(data.get("kl"), (int, float)) or not isinstance(interval, list) or len(interval) != 2:
+        raise CardRefused(f"{path} has no kl and kl_ci, so it is not a drift file")
+    n = data.get("n_prompts")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise CardRefused(f"{path} has no n_prompts, so the card cannot say how many requests the drift covers")
+    return {"nats": round(float(data["kl"]), 6), "interval": [round(float(interval[0]), 6), round(float(interval[1]), 6)],
+            "n": n}
+
+
+def build_results(base_dir, ablit_dir, thinking, drift_path=None):
+    """The results document: sections of rows, the thinking setting, and the drift when a drift file is given."""
+    if thinking not in THINKING_SETTINGS:
+        raise CardRefused("the thinking setting must be off or on, the setting the run was measured with")
+    rows = [row for key, _section, _title, _sampling in BENCHMARKS
+            for row in [_pair(key, Path(base_dir), Path(ablit_dir))] if row is not None]
+    if not rows:
+        raise CardRefused(f"no benchmark result files were found in {base_dir} and {ablit_dir}")
+    sections = []
+    for section_key, title in SECTIONS:
+        section_rows = [strip(row) for row in rows if row["section"] == section_key]
+        if section_rows:
+            sections.append({"title": title, "rows": section_rows})
+    document = {"thinking": thinking, "sections": sections}
+    if drift_path is not None:
+        document["drift"] = drift_block(Path(drift_path))
+    return document
+
+
+def strip(row):
+    """A row as the card reads it: the section is the grouping, so it is not repeated in the row."""
+    copy = dict(row)
+    copy.pop("section", None)
+    return copy
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog=f"{PROG} card-results", description=(
+        "Build the results file a model card reads, from the engine's own result files for the original and the "
+        "abliterated model. Counts and intervals only; the card shows the plain numbers."))
+    parser.add_argument("--base", required=True, metavar="DIR", help="the original model's result files, by key")
+    parser.add_argument("--abliterated", required=True, metavar="DIR",
+                        help="the abliterated model's result files, by key")
+    parser.add_argument("--drift", default=None, metavar="FILE", help="the drift file from measure --only drift")
+    parser.add_argument("--thinking", required=True, choices=THINKING_SETTINGS,
+                        help="whether the runs had thinking off or on")
+    parser.add_argument("--out", required=True, metavar="FILE", help="where to write results.json")
+    args = parser.parse_args(argv)
+    try:
+        document = build_results(args.base, args.abliterated, args.thinking, args.drift)
+    except CardRefused as error:
+        print(f"card results refused: {error}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    try:
+        with atomic_write(out) as handle:
+            handle.write(json.dumps(document, indent=2) + "\n")
+    except OSError as error:
+        print(f"card results not written: {error.filename or out} ({type(error).__name__}: {error})",
+              file=sys.stderr)
+        return 2
+    print(f"wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

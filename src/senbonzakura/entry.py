@@ -94,6 +94,8 @@ DELEGATED: dict[str, tuple[str, str]] = {
     # The card for a saved edit, from its own facts: the name, the tags and the text follow the published
     # rules, and the command refuses with the reason when one is broken (Q-828). The save path writes it too.
     "card": ("hubcard", "main"),
+    # The results file a card reads, built from the engine's own result files for both models (Q-817).
+    "card-results": ("cardresults", "main"),
     "judge": ("judge", "main"),
     "interactive": ("interactive", "run"),
     "quantise": ("quantise", "main"),
