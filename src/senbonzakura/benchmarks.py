@@ -79,6 +79,9 @@ TRIES = 3
 
 #: Sets whose options are shown as lettered choices; everything else multiple choice is scored by
 #: log likelihood of the option text.
+#: The set kinds that are generated and marked by a text scorer (benchmarks_text.TEXT_KINDS, which must list the same).
+TEXT_KIND_NAMES = ("span", "summary", "translation", "grid", "literal", "calls", "labels", "needle", "sequence", "group")
+
 LETTER_SETS = frozenset({
     "mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa",
     "gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
@@ -693,11 +696,17 @@ def method_for(record, requested="auto"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by loglik.")
         return "loglik"
-    if kind in ("numeric", "exact", "mixed", "constraints", "schema", "phrases", "alias", "maths"):
+    if kind in ("numeric", "exact", "mixed", "constraints", "schema", "phrases", "alias", "maths") or (
+        kind in TEXT_KIND_NAMES
+    ):
         if requested not in ("auto", "generate"):
             raise BenchmarkError(
                 f"--method {requested} does not apply to {record.get('name')}; it is scored by generate.")
         return "generate"
+    if kind == "paired":
+        raise BenchmarkError(
+            f"{record.get('name')} is scored from the model's log probabilities of each candidate sentence (S17), "
+            f"and that runner is not wired in yet; it cannot be run here.")
     if kind == "refusal":
         return "refusal"
     if kind == "code":
@@ -948,6 +957,10 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
         marker = score_alias_set if record["kind"] == "alias" else score_maths_set
         result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
                              runtime=runtime, model_path=a.model))
+    elif method == "generate" and record["kind"] in TEXT_KIND_NAMES:
+        from .benchmarks_text import score_text_set
+        result.update(score_text_set(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new,
+                                     log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] == "mc":
         result.update(score_generated_choice_set(record, items, model, tok, a.device, batch=a.batch,
                                                  max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
