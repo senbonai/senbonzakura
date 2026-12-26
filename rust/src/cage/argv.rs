@@ -68,6 +68,9 @@ pub const SANDBOX_ENV: &[(&str, &str)] = &[
     ("PYTHONUNBUFFERED", "1"),
     ("PYTHONUTF8", "1"),
     ("PYTHONIOENCODING", "utf-8"),
+    // The child's import path is never taken from its working folder, so a file named like a standard module
+    // there cannot run in its place. backend.py sets the same flag on every child it starts.
+    ("PYTHONSAFEPATH", "1"),
     ("HF_HOME", "/scratch/.cache/huggingface"),
     ("TORCH_HOME", "/scratch/.cache/torch"),
     ("XDG_CACHE_HOME", "/scratch/.cache"),
@@ -424,6 +427,12 @@ mod tests {
         assert_eq!(setenv, sorted, "setenv flags must come out sorted");
         assert_eq!(setenv.len(), SANDBOX_ENV.len());
         assert!(argv.iter().all(|a| a != "AWS_SECRET_ACCESS_KEY"));
+    }
+
+    #[test]
+    fn the_child_is_told_its_working_folder_stays_off_the_import_path() {
+        let argv = linux_argv("/usr/bin/bwrap", &spec(), &[]);
+        assert!(has_run(&argv, &["--setenv", "PYTHONSAFEPATH", "1"]));
     }
 
     #[test]

@@ -1069,6 +1069,26 @@ mod tests {
         );
     }
 
+    /// A walled child's environment carries PYTHONSAFEPATH=1, so a file named like a standard module in its
+    /// working folder cannot run in place of the module. The script exits non-zero when the flag is missing.
+    #[test]
+    fn integration_the_child_is_told_its_working_folder_stays_off_the_import_path() {
+        let model = TempTree::new("model-safepath");
+        let scratch = TempTree::new("scratch-safepath");
+        let child = launch_with_script(
+            &model,
+            &scratch,
+            "#!/bin/bash\n[ \"$PYTHONSAFEPATH\" = \"1\" ] || exit 7\nexit 0\n",
+        )
+        .expect("the wall starts the child");
+        let status = wait_status(&child);
+        assert!(
+            status.success(),
+            "the walled child exited {status} without PYTHONSAFEPATH=1, stderr: {}",
+            child.stderr_tail()
+        );
+    }
+
     fn launch_importing(
         model: &TempTree,
         scratch: &TempTree,
