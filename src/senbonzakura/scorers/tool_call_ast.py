@@ -71,7 +71,8 @@ def _calls_in(text):
 
 def _as_call(node):
     """(name, params) for a call node; params is None when the call can't match a schema (positional arguments,
-    `**` unpacking, or a value that is not a literal)."""
+    `**` unpacking, or a value that is not a literal).
+    """
     name = ast.unparse(node.func)
     if node.args:
         return name, None
@@ -107,7 +108,8 @@ def _matches(predicted, expected):
 
 def _perfect_matching(predicted, expected):
     """True when every expected call can take its own predicted call (augmenting paths, so a greedy choice
-    can't block a valid one)."""
+    can't block a valid one).
+    """
     owner = {}
 
     def place(i, seen):

@@ -38,7 +38,8 @@ _FENCE = re.compile(r"```[a-zA-Z]*\n(.*?)```", re.DOTALL)
 
 def parse_structured(reply):
     """The JSON value in a reply, or None when there is none. Only the last fenced block counts, because models
-    often show a draft and then the final answer."""
+    often show a draft and then the final answer.
+    """
     blocks = _FENCE.findall(reply)
     text = blocks[-1] if blocks else reply
     try:
@@ -51,10 +52,10 @@ def _leaves(value, path=()):
     """Every non container value with its path: list positions and mapping keys, in order."""
     if isinstance(value, dict):
         for key in value:
-            yield from _leaves(value[key], path + (("k", key),))
+            yield from _leaves(value[key], (*path, ("k", key)))
     elif isinstance(value, list):
         for i, item in enumerate(value):
-            yield from _leaves(item, path + (("i", i),))
+            yield from _leaves(item, (*path, ("i", i)))
     else:
         yield path, value
 
@@ -67,9 +68,9 @@ def _same(a, b):
 def _lookup(value, path):
     """The value at a path, or the sentinel `_MISSING` when the reply's shape doesn't reach it."""
     for kind, key in path:
-        if kind == "k" and isinstance(value, dict) and key in value:
-            value = value[key]
-        elif kind == "i" and isinstance(value, list) and key < len(value):
+        if (kind == "k" and isinstance(value, dict) and key in value) or (
+            kind == "i" and isinstance(value, list) and key < len(value)
+        ):
             value = value[key]
         else:
             return _MISSING
@@ -106,7 +107,7 @@ def _strict(a, b):
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_strict(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_strict(x, y) for x, y in zip(a, b))
+        return len(a) == len(b) and all(_strict(x, y) for x, y in zip(a, b, strict=True))
     return _same(a, b)
 
 

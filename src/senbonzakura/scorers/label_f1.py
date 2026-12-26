@@ -65,7 +65,8 @@ def validate_labels(labels):
 
 def score_label(reply, labels, gold):
     """Mark one segment. `scores` is {"correct": 1.0 or 0.0}; `detail` holds the predicted label, so the
-    aggregate can count per label."""
+    aggregate can count per label.
+    """
     require_text(reply, "reply")
     labels = validate_labels(labels)
     if gold not in labels:
@@ -86,9 +87,9 @@ def aggregate_labels(results, labels):
     labels = validate_labels(labels)
     out = dict(aggregate_counts(results), scorer=SCORER, scorer_version=VERSION)
     scored = [r for r in results if r.scored]
-    tp = {label: 0 for label in labels}
-    fp = {label: 0 for label in labels}
-    fn = {label: 0 for label in labels}
+    tp = dict.fromkeys(labels, 0)
+    fp = dict.fromkeys(labels, 0)
+    fn = dict.fromkeys(labels, 0)
     for r in scored:
         gold, pred = r.detail["gold"], r.detail["predicted"]
         if gold not in tp:

@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S17 paired likelihood: the oracle (the preferred sentence is always likelier), the null (constant or random
-log probabilities), and every refusal."""
+log probabilities), and every refusal.
+"""
 import math
 import random
 

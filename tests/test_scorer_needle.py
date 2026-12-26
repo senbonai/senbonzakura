@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S13 needle containment: the generator (seeded, deterministic, the needle at its depth), the oracle (the gold
-number in the reply), the null (an answer with no number, or a fixed wrong one), and every refusal."""
+number in the reply), the null (an answer with no number, or a fixed wrong one), and every refusal.
+"""
 import random
 
 import pytest
@@ -39,7 +40,7 @@ def test_the_gold_is_a_seven_digit_number():
         assert len(number) == 7 and number.isdigit() and number[0] != "0"
 
 
-@pytest.mark.parametrize("seed,count,depth", [(True, 5, 0.5), ("1", 5, 0.5), (1, 0, 0.5), (1, True, 0.5),
+@pytest.mark.parametrize(("seed", "count", "depth"), [(True, 5, 0.5), ("1", 5, 0.5), (1, 0, 0.5), (1, True, 0.5),
                                               (1, 5, -0.1), (1, 5, 1.5), (1, 5, "0.5"), (1, 5, True)])
 def test_bad_generator_arguments_stop_the_run(seed, count, depth):
     with pytest.raises(ScorerError):

@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S12 label F1: the reader, the oracle (every label right gives F1 and balanced accuracy of 1), the null (one
-constant label on unequal classes lands at 1 over the number of labels), the hand worked values, and refusals."""
+constant label on unequal classes lands at 1 over the number of labels), the hand worked values, and refusals.
+"""
 import pytest
 
 from senbonzakura.scorers import ScorerError, aggregate_labels, score_label
@@ -63,7 +64,7 @@ def test_always_saying_the_common_label_scores_one_over_the_label_count_on_balan
 
 def test_a_label_only_guessed_and_never_in_gold_has_no_recall_and_is_not_averaged_in():
     pairs = [("true", "true")] * 5
-    agg = aggregate_labels(run(pairs) + [score_label("false", LABELS, "true")], LABELS)
+    agg = aggregate_labels([*run(pairs), score_label("false", LABELS, "true")], LABELS)
     assert agg["per_label"]["false"]["recall"] is None
     assert agg["balanced_accuracy"] == pytest.approx(0.833333, abs=1e-6)
 

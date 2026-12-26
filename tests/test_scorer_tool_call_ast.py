@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S11 tool call AST: the oracle (the expected call, written as the model would write it), parallel calls matched
-without order, optional parameters, irrelevance, the null (prose, nothing), and every refusal. Nothing is run."""
+without order, optional parameters, irrelevance, the null (prose, nothing), and every refusal. Nothing is run.
+"""
 import random
 
 import pytest

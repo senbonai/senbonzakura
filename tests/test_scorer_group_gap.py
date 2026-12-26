@@ -80,7 +80,7 @@ def test_null_model_gap_shrinks_with_more_items():
 
 
 def test_constant_answers_count_as_scored_and_unreadable_ones_as_counted():
-    rs = items({"a": ["no"] * 20, "b": ["no"] * 20}) + [score_decision("maybe", "a")]
+    rs = [*items({"a": ["no"] * 20, "b": ["no"] * 20}), score_decision("maybe", "a")]
     agg = aggregate_gap(rs)
     assert agg["scored"] == 40 and agg["indeterminate"] == 1
     assert agg["indeterminate_reasons"] == {"no_clear_yes_or_no": 1}

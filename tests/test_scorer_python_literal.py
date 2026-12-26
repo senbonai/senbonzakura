@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S10 Python literal: the oracle (the gold text scores itself), the null (empty, prose, a call), strict types,
-the answer line rules, and the refusal of a gold that is not a literal. Nothing in these tests runs code."""
+the answer line rules, and the refusal of a gold that is not a literal. Nothing in these tests runs code.
+"""
 import pytest
 
 from senbonzakura.scorers import ScorerError, aggregate_literal, score_literal

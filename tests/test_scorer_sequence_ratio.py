@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S16 sequence ratio: the required prefix rule, the oracle (the gold passage scores 1), the null (a wrong prefix or
-an unrelated passage scores 0), the similarity of a near miss, and every refusal."""
+an unrelated passage scores 0), the similarity of a near miss, and every refusal.
+"""
 import pytest
 
 from senbonzakura.scorers import ScorerError, aggregate_sequence, score_sequence
