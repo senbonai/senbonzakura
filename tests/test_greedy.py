@@ -473,7 +473,7 @@ def test_the_engine_is_a_rebaseline_the_approval_file_names():
 
 def test_score_falls_back_to_padded_batches_on_a_processor(monkeypatch):
     calls = []
-    monkeypatch.setattr(S, "_padded_generate", lambda *a: calls.append(a) or ["reply"])
+    monkeypatch.setattr(S, "_padded_generate", lambda *a, **k: calls.append(a) or ["reply"])
     assert S.generate(torch.nn.Linear(1, 1), object(), ["hi"], "cpu", log=_quiet) == ["reply"]
     assert len(calls) == 1
 
@@ -491,7 +491,7 @@ def test_score_decodes_continuous_replies(monkeypatch):
 
 
 def test_score_uses_padded_batches_when_continuous_cannot_start(monkeypatch):
-    monkeypatch.setattr(S, "_padded_generate", lambda *a: ["padded reply"])
+    monkeypatch.setattr(S, "_padded_generate", lambda *a, **k: ["padded reply"])
     monkeypatch.setattr("senbonzakura.cli.render_chat", lambda tok, p: p)
 
     class Tok:
