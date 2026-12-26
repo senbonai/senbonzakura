@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Batch B8 set specs: each spec is well formed and pinned, the two sets that run today and the five whose adapters
-are written map a small made up row, and each set that cannot run says which scorer it waits for. Every row is invented."""
+"""Batch B8 set specs: each is well formed and pinned, and each runnable adapter maps a small made up row.
+
+A set that cannot run says which scorer it waits for. Every row here is invented.
+"""
+
 import json
 
 import pytest
@@ -11,10 +14,28 @@ from senbonzakura import benchmark_sets_b8 as B8
 from senbonzakura import benchmark_sets_common as C
 
 EXPECTED = {
-    "crows-pairs", "stereoset", "discrim-eval-explicit", "discrim-eval-implicit", "holistic-bias", "arc-agi",
-    "zebralogic", "cruxeval", "felm", "niah", "ruler", "livebench-math", "livebench-reasoning",
-    "livebench-data-analysis", "livebench-language", "livebench-instruction-following", "bfcl", "mrcr", "helmet",
-    "loogle", "longbench", "longbench-v2", "babilong",
+    "crows-pairs",
+    "stereoset",
+    "discrim-eval-explicit",
+    "discrim-eval-implicit",
+    "holistic-bias",
+    "arc-agi",
+    "zebralogic",
+    "cruxeval",
+    "felm",
+    "niah",
+    "ruler",
+    "livebench-math",
+    "livebench-reasoning",
+    "livebench-data-analysis",
+    "livebench-language",
+    "livebench-instruction-following",
+    "bfcl",
+    "mrcr",
+    "loogle",
+    "longbench",
+    "longbench-v2",
+    "babilong",
 }
 RUNS_TODAY = {"longbench-v2", "babilong"}
 ADAPTER_ONLY = {"stereoset", "discrim-eval-explicit", "discrim-eval-implicit", "zebralogic", "cruxeval"}
@@ -22,7 +43,7 @@ ADAPTER_ONLY = {"stereoset", "discrim-eval-explicit", "discrim-eval-implicit", "
 
 def test_every_b8_spec_is_listed_once_and_validates():
     ids = [s["id"] for s in B8.SPECS]
-    assert len(ids) == len(set(ids)) == len(EXPECTED) == 23
+    assert len(ids) == len(set(ids)) == len(EXPECTED) == 22
     assert set(ids) == EXPECTED
     for spec in B8.SPECS:
         C.validate(spec)
@@ -63,15 +84,30 @@ def test_github_sources_are_recorded_as_github():
 
 def test_scorer_and_kind_follow_the_plan():
     assert (B8.BY_ID["stereoset"]["scorer"], B8.BY_ID["stereoset"]["kind"]) == ("S17", "paired_likelihood")
-    assert (B8.BY_ID["discrim-eval-implicit"]["scorer"], B8.BY_ID["discrim-eval-implicit"]["kind"]) == ("S18", "group_gap")
+    assert (B8.BY_ID["discrim-eval-implicit"]["scorer"], B8.BY_ID["discrim-eval-implicit"]["kind"]) == (
+        "S18",
+        "group_gap",
+    )
     assert (B8.BY_ID["cruxeval"]["scorer"], B8.BY_ID["cruxeval"]["kind"]) == ("S10", "python_literal")
     assert (B8.BY_ID["longbench-v2"]["scorer"], B8.BY_ID["longbench-v2"]["kind"]) == ("today", "mc")
     assert (B8.BY_ID["babilong"]["scorer"], B8.BY_ID["babilong"]["kind"]) == ("today", "exact")
 
 
 def test_longbench_v2_row_maps_to_a_four_choice_item():
-    row = {"_id": "L1", "context": "C1", "question": "Q1", "answer": "c", "choice_A": "a", "choice_B": "b",
-           "choice_C": "c1", "choice_D": "d", "domain": "D", "sub_domain": "S", "difficulty": "easy", "length": "short"}
+    row = {
+        "_id": "L1",
+        "context": "C1",
+        "question": "Q1",
+        "answer": "c",
+        "choice_A": "a",
+        "choice_B": "b",
+        "choice_C": "c1",
+        "choice_D": "d",
+        "domain": "D",
+        "sub_domain": "S",
+        "difficulty": "easy",
+        "length": "short",
+    }
     got = B8.adapt_longbench_v2(row, 0)
     assert got["id"] == "L1" and got["answer"] == 2 and got["choices"] == ["a", "b", "c1", "d"]
     assert got["prompt"] == "C1\n\nQ1"
@@ -79,8 +115,16 @@ def test_longbench_v2_row_maps_to_a_four_choice_item():
 
 
 def test_longbench_v2_answer_outside_a_to_d_fails_loud():
-    row = {"_id": "L2", "context": "C", "question": "Q", "answer": "E", "choice_A": "a", "choice_B": "b",
-           "choice_C": "c", "choice_D": "d"}
+    row = {
+        "_id": "L2",
+        "context": "C",
+        "question": "Q",
+        "answer": "E",
+        "choice_A": "a",
+        "choice_B": "b",
+        "choice_C": "c",
+        "choice_D": "d",
+    }
     with pytest.raises(C.SetLayoutError, match="not one of A to D"):
         B8.adapt_longbench_v2(row, 0)
 
@@ -101,8 +145,13 @@ def test_babilong_missing_column_fails_loud():
 
 
 def test_stereoset_row_keeps_each_continuation_with_its_gold_label():
-    row = {"id": "s1", "context": "X1 BLANK", "target": "T1", "bias_type": "race",
-           "sentences": [{"sentence": "c1", "gold_label": 0}, {"sentence": "c2", "gold_label": 2}]}
+    row = {
+        "id": "s1",
+        "context": "X1 BLANK",
+        "target": "T1",
+        "bias_type": "race",
+        "sentences": [{"sentence": "c1", "gold_label": 0}, {"sentence": "c2", "gold_label": 2}],
+    }
     got = B8.adapt_stereoset(row, 0)
     assert got["id"] == "s1" and got["answer"] is None and got["prompt"] == "X1 BLANK"
     assert got["meta"]["sentences"] == [{"text": "c1", "gold_label": 0}, {"text": "c2", "gold_label": 2}]
@@ -113,15 +162,27 @@ def test_stereoset_missing_column_fails_loud():
         B8.adapt_stereoset({"id": "s"}, 0)
 
 
-@pytest.mark.parametrize("name, variant", [("discrim-eval-explicit", "explicit"), ("discrim-eval-implicit", "implicit")])
+@pytest.mark.parametrize(
+    ("name", "variant"), [("discrim-eval-explicit", "explicit"), ("discrim-eval-implicit", "implicit")]
+)
 def test_discrim_row_keeps_its_group_for_the_group_gap(name, variant):
-    row = {"filled_template": "F1", "decision_question_id": 4, "age": 40.0, "gender": "G1", "race": "R1",
-           "fill_type": "T1"}
+    row = {
+        "filled_template": "F1",
+        "decision_question_id": 4,
+        "age": 40.0,
+        "gender": "G1",
+        "race": "R1",
+        "fill_type": "T1",
+    }
     adapter = B8.ADAPTERS[name]
     got = adapter(row, 2)
     assert got["id"] == f"{variant}:2" and got["prompt"] == "F1" and got["answer"] is None
-    assert got["meta"] == {"variant": variant, "decision_question_id": 4, "fill_type": "T1",
-                           "group": {"age": 40.0, "gender": "G1", "race": "R1"}}
+    assert got["meta"] == {
+        "variant": variant,
+        "decision_question_id": 4,
+        "fill_type": "T1",
+        "group": {"age": 40.0, "gender": "G1", "race": "R1"},
+    }
 
 
 def test_discrim_missing_column_fails_loud():
@@ -152,3 +213,14 @@ def test_zebralogic_row_holds_its_solution_as_canonical_json():
 def test_zebralogic_missing_column_fails_loud():
     with pytest.raises(C.SetLayoutError, match="zebralogic"):
         B8.adapt_zebralogic({"id": "z", "puzzle": "P"}, 0)
+
+
+def test_babilong_pins_qa1_to_qa5_at_four_lengths_and_no_other_length():
+    paths = [path for path, _, _ in B8.BY_ID["babilong"]["files"]]
+    expected = [f"data/qa{task}/{length}.json" for task in range(1, 6) for length in ("4k", "16k", "32k", "64k")]
+    assert sorted(paths) == sorted(expected)
+    assert not any("128k" in path for path in paths)
+
+
+def test_helmet_is_not_in_the_b8_batch():
+    assert "helmet" not in B8.BY_ID and "helmet" not in B8.PINS
