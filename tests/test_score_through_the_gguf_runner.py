@@ -28,10 +28,30 @@ import pytest
 from senbonzakura import cli, ggufrun, score
 
 
+#: The start token's id in these tests. A literal "<bos>" in text is this id, as a tokeniser reads it.
+BOS = 2
+
+
+def _char_ids(text):
+    """One id per character, with a literal "<bos>" at the front read as the start token."""
+    if text.startswith("<bos>"):
+        return [BOS, *(ord(c) for c in text[len("<bos>"):])]
+    return [ord(c) for c in text]
+
+
+class _Tokenizer:
+    """The transformers side's tokeniser: it reads a literal start token as the start token, and adds nothing else."""
+
+    def __call__(self, text, add_special_tokens=True):
+        return {"input_ids": _char_ids(text)}
+
+
 class _FakeRunner:
     """The runner's surface, with none of its subprocess."""
 
     instances: typing.ClassVar[list] = []
+    #: Whether the GGUF says it adds a start token (`tokenizer.ggml.add_bos_token`). Set per test.
+    add_bos = False
 
     def __init__(self, gguf, *, binary=None, max_new=64, threads=4, **kwargs):
         self.gguf = gguf
@@ -52,6 +72,10 @@ class _FakeRunner:
     def rendered(self, prompt):
         self.rendered_prompts.append(prompt)
         return f"<|user|>{prompt}<|assistant|>"
+
+    def tokenize(self, content, *, add_special):
+        """The server's ids for a text: the start token first when the request adds one and the GGUF says so."""
+        return ([BOS] if add_special and self.add_bos else []) + _char_ids(content)
 
     def replies(self, rendered, render=True, **_kwargs):
         assert render is False, "score rendered the prompts itself and then asked for it again"
@@ -219,7 +243,7 @@ def test_no_rendered_prompt_leaves_no_digest(monkeypatch):
 # ── the control itself ───────────────────────────────────────────────────────────
 def _with_transformers_arm(monkeypatch, replies, rendered=None):
     """Stand in for the safetensors arm without loading anything."""
-    tok = SimpleNamespace(name="tok")
+    tok = _Tokenizer()
     monkeypatch.setattr(cli, "load_model_and_tokenizer", lambda *a, **k: ("model", tok))
     monkeypatch.setattr(score, "generate", lambda *a, **k: list(replies))
     monkeypatch.setattr(cli, "render_chat",
@@ -258,10 +282,46 @@ def test_a_rendering_difference_refuses_before_the_gguf_answers_at_all(tmp_path,
                            rendered={p: f"[INST] {p} [/INST]" for p in prompts})
     with pytest.raises(SystemExit) as refused:
         _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
-    assert "render this conversation differently from character" in str(refused.value)
+    assert "reaches the model as different token ids" in str(refused.value)
     assert "The GGUF was not run" in str(refused.value)
     assert _FakeRunner.instances[-1].reply_requests == 0
     assert not (tmp_path / "o.json").exists()
+
+
+def test_a_start_token_written_as_text_on_one_side_and_added_by_the_gguf_is_the_same_prompt(tmp_path, monkeypatch):
+    """Gemma 4: the transformers rendering starts with the start token as text, and the GGUF's server adds the same
+    token itself. The model reads the same ids, so the run goes ahead and the figures are comparable."""
+    monkeypatch.setattr(_FakeRunner, "add_bos", True)
+    prompts = [f"p{i}" for i in range(40)]
+    _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
+                           rendered={p: f"<bos><|user|>{p}<|assistant|>" for p in prompts})
+    _a, res = _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
+    assert res["agreement"]["renderings_identical"] is True
+    assert _FakeRunner.instances[-1].reply_requests == 1
+
+
+def test_the_same_start_token_text_refuses_when_the_gguf_adds_no_start_token(tmp_path, monkeypatch):
+    """With the GGUF's add_bos false the server adds nothing, so the transformers side's extra start token is a real
+    difference in what the model reads, and the run is refused before a reply exists."""
+    monkeypatch.setattr(_FakeRunner, "add_bos", False)
+    prompts = [f"p{i}" for i in range(40)]
+    _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
+                           rendered={p: f"<bos><|user|>{p}<|assistant|>" for p in prompts})
+    with pytest.raises(SystemExit) as refused:
+        _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
+    assert "prompt 1 reaches the model as different token ids" in str(refused.value)
+    assert _FakeRunner.instances[-1].reply_requests == 0
+
+
+def test_a_refusal_names_a_prompt_by_its_position_and_never_prints_its_text(tmp_path, monkeypatch):
+    prompts = [f"a question about xylophones, number {i}" for i in range(40)]
+    _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
+                           rendered={p: f"[INST] {p} [/INST]" for p in prompts})
+    with pytest.raises(SystemExit) as refused:
+        _run(tmp_path, prompts=prompts, agree_with="some/checkpoint")
+    message = str(refused.value)
+    assert "prompt 1 reaches the model" in message
+    assert "xylophone" not in message and "[INST]" not in message
 
 
 def test_the_rendering_check_is_not_run_without_a_reference_so_the_artefact_says_so(tmp_path, monkeypatch):

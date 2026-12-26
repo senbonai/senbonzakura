@@ -432,15 +432,37 @@ def compare_renderings(left, right, *, left_label="transformers", right_label="t
             break
     else:
         at = min(len(left), len(right))
-    window = 40
+    # The message names the position, never the text: a prompt's characters must not reach an error or a log.
     return Finding(
         "renderers_agree", REFUSE,
         f"{left_label} and {right_label} render this conversation differently from character "
-        f"{at}: {left[max(0, at - window):at + window]!r} against "
-        f"{right[max(0, at - window):at + window]!r}",
+        f"{at} (of {len(left)} and {len(right)})",
         "A number from one path cannot be quoted beside a number from the other, because the "
         "two models were asked different things. Whichever template is wrong, the comparison is "
         "between prompt formats rather than between runners.")
+
+
+def compare_token_ids(left, right, *, index, left_label="transformers", right_label="the GGUF"):
+    """Two encodings of one prompt, and where they part company, as token ids.
+
+    This is what the model reads, so it is the check a rendering comparison stands in for. A text comparison
+    can call two prompts different when the model gets the same ids (a start token written as text on one side
+    and added by the tokeniser on the other), so the ids are compared instead. `index` is the prompt's position
+    in the run, which is all the finding names: never the prompt's text.
+
+    Returns a finding, or None when the two sequences of ids are identical.
+    """
+    if list(left) == list(right):
+        return None
+    at = next((i for i, (a, b) in enumerate(zip(left, right, strict=False)) if a != b),
+              min(len(left), len(right)))
+    return Finding(
+        "renderers_agree", REFUSE,
+        f"prompt {index + 1} reaches the model as different token ids: {left_label} sends {len(left)} and "
+        f"{right_label} sends {len(right)}, first differing at token {at + 1}",
+        "A number from one path cannot be quoted beside a number from the other, because the two models were "
+        "asked different things. Whichever template or start token is wrong, the comparison is between prompt "
+        "formats rather than between runners.")
 
 
 def describe(record):
