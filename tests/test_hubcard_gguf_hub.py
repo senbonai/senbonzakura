@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
 """The GGUF card's digests from the Hub: `--gguf-hub REPO@REVISION` reads each LFS record, and checks local copies.
 
 The Hub is stubbed everywhere: `hubcard.hub_model_info` answers with a fake file list, or raises the error it is given,
