@@ -4,9 +4,8 @@
 """The one link rule for model folders (`senbonzakura.cachepaths`), tested on real symlinks in `tmp_path`.
 
 Every escape target lives outside the model's folder and the shared blob folder, and the outside file's bytes
-are a sentinel. The recorder below stands in for the module's `open`, so a test fails if the module ever opens
-an outside file, even when it would then refuse the read. A refusal alone is not enough evidence that nothing
-was read.
+are a sentinel. The seam `_between_check_and_open` records every path that gets past the check to the open step, so a
+refused read is shown never to reach the open. A refusal alone is not enough evidence that nothing was read.
 
 The shared layout copies a real Hugging Face cache (checked on the GPU machine on 2026-12-13): a snapshot file links to
 `<model>/blobs/<name>`, which links to `<hub>/blobs/<xx>/<hash>`, and the blob has a `<hash>.refs` record beside it
@@ -16,7 +15,11 @@ Four tests were removed when the walk moved to the Rust crate, because they patc
 longer runs: an unreadable link (`os.readlink`), the Windows shortcut rule (`_IS_WINDOWS`), and the junction and
 reparse-point checks (`_is_windows_link`). Their cases are in `rust/crates/sz-cachepaths/tests/links.rs`: the
 unreadable link and the unreadable reparse attribute through a disk that fails one call, and the shortcut rule
-through its flag. A real junction is not built by any test yet. `test_cachepaths_parity.py` pins the answer for every
+through its flag. A real junction is not built by any test yet.
+
+The open itself moved into the binding (`rust/src/bind/openwithin.rs`), so two more tests went. The identity check
+was monkeypatched through `os.path.samestat`, which no longer runs; its cases are the unit tests of `confirm` and
+`same_file` in that file. The recorder that watched Python's `open` is replaced by the seam above. `test_cachepaths_parity.py` pins the answer for every
 case on Linux and on Windows. The tests that expect a followed link are skipped on Windows, where the rule refuses
 every link.
 """
@@ -96,17 +99,13 @@ def _hf_layout(tmp_path, *, shared=False, tagged=False, record=True):
 
 
 @pytest.fixture
-def recorded_opens(monkeypatch):
-    """Every path the module opens is recorded. An outside path being opened is the failure this suite is for."""
-    opened = []
-    real_open = open
+def reached():
+    """The paths that got past the check to the open step. A refused read must never appear here.
 
-    def recorder(path, *args, **kwargs):
-        opened.append(os.fspath(path))
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(cachepaths, "open", recorder, raising=False)
-    return opened
+    The seam runs after the check and before the file is opened, so this list is the record of what reached the
+    open. The open itself is in the binding, so a test cannot watch the call directly.
+    """
+    return []
 
 
 @_LINKS_FOLLOWED
@@ -143,7 +142,7 @@ def test_the_root_is_the_model_folder_whether_given_the_snapshot_or_the_model_fo
     assert cachepaths.model_folder(str(plain)) == str(plain)
 
 
-def test_symlink_escaping_cache_root_is_refused(tmp_path, recorded_opens):
+def test_symlink_escaping_cache_root_is_refused(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path)
     outside = tmp_path / "outside.bin"
     outside.write_bytes(SENTINEL)
@@ -152,15 +151,15 @@ def test_symlink_escaping_cache_root_is_refused(tmp_path, recorded_opens):
     os.remove(link)
     os.symlink(outside, link)
     with pytest.raises(LinkRefusedError, match="is a link to somewhere outside the model's folder, so it wasn't read"):
-        cachepaths.open_within(str(link), root)
+        cachepaths.open_within(str(link), root, _between_check_and_open=reached.append)
     os.remove(link)
     os.symlink("../../../../outside.bin", link)
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
         cachepaths.resolve_within(str(link), root)
-    assert not any(p.endswith("outside.bin") for p in recorded_opens)
+    assert not any(p.endswith("outside.bin") for p in reached)
 
 
-def test_link_to_another_models_blob_is_refused(tmp_path, recorded_opens):
+def test_link_to_another_models_blob_is_refused(tmp_path, reached):
     cache = tmp_path / "hub"
     other = cache / "models--other--model" / "blobs"
     other.mkdir(parents=True)
@@ -170,12 +169,12 @@ def test_link_to_another_models_blob_is_refused(tmp_path, recorded_opens):
     root = cachepaths.model_folder(str(snapshot))
     assert os.path.realpath(root) == os.path.realpath(cache / "models--org--name")
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
-    assert not any(p.endswith("othersha") for p in recorded_opens)
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=reached.append)
+    assert not any(p.endswith("othersha") for p in reached)
 
 
 @_LINKS_FOLLOWED
-def test_a_shared_blob_another_model_owns_is_refused_and_never_opened(tmp_path, recorded_opens):
+def test_a_shared_blob_another_model_owns_is_refused_and_never_opened(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     store = hub / "blobs" / "ab"
     (store / "othersha").write_bytes(SENTINEL)
@@ -186,12 +185,12 @@ def test_a_shared_blob_another_model_owns_is_refused_and_never_opened(tmp_path, 
     os.symlink("../../blobs/othersha", snapshot / "model.safetensors")
     root = cachepaths.model_folder(str(snapshot))
     with pytest.raises(LinkRefusedError, match="this model's own record doesn't list, so it wasn't read"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
-    assert not any(p.endswith("othersha") for p in recorded_opens)
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=reached.append)
+    assert not any(p.endswith("othersha") for p in reached)
 
 
 @_LINKS_FOLLOWED
-def test_a_record_naming_this_model_under_another_entry_name_is_refused(tmp_path, recorded_opens):
+def test_a_record_naming_this_model_under_another_entry_name_is_refused(tmp_path):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     (hub / "blobs" / "ab" / "wtsha.refs").write_text("models--org--name/blobs/some-other-entry\n")
     root = cachepaths.model_folder(str(snapshot))
@@ -200,12 +199,12 @@ def test_a_record_naming_this_model_under_another_entry_name_is_refused(tmp_path
 
 
 @_LINKS_FOLLOWED
-def test_a_shared_blob_without_a_record_is_refused_in_plain_words(tmp_path, recorded_opens):
+def test_a_shared_blob_without_a_record_is_refused_in_plain_words(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path, shared=True, record=False)
     root = cachepaths.model_folder(str(snapshot))
     with pytest.raises(LinkRefusedError, match="whose record could not be read, so it wasn't read"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
-    assert not any(p.endswith("wtsha") for p in recorded_opens)
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=reached.append)
+    assert not any(p.endswith("wtsha") for p in reached)
 
 
 @_LINKS_FOLLOWED
@@ -240,18 +239,18 @@ def test_a_record_exactly_at_the_size_limit_is_read(tmp_path):
 
 
 @_LINKS_FOLLOWED
-def test_a_snapshot_link_straight_into_the_shared_store_is_refused(tmp_path, recorded_opens):
+def test_a_snapshot_link_straight_into_the_shared_store_is_refused(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     os.remove(snapshot / "model.safetensors")
     os.symlink("../../../blobs/ab/wtsha", snapshot / "model.safetensors")
     root = cachepaths.model_folder(str(snapshot))
     with pytest.raises(LinkRefusedError, match="this model's own record doesn't list, so it wasn't read"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
-    assert not any(p.endswith("wtsha") for p in recorded_opens)
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=reached.append)
+    assert not any(p.endswith("wtsha") for p in reached)
 
 
 @_LINKS_FOLLOWED
-def test_a_link_into_the_hub_outside_its_blob_store_is_refused(tmp_path, recorded_opens):
+def test_a_link_into_the_hub_outside_its_blob_store_is_refused(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path, shared=True)
     elsewhere = hub / "other"
     elsewhere.mkdir()
@@ -261,22 +260,22 @@ def test_a_link_into_the_hub_outside_its_blob_store_is_refused(tmp_path, recorde
     os.symlink("../../other/x.bin", model_blobs / "wtsha")
     root = cachepaths.model_folder(str(snapshot))
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
-    assert not any(p.endswith("x.bin") for p in recorded_opens)
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=reached.append)
+    assert not any(p.endswith("x.bin") for p in reached)
 
 
-def test_a_folder_that_is_not_a_model_gets_no_shared_store(tmp_path, recorded_opens):
+def test_a_folder_that_is_not_a_model_gets_no_shared_store(tmp_path, reached):
     hub, _snapshot = _hf_layout(tmp_path, shared=True)
     stray = hub / "not-a-model"
     stray.mkdir()
     os.symlink("../blobs/ab/wtsha", stray / "model.safetensors")
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
-        cachepaths.open_within(str(stray / "model.safetensors"), str(stray))
-    assert not any(p.endswith("wtsha") for p in recorded_opens)
+        cachepaths.open_within(str(stray / "model.safetensors"), str(stray), _between_check_and_open=reached.append)
+    assert not any(p.endswith("wtsha") for p in reached)
 
 
 @_LINKS_FOLLOWED
-def test_symlink_loop_and_long_chain_are_refused(tmp_path, recorded_opens):
+def test_symlink_loop_and_long_chain_are_refused(tmp_path):
     # The chain test builds MAX_LINKS + 1 real links, so a bound that is far too large would otherwise build
     # millions of them before failing. The policy bound is 8; anything over 16 is a broken bound, refused here.
     assert cachepaths.MAX_LINKS <= 16
@@ -319,7 +318,7 @@ def test_regular_folder_still_works_exactly_as_before(tmp_path):
 
 
 @_LINKS_FOLLOWED
-def test_a_link_swapped_between_the_check_and_the_open_is_refused(tmp_path, recorded_opens):
+def test_a_link_swapped_between_the_check_and_the_open_is_refused(tmp_path, reached):
     hub, snapshot = _hf_layout(tmp_path)
     outside = tmp_path / "outside.bin"
     outside.write_bytes(SENTINEL)
@@ -327,12 +326,13 @@ def test_a_link_swapped_between_the_check_and_the_open_is_refused(tmp_path, reco
     root = cachepaths.model_folder(str(snapshot))
 
     def swap_to_outside(path):
+        reached.append(path)
         os.remove(path)
         os.symlink(outside, path)
 
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
         cachepaths.open_within(str(link), root, _between_check_and_open=swap_to_outside)
-    assert not any(p.endswith("outside.bin") for p in recorded_opens)
+    assert not any(p.endswith("outside.bin") for p in reached)
 
 
 @_LINKS_FOLLOWED
@@ -362,7 +362,7 @@ def test_a_dangling_link_and_a_missing_file_fail_in_plain_words(tmp_path):
         cachepaths.open_within(str(folder / "missing.bin"), str(folder))
 
 
-def test_a_directory_link_in_the_middle_of_a_path_is_refused(tmp_path, recorded_opens):
+def test_a_directory_link_in_the_middle_of_a_path_is_refused(tmp_path, reached):
     outside_dir = tmp_path / "outside"
     outside_dir.mkdir()
     (outside_dir / "w.bin").write_bytes(SENTINEL)
@@ -370,21 +370,8 @@ def test_a_directory_link_in_the_middle_of_a_path_is_refused(tmp_path, recorded_
     folder.mkdir()
     os.symlink(outside_dir, folder / "dir")
     with pytest.raises(LinkRefusedError, match="outside the model's folder"):
-        cachepaths.open_within(str(folder / "dir" / "w.bin"), str(folder))
-    assert not any(p.endswith("w.bin") for p in recorded_opens)
-
-
-@_LINKS_FOLLOWED
-def test_a_file_that_cannot_be_checked_after_the_open_is_refused(tmp_path, monkeypatch):
-    hub, snapshot = _hf_layout(tmp_path)
-    root = cachepaths.model_folder(str(snapshot))
-
-    def unreadable(a, b):
-        raise OSError(5, "Input/output error")
-
-    monkeypatch.setattr(os.path, "samestat", unreadable)
-    with pytest.raises(LinkRefusedError, match="changed while it was being read"):
-        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
+        cachepaths.open_within(str(folder / "dir" / "w.bin"), str(folder), _between_check_and_open=reached.append)
+    assert not any(p.endswith("w.bin") for p in reached)
 
 
 @_LINKS_FOLLOWED
@@ -422,3 +409,46 @@ def test_refusal_messages_have_no_mechanism_words_or_hyphens(tmp_path):
         lowered = message.lower()
         assert not [word for word in MECHANISM_WORDS if word in lowered], message
         assert "-" not in message, message
+
+
+def test_a_seam_that_raises_stops_the_read_and_nothing_is_returned(tmp_path, reached):
+    hub, snapshot = _hf_layout(tmp_path)
+    root = cachepaths.model_folder(str(snapshot))
+
+    def boom(path):
+        reached.append(path)
+        raise RuntimeError("the seam refused")
+
+    with pytest.raises(RuntimeError, match="the seam refused"):
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root, _between_check_and_open=boom)
+    assert len(reached) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="counts the open descriptors through /proc, which Windows lacks")
+def test_a_failed_fdopen_is_raised_and_the_descriptor_is_released(tmp_path, monkeypatch):
+    hub, snapshot = _hf_layout(tmp_path)
+    root = cachepaths.model_folder(str(snapshot))
+
+    def refuse(*args, **kwargs):
+        raise OSError("injected fdopen failure")
+
+    monkeypatch.setattr(os, "fdopen", refuse)
+    before = len(os.listdir("/proc/self/fd"))
+    with pytest.raises(OSError, match="injected fdopen failure"):
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
+    assert len(os.listdir("/proc/self/fd")) == before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the C runtime descriptor exists on Windows only")
+def test_a_failed_runtime_descriptor_on_windows_is_raised(tmp_path, monkeypatch):
+    import msvcrt
+
+    hub, snapshot = _hf_layout(tmp_path)
+    root = cachepaths.model_folder(str(snapshot))
+
+    def refuse(*args, **kwargs):
+        raise OSError("injected open_osfhandle failure")
+
+    monkeypatch.setattr(msvcrt, "open_osfhandle", refuse)
+    with pytest.raises(OSError, match="injected open_osfhandle failure"):
+        cachepaths.open_within(str(snapshot / "model.safetensors"), root)
