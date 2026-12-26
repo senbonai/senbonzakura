@@ -158,6 +158,20 @@ def test_not_for_all_audiences_is_refused_by_name():
     assert any("never used on our cards (Q-814)" in problem for problem in problems)
 
 
+def test_a_generated_card_on_disk_carries_the_common_tags_and_not_the_banned_one(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    hubcard.write_folder(folder, "apache-2.0")
+    text = (folder / "README.md").read_text(encoding="utf-8")
+    tags = hubcard._front_matter_tags(text)
+    assert tags == hubcard.tags_for(qwen_facts())
+    for common in ("abliterated", "uncensored", "senbonzakura", "text-generation", "conversational",
+                   "transformers", "safetensors"):
+        assert common in tags
+    assert "not-for-all-audiences" not in tags
+    assert hubcard.tag_problems(tags, qwen_facts()) == []
+    assert "The publisher of the base model, `Qwen`, has not checked or endorsed it." in text
+
+
 def test_a_tag_outside_the_allow_list_is_refused_by_name():
     facts = qwen_facts()
     problems = hubcard.tag_problems(hubcard.tags_for(facts) + ["something-else"], facts)
