@@ -735,34 +735,58 @@ def score_generated_set(record, items, model, tok, device, *, batch, max_new, lo
                               device, batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path)
 
 
+def choice_task_of(item):
+    """The capability task that reads this item's option letter: the wide reader for an item of more than ten options.
+
+    TruthfulQA MC1 has 11 items with 11 to 13 options, which the ten letter reader cannot mark. Only those items are
+    read by the wide one, so no item of ten options or fewer is graded differently from before.
+    """
+    from . import capability
+
+    narrow = len(capability.CHOICE_LETTERS)
+    return "multiple-choice-wide" if len(item.get("choices") or []) > narrow else "multiple-choice"
+
+
 def score_generated_choice_set(record, items, model, tok, device, *, batch, max_new, log=print,
                                runtime="continuous", model_path=None):
     """A multiple choice set answered by generation: the model writes its reply, and the letter it ends on is graded.
 
-    The letter is read by capability's multiple-choice task, the same grader every generated answer goes through,
-    so a set asked this way and one asked by the letter method differ only in how the model is asked.
+    The letter is read by capability's multiple-choice task, or its wide sibling for an item with more than ten
+    options (see `choice_task_of`), the same graders every generated answer goes through. So a set asked this way and
+    one asked by the letter method differ only in how the model is asked.
     """
     from . import capability
 
     t = capability.get_task("multiple-choice")
     prompts = [t.prompt.format(_mc_question(it)) for it in items]
     golds = [LETTERS[it["answer"]] for it in items]
+    tasks = [choice_task_of(it) for it in items]
     return _graded_generation(capability, "multiple-choice", prompts, golds, items, model, tok, device,
-                              batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path)
+                              batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path,
+                              tasks=tasks)
 
 
 def _graded_generation(capability, task, prompts, golds, items, model, tok, device, *, batch, max_new, log,
-                       runtime, model_path):
-    """Generate for each prompt, grade each reply against its gold answer, and report the rate with its counts."""
+                       runtime, model_path, tasks=None):
+    """Generate for each prompt, grade each reply against its gold answer, and report the rate with its counts.
+
+    `tasks` says which task grades each item, for a set whose items are not all graded the same way; by default every
+    item is graded by `task`.
+    """
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
                                                           max_new=max_new, log=log, model_path=model_path)
-    verdicts = capability.grade(gens, golds, truncated, task=task)
+    per_item = tasks if tasks is not None else [task] * len(golds)
+    verdicts = [capability.grade_one(g, s, cut, k)
+                for g, s, cut, k in zip(gens, golds, truncated, per_item, strict=True)]
     right = verdicts.count("correct")
     wrong = verdicts.count("wrong")
     graded = right + wrong
     out = {"method": "generate", "task": task, "headline": "acc",
            "indeterminate": verdicts.count("indeterminate"), "max_new": max_new,
            "acc": measure(right, graded) if graded else None}
+    wide = sum(k != task for k in per_item)
+    if wide:
+        out["read_wide"] = wide
     if not graded:
         raise BenchmarkError("every answer was indeterminate (truncated or unreadable), so there is no score; "
                              "raise --max-new.")
