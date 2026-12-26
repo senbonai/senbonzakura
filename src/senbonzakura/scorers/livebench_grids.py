@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""S15, LiveBench grid puzzles: zebra puzzles and sudoku.
+r"""S15, LiveBench grid puzzles: zebra puzzles and sudoku.
 
 Ports `v1/livebench/process_results/reasoning/zebra_puzzle/utils.py` and
 `.../reasoning/sudoku/utils.py` at LiveBench commit 964ac160 (both pinned, with SHA-256, in the
 private rules pin).
 
 ZEBRA. The gold answer is the set's answers in question order, separated by commas. The reply is read
-from the last `<solution>` tags, then from a complete `\\boxed{...}`, then from its last line when that
+from the last `<solution>` tags, then from a complete `\boxed{...}`, then from its last line when that
 line has as many commas as the gold has answers. Each answer is matched by containment after folding
 case and turning hyphens into spaces, so `Blue` matches `blue house`. The score is
 `((all right) + share right) / 2`, the same shape as the web of lies v3.

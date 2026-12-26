@@ -114,5 +114,6 @@ gold answer. No model judges the answer. The code lives in `src/senbonzakura/sco
 module names the upstream file it follows.
 
 The rules are ported as written. Where a port differs, its module says so: the table readers use plain Python where LiveBench
-uses pandas, two table formats are reported as not read rather than guessed, and the boxed answer helper follows the public
-convention because LiveBench's copy of it is not in the pinned files.
+uses pandas, the instruction following items use the engine's own IFEval checks, and IFBench items (ids outside IFEval's 25)
+are reported as not ported rather than guessed. The boxed answer helper and the instruction following runner files are pinned
+with the rules, so their behaviour is LiveBench's.

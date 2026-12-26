@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""S15, LiveBench web of lies: did the reply say yes, no or unknown for each of the three people.
+r"""S15, LiveBench web of lies: did the reply say yes, no or unknown for each of the three people.
 
 Ports `v1/livebench/process_results/reasoning/web_of_lies_v2/utils.py` and
 `.../web_of_lies_v3/utils.py` at LiveBench commit 964ac160 (the two rule files are pinned, with
@@ -11,7 +11,7 @@ text decides it:
 * the last `<solution>...</solution>` (v2 also takes a `</solution>...</solution>` pair that the
   model wrote without its opening tag);
 * v2 only: the last three yes, no or unknown words in bold;
-* the last `\\boxed{...}` (its `\\textbf` and `\\fbox` wrappers are taken off first);
+* the last `\boxed{...}` (its `\textbf` and `\fbox` wrappers are taken off first);
 * failing all of those, the last `yes, no, unknown` triple written in the reply, the one that comes
   last.
 
@@ -76,7 +76,7 @@ def _bold_answers(reply):
     i = len(words) - 1
     while i >= 0 and len(picked) < 3:
         if words[i] in _ANSWERS:
-            picked = [words[i]] + picked
+            picked = [words[i], *picked]
         i -= 1
     return ", ".join(picked) if picked else None
 

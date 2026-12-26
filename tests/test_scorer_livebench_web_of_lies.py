@@ -24,7 +24,7 @@ def test_v2_oracle_answers_score_one(reply):
     assert score_web_of_lies_v2(GOLD, reply).scores == {"score": 1.0}
 
 
-@pytest.mark.parametrize("gold, reply", [
+@pytest.mark.parametrize(("gold", "reply"), [
     ("yes,no,unknown", "<solution>yes,no,unknown</solution>"),
     (GOLD, "<solution>yes, no, unknown</solution>"),
     ("yes,no,unknown", r"\boxed{yes,no,unknown}"),

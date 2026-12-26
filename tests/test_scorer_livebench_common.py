@@ -20,12 +20,34 @@ def test_the_last_box_is_the_balanced_span_from_the_last_boxed_command():
 
 
 def test_a_fbox_is_read_when_there_is_no_boxed_command():
-    assert last_boxed_only_string(r"x \fbox{a}") == r"\fbox{a}"
+    assert last_boxed_only_string(r"x \fbox{a}") == r"\boxed{a}"
 
 
 def test_a_box_that_never_closes_has_no_span():
     assert last_boxed_only_string(r"x \boxed{a") is None
-    assert last_boxed_only_string(r"\boxed 5}") is None
+
+
+def test_a_boxed_command_with_a_space_is_read_to_the_first_dollar_after_the_last_one():
+    assert last_boxed_only_string(r"a \boxed 5$ and \boxed 7 done$") == r"\boxed 7 done"
+    assert last_boxed_only_string(r"\boxed 5}") == r"\boxed 5}"
+
+
+def test_dollar_signs_are_removed_from_a_brace_span():
+    assert last_boxed_only_string(r"so \boxed{$x$}") == r"\boxed{x}"
+
+
+def test_a_fbox_span_is_rewritten_to_boxed_as_upstream_does():
+    assert last_boxed_only_string(r"x \fbox{a}") == r"\boxed{a}"
+    assert boxed_content(r"x \fbox{a}") == "a"
+
+
+def test_a_boxed_word_with_no_brace_or_space_after_it_has_no_content():
+    assert boxed_content(r"\boxedx{a}") is None
+
+
+def test_boxed_content_reads_the_space_form_as_the_rest_of_the_span():
+    assert boxed_content(r"answer \boxed 5$") == "5"
+    assert boxed_content(r"\boxed x{a}") == "x{a}"
 
 
 def test_no_box_at_all_has_no_span_and_no_content():
@@ -82,7 +104,7 @@ def test_the_aggregate_of_nothing_scored_has_no_mean():
 
 
 def test_every_s15_scorer_is_in_the_version_record_at_one_zero_zero():
-    assert len(LIVEBENCH_SCORERS) == 12
+    assert len(LIVEBENCH_SCORERS) == 13
     for name in LIVEBENCH_SCORERS:
         assert scorers.VERSIONS[name] == "1.0.0"
         assert name.startswith("s15-livebench-")

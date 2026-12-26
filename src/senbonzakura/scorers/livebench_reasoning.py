@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""S15, LiveBench reasoning answers: house traversal, logic with navigation, theory of mind, spatial.
+r"""S15, LiveBench reasoning answers: house traversal, logic with navigation, theory of mind, spatial.
 
 Ports four rule files at LiveBench commit 964ac160 (pinned, with SHA-256, in the private rules pin):
 
@@ -10,7 +10,7 @@ Ports four rule files at LiveBench commit 964ac160 (pinned, with SHA-256, in the
 * `reasoning/theory_of_mind/utils.py`: the container or object named in `<solution>` tags, or in the
   reply's last line;
 * `reasoning/spatial/utils.py`: a short word or number in bold, in the last three bold runs, or a
-  complete `\\boxed{...}`.
+  complete `\boxed{...}`.
 
 Each scores 1 or 0. Upstream behaviour kept on purpose:
 
@@ -22,8 +22,8 @@ Each scores 1 or 0. Upstream behaviour kept on purpose:
 * Spatial accepts `two` for `2`, and `triangle` inside a longer word of up to 2 x 8 + 5 characters
   when the gold is `triangle` (the same for `tetrahedron`, `tetrahedra` and `square`).
 
-Spatial's boxed fallback reads `\\boxed{...}` with the helper LiveBench keeps in
-`livebench/process_results/util.py`, which is not in the pin. See `_livebench.boxed_content`.
+Spatial's boxed fallback reads `\boxed{...}` with the helper LiveBench keeps in
+`livebench/process_results/util.py`, which is pinned. See `_livebench.boxed_content`.
 """
 from __future__ import annotations
 

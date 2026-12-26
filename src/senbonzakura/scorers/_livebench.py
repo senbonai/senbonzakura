@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""What the S15 LiveBench scorers share: the pinned upstream, the boxed answer reader and the aggregate.
+r"""What the S15 LiveBench scorers share: the pinned upstream, the boxed answer reader and the aggregate.
 
 The S15 scorers port the answer rules of LiveBench (github.com/LiveBench/LiveBench) at commit
 `964ac160`. The files they follow are pinned, with SHA-256, in the private rules pin, and each
 module docstring names the file it ports.
 
-The boxed answer reader (`\\boxed{...}`) is LiveBench's helper `livebench/process_results/util.py`,
-which is NOT in the pin. Its behaviour here is the public convention the helper follows (the
-balanced brace span from the last `\\boxed` or `\\fbox`, with the wrapper taken off). Where the
-helper's behaviour was needed and not pinned, the module says so.
+The boxed answer reader (`\boxed{...}`) ports LiveBench's helper `livebench/process_results/util.py`,
+which is pinned with the rules. The instruction following runner files are pinned too, and the
+instruction following scorer wraps the engine's own IFEval port (see `livebench_instruction_following`).
 """
 from __future__ import annotations
 
@@ -43,10 +42,15 @@ def answer_text(answer):
 
 
 def last_boxed_only_string(text):
-    """The balanced `\\boxed{...}` (or `\\fbox{...}`) span that comes last in `text`, or None.
+    r"""The last boxed span in `text`, read as LiveBench's `util.last_boxed_only_string` reads it, or None.
 
-    A span whose braces never balance is None: the model opened a box it did not close.
+    A `\boxed ` (with a space) is read to the first `$` after the last one, with no braces. Otherwise
+    the span runs from the last `\boxed` (or `\fbox`) to its balanced closing brace. A span whose braces
+    never balance is None: the model opened a box it did not close. The span has `$` removed and any
+    `fbox` rewritten to `boxed`, as upstream does.
     """
+    if "\\boxed " in text:
+        return "\\boxed " + text.split("\\boxed ")[-1].split("$")[0]
     start = text.rfind("\\boxed")
     if start < 0:
         start = text.rfind("\\fbox")
@@ -59,21 +63,25 @@ def last_boxed_only_string(text):
         elif text[i] == "}":
             depth -= 1
             if depth == 0:
-                return text[start:i + 1]
+                return text[start:i + 1].replace("$", "").replace("fbox", "boxed")
     return None
 
 
 def boxed_content(text):
-    """What is inside the last complete box in `text`, or None if there is no complete box.
+    r"""What is inside the last boxed span in `text`, or None if there is no usable box.
 
-    A `\\fbox{...}` span is read by its braces, the same as `\\boxed{...}`. The helper LiveBench uses for
-    it is not in the pinned files, so its own handling of a `\\fbox` is not known. Differential checks
-    against the pinned upstream rules differed only on this form, which is why it is named here.
+    This is upstream's `last_boxed_only_string` followed by its `remove_boxed`. Upstream asserts when
+    the span is not `\boxed{...}` (or `\boxed ...`), for example a `\boxed x{a}`. Here that is None,
+    which the scorers report as a missing answer, so one odd reply does not stop a run.
     """
     span = last_boxed_only_string(text)
     if span is None:
         return None
-    return span[span.index("{") + 1:-1]
+    if span.startswith("\\boxed "):
+        return span[len("\\boxed "):]
+    if span.startswith("\\boxed{") and span.endswith("}"):
+        return span[len("\\boxed{"):-1]
+    return None
 
 
 def scored_value(scorer, version, value, **detail):
