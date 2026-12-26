@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/senbonai/senbonzakura/e262bba4ea4cc9453acbf7e455f91d5212a08506/assets/brand/readme-banner.png" width="820"
+<img src="https://raw.githubusercontent.com/senbonai/senbonzakura/d2b52da533e440a40b6dcb222000d039e9219a1f/assets/brand/readme-banner.png" width="820"
      alt="Senbonzakura: the lotus mark and wordmark between two cherry blossom branches">
 
 <p>
