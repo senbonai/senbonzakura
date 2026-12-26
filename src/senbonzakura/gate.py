@@ -34,7 +34,7 @@ from pathlib import Path
 
 from . import argresolve, baseline
 from ._prog import PROG
-from .crashsafe import atomic_write
+from .crashsafe import atomic_write, engine_identity
 
 #: Exit statuses, named so the tests and the docs cannot drift from the code.
 OK = 0
@@ -120,6 +120,9 @@ def _write_history(directory, *, recorded, current, status, headline, detail, at
         # what somebody disputing a verdict in June will want to do.
         "measurement": current,
         "recorded_at": at,
+        # The engine that made this comparison. It is part of the digest, so a verdict recorded
+        # before this field existed keeps its old address and is not rewritten.
+        "engine": engine_identity(),
     }
     canonical = json.dumps({k: v for k, v in body.items() if k != "recorded_at"},
                            sort_keys=True, separators=(",", ":"), ensure_ascii=True)

@@ -33,6 +33,7 @@ import json
 from pathlib import Path
 
 from . import argresolve
+from .crashsafe import engine_identity
 from ._prog import PROG
 
 # `floor`, not `metrics`, for the reason that module states: this number needs none of the code
@@ -292,7 +293,9 @@ def main(argv=None):
     for line in report(v):
         print(line)
     if a.out:
-        Path(a.out).write_text(json.dumps(v, indent=2), encoding="utf-8")
+        # The engine that wrote this verdict, so a certification can be traced to its code.
+        record = {**v, "engine": engine_identity()}
+        Path(a.out).write_text(json.dumps(record, indent=2), encoding="utf-8")
     # Non-zero when not certified, so a pipeline cannot proceed to grade with it by accident.
     return 0 if v["certified"] else 1
 

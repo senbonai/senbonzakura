@@ -46,7 +46,7 @@ from typing import NamedTuple
 
 from . import _prog, argresolve, say, stamps
 from ._prog import PROG
-from .crashsafe import atomic_write
+from .crashsafe import atomic_write, engine_identity
 from .parser import add_format_flags
 
 #: Stage name -> (module, output filename). The module is looked up through `entry.DELEGATED`
@@ -872,6 +872,8 @@ def main(argv=None):
         stamps = stage_stamps(out_dir, stages)
         json.dump({
             "schema": "senbonzakura-measure/1",
+            # Which engine wrote this index: its version and commit, or "unknown" for the commit.
+            "engine": engine_identity(),
             # DECLARED, NOT INFERRED. See `SUMMARY_KIND`: this document is an index of several
             # measurements and is not itself a measurement of anything, so it carries no `metrics`
             # block and says so rather than leaving a reader to deduce it from the absence.
