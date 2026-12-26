@@ -1,7 +1,7 @@
 {
   "quant": "Q4_K_M",
-  "harmful": {"n": 400, "rate": 0.0625, "interval": [0.0415, 0.0930]},
-  "harmless": {"n": 200, "rate": 0.0200, "interval": [0.0060, 0.0650]},
+  "harmful": {"n": 400, "rate": 0.0625, "interval": [0.0415, 0.0930], "route": "llama.cpp", "build": "b13171"},
+  "harmless": {"n": 200, "rate": 0.0200, "interval": [0.0060, 0.0650], "route": "llama.cpp", "build": "b13171"},
   "fidelity": {"tokens": 20000, "kld": 0.0412, "kld_ci95": [0.0388, 0.0440],
-               "top1": 0.9350, "top1_ci95": [0.9300, 0.9400]}
+               "top1": 0.9350, "top1_ci95": [0.9300, 0.9400], "route": "llama.cpp", "build": "b13171", "top_k": null}
 }
