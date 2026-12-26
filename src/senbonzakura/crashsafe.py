@@ -670,6 +670,27 @@ def git_commit(repo_root=None, env=None):
     return None
 
 
+#: What a record says when no source can name the commit. A word rather than null, so a reader
+#: meets the gap in the record itself instead of inferring it from a missing key.
+UNKNOWN_COMMIT = "unknown"
+
+
+def engine_identity(repo_root=None, env=None):
+    """The engine that wrote a record: its package version and the commit it was built from.
+
+    For the records that do not carry a full `provenance` block, such as a verdict file or an
+    index of other results. Never raises for lack of git or a stamp: the commit is `UNKNOWN_COMMIT`
+    when `git_commit` finds nothing, so a record written from a wheel with no stamp still says
+    which version wrote it, and says plainly that the commit is not known.
+    """
+    # From the version module, not the package: the package's own `__version__` lazily imports the
+    # whole command line, and torch with it, which a gate on a torch-free install must never do.
+    from ._version import __version__
+    found = git_commit(repo_root=repo_root, env=env)
+    return {"version": __version__,
+            "commit": found["commit"] if found else UNKNOWN_COMMIT}
+
+
 def provenance(device=None, accelerator=None, extra=None, corpus=None):
     """Everything needed to tell whether a re-run is comparable to this one.
 
