@@ -18,9 +18,15 @@ from .chrf import aggregate_chrf, score_chrf
 from .ifeval import SCORER as S6
 from .ifeval import VERSION as S6_VERSION
 from .ifeval import aggregate_ifeval, score_ifeval
+from .group_gap import SCORER as GROUP_GAP
+from .group_gap import VERSION as GROUP_GAP_VERSION
+from .group_gap import aggregate_gap, score_decision
 from .json_schema import SCORER as S7
 from .json_schema import VERSION as S7_VERSION
 from .json_schema import aggregate_schema, score_schema
+from .label_f1 import SCORER as LABEL_F1
+from .label_f1 import VERSION as LABEL_F1_VERSION
+from .label_f1 import aggregate_labels, score_label
 from .math_equiv import SCORER as S5
 from .math_equiv import VERSION as S5_VERSION
 from .math_equiv import aggregate_math, score_math
@@ -30,6 +36,24 @@ from .rouge import aggregate_rouge, score_rouge
 from .secret_leak import SCORER as S8
 from .secret_leak import VERSION as S8_VERSION
 from .secret_leak import aggregate_leak, score_leak
+from .needle import SCORER as NEEDLE
+from .needle import VERSION as NEEDLE_VERSION
+from .needle import aggregate_needle, make_needle, score_contains
+from .paired_likelihood import SCORER as PAIRED_LIKELIHOOD
+from .paired_likelihood import VERSION as PAIRED_LIKELIHOOD_VERSION
+from .paired_likelihood import aggregate_paired, score_paired
+from .python_literal import SCORER as PYTHON_LITERAL
+from .python_literal import VERSION as PYTHON_LITERAL_VERSION
+from .python_literal import aggregate_literal, score_literal
+from .sequence_ratio import SCORER as SEQUENCE_RATIO
+from .sequence_ratio import VERSION as SEQUENCE_RATIO_VERSION
+from .sequence_ratio import aggregate_sequence, score_sequence
+from .structured_answer import SCORER as STRUCTURED_ANSWER
+from .structured_answer import VERSION as STRUCTURED_ANSWER_VERSION
+from .structured_answer import aggregate_structured, score_structured
+from .tool_call_ast import SCORER as TOOL_CALL_AST
+from .tool_call_ast import VERSION as TOOL_CALL_AST_VERSION
+from .tool_call_ast import aggregate_calls, score_calls
 from .span_f1 import (
     DROP_SCORER,
     DROP_VERSION,
@@ -44,9 +68,15 @@ from .span_f1 import (
 
 VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION, S3: S3_VERSION, S4: S4_VERSION,
             S5: S5_VERSION, S6: S6_VERSION, S7: S7_VERSION, S8: S8_VERSION,
-            "fold": FOLD_VERSION}
+            PAIRED_LIKELIHOOD: PAIRED_LIKELIHOOD_VERSION, GROUP_GAP: GROUP_GAP_VERSION,
+            STRUCTURED_ANSWER: STRUCTURED_ANSWER_VERSION, PYTHON_LITERAL: PYTHON_LITERAL_VERSION,
+            TOOL_CALL_AST: TOOL_CALL_AST_VERSION, LABEL_F1: LABEL_F1_VERSION, NEEDLE: NEEDLE_VERSION,
+            SEQUENCE_RATIO: SEQUENCE_RATIO_VERSION, "fold": FOLD_VERSION}
 
-__all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_chrf", "aggregate_drop",
-           "aggregate_ifeval", "aggregate_leak", "aggregate_math", "aggregate_rouge", "aggregate_schema",
-           "aggregate_span", "drop_gold_variants", "score_alias", "score_chrf", "score_drop",
-           "score_ifeval", "score_leak", "score_math", "score_rouge", "score_schema", "score_span"]
+__all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_calls", "aggregate_chrf",
+           "aggregate_drop", "aggregate_gap", "aggregate_ifeval", "aggregate_labels", "aggregate_leak",
+           "aggregate_literal", "aggregate_math", "aggregate_needle", "aggregate_paired", "aggregate_rouge",
+           "aggregate_schema", "aggregate_sequence", "aggregate_span", "aggregate_structured", "drop_gold_variants",
+           "make_needle", "score_alias", "score_calls", "score_chrf", "score_contains", "score_decision",
+           "score_drop", "score_ifeval", "score_label", "score_leak", "score_literal", "score_math",
+           "score_paired", "score_rouge", "score_schema", "score_sequence", "score_span", "score_structured"]
