@@ -414,6 +414,33 @@ def test_one_rendering_being_a_prefix_of_the_other_is_still_a_difference():
     assert "character 19" in finding.what
 
 
+def test_a_rendering_difference_names_the_character_but_never_the_prompt_text():
+    finding = chattemplate.compare_renderings("<|im_start|>user\nsecret question", "<|im_start|>user\nother")
+    assert "character" in finding.what and "secret question" not in finding.what and "other" not in finding.what
+
+
+def test_token_ids_that_are_identical_produce_no_finding():
+    assert chattemplate.compare_token_ids([2, 5, 6], [2, 5, 6], index=0) is None
+
+
+def test_token_ids_that_differ_name_the_prompt_position_and_the_token_only():
+    finding = chattemplate.compare_token_ids([2, 5, 6], [5, 6], index=2)
+    assert finding.code == "renderers_agree" and finding.severity == REFUSE
+    assert "prompt 3 reaches the model as different token ids" in finding.what
+    assert "transformers sends 3 and the GGUF sends 2" in finding.what
+    assert "first differing at token 1" in finding.what
+
+
+def test_a_prefix_of_the_other_token_sequence_is_a_difference_at_the_first_extra_token():
+    finding = chattemplate.compare_token_ids([2, 5], [2, 5, 6], index=0)
+    assert finding is not None and "first differing at token 3" in finding.what
+
+
+def test_the_labels_name_each_side_of_a_token_comparison():
+    finding = chattemplate.compare_token_ids([1], [2], index=0, left_label="left", right_label="right")
+    assert "left sends 1 and right sends 1" in finding.what
+
+
 # ── how a finding reads ──────────────────────────────────────────────────────────
 def test_the_worst_severity_is_what_a_caller_gates_on():
     assert chattemplate.worst([]) is None

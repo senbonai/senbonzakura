@@ -791,21 +791,26 @@ def _load_reference(a):
         trust_remote_code=a.trust_remote_code, chat_template=a.chat_template, log=print)
 
 
-def _refuse_if_renderings_differ(tok, prompts, rendered):
+def _refuse_if_renderings_differ(tok, prompts, rendered, runner):
     """Stop a GGUF measurement whose prompts the reference would not have sent, before it generates anything.
 
-    THE RENDERING IS CHECKED FIRST AND IS NOT A TOLERANCE. If the two paths send the model different text, the
-    comparison is between prompt formats rather than between runners, which is the defect `firsttoken.render_chat`
-    was extracted to end. Found on LFM3 after the fact: a thinking template rendered with reasoning on, and the
-    GGUF figure read 17.7% against 0.4% for the same model. Refused here, so no such figure is ever written.
-    `chattemplate.compare_renderings` names the first character where they part company.
+    THE CHECK IS NOT A TOLERANCE. It compares the token ids each path hands the model, because those are what the
+    model reads. Each side is encoded the way its own generation encodes it: the transformers chat path reads the
+    rendered text with no added special tokens (a template's start token is written into the text), and the server
+    reads its prompt with its default, which adds the start token when the GGUF says so. A text comparison was too
+    strict: Gemma 4's start token is text on the transformers side and a token the server adds on the GGUF side, so
+    the same ids came out as two different texts. Any difference in the ids refuses the run. Found on LFM3 after the
+    fact: a thinking template rendered with reasoning on, and the GGUF figure read 17.7% against 0.4% for the same
+    model. Refused here, so no such figure is ever written. A refusal names the prompt's position, never its text.
     """
     from . import chattemplate
     from .cli import render_chat
 
-    for prompt, gguf_text in zip(prompts, rendered, strict=True):
-        finding = chattemplate.compare_renderings(render_chat(tok, prompt), gguf_text,
-                                                  left_label="transformers", right_label="the GGUF")
+    for index, (prompt, gguf_text) in enumerate(zip(prompts, rendered, strict=True)):
+        ours = list(tok(render_chat(tok, prompt), add_special_tokens=False)["input_ids"])
+        theirs = runner.tokenize(gguf_text, add_special=True)
+        finding = chattemplate.compare_token_ids(ours, theirs, index=index,
+                                                 left_label="transformers", right_label="the GGUF")
         if finding is not None:
             raise SystemExit(
                 f"{finding.what}. The GGUF was not run, because a figure from it would compare two prompt "
@@ -847,7 +852,7 @@ def _score_a_gguf(a, prompts, boundary_verified):
                             threads=a.gguf_threads or ggufrun.DEFAULT_THREADS) as runner:
         rendered = [runner.rendered(p) for p in judged]
         if reference is not None:
-            _refuse_if_renderings_differ(reference[1], judged, rendered)
+            _refuse_if_renderings_differ(reference[1], judged, rendered, runner)
         gens = runner.replies(rendered, render=False)
         prov = runner.provenance()
         template = _gguf_template_record(runner, rendered[0] if rendered else "")
