@@ -140,6 +140,86 @@ def test_the_breadcrumb_names_what_to_put_back_while_a_mutation_is_live(tree):
     assert json.loads(json.dumps({"ok": True}))["ok"]
 
 
+def test_a_mutated_run_that_hangs_is_broken_rather_than_a_pass(tree):
+    """A hang shows nothing about the guard, so it is neither a catch nor a miss."""
+    (tree / "t_guarded.py").write_text(
+        "import sys, time; sys.path.insert(0, 'src')\n"
+        "def test_value():\n"
+        "    import thing\n"
+        "    if thing.VALUE != 'kept':\n"
+        "        time.sleep(600)\n"
+        "    assert thing.VALUE == 'kept'\n", encoding="utf-8")
+    missed, broken = _harness().run([_case("hang", "t_guarded.py")], tree, 20)
+    assert missed == [], "a hanging mutated run was reported as a miss"
+    assert len(broken) == 1 and "hangs" in broken[0]
+
+
+def test_a_mutation_that_changes_what_gets_collected_is_broken(tree):
+    """-x stops at the first failure, so fewer tests is ordinary. More means a different run."""
+    (tree / "t_guarded.py").write_text(
+        "import sys; sys.path.insert(0, 'src')\n"
+        "import thing\n"
+        "if thing.VALUE == 'gone':\n"
+        "    def test_aaa_only_collected_when_mutated():\n"
+        "        pass\n"
+        "def test_value():\n"
+        "    assert thing.VALUE == 'kept'\n", encoding="utf-8")
+    missed, broken = _harness().run([_case("grows", "t_guarded.py")], tree, TIMEOUT)
+    assert missed == [], "a run that collected more tests was reported as a catch"
+    assert len(broken) == 1 and "changed what was collected" in broken[0]
+
+
+def _cases_file(tree, rows):
+    path = tree / "cases.py"
+    path.write_text("CASES = " + repr(rows) + "\n", encoding="utf-8")
+    return str(path)
+
+
+def test_a_broken_row_exits_three_and_a_missed_row_exits_one(tree):
+    """Different sentences, so different exit codes: a missed row is a finding, a broken row is not."""
+    harness = _harness()
+    stale = _cases_file(tree, [_case("stale", "t_renamed_away.py")])
+    assert harness.main(["--root", str(tree), "--cases", stale]) == 3
+    (tree / "t_guarded.py").write_text("def test_nothing():\n    assert True\n", encoding="utf-8")
+    unguarded = _cases_file(tree, [_case("unguarded", "t_guarded.py")])
+    assert harness.main(["--root", str(tree), "--cases", unguarded]) == 1
+
+
+def test_a_same_length_mutation_is_not_hidden_by_a_stale_bytecode_cache(tree):
+    """Same size and, inside one second, same mtime: a shared .pyc would run the original code.
+
+    This passes with the per-run cache in place. It is a regression guard, not a reproduction.
+    """
+    row = _case("same-size", "t_guarded.py", old="VALUE = 'kept'", new="VALUE = 'lost'")
+    missed, broken = _harness().run([row], tree, TIMEOUT)
+    assert missed == [] and broken == [], "a same-length mutation was hidden by a cached .pyc"
+
+
+def test_a_test_that_hangs_before_any_mutation_is_broken(tree):
+    (tree / "t_guarded.py").write_text(
+        "import time\ndef test_value():\n    time.sleep(600)\n", encoding="utf-8")
+    missed, broken = _harness().run([_case("slow", "t_guarded.py")], tree, 20)
+    assert missed == [] and len(broken) == 1 and "before anything was changed" in broken[0]
+
+
+def test_a_mutation_that_breaks_collection_is_broken_rather_than_a_catch(tree):
+    """The import sits at module level, so a broken source stops collection, not one test."""
+    (tree / "t_collect.py").write_text(
+        "import sys; sys.path.insert(0, 'src')\n"
+        "import thing\n"
+        "def test_value():\n"
+        "    assert thing.VALUE == 'kept'\n", encoding="utf-8")
+    missed, broken = _harness().run(
+        [_case("syntax", "t_collect.py", old="VALUE = 'kept'", new="VALUE = (")], tree, TIMEOUT)
+    assert missed == [] and len(broken) == 1 and "broke collection" in broken[0]
+
+
+def test_a_run_where_every_row_is_noticed_exits_zero(tree):
+    harness = _harness()
+    caught = _cases_file(tree, [_case("real", "t_guarded.py")])
+    assert harness.main(["--root", str(tree), "--cases", caught]) == 0
+
+
 def test_no_cases_is_not_a_pass():
     """An empty table is the emptiest version of the defect this file is about."""
     done = subprocess.run([sys.executable, str(HARNESS), "--cases", "/dev/null"],

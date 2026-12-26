@@ -32,9 +32,7 @@ from pathlib import Path
 #: Files in the plans directory that are not plans and are not expected in the table.
 NOT_A_PLAN = frozenset({"README.md"})
 
-#: A plan whose name starts with digits owns that number. Date-named plans carry no number and are
-#: exempt from the collision rule, which is why the pattern anchors on a short run of digits
-#: followed by a hyphen rather than on anything date-shaped.
+#: A plan named with a leading number (`12-...md`) owns that number. Dated plans have none.
 NUMBERED = re.compile(r"^(\d{1,3})-")
 
 
@@ -54,7 +52,6 @@ def duplicate_numbers(files: list[Path]) -> dict[str, list[str]]:
         m = NUMBERED.match(p.name)
         if not m:
             continue
-        # Leading zeros are cosmetic: `09-` and `9-` would be the same rung to a reader.
         seen.setdefault(str(int(m.group(1))), []).append(p.name)
     return {n: v for n, v in seen.items() if len(v) > 1}
 
@@ -66,10 +63,6 @@ def stale_index_entries(index_text: str, plans: Path) -> list[str]:
     invisible, while a dead row sends a reader to a file that does not exist and looks like the
     answer until they try to open it.
     """
-    # ROWS OF THE TABLE ONLY, not every backticked filename in the document. The first version
-    # scanned the whole text and flagged the open-items file, which the prose mentions and which lives at
-    # the repository root rather than here: a check that fires on a correct document trains people
-    # to ignore it, which costs more than the thing it was looking for.
     named = set()
     for line in index_text.splitlines():
         if not line.lstrip().startswith("|"):

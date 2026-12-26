@@ -41,7 +41,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-#: The longest any git or test step may run. Every wait has a deadline.
+#: The longest any git or test step may run, in seconds.
 STEP_TIMEOUT = 3600
 
 
