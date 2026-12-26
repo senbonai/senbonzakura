@@ -60,6 +60,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import set_mismatch
 from ._prog import PROG
 
 #: The public downloads bucket's address. The catalogue sits under its `benchmarks/` prefix, and every
@@ -310,6 +311,23 @@ def make_reader(name, entry, base, kw, env=None, api=None, cache=None):
 HUGGINGFACE = "huggingface"
 
 
+def _source_field(entry, key):
+    """A catalogue entry's `source.<key>` as text, or the empty string when the entry does not name it."""
+    source = entry.get("source")
+    value = source.get(key) if isinstance(source, dict) else None
+    return "" if value is None else str(value)
+
+
+def _refuse_mismatch(name, entry, revision, file, expected, got, message):
+    """Raise a file's hash mismatch. The app's record is written first when it asked for one, and a record that cannot
+    be written is added to the message, so the person at the terminal sees both failures."""
+    try:
+        set_mismatch.report(name, _source_field(entry, "dataset"), revision, file, expected, got)
+    except set_mismatch.MismatchReportError as e:
+        raise BenchmarkError(f"{message} The record for the app could not be kept: {e}") from e
+    raise BenchmarkError(message)
+
+
 def _fetch_upstream(name, entry, cache, log):
     """A set built on this machine from the person's own download: read from the app's folder, checked by its record."""
     folder = os.environ.get(SIGNED_DIR_ENV)
@@ -330,8 +348,10 @@ def _fetch_upstream(name, entry, cache, log):
     if not want:
         raise BenchmarkError(f"the record for {name} names no hash for its items.")
     data = read_remote(folder, f"{path}/items.jsonl", max_bytes=MAX_ITEMS_BYTES)
-    if sha256_bytes(data) != want:
-        raise BenchmarkError(f"the items for {name} do not match their recorded hash; build it again.")
+    got = sha256_bytes(data)
+    if got != want:
+        _refuse_mismatch(name, entry, revision, f"{path}/items.jsonl", want, got,
+                         f"the items for {name} do not match their recorded hash; build it again.")
     target = cache / name / revision / "items.jsonl"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
@@ -356,9 +376,11 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
         raise BenchmarkError(f"the catalogue entry for {name} names no benchmark.json or no hash for it.")
     read = make_reader(name, entry, base, kw, api=cat.get("account_api"), cache=cache)
     raw = read(ref["path"], max_bytes=MAX_INDEX_BYTES)
-    if sha256_bytes(raw) != ref["sha256"]:
-        raise BenchmarkError(f"the record for {name} does not match the hash in the catalogue; "
-                             f"not using it. Run again, and report it if it persists.")
+    got = sha256_bytes(raw)
+    if got != ref["sha256"]:
+        _refuse_mismatch(name, entry, _source_field(entry, "revision"), ref["path"], ref["sha256"], got,
+                         f"the record for {name} does not match the hash in the catalogue; "
+                         f"not using it. Run again, and report it if it persists.")
     record = json.loads(raw)
     if record.get("format") != CATALOGUE_FORMAT:
         raise BenchmarkError(f"the record for {name} has format {record.get('format')}, not {CATALOGUE_FORMAT}.")
@@ -372,9 +394,12 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
         return record, target
     data = read(f"{_dir_of(ref['path'])}/{items_ref.get('path', 'items.jsonl')}",
                 max_bytes=MAX_ITEMS_BYTES, expect_bytes=items_ref.get("bytes"))
-    if sha256_bytes(data) != want:
-        raise BenchmarkError(f"the items for {name} do not match their recorded hash; nothing was kept. "
-                             f"Run again, and report it if it persists.")
+    got = sha256_bytes(data)
+    if got != want:
+        _refuse_mismatch(name, entry, str(record.get("revision")),
+                         f"{_dir_of(ref['path'])}/{items_ref.get('path', 'items.jsonl')}", want, got,
+                         f"the items for {name} do not match their recorded hash; nothing was kept. "
+                         f"Run again, and report it if it persists.")
     folder.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
     part.write_bytes(data)
