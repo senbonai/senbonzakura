@@ -134,7 +134,8 @@ FIXTURES: dict[str, Fixture] = {
             "test_a_removed_direction_is_a_claim_about_a_basis.py",
         ),
         Fixture(
-            "sshleifer/tiny-gpt2", "model", "5f91d94bd9cd7190a9f3216ff93cd1dd95f2c7be", 6_380_821, "test_tamper.py"
+            "sshleifer/tiny-gpt2", "model", "5f91d94bd9cd7190a9f3216ff93cd1dd95f2c7be", 6_380_821,
+            "test_model_cache_gate.py"
         ),
         Fixture(
             "mlabonne/harmful_behaviors",

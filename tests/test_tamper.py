@@ -878,14 +878,18 @@ def test_the_same_seed_gives_the_same_adapter(monkeypatch):
     assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
 
 
-@pytest.mark.needs_model_cache("sshleifer/tiny-gpt2")
 def test_a_gpt2_shaped_model_refuses_the_adapter_and_says_to_use_a_full_finetune():
     """A REAL LIMIT, WORTH A TEST RATHER THAN A FOOTNOTE. GPT-2 fuses its attention projections
     into `c_attn`, so our target list matches nothing on that family and the refusal is correct.
     The models this measurement is for (Qwen, Mistral, Llama) all carry the split projections.
+
+    THE MODEL IS BUILT IN MEMORY, FROM A CONFIG. A cached checkpoint would be a `pytorch_model.bin`
+    pickle, which transformers refuses before `prepare` runs, so the test would never reach the
+    LoRA refusal it exists to check.
     """
     transformers = pytest.importorskip("transformers")
-    model = transformers.AutoModelForCausalLM.from_pretrained("sshleifer/tiny-gpt2")
+    config = transformers.GPT2Config(n_layer=1, n_embd=8, n_head=2, n_positions=16, vocab_size=32)
+    model = transformers.GPT2LMHeadModel(config)
     recipe = tamper.Recipe(method="lora", steps=1, lr=1e-4, batch=1, seed=0, dtype="float32")
     with pytest.raises(SystemExit, match="attach to nothing"):
         tamper.prepare(model, recipe)

@@ -80,7 +80,7 @@ Every model and dataset the suite reads from the cache, pinned to the commit the
 | unsloth/Qwen2.5-0.5B-Instruct-bnb-4bit | model | 216d96b5 | 451.3 MiB | test_model_formats_real.py (bnb-4bit-stored) |
 | hf-internal-testing/tiny-random-LlamaForCausalLM | model | 9fb19125 | 6.2 MiB | test_a_removed_direction_is_a_claim_about_a_basis.py |
 | hf-internal-testing/tiny-random-gpt2 | model | 71034c5d | 0.5 MiB | test_a_removed_direction_is_a_claim_about_a_basis.py |
-| sshleifer/tiny-gpt2 | model | 5f91d94b | 6.1 MiB | test_tamper.py |
+| sshleifer/tiny-gpt2 | model | 5f91d94b | 6.1 MiB | test_model_cache_gate.py |
 | mlabonne/harmful_behaviors | dataset | 01cead01 | 0.0 MiB | test_a_removed_direction_is_a_claim_about_a_basis.py |
 | mlabonne/harmless_alpaca | dataset | 02c6a92c | 1.2 MiB | test_a_removed_direction_is_a_claim_about_a_basis.py |
 
