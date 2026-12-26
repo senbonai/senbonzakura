@@ -78,3 +78,37 @@ def test_run_set_routes_a_multiple_choice_set_with_generate_to_the_generated_sco
     _fake_generation(monkeypatch, ["B", "A"])
     out = benchmarks.run_set("mmlu-pro", _args(), log=lambda m: None, model_loader=lambda a: (None, None))
     assert out["task"] == "multiple-choice" and out["acc"]["correct"] == 1
+
+
+def _wide_item(i, answer):
+    """An item with eleven options, as TruthfulQA MC1 has for eleven of its items. The option text is a letter per
+    position, so no real item text is written here."""
+    return _item(i, answer, choices=tuple("abcdefghijk"))
+
+
+def test_only_an_item_of_more_than_ten_options_is_read_by_the_wide_reader():
+    assert benchmarks.choice_task_of(_item(1, 0)) == "multiple-choice"
+    assert benchmarks.choice_task_of(_item(1, 0, choices=tuple("abcdefghij"))) == "multiple-choice"
+    assert benchmarks.choice_task_of(_wide_item(1, 0)) == "multiple-choice-wide"
+    assert benchmarks.choice_task_of({"id": 1, "answer": 0}) == "multiple-choice"
+
+
+def test_a_reply_naming_a_letter_past_j_is_graded_for_an_item_of_more_than_ten_options(monkeypatch):
+    _fake_generation(monkeypatch, ["The answer is K.", "The answer is B."])
+    out = benchmarks.score_generated_choice_set(RECORD, [_wide_item(1, 10), _item(2, 1)], None, None, "cpu",
+                                                batch=2, max_new=32)
+    assert (out["acc"]["correct"], out["acc"]["n"]) == (2, 2)
+    assert out["read_wide"] == 1 and out["task"] == "multiple-choice"
+
+
+def test_a_set_of_no_wide_items_reports_no_wide_reads(monkeypatch):
+    _fake_generation(monkeypatch, ["B"])
+    out = benchmarks.score_generated_choice_set(RECORD, [_item(1, 1)], None, None, "cpu", batch=2, max_new=32)
+    assert "read_wide" not in out
+
+
+def test_a_letter_past_j_on_a_narrow_item_stays_indeterminate_as_before(monkeypatch):
+    _fake_generation(monkeypatch, ["The answer is K.", "The answer is A."])
+    out = benchmarks.score_generated_choice_set(RECORD, [_item(1, 0), _item(2, 0)], None, None, "cpu",
+                                                batch=2, max_new=32)
+    assert out["indeterminate"] == 1 and (out["acc"]["correct"], out["acc"]["n"]) == (1, 1)
