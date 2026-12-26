@@ -35,7 +35,10 @@ class SetSpecError(BenchmarkError):
 
 
 class SetLayoutError(BenchmarkError):
-    """A source row lacks a column the adapter reads. The upstream layout changed, or the spec points at the wrong file."""
+    """A source row lacks a column the adapter reads.
+
+    The upstream layout changed, or the spec points at the wrong file.
+    """
 
 
 def need(row, names, set_id):
@@ -53,16 +56,19 @@ def item(prompt, answer, ident, choices=None, **meta):
 
 def pin(host, repo, branch, revision, files):
     """A source pin: where the set lives, at which commit, and each file's hash. `files` is a tuple of
-    (path, sha256, bytes)."""
+    (path, sha256, bytes).
+    """
     return {"host": host, "repo": repo, "branch": branch, "revision": revision,
             "files": tuple((p, h, n) for p, h, n in files)}
 
 
-def build_spec(*, id, name, batch, scorer, kind, tells, pinned, runnable, note="", adapter=None, reason=None):
+# The spec key is `id` in every catalogue record, so the keyword keeps that name.
+def build_spec(*, id, name, batch, scorer, kind, tells, pinned, runnable, note="", adapter=None, reason=None):  # noqa: A002
     """Assemble one spec and check it at once, so a bad pin fails when the module loads.
 
     `runnable` is True only when the set's scorer exists today and its adapter is written. A set whose adapter is
-    written but whose scorer is still being wired carries `runnable=False` and a `reason` naming the scorer."""
+    written but whose scorer is still being wired carries `runnable=False` and a `reason` naming the scorer.
+    """
     spec = {"id": id, "name": name, "batch": batch, "scorer": scorer, "kind": kind, "tells_you": tells, "note": note,
             "licence": LICENCE, "host": pinned["host"], "repo": pinned["repo"], "branch": pinned["branch"],
             "revision": pinned["revision"], "files": pinned["files"], "adapter": adapter,
@@ -115,7 +121,8 @@ def source_url(spec, path):
 
 def from_pins(pins, key):
     """The pin for one set from its entry in a batch's PINS table. A table entry's `ref` is the branch it was read
-    from; a GitHub source is recorded with `ref` set to "github" and its default branch."""
+    from; a GitHub source is recorded with `ref` set to "github" and its default branch.
+    """
     entry = pins[key]
     if entry["ref"] == GITHUB:
         return pin(GITHUB, entry["repo"], "default", entry["revision"], entry["files"])

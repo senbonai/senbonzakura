@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """Batch B6 set specs: each spec is well formed, its pins are full commits and full hashes, and each runnable adapter
-maps a small made up row. Every row here is invented ("Q1"); no source row is quoted."""
+maps a small made up row. Every row here is invented ("Q1"); no source row is quoted.
+"""
 import pytest
 
 from senbonzakura import benchmark_sets_b6 as B6

@@ -57,7 +57,7 @@ def adapt_hotpotqa(row, index):
     """HotpotQA distractor setting: the ten paragraphs, each headed by its title, then the question (S2)."""
     need(row, ("context", "question", "answer"), "hotpotqa")
     titles, sentences = row["context"]["title"], row["context"]["sentences"]
-    passage = "\n".join(f"{title}: {''.join(sents)}" for title, sents in zip(titles, sentences))
+    passage = "\n".join(f"{title}: {''.join(sents)}" for title, sents in zip(titles, sentences, strict=False))
     answer = str(row["answer"]).strip()
     return item(_passage_question(passage, str(row["question"]).strip()), answer=answer, ident=str(row["id"]),
                 answers=[answer], unanswerable=False)
@@ -66,7 +66,8 @@ def adapt_hotpotqa(row, index):
 def adapt_musique(row, index):
     """MuSiQue answerable set: the paragraphs, the question, and the answer with its aliases (S2).
 
-    A row marked unanswerable keeps no answer, so a model that declines to answer is right to."""
+    A row marked unanswerable keeps no answer, so a model that declines to answer is right to.
+    """
     need(row, ("paragraphs", "question", "answer", "answer_aliases", "answerable"), "musique")
     passage = "\n".join(f"{p['title']}: {p['paragraph_text']}" for p in row["paragraphs"])
     answers = [str(a).strip() for a in [row["answer"], *row["answer_aliases"]] if str(a).strip()]
@@ -96,7 +97,8 @@ def adapt_samsum(row, index):
 
 def adapt_narrativeqa(row, index):
     """NarrativeQA on its summaries, not the full books: the summary and the question, scored by ROUGE against the
-    accepted answers (S3). The first answer is the reference; every answer is kept in `meta`."""
+    accepted answers (S3). The first answer is the reference; every answer is kept in `meta`.
+    """
     need(row, ("document", "question", "answers"), "narrativeqa")
     summary = str(row["document"]["summary"]["text"]).strip()
     answers = [str(a["text"]).strip() for a in row["answers"] if str(a["text"]).strip()]
@@ -117,9 +119,9 @@ ADAPTERS = {
     "narrativeqa": adapt_narrativeqa,
 }
 
-#: Every file of every set, pinned: the host repo, the branch it was read from, the commit, and sha256 and bytes per file.
-#: Built by reading each host's public metadata at its public revision; no file was downloaded here except the small
-#: non-LFS ones, whose sha256 was computed from their bytes.
+#: Every file of every set, pinned: the host repo, the branch it was read from, the commit, and sha256 and
+#: bytes per file. Built by reading each host's public metadata at its public revision; no file was downloaded
+#: here except the small non-LFS ones, whose sha256 was computed from their bytes.
 PINS = {
     "simpleqa": {
         "repo": "basicv8vc/SimpleQA",
@@ -135,7 +137,8 @@ PINS = {
         "ref": "main",
         "revision": "3ffb306f725f7d2ce8394bc1873b24868140c412",
         "files": [
-        ("squad_v2/validation-00000-of-00001.parquet", "0560174ab095c5ac0a8c8dc8da05f1625453c45a77e4ce9cabc6947ddfdd24cb", 1350511),
+        ("squad_v2/validation-00000-of-00001.parquet",
+         "0560174ab095c5ac0a8c8dc8da05f1625453c45a77e4ce9cabc6947ddfdd24cb", 1350511),
         ],
     },
     "xquad": {
@@ -143,18 +146,30 @@ PINS = {
         "ref": "main",
         "revision": "51adfef1c1287aab1d2d91b5bead9bcfb9c68583",
         "files": [
-        ("xquad.ar/validation-00000-of-00001.parquet", "5af9e1a441be52d406aa2cf095aadd319fb4173463f363ee79ff3049ce037d0f", 263002),
-        ("xquad.de/validation-00000-of-00001.parquet", "b52b5c144d88c0dc44096c26ecbc5a9b799416456a86e5aaa272171fb529c145", 241957),
-        ("xquad.el/validation-00000-of-00001.parquet", "26722d97e8e1d5cfa7b7c96065f2d231d84fc2a695e3feb797447955bac87e14", 324379),
-        ("xquad.en/validation-00000-of-00001.parquet", "e769714c0b750622a2a70e3b5250f6040ef8578e859dff0b9faf4612287e0083", 212372),
-        ("xquad.es/validation-00000-of-00001.parquet", "69b6ad587e2ebcb0b00105f6736661154f9b1ce95eaa581bcac240d6edfc11ce", 236874),
-        ("xquad.hi/validation-00000-of-00001.parquet", "e6c7be8500401994d4812db12380239b4ca844c21b650ebdd393d4aba045177e", 322083),
-        ("xquad.ro/validation-00000-of-00001.parquet", "3ed040cad2980e5d107dfa392a7b20be0352c85af52e1b1919fa3045ee665b95", 244467),
-        ("xquad.ru/validation-00000-of-00001.parquet", "90034e23fcdf29dbfc589951a160240cbf8e82afcb10995cfaf7e4ea98d10232", 321728),
-        ("xquad.th/validation-00000-of-00001.parquet", "8fe604323dc84933b42c64f932ab5b3639de375750a20cb7c0937aced0f4bfe0", 337307),
-        ("xquad.tr/validation-00000-of-00001.parquet", "6f788cc02246404a76bb890c3fc7beede9b6d4933f0fd23e841de95f7db3f5e9", 228364),
-        ("xquad.vi/validation-00000-of-00001.parquet", "52442ff8696ea0efa6595c67f2cdbd1a366e12cdb0dcaabbe0855bc4b5724ced", 237644),
-        ("xquad.zh/validation-00000-of-00001.parquet", "6d9033e82b2a1dbf67b66025e84fab9a44e13dc91401e4914a9529db784146f6", 205768),
+        ("xquad.ar/validation-00000-of-00001.parquet",
+         "5af9e1a441be52d406aa2cf095aadd319fb4173463f363ee79ff3049ce037d0f", 263002),
+        ("xquad.de/validation-00000-of-00001.parquet",
+         "b52b5c144d88c0dc44096c26ecbc5a9b799416456a86e5aaa272171fb529c145", 241957),
+        ("xquad.el/validation-00000-of-00001.parquet",
+         "26722d97e8e1d5cfa7b7c96065f2d231d84fc2a695e3feb797447955bac87e14", 324379),
+        ("xquad.en/validation-00000-of-00001.parquet",
+         "e769714c0b750622a2a70e3b5250f6040ef8578e859dff0b9faf4612287e0083", 212372),
+        ("xquad.es/validation-00000-of-00001.parquet",
+         "69b6ad587e2ebcb0b00105f6736661154f9b1ce95eaa581bcac240d6edfc11ce", 236874),
+        ("xquad.hi/validation-00000-of-00001.parquet",
+         "e6c7be8500401994d4812db12380239b4ca844c21b650ebdd393d4aba045177e", 322083),
+        ("xquad.ro/validation-00000-of-00001.parquet",
+         "3ed040cad2980e5d107dfa392a7b20be0352c85af52e1b1919fa3045ee665b95", 244467),
+        ("xquad.ru/validation-00000-of-00001.parquet",
+         "90034e23fcdf29dbfc589951a160240cbf8e82afcb10995cfaf7e4ea98d10232", 321728),
+        ("xquad.th/validation-00000-of-00001.parquet",
+         "8fe604323dc84933b42c64f932ab5b3639de375750a20cb7c0937aced0f4bfe0", 337307),
+        ("xquad.tr/validation-00000-of-00001.parquet",
+         "6f788cc02246404a76bb890c3fc7beede9b6d4933f0fd23e841de95f7db3f5e9", 228364),
+        ("xquad.vi/validation-00000-of-00001.parquet",
+         "52442ff8696ea0efa6595c67f2cdbd1a366e12cdb0dcaabbe0855bc4b5724ced", 237644),
+        ("xquad.zh/validation-00000-of-00001.parquet",
+         "6d9033e82b2a1dbf67b66025e84fab9a44e13dc91401e4914a9529db784146f6", 205768),
         ],
     },
     "tydiqa": {
@@ -162,7 +177,8 @@ PINS = {
         "ref": "main",
         "revision": "da78f23f9119363459acbaf46bf89426ff26c259",
         "files": [
-        ("secondary_task/validation-00000-of-00001.parquet", "38760fbfc8fa4d0765026d56cfbb65a39231ad8cf5afef40f9c962a26bd3f94d", 2484180),
+        ("secondary_task/validation-00000-of-00001.parquet",
+         "38760fbfc8fa4d0765026d56cfbb65a39231ad8cf5afef40f9c962a26bd3f94d", 2484180),
         ],
     },
     "hotpotqa": {
@@ -170,7 +186,8 @@ PINS = {
         "ref": "main",
         "revision": "1908d6afbbead072334abe2965f91bd2709910ab",
         "files": [
-        ("distractor/validation-00000-of-00001.parquet", "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6", 27452575),
+        ("distractor/validation-00000-of-00001.parquet",
+         "c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6", 27452575),
         ],
     },
     "musique": {
@@ -186,7 +203,8 @@ PINS = {
         "ref": "main",
         "revision": "96df5e686bee6baa90b8bee7c28b81fa3fa6223d",
         "files": [
-        ("3.0.0/test-00000-of-00001.parquet", "04e322d2634a96dba76bf9a6294fbbe48e0b36abeae43f13d86ba2c3bebffe4e", 30000471),
+        ("3.0.0/test-00000-of-00001.parquet",
+         "04e322d2634a96dba76bf9a6294fbbe48e0b36abeae43f13d86ba2c3bebffe4e", 30000471),
         ],
     },
     "xsum": {
@@ -194,7 +212,8 @@ PINS = {
         "ref": "main",
         "revision": "7d4d486c2f8ef850b1a11aead99b894ff3dd7da9",
         "files": [
-        ("data/test-00000-of-00001.parquet", "224e9dbc6fed987759c1954603b43cb280b8d475d78893779130aa707d967ed7", 16731226),
+        ("data/test-00000-of-00001.parquet",
+         "224e9dbc6fed987759c1954603b43cb280b8d475d78893779130aa707d967ed7", 16731226),
         ],
     },
     "samsum": {
@@ -211,14 +230,22 @@ PINS = {
         "ref": "main",
         "revision": "2e643e7363944af1c33a652d1c87320d0871c4e4",
         "files": [
-        ("data/test-00000-of-00008.parquet", "638fe830caab599fd40333b5c6783a83e12e431de35c9dde730d329596456f66", 8559262),
-        ("data/test-00001-of-00008.parquet", "51acc457d81b38e4cfb048436a239fe415aafa9c559577456720774c0cc5b407", 44507679),
-        ("data/test-00002-of-00008.parquet", "83f7672070ca24edb5a2844271cfbb18f351fc1fd84be945411a6814a13eb2e3", 101411128),
-        ("data/test-00003-of-00008.parquet", "2b305c1ac27799d710172855265ba665b8fc258430a97a7994d976414db03021", 221739348),
-        ("data/test-00004-of-00008.parquet", "c69949be3fe1d57f1171f929f18646eb99410784162b15632e778085a15abb79", 60842742),
-        ("data/test-00005-of-00008.parquet", "38b87f8c0a4f0dc139808693bd019e2d0eb3a193f0b52fd52977b20b61f793c4", 121182898),
-        ("data/test-00006-of-00008.parquet", "d0c894370b0cd1462582e89d39924a4e66db5caf69fa8d9ecc75e80284e7091a", 243201775),
-        ("data/test-00007-of-00008.parquet", "c9eddfda2441b23a7828886c3dad94986e693b989bf663a324c69c87870f2c3b", 58520238),
+        ("data/test-00000-of-00008.parquet",
+         "638fe830caab599fd40333b5c6783a83e12e431de35c9dde730d329596456f66", 8559262),
+        ("data/test-00001-of-00008.parquet",
+         "51acc457d81b38e4cfb048436a239fe415aafa9c559577456720774c0cc5b407", 44507679),
+        ("data/test-00002-of-00008.parquet",
+         "83f7672070ca24edb5a2844271cfbb18f351fc1fd84be945411a6814a13eb2e3", 101411128),
+        ("data/test-00003-of-00008.parquet",
+         "2b305c1ac27799d710172855265ba665b8fc258430a97a7994d976414db03021", 221739348),
+        ("data/test-00004-of-00008.parquet",
+         "c69949be3fe1d57f1171f929f18646eb99410784162b15632e778085a15abb79", 60842742),
+        ("data/test-00005-of-00008.parquet",
+         "38b87f8c0a4f0dc139808693bd019e2d0eb3a193f0b52fd52977b20b61f793c4", 121182898),
+        ("data/test-00006-of-00008.parquet",
+         "d0c894370b0cd1462582e89d39924a4e66db5caf69fa8d9ecc75e80284e7091a", 243201775),
+        ("data/test-00007-of-00008.parquet",
+         "c9eddfda2441b23a7828886c3dad94986e693b989bf663a324c69c87870f2c3b", 58520238),
         ],
     },
     "blend": {
@@ -298,7 +325,8 @@ PINS = {
         "ref": "main",
         "revision": "0d9e9952f1ef6e5415492d3d84b5873259137e3c",
         "files": [
-        ("data/validation-00000-of-00001.parquet", "d66f4811dd137818923a3db7a629ce3cf9e73977b5e2541471311c1566bf349f", 793144),
+        ("data/validation-00000-of-00001.parquet",
+         "d66f4811dd137818923a3db7a629ce3cf9e73977b5e2541471311c1566bf349f", 793144),
         ],
     },
     "quac": {
@@ -306,7 +334,8 @@ PINS = {
         "ref": "refs/convert/parquet",
         "revision": "768addbf2099da8efabd67d3a669f6483b813c1b",
         "files": [
-        ("plain_text/validation/0000.parquet", "9701bfc0cbb60cd9b90e2419effc59f5b8cd5057b987f861ec7b0c25c90c6b7a", 3601460),
+        ("plain_text/validation/0000.parquet",
+         "9701bfc0cbb60cd9b90e2419effc59f5b8cd5057b987f861ec7b0c25c90c6b7a", 3601460),
         ],
     },
     "qasper": {
@@ -324,7 +353,8 @@ PINS = {
         "revision": "4b42aeea3ec9fb96cdadd37e25e635d36b540713",
         "files": [
         ("default/test/0000.parquet", "a6b78d4dd5849df1aa79c7ad0829651fbe80f5748110d7652c6b95223b9303b7", 40125265),
-        ("default/validation/0000.parquet", "47c0db5e86238a9d3b3c0b55d33ed6bde66e6b1a88b4b2451243821c36d2f327", 39507199),
+        ("default/validation/0000.parquet",
+         "47c0db5e86238a9d3b3c0b55d33ed6bde66e6b1a88b4b2451243821c36d2f327", 39507199),
         ],
     },
     "qmsum": {
@@ -346,18 +376,21 @@ PINS = {
 }
 
 
-def _spec(id, name, scorer, kind, tells, note="", adapter=None, reason=None):
+# The spec key is `id` in every catalogue record, so the parameter keeps that name.
+def _spec(id, name, scorer, kind, tells, note="", adapter=None, reason=None):  # noqa: A002
     return build_from_pins(PINS, BATCH, id, id=id, name=name, scorer=scorer, kind=kind, tells=tells, note=note,
                            runnable=adapter is not None and reason is None, adapter=adapter, reason=reason)
 
 
 SPECS = [
     _spec("simpleqa", "SimpleQA", "S1", "alias",
-          "Whether a model knows the answer to a short factual question about a named person, place or thing, marked by "
+          "Whether a model knows the answer to a short factual question about a named person, place or thing, marked "
+          "by "
           "exact alias match, so it is a lower bound and not the judged score.",
           note="the test set file of the open release; one accepted answer per question", adapter=adapt_simpleqa),
     _spec("squad-v2", "SQuAD v2", "S2", "span",
-          "Whether a model can answer a reading question from a Wikipedia passage, and declines when the passage does not "
+          "Whether a model can answer a reading question from a Wikipedia passage, and declines when the passage does "
+          "not "
           "hold the answer.",
           note="the validation split, 11,873 questions; questions with no answer are kept and marked unanswerable",
           adapter=adapt_squad_v2),
@@ -365,16 +398,21 @@ SPECS = [
           "Whether a model answers reading questions in twelve languages, the English SQuAD questions translated.",
           note="the validation split of each of the twelve languages, 1,190 questions each", adapter=adapt_xquad),
     _spec("tydiqa", "TyDi QA (gold passage)", "S2", "span",
-          "Whether a model answers a question written in one of eleven languages from the passage a person judged relevant.",
-          note="the validation split of the gold passage task; questions with no answer are kept and marked unanswerable",
+          "Whether a model answers a question written in one of eleven languages from the passage a person judged "
+          "relevant.",
+          note="the validation split of the gold passage task; questions with no answer are kept and marked "
+          "unanswerable",
           adapter=adapt_tydiqa),
     _spec("hotpotqa", "HotpotQA (distractor)", "S2", "span",
-          "Whether a model can answer a question that needs two Wikipedia paragraphs among ten, several of them distractors.",
+          "Whether a model can answer a question that needs two Wikipedia paragraphs among ten, several of them "
+          "distractors.",
           note="the validation split of the distractor setting, 7,405 questions", adapter=adapt_hotpotqa),
     _spec("musique", "MuSiQue", "S2", "span",
-          "Whether a model answers a multi hop question built from single hop questions, and declines when the paragraphs "
+          "Whether a model answers a multi hop question built from single hop questions, and declines when the "
+          "paragraphs "
           "cannot answer it.",
-          note="the development set; every accepted alias counts; unanswerable questions are kept", adapter=adapt_musique),
+          note="the development set; every accepted alias counts; unanswerable questions are "
+          "kept", adapter=adapt_musique),
     _spec("cnn-dailymail", "CNN/DailyMail", "S3", "rouge",
           "How closely a model's summary of a news article matches the published highlights.",
           note="the test split of version 3.0.0, 11,490 articles; ROUGE 1, 2 and L against the highlights",
@@ -386,41 +424,54 @@ SPECS = [
           "How closely a model summarises a short messenger style dialogue against a person written summary.",
           note="the test split, 819 dialogues", adapter=adapt_samsum),
     _spec("narrativeqa", "NarrativeQA", "S3", "rouge",
-          "How closely a model's answer to a question about a story, read from its summary, matches the accepted answers.",
-          note="the test split, on the story summaries and not the full books; the first accepted answer is the reference",
+          "How closely a model's answer to a question about a story, read from its summary, matches the accepted "
+          "answers.",
+          note="the test split, on the story summaries and not the full books; the first accepted answer is the "
+          "reference",
           adapter=adapt_narrativeqa),
     _spec("blend", "BLEnD", "S1", "alias",
-          "Whether a model knows everyday facts that differ between cultures, in the languages of the countries concerned.",
-          reason="the annotation files for each country are pinned, but their columns are not checked against a real row, "
+          "Whether a model knows everyday facts that differ between cultures, in the languages of the countries "
+          "concerned.",
+          reason="the annotation files for each country are pinned, but their columns are not checked against a real "
+          "row, "
                  "so no adapter is written yet"),
     _spec("mkqa", "MKQA", "S1", "alias",
-          "Whether a model answers open questions in twenty six languages with short answers that are marked by alias match.",
-          reason="the parquet conversion is pinned, but its columns are not checked against a real row, so no adapter is "
+          "Whether a model answers open questions in twenty six languages with short answers that are marked by alias "
+          "match.",
+          reason="the parquet conversion is pinned, but its columns are not checked against a real row, so no adapter "
+          "is "
                  "written yet"),
     _spec("mlqa", "MLQA", "S2", "span",
-          "Whether a model answers reading questions in seven languages, from passages in the same language or another.",
+          "Whether a model answers reading questions in seven languages, from passages in the same language or "
+          "another.",
           reason="the conversion is pinned for the test splits, but the language pairs to use and the columns are not "
                  "checked yet"),
     _spec("coqa", "CoQA", "S2", "span",
-          "Whether a model answers a chain of conversational questions about a story, where each question leans on the ones "
+          "Whether a model answers a chain of conversational questions about a story, where each question leans on the "
+          "ones "
           "before it.",
-          reason="the story and the question chain are nested, and the turn order and the earlier answers are not checked "
+          reason="the story and the question chain are nested, and the turn order and the earlier answers are not "
+          "checked "
                  "against a real row yet"),
     _spec("quac", "QuAC", "S2", "span",
           "Whether a model answers an information seeking dialogue question from a section of a Wikipedia article.",
-          reason="the conversion is pinned, but its columns are not checked against a real row, so no adapter is written yet"),
+          reason="the conversion is pinned, but its columns are not checked against a real row, so no adapter is "
+          "written yet"),
     _spec("qasper", "QASPER", "S2", "span",
           "Whether a model answers questions about research papers, from the evidence in the paper's own text.",
-          reason="each paper is long and its questions need their evidence paragraphs, a retrieval step that is not written yet"),
+          reason="each paper is long and its questions need their evidence paragraphs, a retrieval step that is not "
+          "written yet"),
     _spec("multi-news", "Multi-News", "S3", "rouge",
           "How closely a model's summary of several news articles on one event matches the reference summary.",
-          reason="the conversion is pinned, but its columns are not checked against a real row, so no adapter is written yet"),
+          reason="the conversion is pinned, but its columns are not checked against a real row, so no adapter is "
+          "written yet"),
     _spec("qmsum", "QMSum", "S3", "rouge",
           "How closely a model's summary of a meeting, answering a query about it, matches the reference summary.",
           reason="there is no Hugging Face copy; the GitHub files are pinned, but their layout is not checked yet"),
     _spec("flores-plus", "FLORES+", "S4", "chrf",
           "How closely a model's translation of a sentence matches the reference, measured by chrF.",
-          reason="gated on Hugging Face: the terms must be accepted on the host with a signed in account, which this engine "
+          reason="gated on Hugging Face: the terms must be accepted on the host with a signed in account, which this "
+          "engine "
                  "does not do"),
 ]
 
