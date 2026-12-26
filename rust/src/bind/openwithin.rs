@@ -20,7 +20,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyAny;
 use sz_cachepaths::resolve_within;
 
-use super::cachepaths::{guarded, refusal_error};
+use super::cachepaths::{fspath, guarded, refusal_error};
 
 /// Why a read was refused: the plain sentence a person reads, and the system error behind it, if any.
 struct Failure {
@@ -43,17 +43,18 @@ impl Failure {
 #[pyo3(signature = (path, root, between_check_and_open=None))]
 pub fn link_open_within(
     py: Python<'_>,
-    path: &str,
-    root: &str,
+    path: &Bound<'_, PyAny>,
+    root: &Bound<'_, PyAny>,
     between_check_and_open: Option<Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
-    let name = display_name(path);
-    let real = guarded("open_within", || resolve_within(path, root))?
+    let (path, root) = (fspath(path)?, fspath(root)?);
+    let name = display_name(&path);
+    let real = guarded("open_within", || resolve_within(&path, &root))?
         .map_err(|refused| refusal_error(refused.message()))?;
     if let Some(seam) = between_check_and_open {
-        seam.call1((path,))?;
+        seam.call1((&path,))?;
     }
-    let file = guarded("open_within", || open_checked(path, root, &real, &name))?
+    let file = guarded("open_within", || open_checked(&path, &root, &real, &name))?
         .map_err(|failure| failure_error(py, failure))?;
     attach(py, file, "rb")
 }
