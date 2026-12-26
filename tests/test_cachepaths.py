@@ -31,7 +31,7 @@ import sys
 
 import pytest
 
-from senbonzakura import cachepaths
+from senbonzakura import _native, cachepaths
 from senbonzakura.cachepaths import LinkRefusedError
 
 SENTINEL = b"OUTSIDE-SENTINEL-BYTES"
@@ -452,3 +452,27 @@ def test_a_failed_runtime_descriptor_on_windows_is_raised(tmp_path, monkeypatch)
     monkeypatch.setattr(msvcrt, "open_osfhandle", refuse)
     with pytest.raises(OSError, match="injected open_osfhandle failure"):
         cachepaths.open_within(str(snapshot / "model.safetensors"), root)
+
+
+def test_a_path_object_is_taken_the_same_as_its_text(tmp_path):
+    _, snapshot = _hf_layout(tmp_path)
+    root = _native.link_model_folder(snapshot)
+    assert root == _native.link_model_folder(str(snapshot))
+    weights = snapshot / "model.safetensors"
+    assert _native.link_resolve_within(weights, root) == _native.link_resolve_within(str(weights), root)
+    assert _native.link_is_within(weights, root) is True
+    with _native.link_open_within(weights, root) as handle:
+        assert handle.read(1)
+
+
+def test_a_value_that_is_not_a_path_is_refused_as_a_type_error(tmp_path):
+    _, snapshot = _hf_layout(tmp_path)
+    root = _native.link_model_folder(snapshot)
+    with pytest.raises(TypeError):
+        _native.link_model_folder(42)
+    with pytest.raises(TypeError):
+        _native.link_resolve_within(42, root)
+    with pytest.raises(TypeError):
+        _native.link_is_within(snapshot / "model.safetensors", 42)
+    with pytest.raises(TypeError):
+        _native.link_open_within(42, root)

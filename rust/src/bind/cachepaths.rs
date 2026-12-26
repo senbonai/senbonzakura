@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 // Author:  Daniel Iwugo
 
-//! The Python face of `sz-cachepaths`. The Python module `senbonzakura.cachepaths` keeps its names and
-//! its refusal class, and delegates the link walk here. A refusal crosses the boundary as
-//! `LinkRefusedError`, whose message is the same plain sentence the Rust crate wrote.
+//! The Python face of `sz-cachepaths`, bound as `senbonzakura._native`. Callers import the `link_*` functions
+//! and `LinkRefusedError` from there. A refusal crosses the boundary as `LinkRefusedError`, whose message is
+//! the same plain sentence the Rust crate wrote.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -35,22 +35,32 @@ pub(super) fn refusal_error(text: &str) -> PyErr {
     LinkRefusedError::new_err(text.to_string())
 }
 
-#[pyfunction]
-fn link_model_folder(folder: &str) -> PyResult<String> {
-    guarded("model_folder", || model_folder(folder))
+/// The text of a path argument. Any path-like object is taken, through `os.fspath`, as the Python
+/// module always took them, so a `pathlib.Path` and a `str` reach the walk the same way. Anything else
+/// is the `TypeError` `os.fspath` raises.
+pub(super) fn fspath(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    obj.py().import("os")?.call_method1("fspath", (obj,))?.extract()
 }
 
 #[pyfunction]
-fn link_resolve_within(path: &str, root: &str) -> PyResult<String> {
-    match guarded("resolve_within", || resolve_within(path, root))? {
+fn link_model_folder(folder: &Bound<'_, PyAny>) -> PyResult<String> {
+    let folder = fspath(folder)?;
+    guarded("model_folder", || model_folder(&folder))
+}
+
+#[pyfunction]
+fn link_resolve_within(path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>) -> PyResult<String> {
+    let (path, root) = (fspath(path)?, fspath(root)?);
+    match guarded("resolve_within", || resolve_within(&path, &root))? {
         Ok(real) => Ok(real),
         Err(refused) => Err(refusal_error(refused.message())),
     }
 }
 
 #[pyfunction]
-fn link_is_within(path: &str, root: &str) -> PyResult<bool> {
-    guarded("is_within", || is_within(path, root))
+fn link_is_within(path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let (path, root) = (fspath(path)?, fspath(root)?);
+    guarded("is_within", || is_within(&path, &root))
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
