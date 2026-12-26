@@ -65,6 +65,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from . import metrics, vendored
 
@@ -197,7 +198,9 @@ def server_identity(exe, source, *, log=print):
             build, commit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             info = {"build": int(build), "commit": commit}
     tag = pinned_tag()
-    ident = {"tool": SERVER_BIN, "source": source, "path": str(exe),
+    # The file name only, as in `quantise`: the folder is a machine path, and the provenance is
+    # written into result files that travel with a public card. The sha256 names the binary exactly.
+    ident = {"tool": SERVER_BIN, "source": source, "path": Path(exe).name,
              "pinned_tag": tag, "reported_build": info, "sha256": None}
     try:
         ident["sha256"] = _sha256(exe)
@@ -256,7 +259,8 @@ def model_identity(path):
             f"run, because a figure that cannot name the file it measured is not reproducible."
         ) from e
     return {
-        "path": str(path),
+        # The name only, for the same reason as the binary's path in `server_identity`.
+        "path": Path(path).name,
         "sha256": digest,
         "bytes": size,
         "architecture": header.get("architecture"),
