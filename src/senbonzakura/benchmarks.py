@@ -85,12 +85,14 @@ TEXT_KIND_NAMES = ("span", "summary", "translation", "grid", "literal", "calls",
 
 LETTER_SETS = frozenset({
     "mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa",
-    "gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
-    "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa",
-    "ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include", "jmmlu", "kmmlu",
+    "gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval",
+    "reclor", "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa",
+    "ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include", "jmmlu",
+    "kmmlu",
     "m-mmlu", "mmmlu", "tmmluplus", "turkishmmlu", "mmlu-prox", "c3", "haerae-bench", "click", "indommlu",
 })
-#: Likelihood sets scored on the last word of a passage (LAMBADA), and on a blank filled by one of two options (WinoGrande).
+#: Likelihood sets scored on the last word of a passage (LAMBADA), and on a blank filled by one of two options
+#: (WinoGrande).
 LAMBADA_SETS = frozenset({"lambada", "lambada-multilingual"})
 BLANK_SETS = frozenset({"winogrande", "xwinograd"})
 #: Sets whose headline figure is the length normalised one, as the field reports them.
@@ -102,7 +104,8 @@ class BenchmarkError(Exception):
     """A benchmark could not be fetched, checked or run. The message says why and what to do."""
 
 
-class SignInNeeded(BenchmarkError):
+# The closed workbench imports this name, so it keeps its spelling.
+class SignInNeeded(BenchmarkError):  # noqa: N818
     """A set that is only handed to a signed in account was asked for without one."""
 
 
@@ -204,7 +207,7 @@ SIGN_IN = "sign_in"
 #: picks each, and sets this.
 SIGNED_DIR_ENV = "SENBONZAKURA_SIGNED_BENCH_DIR"
 #: A live session's access token, for a run that is not inside the app. Never printed, never kept.
-TOKEN_ENV = "SENBONZAKURA_ACCESS_TOKEN"
+TOKEN_ENV = "SENBONZAKURA_ACCESS_TOKEN"  # noqa: S105 (an environment variable's name, not a secret)
 #: The account service's address: the catalogue's `account_api`, or this variable when set.
 API_ENV = "SENBONZAKURA_API"
 GRANT_PATH = "v1/benchmark-sets"
@@ -226,7 +229,8 @@ def signed_grant(name, token, api=None, *, opener=urllib.request.urlopen):
     """{path: url} for the files of set `name`, asked of the account service with a session's access token."""
     api = str(api or os.environ.get(API_ENV) or "").rstrip("/")
     if not api:
-        raise BenchmarkError(f"neither the catalogue nor {API_ENV} names the account service, so {name} cannot be asked for.")
+        raise BenchmarkError(f"neither the catalogue nor {API_ENV} names the account service, so {name} cannot be "
+        f"asked for.")
     if not _is_url(api):
         raise BenchmarkError(f"{API_ENV} must be a web address, not {api!r}.")
     req = urllib.request.Request(  # noqa: S310 (http or https only, checked above)
@@ -240,7 +244,8 @@ def signed_grant(name, token, api=None, *, opener=urllib.request.urlopen):
         if e.code in (401, 404):
             raise _signed_out(name, "the account service says there is no live session") from e
         if e.code == 429:
-            raise BenchmarkError(f"the account service asked {name}'s download to wait. Try again in a few minutes.") from e
+            raise BenchmarkError(f"the account service asked {name}'s download to wait. Try again in a few "
+            f"minutes.") from e
         raise BenchmarkError(f"the account service refused the request for {name} (it answered {e.code}). "
                              f"Try again shortly.") from e
     except (OSError, urllib.error.URLError) as e:
@@ -277,7 +282,8 @@ def _kept_copy(cache, path):
 
 def make_reader(name, entry, base, kw, env=None, api=None, cache=None):
     """`read(path, **limits)` for one set: the plain downloads host, or for a signed in set the app's folder,
-    a copy an earlier `fetch` kept, or else the service. Callers check every copy against its recorded hash."""
+    a copy an earlier `fetch` kept, or else the service. Callers check every copy against its recorded hash.
+    """
     env = os.environ if env is None else env
     cache = cache_root() if cache is None else Path(cache)
 
@@ -299,7 +305,8 @@ def make_reader(name, entry, base, kw, env=None, api=None, cache=None):
         if not token:
             raise _signed_out(name)
         if not grant:
-            grant.update(signed_grant(name, token, env.get(API_ENV) or api, opener=kw.get("opener", urllib.request.urlopen)))
+            grant.update(signed_grant(name, token, env.get(API_ENV) or api,
+                                      opener=kw.get("opener", urllib.request.urlopen)))
         url = grant.get(path)
         if url is None:
             raise BenchmarkError(f"the account service has no file {path} for {name}.")
@@ -324,7 +331,8 @@ def _source_field(entry, key):
 
 def _refuse_mismatch(name, entry, revision, file, expected, got, message):
     """Raise a file's hash mismatch. The app's record is written first when it asked for one, and a record that cannot
-    be written is added to the message, so the person at the terminal sees both failures."""
+    be written is added to the message, so the person at the terminal sees both failures.
+    """
     try:
         set_mismatch.report(name, _source_field(entry, "dataset"), revision, file, expected, got)
     except set_mismatch.MismatchReportError as e:
@@ -337,7 +345,8 @@ def _fetch_upstream(name, entry, cache, log):
     folder = os.environ.get(SIGNED_DIR_ENV)
     revision = (entry.get("source") or {}).get("revision")
     if not folder:
-        raise SignInNeeded(f"{name} hasn't been downloaded yet. Download it from the Benchmarks screen in the Senbonzakura app.")
+        raise SignInNeeded(f"{name} hasn't been downloaded yet. Download it from the Benchmarks screen in the "
+        f"Senbonzakura app.")
     if not revision:
         raise BenchmarkError(f"the catalogue entry for {name} names no revision.")
     path = f"benchmarks/{name}/{revision}"
@@ -346,7 +355,8 @@ def _fetch_upstream(name, entry, cache, log):
         record = json.loads(raw)
     except ValueError as e:
         raise BenchmarkError(f"the record for {name} is not valid JSON ({e}); build it again.") from e
-    if not isinstance(record, dict) or record.get("format") != CATALOGUE_FORMAT or str(record.get("revision")) != revision:
+    if (not isinstance(record, dict) or record.get("format") != CATALOGUE_FORMAT
+            or str(record.get("revision")) != revision):
         raise BenchmarkError(f"the record for {name} isn't the one the catalogue names; build it again.")
     want = (record.get("items_file") or {}).get("sha256")
     if not want:
@@ -520,7 +530,7 @@ def _encode_prompt(tok, text):
     # Gemma 4's tokenizer adds no `<bos>` when asked for special tokens, but its chat template opens every
     # rendering with one. The model was trained on that opening, so the prompt gets it too.
     if _template_opens_with_start(tok, bos):
-        return [bos_id] + ids
+        return [bos_id, *ids]
     return ids
 
 

@@ -23,7 +23,7 @@ def test_a_good_runnable_spec_validates():
     C.validate(good())
 
 
-@pytest.mark.parametrize("over, message", [
+@pytest.mark.parametrize(("over", "message"), [
     ({"batch": "B9"}, "batch"),
     ({"host": "ftp"}, "host"),
     ({"licence": "MIT"}, "licence"),
