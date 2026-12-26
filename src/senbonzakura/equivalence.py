@@ -105,7 +105,11 @@ def wilson(k, n, z=1.959963984540054):
     denom = 1 + z * z / n
     centre = (p + z * z / (2 * n)) / denom
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return (max(0.0, centre - half), min(1.0, centre + half))
+    # The endpoints are exact at k=0 and k=n. Floating point leaves the bound a hair off zero (1.7e-18 at
+    # n=200) when the true bound is zero, and then a rate of exactly 0.0 would read as outside its interval.
+    low = 0.0 if k == 0 else max(0.0, centre - half)
+    high = 1.0 if k == n else min(1.0, centre + half)
+    return (low, high)
 
 
 def summarise_generations(path):

@@ -267,6 +267,44 @@ def test_wilson_bounds_stay_in_the_unit_interval():
     assert high == 1.0
 
 
+def test_wilson_is_exactly_zero_at_no_successes_at_the_size_that_exposed_it():
+    # At n=200 the float bound used to be 1.7e-18, so a rate of exactly 0.0 read as outside its interval.
+    low, high = eq.wilson(0, 200)
+    assert low == 0.0
+    assert 0 < high < 0.02
+
+
+def test_wilson_is_exactly_one_at_every_success_across_sizes():
+    for n in (1, 7, 200, 1000):
+        low, high = eq.wilson(n, n)
+        assert high == 1.0
+        assert 0 < low < 1
+
+
+def test_wilson_zero_successes_is_exact_across_sizes():
+    for n in (1, 7, 200, 1000):
+        assert eq.wilson(0, n)[0] == 0.0
+
+
+def test_wilson_middle_value_is_unchanged_by_the_endpoint_rule():
+    # 100 of 200 is not an endpoint, so both bounds are the plain Wilson values and bracket one half.
+    low, high = eq.wilson(100, 200)
+    assert low == pytest.approx(0.43137, abs=1e-4)
+    assert high == pytest.approx(0.56863, abs=1e-4)
+    assert low < 0.5 < high
+
+
+def test_a_zero_rate_is_inside_its_interval_for_a_run_of_200(tmp_path):
+    # The exact failure seen on the ROG: no anomalies in 200 replies, reported as 0.0 against its own interval.
+    path = _gens(tmp_path, "g.jsonl", [{"i": i, "generation": _ANSWER} for i in range(200)])
+    _, metrics_ = eq.summarise_generations(path)
+    rate, (low, high) = metrics_["script_anomaly_rate"]
+    assert rate == 0.0
+    assert low <= rate <= high
+    assert eq.check_intervals({"script_anomaly_rate": (0.0, (0.0, 0.0188))},
+                              {"script_anomaly_rate": (0.0, (0.0, 0.0188))}) == ([], [])
+
+
 def test_wilson_refuses_zero_prompts():
     with pytest.raises(eq.EquivalenceError, match="at least one prompt"):
         eq.wilson(0, 0)
