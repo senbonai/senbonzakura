@@ -111,6 +111,7 @@ surface it changed, and will carry a version heading when it ships.
   summary. It declares itself a summary, stamps no figure of its own, carries each arm's own
   recorded conditions word for word, and lists the conditions the arms differ on, so a reader can
   see what a comparison between them is and isn't entitled to say
+- `senbonzakura card --gguf-hub REPO@REVISION` takes each GGUF file's size and digest from the Hub's record for that file at a full commit, so the GGUF card no longer needs every quantisation downloaded first. A local copy is still hashed and must match the record, and the card names the commit it used
 
 ### Documentation
 - A new reference page documents the plugin protocol: the manifest a plugin returns, the request
