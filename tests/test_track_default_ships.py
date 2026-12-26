@@ -157,7 +157,7 @@ def test_a_hollow_release_wheel_is_refused_with_no_flag_at_all(tmp_path, capsys)
 @pytest.mark.parametrize("name", ["senbonzakura-0.4.0.dev0-py3-none-any.whl",
                                   "senbonzakura-0.4.0-py3-none-any.whl"])
 def test_a_wheel_carrying_the_measuring_set_is_refused_at_any_version(tmp_path, capsys, blob, name):
-    """The measuring set ships inside the desktop app. A wheel of the open engine carrying it would
+    """The desktop app fetches the measuring set after sign in. A wheel of the open engine carrying it would
     publish it, and a development wheel handed to somebody publishes it just as well.
     """
     w = _wheel(tmp_path, name, entries=(f"senbonzakura/data/{blob}",))

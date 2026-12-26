@@ -4,7 +4,7 @@
 """Where the engine looks for the measuring set, and what it says when the set is not there.
 
 The measuring set is the evaluation track and the packed refusal corpora. It is not in this
-repository and not in any wheel built from it: it ships inside the Senbonzakura desktop app. The
+repository and not in any wheel built from it: the Senbonzakura desktop app fetches it after sign in. The
 app unpacks it into a plain folder and hands the engine that folder by setting
 `SENBONZAKURA_DATA_DIR`, or the caller calls `set_data_dir`. This module only reads that folder.
 It holds no key, no container format and no packer, because the engine never carries the set.
@@ -98,8 +98,8 @@ def where_to_get_one():
     if supplied:
         return (f"{DATA_ENV} is set to {supplied}, and that folder holds no {TRACK_NAME}/track.json. "
                 f"Point it at the folder that does, or pass --track with a track of your own.")
-    return (f"The measuring set ships inside the Senbonzakura desktop app, which supplies it to the "
-            f"engine. To use the engine on its own, set {DATA_ENV} to a folder holding "
+    return (f"The measuring set is in no checkout or wheel. The Senbonzakura desktop app fetches it after "
+            f"you sign in and supplies it to the engine. To use the engine on its own, set {DATA_ENV} to a folder holding "
             f"{TRACK_NAME}/, or pass --track with a track of your own: `{PROG} track build` "
             f"rebuilds one of the same shape from the public sources.")
 

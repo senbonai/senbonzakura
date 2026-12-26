@@ -256,7 +256,7 @@ def missing_release_data(wheel: Path) -> list[str]:
             if not any(n.endswith(want) for n in names)]
 
 
-#: The measuring set, which ships inside the desktop app and in no public artefact. A wheel of the
+#: The measuring set, which the desktop app fetches after sign in and which is in no public artefact. A wheel of the
 #: open engine that carries either file would publish it, so either one is refused in ANY wheel,
 #: release or not: a development wheel handed to somebody publishes it just as well.
 PRIVATE_DATA = ("senbonzakura/data/default-track.bin", "senbonzakura/data/corpora.bin")
@@ -266,7 +266,7 @@ def carries_private_data(wheel: Path) -> list[str]:
     """The measuring set files this wheel carries, each as a reason to refuse it."""
     with zipfile.ZipFile(wheel) as z:
         names = z.namelist()
-    return [f"{name} is the measuring set, which ships inside the desktop app and must not be in "
+    return [f"{name} is the measuring set. The desktop app fetches it after sign in, so it must not be in "
             f"a wheel of the open engine. Delete it from src/senbonzakura/data and rebuild."
             for name in names if name.endswith(PRIVATE_DATA)]
 

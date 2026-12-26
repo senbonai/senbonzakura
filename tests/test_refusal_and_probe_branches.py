@@ -166,7 +166,7 @@ def test_a_probe_that_raises_reports_zero_rather_than_killing_the_run(fn, monkey
 # ── measuringset.ensure: the refusal when no measuring set was supplied ──────────────────────
 
 def test_with_no_set_supplied_the_refusal_says_where_one_comes_from(monkeypatch):
-    """A checkout and an install both lack the set, deliberately: it ships inside the desktop app.
+    """A checkout and an install both lack the set, deliberately: the desktop app fetches it after sign in.
     So both get the same remedy, which is real and actionable, and neither is sent to a packer it lacks
     or told to file a bug about a normal state.
     """

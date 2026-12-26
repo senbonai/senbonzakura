@@ -322,7 +322,7 @@ def test_a_deep_quantise_that_writes_nothing_is_a_failure(monkeypatch):
 
 # ── the fix line has to be a thing the reader can actually do ────────────────────
 def test_the_corpus_fix_names_the_folder_the_app_supplies():
-    """The corpora ship inside the desktop app, so the way on is to supply its folder. A command
+    """The desktop app fetches the corpora after sign in, so the way on is to supply its folder. A command
     that cannot run here would be worse than saying nothing.
     """
     fix = doctor._corpus_fix()

@@ -704,7 +704,7 @@ def test_the_unpublished_flag_also_excuses_the_bundled_data(tmp_path, capsys):
 def test_the_unpublished_flag_still_requires_the_bundled_data_of_a_published_wheel(tmp_path, capsys):
     """The protection that matters is unchanged: a release-versioned wheel missing the data it needs at
     runtime is still refused without the flag. The packed track and corpora are no longer part of that
-    data (they ship inside the desktop app), so the capability probe stands for it.
+    data (the desktop app fetches them after sign in), so the capability probe stands for it.
     """
     w = _wheel_declaring(tmp_path, "0.4.0", "torch>=2.5")
     rc = _wheel_check().main([str(w)])

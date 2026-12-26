@@ -6,7 +6,7 @@
 WHERE THE PROMPTS ARE
 
 This module is the registry: each corpus's name, upstream, pinned commit, licence, row count and
-arm. The prompts are not here. They ship inside the desktop app, which supplies them to the engine
+arm. The prompts are not here. The desktop app fetches them after sign in and supplies them to the engine
 as a plain file (see `measuringset`), so the tool runs with no network once the app has them.
 
 WHAT EACH ONE IS FOR, WHICH IS NOT THE SAME QUESTION AS WHERE IT CAME FROM
@@ -470,7 +470,7 @@ def packed_keys(*, root=None):
 def load(key, *, root=None, log=print, attribute=True):
     """The prompts of one refusal corpus, from the measuring set the caller supplied.
 
-    The set ships inside the desktop app and is not in this repository or any wheel built from it.
+    The desktop app fetches the set after sign in. It is not in this repository or any wheel built from it.
     The engine reads it from the folder `measuringset` names (the `SENBONZAKURA_DATA_DIR`
     variable), or from `root` when a caller passes a folder of its own.
 
