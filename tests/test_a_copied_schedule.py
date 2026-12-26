@@ -491,7 +491,7 @@ def test_end_to_end_the_schedule_is_copied_the_output_is_checked_and_the_record_
     assert "NOT COPIED" in joined and "importance matrix" in joined
 
     rec = json.loads(Path(str(out) + quantise.SIDECAR_SUFFIX).read_text(encoding="utf-8"))
-    assert rec["schema"] == "senbonzakura-quantisation/3"
+    assert rec["schema"] == "senbonzakura-quantisation/4"
     ref_rec = rec["schedule_reference"]
     assert ref_rec["name"] == ref.name
     assert ref_rec["sha256"] == rec["schedule_reference"]["sha256"]

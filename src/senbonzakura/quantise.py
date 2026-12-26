@@ -35,6 +35,7 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -72,6 +73,10 @@ AUTO_IMATRIX = "auto"
 #: Written beside the output GGUF. Mirrors `imatrix`'s `.calibration.json`: the provenance of a
 #: file lives next to the file, so a figure measured on it can name the toolchain that made it.
 SIDECAR_SUFFIX = ".provenance.json"
+
+#: The record's schema. `/4` adds what a stranger needs to rebuild the file bit for bit (the
+#: command line, the host, the settings in force, the matrix's hashes) and the `rebuild` result.
+SCHEMA = "senbonzakura-quantisation/4"
 
 
 def _now():
@@ -161,7 +166,9 @@ def quantiser_identity(exe, source_of, log=print):
     ident = {
         "tool": "llama-quantize",
         "source": source_of,
-        "path": str(exe),
+        # The file name only: the folder the binary sits in is a machine path, and this record
+        # ships beside a public release. The sha256 below names the binary exactly.
+        "path": Path(exe).name,
         "pinned_tag": tag,
         "reported_build": info,
         "sha256": None,
@@ -1338,6 +1345,157 @@ def _forwardable_quantiser_flags(a):
             yield flag, value
 
 
+#: CPU instruction sets that change which kernels llama.cpp picks. Named rather than every flag,
+#: so the record stays short and says what it means.
+_CPU_FLAGS_OF_INTEREST = ("sse4_2", "avx", "avx2", "avx512f", "fma", "f16c")
+
+#: Variables that steer llama.cpp. Recorded because a hidden one changes the output silently.
+_STEERING_PREFIXES = ("GGML_", "LLAMA_")
+
+
+class RebuildError(Exception):
+    """A rebuild cannot be compared: the record or the files are not what the check needs."""
+
+
+def _names_a_path(text):
+    return "/" in text or "\\" in text
+
+
+def host_record(cpuinfo="/proc/cpuinfo"):
+    """What kind of machine produced the file, with no machine name in it.
+
+    A release record is public, so the host name, the user and every path are left out on
+    purpose. The CPU model, its instruction sets and the thread count are what can change the
+    output, and they are what a rebuild needs to be compared against.
+    """
+    model, flags = None, None
+    try:
+        text = Path(cpuinfo).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        # Not Linux, or no procfs: the fields are left empty, which says "cannot say".
+        text = ""
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        key = key.strip()
+        if key == "model name" and model is None:
+            model = value.strip()
+        elif key == "flags" and flags is None:
+            present = set(value.split())
+            flags = [f for f in _CPU_FLAGS_OF_INTEREST if f in present]
+        if model is not None and flags is not None:
+            break
+    return {
+        "os": platform.system() or None,
+        "kernel": platform.release() or None,
+        "machine": platform.machine() or None,
+        "cpu_model": model,
+        "cpu_flags": flags,
+        "threads": os.cpu_count(),
+    }
+
+
+def environment_record(env=None):
+    """The llama.cpp settings in force, by name. A value that names a path is written as `<path>`.
+
+    Release records carry no machine paths (SHA256SUMS already drops them, Q-957), so a value
+    with a separator is not copied. The name is still recorded, which says the setting was there.
+    """
+    env = os.environ if env is None else env
+    found = {}
+    for name in sorted(env):
+        if name.startswith(_STEERING_PREFIXES):
+            value = env[name]
+            found[name] = "<path>" if _names_a_path(value) else value
+    return {"variables": found}
+
+
+def argv_record(argv):
+    """The quantiser's command line, with every path reduced to its file name.
+
+    Flags and their values are kept exactly, which is what a rebuild needs. A path is reduced to
+    its name because a rebuild happens in its own folder, and the folder the operator used is a
+    machine path that does not belong in a public record.
+    """
+    return [Path(part).name if _names_a_path(part) else part for part in argv]
+
+
+def first_difference(a, b, *, chunk=1 << 20):
+    """The byte offset where two files first differ, or None when they are identical.
+
+    A file that is a prefix of the other differs at the end of the shorter one, which is the
+    offset returned, so a truncated rebuild is located rather than reported as a bare "no".
+    """
+    offset = 0
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(chunk), fb.read(chunk)
+            if x == y:
+                if not x:
+                    return None
+                offset += len(x)
+                continue
+            for i, (p, q) in enumerate(zip(x, y, strict=False)):
+                if p != q:
+                    return offset + i
+            return offset + min(len(x), len(y))
+
+
+def record_rebuild(output, rebuilt, *, log=print):
+    """Compare a second build of `output` with it, and write the result into the record.
+
+    Quantisation from the same inputs and the same importance matrix is deterministic on CPU, so
+    the second file should match byte for byte. A mismatch is recorded with the first offset
+    where the two files part. Refuses rather than writing a claim about a file that is not the
+    one the record describes.
+    """
+    output, rebuilt = Path(output), Path(rebuilt)
+    sidecar = Path(str(output) + SIDECAR_SUFFIX)
+    try:
+        rec = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise RebuildError(f"no readable build record at {sidecar} ({e}). Quantise "
+                           f"{output.name} first, then compare its rebuild.") from e
+    if rec.get("schema") != SCHEMA:
+        raise RebuildError(f"{sidecar.name} is schema {rec.get('schema')!r}, not {SCHEMA!r}, so "
+                           f"it has no rebuild field to fill. Quantise again to write one.")
+    if output.resolve() == rebuilt.resolve():
+        raise RebuildError("the rebuilt file is the output itself. A rebuild is a second build "
+                           "written to another path.")
+    recorded = (rec.get("output") or {}).get("sha256")
+    if not recorded:
+        raise RebuildError(f"{sidecar.name} holds no output sha256, so there is nothing to compare "
+                           f"the rebuild with.")
+    try:
+        on_disk, rebuilt_sha = _sha256(output), _sha256(rebuilt)
+    except OSError as e:
+        raise RebuildError(f"could not read a file for the rebuild check: {e}") from e
+    if on_disk != recorded:
+        raise RebuildError(f"{output.name} no longer matches its record ({on_disk} on disk, "
+                           f"{recorded} recorded), so a rebuild cannot be compared with it.")
+
+    identical = rebuilt_sha == recorded
+    rec["rebuild"] = {
+        "checked": _now(),
+        "identical": identical,
+        "output_sha256": recorded,
+        "rebuilt_sha256": rebuilt_sha,
+        "rebuilt_bytes": rebuilt.stat().st_size,
+        "first_difference": None if identical else first_difference(output, rebuilt),
+    }
+    try:
+        with atomic_write(sidecar) as fh:
+            fh.write(json.dumps(rec, indent=2) + "\n")
+    except OSError as e:
+        raise RebuildError(f"could not write the rebuild result into {sidecar} ({e}). The "
+                           f"comparison ran; its answer is not recorded.") from e
+    if identical:
+        log(f"  rebuild identical: {rebuilt.name} matches {output.name} byte for byte")
+    else:
+        log(f"  rebuild DIFFERS from {output.name} first at byte "
+            f"{rec['rebuild']['first_difference']}; the record says so")
+    return rec["rebuild"]
+
+
 def run(argv=None, log=print):
     a = build_parser().parse_args(argv)
     # Resolved once, here, before anything reads it. `--type` defaults to None so `--like` can
@@ -1414,7 +1572,12 @@ def run(argv=None, log=print):
         log(f"  applying the importance matrix at {im.name}"
             + (f", calibrated on {cal['calibration'].get('corpus') or cal['calibration'].get('path')}"
                if cal else " (no calibration sidecar; its provenance is unknown)"))
-        imatrix_record = {"path": str(im), "name": im.name, "calibration": cal}
+        # Both hashes, so a rebuild can show it used the same matrix and the same calibration text
+        # without trusting a filename. The text hash is absent when the matrix has no sidecar.
+        imatrix_record = {"path": str(im), "name": im.name, "calibration": cal,
+                          "file_sha256": _sha256(im),
+                          "calibration_sha256": ((cal.get("calibration") or {}).get("text_sha256")
+                                                 if cal else None)}
     else:
         imatrix_record = None
 
@@ -1530,11 +1693,19 @@ def run(argv=None, log=print):
         # /3 CARRIES `schedule_reference`, on the same argument: a reader cannot tell a /2 record
         # from a /3 one that happened to have no `--like` unless the version says so, and the field
         # is the only place the importance-matrix gap is written down.
-        "schema": "senbonzakura-quantisation/3",
+        "schema": SCHEMA,
         "created": _now(),
         "quantiser": identity,
         "quant_type": a.type,
         "imatrix": imatrix_record,
+        # What a stranger needs to run the same quantisation again: the exact command line (paths
+        # reduced to names), the machine's kind, and the llama.cpp settings in force.
+        "argv": argv_record(argv_q),
+        "host": host_record(),
+        "environment": environment_record(),
+        # Filled by `record_rebuild` once a second build on another machine has been compared.
+        # Present and null until then, so a reader can tell "not checked" from "not written".
+        "rebuild": None,
         # ALWAYS PRESENT, `null` when `--like` was not used. See `schedule_record`.
         "schedule_reference": schedule_record(a, schedule, schedule_pairs, skipped,
                                               schedule_verified, log=log),
