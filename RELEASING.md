@@ -9,10 +9,11 @@ The steps that are not obvious from the repository, in the order they have to ha
 
 ## Before anything else: the evaluation track is not in the wheel
 
-**The evaluation track and the refusal corpora ship inside the desktop app. Neither the repository
-nor a wheel of the open engine carries them, and neither does the code that packs them.** The app
-unpacks them into a plain folder and supplies it to the engine by setting `SENBONZAKURA_DATA_DIR`
-(the folder holds `default-track/`, `manifest.json` and `corpora.json`).
+**The evaluation track and the refusal corpora reach users only through the desktop app, which
+fetches them after a user signs in. Neither the repository nor a wheel of the open engine carries
+them, and neither does the code that packs them.** The app unpacks them into a plain folder and
+supplies it to the engine by setting `SENBONZAKURA_DATA_DIR` (the folder holds `default-track/`,
+`manifest.json` and `corpora.json`).
 `tools/ci/check_wheel.py` refuses any wheel of the open engine that carries a packed copy, at any
 version, and `package-data` lists no `data/*.bin`. How the set is packed and checked is the app's
 own release work and lives in the closed repository.
@@ -133,8 +134,8 @@ cannot.
 
 The release checks still require the chat templates, the capability probe and the checker's
 registry, because a wheel without them installs and then fails on first use. They no longer ask
-for the two `.bin` files: the evaluation track and the corpora ship inside the desktop app, and a
-wheel carrying either is refused.
+for the two `.bin` files: the evaluation track and the corpora reach users only through the desktop
+app, and a wheel carrying either is refused.
 
 ## Build and check the wheel
 
@@ -144,7 +145,8 @@ python -c "import zipfile,sys; print([n for n in zipfile.ZipFile(sys.argv[1]).na
 ```
 
 The second line is not ceremony: it should print an empty list. The evaluation track and the
-corpora ship inside the desktop app, and `check_wheel.py` refuses a wheel that carries either.
+corpora reach users only through the desktop app, and `check_wheel.py` refuses a wheel that carries
+either.
 
 ## The README banner is pinned to a commit, and must stay pinned
 
