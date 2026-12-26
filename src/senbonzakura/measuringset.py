@@ -35,7 +35,6 @@ from ._prog import PROG
 
 #: The folder name the evaluation track sits under, and the name a person types for it.
 TRACK_NAME = "default-track"
-ALIAS = "default"
 
 #: The two plain files beside the track.
 MANIFEST_NAME = "manifest.json"
