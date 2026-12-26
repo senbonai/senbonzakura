@@ -37,6 +37,8 @@ The scorer is checked against a baseline that only looks at prompt length. On th
 - [What is and isn't established](docs/guide/what-we-know.md): the claims we stand behind, and the ones we withdrew.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 
+The models we publish are at [huggingface.co/senbonzakura-ai](https://huggingface.co/senbonzakura-ai).
+
 ## Report issues and get help
 
 - Questions: [Discussions](https://github.com/senbonai/senbonzakura/discussions). [SUPPORT.md](SUPPORT.md) says what makes a question easy to answer.

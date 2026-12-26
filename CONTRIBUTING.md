@@ -17,6 +17,8 @@ uv run python -m pytest
 
 `uv sync --locked` builds the environment from `uv.lock`, so everyone gets the same versions, and it fails rather than quietly re-resolving if the lock is out of date. The `cpu` extra installs the CPU build of torch, about 200 MB on Linux. If your machine has an NVIDIA graphics card, use `--extra cuda` instead: it installs the graphics card build of torch, which pulls in about 2.8 GB more of NVIDIA libraries. Install one of the two, never both. The `dev` extra adds the test tools, and the commands run through `uv run`, which uses that environment. The entry for torch under `[tool.uv.sources]` in `pyproject.toml` is where a graphics card setup changes that.
 
+The models we publish are at [huggingface.co/senbonzakura-ai](https://huggingface.co/senbonzakura-ai).
+
 Some tests read real models from the local Hugging Face cache, and the commands above do not fetch them. Without them the run ends with errors. Fetch them once with `uv run python tests/fetch_fixture_models.py`, which needs about 3.2 GiB free (add `--dry-run` to list what it would fetch first). For a quick check without them, run `uv run python -m pytest --allow-missing-model-cache`, which skips those tests and says so in the summary. See [`tests/README.md`](tests/README.md) for the full list.
 
 ## What a pull request needs
