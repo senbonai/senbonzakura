@@ -604,7 +604,7 @@ jobs:
       - name: Commit the corrected badge and figures, or say why they were not
         run: |
           set -euo pipefail
-          FIGURES="assets/readme/stats-light.svg assets/readme/stats-dark.svg"
+          FIGURES=(assets/readme/stats-light.svg assets/readme/stats-dark.svg)
           if [ ! -f badge/README.md ] || [ ! -f badge/assets/readme/stats-light.svg ] \
               || [ ! -f badge/assets/readme/stats-dark.svg ]; then
             echo "no measured badge was handed over, so there is nothing to correct."
@@ -617,28 +617,28 @@ jobs:
           # first: their diff may change only the two numerals the measuring script writes, at fixed
           # positions. Anything else in them stops the job before anything is committed.
           figures_changed=no
-          for f in $FIGURES; do
+          for f in "${FIGURES[@]}"; do
             cmp -s "badge/$f" "$f" || figures_changed=yes
           done
           if [ "$figures_changed" = yes ]; then
-            for f in $FIGURES; do cp "badge/$f" "$f"; done
-            if git diff --unified=0 -- $FIGURES | grep -E '^[-+][^-+]' \
+            for f in "${FIGURES[@]}"; do cp "badge/$f" "$f"; done
+            if git diff --unified=0 -- "${FIGURES[@]}" | grep -E '^[-+][^-+]' \
                 | grep -qvE '<text x="(101|327)" y="79"'; then
               echo "a tile file changed somewhere other than its two numerals; nothing committed."
-              git checkout -- $FIGURES
+              git checkout -- "${FIGURES[@]}"
               exit 1
             fi
             # Two numerals per file, each on one line: at most four changed lines per file (a
             # removed and an added line for each). More than that is not a figure redraw.
-            for f in $FIGURES; do
+            for f in "${FIGURES[@]}"; do
               if [ "$(git diff --numstat -- "$f" | awk '{print $1+$2}')" -gt 4 ]; then
                 echo "$f changed on more lines than its two numerals; nothing committed."
-                git checkout -- $FIGURES
+                git checkout -- "${FIGURES[@]}"
                 exit 1
               fi
             done
-            git add -- $FIGURES
-            git commit -q -m "chore(readme): the front-page figures state the measured counts [skip ci]" -- $FIGURES
+            git add -- "${FIGURES[@]}"
+            git commit -q -m "chore(readme): the front-page figures state the measured counts [skip ci]" -- "${FIGURES[@]}"
             echo "figures committed as $(git rev-parse --short HEAD)"
           fi
           # The README: the measured tests badge from the handed-over file, and, when the figures
