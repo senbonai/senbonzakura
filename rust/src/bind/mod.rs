@@ -8,6 +8,7 @@
 //! interpreter.
 
 pub mod cachepaths;
+pub mod openwithin;
 pub mod scan;
 pub mod wall;
 
