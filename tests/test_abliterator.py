@@ -18,6 +18,11 @@ from artefacts import cuda_available
 from senbonzakura import cli, crashsafe, metrics, modelload, resources
 from senbonzakura import parser as parser_mod
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 
 def _log_sink():
     msgs = []

@@ -657,7 +657,7 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # every `pytest` somebody types, and a suite people avoid running is a suite that rots. They are
 # still COLLECTED by default, which is what lets the ratchet count them without a second
 # mechanism. A later -m on the command line wins over this one.
-# `--dist loadgroup` is what makes the `gpu` xdist_group in test_model_formats_real.py mean anything:
+# `--dist loadgroup` is what makes the `real-model` xdist_group (every test that loads a checkpoint) mean anything:
 # the default `load` mode ignores groups, and the four-worker run without it failed three real-model
 # tests on GPU memory shared between workers.
 # `-n auto` runs one worker per core by default. The Linux runs of this suite matched the serial counts
