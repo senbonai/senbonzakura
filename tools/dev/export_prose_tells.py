@@ -40,14 +40,7 @@ HEADER = """# GENERATED FILE. Do not edit by hand.
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 #
-# The tell patterns from the project's pre-commit hook, exported so the CI checker has a pattern
-# list to read: the hooks are kept out of this repository deliberately, so a public checkout has
-# no hook to parse. The hook remains the source of truth, this is a copy of it, and a test fails
-# if the two drift.
-#
 # Regenerate with:  python tools/dev/export_prose_tells.py
-#
-# The syntax below is the hook's bash array, kept verbatim so one parser reads both.
 """
 
 
