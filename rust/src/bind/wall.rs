@@ -18,8 +18,30 @@ use pyo3::prelude::*;
 
 use crate::cage::{argv, egress, ipc, json};
 
+/// The reason given on every platform that has no bubblewrap wall. Plain words for the caller, with no
+/// mechanism name in it beyond the one the person can look up.
+const NOT_LINUX: &str =
+    "the bubblewrap wall runs only on Linux, so this computer has no argument list to give";
+
 /// The argument list for one spec, as a JSON array of strings. The spec is the JSON that
 /// `json::spec_from_json` reads, so an unknown key is refused rather than ignored.
+///
+/// The list is a bubblewrap command line, so it is built only where bubblewrap runs. `linux` is the
+/// platform the caller is on; `wall_argv` passes the real one, and the tests pass both.
+pub fn argv_for_platform(
+    linux: bool,
+    spec_json: &str,
+    bwrap: Option<&str>,
+    gpu_nodes: &[String],
+) -> Result<String, String> {
+    if !linux {
+        return Err(NOT_LINUX.into());
+    }
+    argv_text(spec_json, bwrap, gpu_nodes)
+}
+
+/// The argument list for one spec, as a JSON array of strings. See `argv_for_platform` for the
+/// platform check, which this function does not make.
 pub fn argv_text(
     spec_json: &str,
     bwrap: Option<&str>,
@@ -67,7 +89,9 @@ fn guarded(what: &str, operation: impl FnOnce() -> Result<String, String>) -> Py
 #[pyfunction]
 #[pyo3(signature = (spec, bwrap, gpu_nodes))]
 pub fn wall_argv(spec: &str, bwrap: Option<&str>, gpu_nodes: Vec<String>) -> PyResult<String> {
-    guarded("the argument list", || argv_text(spec, bwrap, &gpu_nodes))
+    guarded("the argument list", || {
+        argv_for_platform(cfg!(target_os = "linux"), spec, bwrap, &gpu_nodes)
+    })
 }
 
 /// One frame body checked against the reader's caps. Returns the body as text, which parses to the
@@ -98,6 +122,24 @@ mod tests {
     }
 
     #[test]
+    fn off_linux_the_argument_list_is_refused_in_plain_words() {
+        let err = argv_for_platform(false, &spec(""), Some("/usr/bin/bwrap"), &[])
+            .expect_err("no bubblewrap off Linux");
+        assert_eq!(err, NOT_LINUX);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn on_linux_the_argument_list_is_built_for_the_platform() {
+        let text = argv_for_platform(true, &spec(""), Some("/usr/bin/bwrap"), &[]).expect("builds");
+        assert!(text.starts_with("[\"/usr/bin/bwrap\""));
+    }
+
+    // The fixtures use Linux paths (`/tmp`, `/usr/bin/bwrap`, `/dev/nvidia0`). Those are not absolute host
+    // paths on Windows, where the spec check refuses them before any bubblewrap text is built, so these
+    // tests exist only where bubblewrap does.
+    #[test]
+    #[cfg(target_os = "linux")]
     fn the_argument_list_starts_with_the_bare_root_tmpfs() {
         let text = argv_text(&spec(""), Some("/usr/bin/bwrap"), &[]).expect("a valid spec builds");
         let items = json::parse(&text).expect("the output is JSON");
@@ -110,12 +152,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn no_installed_binary_means_the_bare_name() {
         let text = argv_text(&spec(""), None, &[]).expect("a valid spec builds");
         assert!(text.starts_with("[\"bwrap\""));
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn an_allowed_gpu_node_is_bound_in_the_argument_list() {
         let nodes = vec!["/dev/nvidia0".to_string()];
         let text = argv_text(&spec(""), Some("/usr/bin/bwrap"), &nodes).expect("builds");
@@ -123,6 +167,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_gpu_node_outside_the_device_folder_is_refused() {
         for node in ["/etc/passwd", "/dev/sda", "/dev/nvidia/../../etc/shadow", "nvidia0"] {
             let err = argv_text(&spec(""), None, &[node.to_string()])
