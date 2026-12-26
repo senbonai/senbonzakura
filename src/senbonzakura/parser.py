@@ -490,6 +490,8 @@ def build_parser(full=False):
             "                   refuse with the reason when a rule breaks.\n"
             "  card-results     build the results a card reads from the engine's own result\n"
             "                   files for the original and the abliterated model.\n"
+            "  card-quant       measure the quantised file a GGUF card reads: refusals,\n"
+            "                   capability and fidelity, each with the route that made it.\n"
             "  convert          turn edited weights into a GGUF with the pinned converter,\n"
             "                   optionally quantising in the same command.\n"
             "  quantise         shrink a GGUF with the pinned llama-quantize, then read it\n"
