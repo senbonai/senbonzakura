@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 #: Shown verbatim in the refusal. Run from the repository root, which is where the suite is run
 #: from, so the paths are the ones a person can paste.
 REBUILD_COMMAND = (
-    "cd open/rust && cargo build --release --offline --locked "
+    "cd rust && cargo build --release --offline --locked "
     "&& cp target/release/lib_native.so ../src/senbonzakura/_native.abi3.so"
 )
 
