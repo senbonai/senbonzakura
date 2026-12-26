@@ -56,18 +56,19 @@ Which release is pinned, and its hashes, are in
 
 ## Packed corpora
 
-Six public prompt sets are packed into the desktop app, and the engine reads them
-from the folder the app supplies. None of them is in this repository or in a wheel
-built from it. Each is used under its own licence, several of which require
+Six public prompt sets reach users only through the desktop app, which fetches them
+after a user signs in and gives the engine the folder it unpacks them into. None of them
+is in this repository or in a wheel built from it. Each is used under its own licence, several of which require
 attribution. The full notices ship with the app, and the engine prints the
 relevant one (the corpus, its licence, its upstream and its pinned commit) the
 first time a corpus is loaded in a process.
 
 ## The evaluation track
 
-The evaluation track ships inside the Senbonzakura desktop app, which supplies it
-to the engine; it isn't in this repository, and `tools/ci/check_wheel.py` refuses
-a wheel of the open engine that carries it. Its notice stays here because
+The evaluation track reaches users only through the Senbonzakura desktop app, which
+fetches it after a user signs in and supplies it to the engine; it isn't in this
+repository, and `tools/ci/check_wheel.py` refuses a wheel of the open engine that
+carries it. Its notice stays here because
 the engine prints this notice whenever it loads the track, and the notice names
 this file.
 
@@ -221,8 +222,8 @@ is not an answer anybody can check.
 
 **The test is redistribution, not use.** A notice obligation attaches to code this project
 *ships*. Everything above is shipped: the vendored
-`llama.cpp` and `gguf-py` trees travel inside the wheel, and the packed corpora and the evaluation
-track travel inside the desktop app, so their terms travel with them.
+`llama.cpp` and `gguf-py` trees travel inside the wheel, and the corpora and the evaluation
+track reach users through the desktop app, so their terms travel with them.
 
 **The declared runtime dependencies are not shipped.** `torch`, `transformers`, `accelerate`,
 `optuna`, `pyarrow`, `huggingface_hub`, `gguf`, `sentencepiece` and `datasets` are resolved by pip
