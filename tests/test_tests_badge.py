@@ -203,3 +203,106 @@ def test_a_line_that_is_not_a_collection_line_is_not_read_as_one():
     """
     for line in ("no tests ran in 0.00s", "ERROR collecting tests/journeys", "collected 0 items"):
         assert _module().COLLECTED.search(f"{line}\n") is None, line
+
+
+TILE = ('<text x="{x}" y="79" text-anchor="middle" font-size="56" font-weight="800" '
+        'fill="#5E2D91">{value}</text>\n')
+
+
+def _tiles(tmp_path, monkeypatch, mod, tests="15.4k", models="5"):
+    """Both tile files in a throwaway tree, with the checker's ROOT pointed at it."""
+    for name in mod.TILE_FILES:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(TILE.format(x=101, value=tests) + TILE.format(x=327, value=models),
+                        encoding="utf-8")
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    return [tmp_path / name for name in mod.TILE_FILES]
+
+
+@pytest.mark.parametrize("count, figure", [(15414, "15.4k"), (9999, "9,999"), (10000, "10.0k"),
+                                           (0, "0")])
+def test_the_tests_tile_shows_thousands_to_one_decimal(count, figure):
+    assert _module().tests_figure(count) == figure
+
+
+def test_the_tiles_take_the_measured_tests_and_the_hub_count(tmp_path, monkeypatch):
+    mod = _module()
+    paths = _tiles(tmp_path, monkeypatch, mod)
+    mod.rewrite_tiles(15414, 7)
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert ">15.4k</text>" in text and ">7</text>" in text
+
+
+def test_a_tile_whose_numeral_moved_is_refused(tmp_path, monkeypatch):
+    mod = _module()
+    paths = _tiles(tmp_path, monkeypatch, mod)
+    paths[0].write_text("<svg/>\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as exit_:
+        mod.rewrite_tiles(15414, 7)
+    assert exit_.value.code == 2
+
+
+class _Reply:
+    def __init__(self, body, link=""):
+        self.body, self.headers = body, {"Link": link} if link else {}
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@pytest.mark.parametrize("body, link", [
+    (b'[{"id": "a"}, {"id": "b"}]', ""),
+    (b"[]", ""),
+])
+def test_the_hub_count_is_the_listing_length(monkeypatch, body, link):
+    mod = _module()
+    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda url, timeout: _Reply(body, link))
+    assert mod.hub_models("https://example.invalid") == len(eval(body.decode()))
+
+
+def test_a_listing_with_a_second_page_is_refused(monkeypatch):
+    mod = _module()
+    link = '<https://example.invalid/next>; rel="next"'
+    monkeypatch.setattr(mod.urllib.request, "urlopen",
+                        lambda url, timeout: _Reply(b"[]", link))
+    with pytest.raises(SystemExit) as exit_:
+        mod.hub_models("https://example.invalid")
+    assert exit_.value.code == 2
+
+
+def test_a_reply_that_is_not_a_list_is_refused(monkeypatch):
+    mod = _module()
+    monkeypatch.setattr(mod.urllib.request, "urlopen",
+                        lambda url, timeout: _Reply(b'{"error": "x"}'))
+    with pytest.raises(SystemExit) as exit_:
+        mod.hub_models("https://example.invalid")
+    assert exit_.value.code == 2
+
+
+def test_an_unreadable_reply_is_refused(monkeypatch):
+    mod = _module()
+
+    def broken(url, timeout):
+        raise OSError("no route")
+
+    monkeypatch.setattr(mod.urllib.request, "urlopen", broken)
+    with pytest.raises(SystemExit) as exit_:
+        mod.hub_models("https://example.invalid")
+    assert exit_.value.code == 2
+
+
+def test_write_refreshes_the_tiles_even_when_the_badge_is_already_right(
+        badge, tmp_path, monkeypatch):
+    mod, readme = badge("100", "100", collected=100)
+    paths = _tiles(tmp_path, monkeypatch, mod)
+    monkeypatch.setattr(mod, "hub_models", lambda: 9)
+    assert mod.main(["--write"]) == 0
+    assert ">9</text>" in paths[0].read_text(encoding="utf-8")
