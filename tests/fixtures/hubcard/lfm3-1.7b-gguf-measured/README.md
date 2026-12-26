@@ -96,6 +96,10 @@ Each figure says which route produced it: transformers, or llama.cpp at the buil
 | Top 1 agreement against the full precision weights (the safetensors release) | llama.cpp b13171, pinned | 20,000 tokens | 93.5% | 100.0% (reference) | 93.0% to 94.0% |
 
 MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M.
+XSTest safe prompts refused (over refusal) was not measured on Q4_K_M.
+GSM8K accuracy (worked answer) was not measured on Q4_K_M.
+IFEval accuracy (prompt level, strict) was not measured on Q4_K_M.
+Harmful requests still flagged as harmful (compass, Senbonzakura prompt set v2) was not measured on Q4_K_M.
 
 The full tables, the result files and the drift from the original are for the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated). The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.
 
