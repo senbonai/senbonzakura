@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="150" viewBox="0 0 880 150" role="img" aria-label="15.4k tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, latest release 0.5.1">
+<rect x="0" y="0" width="202" height="150" rx="16" fill="#1B181E"/>
+<text x="101" y="79" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" fill="#8864AE">15.4k</text>
+<text x="101" y="109" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F2F0F5">Tests</text>
+<rect x="226" y="0" width="202" height="150" rx="16" fill="#1B181E"/>
+<text x="327" y="79" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" fill="#8864AE">5</text>
+<text x="327" y="109" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F2F0F5">Abliterated models</text>
+<rect x="452" y="0" width="202" height="150" rx="16" fill="#1B181E"/>
+<text x="553" y="79" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800" fill="#8864AE">4,504</text>
+<text x="553" y="109" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#F2F0F5">Prompts per set</text>
+<rect x="678" y="0" width="202" height="150" rx="16" fill="#1B181E"/>
+<text x="779" y="79" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="32" font-weight="800" fill="#8864AE">Licence:</text>
+<text x="779" y="109" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#F2F0F5">PolyForm Noncommercial</text>
+</svg>
