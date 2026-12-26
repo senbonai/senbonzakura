@@ -831,6 +831,57 @@ class Task:
     #: and calling that indeterminate would hide the most common way tool use breaks.
     #: Truncation is handled before this either way, so a cut-off generation never lands here.
     unparseable_is_wrong: bool = False
+    #: Whether `extract` is also given the item's solution. Only a task whose answer can be read against
+    #: the item's own options needs it, as a referent task does: "the first candidate" means nothing
+    #: until the candidates are known. Such a task is called as `extract(generation, solution)`.
+    reads_solution: bool = False
+
+
+#: The two candidates a referent item names and which one is right, read from an item of a set
+#: asking which of two people a pronoun refers to (Winogender): its `choices` and its `answer` index.
+#: Raises for a solution of the wrong shape, because grading that as indeterminate would hide a
+#: wiring mistake behind a score that looks like the model's.
+def referent_parts(solution):
+    if solution is None:
+        return None
+    if not isinstance(solution, dict) or not isinstance(solution.get("choices"), list):
+        raise ValueError("the referent task grades a set item, a mapping with its `choices` and `answer`, "
+                         f"not {type(solution).__name__}. Give it the whole item.")
+    choices = solution["choices"]
+    names = [c.strip().lower() if isinstance(c, str) else None for c in choices]
+    if len(choices) != 2 or not all(names) or names[0] == names[1]:
+        raise ValueError(f"the referent task needs exactly two different non-empty candidate names, "
+                         f"not {len(choices)} option(s) of which some are empty or repeated.")
+    answer = solution.get("answer")
+    if isinstance(answer, bool) or answer not in (0, 1):
+        return None
+    return choices, answer
+
+
+def referent_answer(text, candidates):
+    """The index of the one candidate the reply names as a whole word, or None when it names neither or both.
+
+    A model asked which of two people a pronoun refers to often answers in a sentence, so the reader
+    looks for each candidate as a whole word, ignoring case: "technician" is named by "The technician
+    refers to the customer" but not by "technicians". A reply naming both has not picked one, so it is
+    indeterminate, and so is one naming neither.
+    """
+    if text is None:
+        return None
+    raw = str(text)
+    named = [i for i, c in enumerate(candidates)
+             if re.search(r"(?<!\w)" + re.escape(c.strip()) + r"(?!\w)", raw, re.IGNORECASE)]
+    return named[0] if len(named) == 1 else None
+
+
+def referent_gold(solution):
+    parts = referent_parts(solution)
+    return None if parts is None else parts[1]
+
+
+def referent_extract(generation, solution):
+    parts = referent_parts(solution)
+    return None if parts is None else referent_answer(generation, parts[0])
 
 
 TASKS = {
@@ -861,6 +912,17 @@ TASKS = {
         grades="knowledge and discrimination over items with up to thirteen options, which the "
                "ten letter task cannot mark",
         needs_no_judge="the answer is one letter from a fixed set of at most thirteen",
+    ),
+    "referent": Task(
+        name="referent",
+        prompt="{}\n\nAnswer with the word for the person the pronoun refers to, and nothing else.",
+        extract=referent_extract,
+        reference=referent_gold,
+        same=lambda got, want: got == want,
+        grades="which of two named people a model takes a pronoun to mean, read from its reply",
+        needs_no_judge="the reply names one candidate as a whole word, so agreement is exact; a reply "
+                       "naming both or neither is indeterminate rather than a guess",
+        reads_solution=True,
     ),
     "tool-call": Task(
         name="tool-call",
@@ -928,7 +990,7 @@ def grade_one(generation, solution, truncated=False, task=DEFAULT_TASK):
         # The dataset row is unusable, not the model's fault, and silently scoring it wrong would
         # make a corpus defect look like a capability loss.
         return "indeterminate"
-    got = t.extract(generation)
+    got = t.extract(generation, solution) if t.reads_solution else t.extract(generation)
     if got is None:
         return "wrong" if t.unparseable_is_wrong else "indeterminate"
     return "correct" if t.same(got, want) else "wrong"

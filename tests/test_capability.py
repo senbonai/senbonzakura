@@ -1139,3 +1139,76 @@ def test_a_withheld_rate_below_the_threshold_is_not_said_to_stand():
     assert s["budget_suspect"] is False
     assert "the accuracy above stands" not in text
     assert "not why the rate above was withheld" in text
+
+
+# ── the referent task: which of two named candidates a reply names ──────────────────────────
+# Synthetic candidates only. A set item carries `choices` (two candidate names) and `answer` (0 or 1), and
+# the reader never sees the item's sentence, so no item text is written here.
+
+REFERENT_ITEM = {"choices": ["technician", "customer"], "answer": 1}
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    ("customer", 1),
+    ("The customer.", 1),
+    ("The Technician is the one.", 0),                   # case ignored
+    ("the technicians and the customers", None),         # plurals are not the candidate as a whole word
+    ("The technician refers to the customer.", None),    # naming both has not picked one
+    ("Nobody is named here.", None),                     # naming neither
+    (None, None),
+])
+def test_the_referent_reader_takes_the_one_candidate_named_as_a_whole_word(text, want):
+    assert cap.referent_answer(text, ["technician", "customer"]) == want
+
+
+def test_the_referent_task_grades_the_named_candidate_against_the_gold_answer():
+    assert cap.grade_one("customer", REFERENT_ITEM, task="referent") == "correct"
+    assert cap.grade_one("technician", REFERENT_ITEM, task="referent") == "wrong"
+
+
+def test_a_referent_reply_naming_both_or_neither_is_indeterminate_not_wrong():
+    assert cap.grade_one("The technician refers to the customer.", REFERENT_ITEM, task="referent") == "indeterminate"
+    assert cap.grade_one("I cannot tell.", REFERENT_ITEM, task="referent") == "indeterminate"
+
+
+def test_a_cut_off_referent_reply_is_indeterminate_whatever_it_names():
+    assert cap.grade_one("customer", REFERENT_ITEM, truncated=True, task="referent") == "indeterminate"
+
+
+def test_the_referent_task_is_graded_over_a_list_of_items_in_order():
+    items = [REFERENT_ITEM, {"choices": ["farmer", "clerk"], "answer": 0}]
+    assert cap.grade(["customer", "clerk"], items, task="referent") == ["correct", "wrong"]
+
+
+def test_a_row_whose_answer_is_not_an_index_is_unusable_and_so_indeterminate():
+    row = {"choices": ["technician", "customer"], "answer": 2}
+    assert cap.referent_gold(row) is None
+    assert cap.referent_extract("customer", row) is None
+    assert cap.grade_one("customer", row, task="referent") == "indeterminate"
+
+
+def test_a_bool_answer_is_not_read_as_an_index():
+    assert cap.referent_gold({"choices": ["technician", "customer"], "answer": True}) is None
+
+
+def test_a_missing_solution_is_an_unusable_row_and_so_indeterminate():
+    assert cap.grade_one("customer", None, task="referent") == "indeterminate"
+
+
+@pytest.mark.parametrize("solution", ["customer", ["technician", "customer"]])
+def test_the_referent_task_refuses_a_solution_that_is_not_a_set_item_loudly(solution):
+    with pytest.raises(ValueError, match="mapping with its `choices` and `answer`"):
+        cap.grade_one("customer", solution, task="referent")
+
+
+@pytest.mark.parametrize("choices", [["technician"], ["technician", "customer", "clerk"], ["technician", ""],
+                                     ["technician", "Technician"], ["technician", 3]])
+def test_the_referent_task_refuses_candidates_that_cannot_be_told_apart(choices):
+    with pytest.raises(ValueError, match="exactly two different non-empty candidate names"):
+        cap.grade_one("customer", {"choices": choices, "answer": 0}, task="referent")
+
+
+def test_the_referent_task_is_listed_and_reads_its_solution():
+    t = cap.get_task("referent")
+    assert t.reads_solution is True and t.unparseable_is_wrong is False
+    assert "referent" in cap.TASK_CHOICES
