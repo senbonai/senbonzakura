@@ -56,6 +56,27 @@ DEFAULT_CHUNKS = 128
 #: llama-imatrix reports the chunks it actually processed: "computing over N chunks". That count is the one recorded,
 #: because a text shorter than the chunks asked for gives a thinner matrix with no error from the binary.
 _CHUNKS_LINE = re.compile(r"computing over (\d+) chunks")
+#: The run's own account of its context and batch sizes, as llama-imatrix logs them.
+_RUN_LINE = re.compile(r"n_ctx=(\d+), batch_size=(\d+)")
+#: The backends the binary reports in its system line, such as `CPU : SSE3 = 1 | ...`.
+_BACKEND_RE = re.compile(r"\b(CPU|CUDA|Vulkan|Metal|ROCm|SYCL|OpenCL|BLAS)\s*:")
+
+
+def run_settings(output):
+    """Context, batch and backend as the binary logged them, or None for each it did not log.
+
+    Read from the binary's own output rather than assumed from the flags, because the context
+    the matrix was computed at is what the matrix depends on, and llama.cpp picks it. A value
+    it did not print is None, which says the figure is unknown rather than a default.
+    """
+    found = _RUN_LINE.search(output)
+    systems = [line for line in output.splitlines() if "system_info" in line]
+    backends = sorted({m.group(1).lower() for m in _BACKEND_RE.finditer(systems[0])}) if systems else []
+    return {
+        "context": int(found.group(1)) if found else None,
+        "batch": int(found.group(2)) if found else None,
+        "backend": "+".join(backends) or None,
+    }
 
 #: The sidecar that travels with an imatrix, so "what was this calibrated on" has an answer that
 #: does not depend on someone remembering. Written beside the matrix, same stem.
@@ -252,10 +273,14 @@ def run(argv=None, log=print):
             f"Give it more text with --file, or ask for {computed} chunks. Nothing usable was written.")
 
     sidecar = out.with_name(out.name + SIDECAR_SUFFIX)
+    # The settings the matrix was computed under. `gpu_layers` is the flag as given; `backend` is what
+    # the binary says it ran on, so a GPU request that fell back to the CPU is visible here.
+    settings = run_settings(output)
     sidecar.write_text(json.dumps(
         {"schema": "senbonzakura-imatrix/1", "model": str(Path(a.model).resolve()),
          "architecture": head["architecture"], "chunks_requested": a.chunks, "chunks_computed": computed,
-         "calibration": provenance}, indent=2) + "\n", encoding="utf-8")
+         "context": settings["context"], "batch": settings["batch"], "backend": settings["backend"],
+         "gpu_layers": a.gpu_layers, "calibration": provenance}, indent=2) + "\n", encoding="utf-8")
 
     log(f"  wrote {out.name}: {out.stat().st_size / 1e6:.1f} MB, {took:.0f}s")
     log(f"  wrote {sidecar.name}: what this was calibrated on, so a later reader can tell")

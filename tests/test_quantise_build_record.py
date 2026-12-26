@@ -46,7 +46,7 @@ def test_host_record_keeps_the_cpu_and_its_instruction_sets_and_no_machine_name(
     assert host["threads"] and host["threads"] > 0
     assert host["os"] and host["kernel"] and host["machine"]
     # A public record carries no host name: the fields are the kind of machine, never its name.
-    assert set(host) == {"os", "kernel", "machine", "cpu_model", "cpu_flags", "threads"}
+    assert set(host) == {"os", "kernel", "machine", "cpu_model", "cpu_flags", "threads", "gpu_used", "gpu_driver"}
 
 
 def test_host_record_leaves_fields_empty_when_there_is_no_procfs(tmp_path):
@@ -94,8 +94,8 @@ def test_environment_record_keeps_the_names_and_hides_path_values():
     env = {"GGML_NO_ACCELERATE": "1", "LLAMA_CACHE": "/home/someone/cache", "HOME": "/home/x",
            "LLAMA_ARG_THREADS": "4"}
     rec = quantise.environment_record(env)
-    assert rec == {"variables": {"GGML_NO_ACCELERATE": "1", "LLAMA_ARG_THREADS": "4",
-                                 "LLAMA_CACHE": "<path>"}}
+    assert rec["variables"] == {"GGML_NO_ACCELERATE": "1", "LLAMA_ARG_THREADS": "4", "LLAMA_CACHE": "<path>"}
+    assert set(rec["container"]) == {"used", "image_digest"}
 
 
 def test_environment_record_reads_the_process_environment_by_default(monkeypatch):
@@ -104,7 +104,7 @@ def test_environment_record_reads_the_process_environment_by_default(monkeypatch
 
 
 def test_environment_record_is_empty_when_nothing_steers_llama_cpp():
-    assert quantise.environment_record({"HOME": "/x", "PATH": "/y"}) == {"variables": {}}
+    assert quantise.environment_record({"HOME": "/x", "PATH": "/y"})["variables"] == {}
 
 
 def test_argv_record_reduces_paths_to_names_and_keeps_flags_exactly():
