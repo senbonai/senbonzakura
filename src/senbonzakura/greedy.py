@@ -220,9 +220,11 @@ def engine_for(model, wanted, log=print):
     return engine
 
 
-def generation_config(model, max_new_tokens):
+def generation_config(model, max_new_tokens, stop_ids=()):
     """`(settings, repetition penalty)`: the model's own generation settings made greedy, as the padded batch's
     `generate` reads them, and the repetition penalty taken out of them (None when there is none).
+
+    `stop_ids` are extra end tokens for this run (the answer line stop of a base model), added to the model's own.
 
     The penalty comes out because continuous batching hands transformers' own penalty only the token each reply is
     on, not the reply so far, so it would penalise the wrong tokens. `HistoryPenalty` applies it per reply instead.
@@ -234,11 +236,22 @@ def generation_config(model, max_new_tokens):
     config.do_sample = False
     config.max_new_tokens = int(max_new_tokens)
     config.num_return_sequences = 1
+    if stop_ids:
+        config.eos_token_id = sorted(_as_ids(config.eos_token_id) | set(stop_ids))
     for name in ("temperature", "top_p", "top_k"):
         setattr(config, name, None)
     penalty = getattr(config, "repetition_penalty", None)
     config.repetition_penalty = None
     return config, (None if penalty in (None, 1.0) else float(penalty))
+
+
+def _as_ids(value):
+    """An end token setting as a set of ids: one int, a list of ints, or nothing."""
+    if isinstance(value, int):
+        return {value}
+    if isinstance(value, (list, tuple)):
+        return {i for i in value if isinstance(i, int)}
+    return set()
 
 
 def free_memory(device):
@@ -397,7 +410,8 @@ class _TooBigError(Exception):
     """The cache didn't fit at this pass size: the library said so before any reply finished. A smaller pass may."""
 
 
-def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic):
+def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic,
+               stop_ids=()):
     """`_continuous_once`, with smaller passes tried when the cache doesn't fit the card, from the last pass size
     that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
     """
@@ -405,7 +419,8 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
     for rung in range(engine.rung, len(BATCH_TOKEN_RUNGS)):
         try:
             result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung],
-                                      on_progress=on_progress, on_failure=on_failure, clock=clock)
+                                      on_progress=on_progress, on_failure=on_failure, clock=clock,
+                                      stop_ids=stop_ids)
         except _TooBigError as exc:
             last = exc
             continue
@@ -415,7 +430,8 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
                          f"({last})")
 
 
-def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock):
+def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock,
+                     stop_ids=()):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
     Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
@@ -435,7 +451,7 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
     manager = None
     try:
         percent, budget = memory_percent(free_memory(next(model.parameters()).device))
-        config, penalty = generation_config(model, max_new_tokens)
+        config, penalty = generation_config(model, max_new_tokens, stop_ids)
         batching = _batching_config(percent, batch_tokens, graphs)
         manager = model.init_continuous_batching(generation_config=config,
                                                  continuous_batching_config=batching,
@@ -495,7 +511,8 @@ def _close(manager):
         manager.destroy()
 
 
-def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, on_failure=None, log=print):
+def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, on_failure=None, log=print,
+            stop_ids=()):
     """Each prompt's greedy reply tokens from `engine`. `prompts` thunks the token id lists, so the padded path,
     which encodes its own batches, never pays for them. `padded()` is the padded batch's own loop, run when the
     engine is padded or when continuous batching can't start (the engine then stays padded, logged once).
@@ -504,7 +521,7 @@ def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None,
     if engine.continuous:
         try:
             return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress,
-                              on_failure=on_failure)
+                              on_failure=on_failure, stop_ids=stop_ids)
         except _NoMemoryError as exc:
             if not engine.succeeded:
                 engine.fall_back(str(exc), log)

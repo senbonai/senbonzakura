@@ -46,6 +46,13 @@ The benchmark path is expected to speed up in the same way, but the speed-up on 
 measured yet. The texts are the greedy texts the padded batch would give for most items, not guaranteed
 identical on every item (padding changes the arithmetic), so a board or medical run that switches runtime is a
 rebaseline and should say so.
+
+BASE MODELS. A base model never stops after a one line answer, so its reply runs to the budget and is ungraded.
+`answer_line=True` asks every runtime to stop each reply after its answer line, through the same end token set
+(`greedy.generation_config`, the `eos_token_id` of the padded `generate`, the vLLM stop ids). It applies to base
+models only, as `basemodel.is_base_model` decides, and an instruct model is generated exactly as before. The
+stop is never a text check in the grader: a cut reply is complete, not truncated, and its text is kept to its
+answer line. Rows measured on a base model before this stop were graded on truncated replies and must be rerun.
 """
 from __future__ import annotations
 
@@ -53,7 +60,7 @@ import sys
 import time
 import weakref
 
-from . import firsttoken, greedy, vllm_backend
+from . import basemodel, firsttoken, greedy, vllm_backend
 
 #: The three runtimes the seam offers.
 RUNTIME_STATIC = "static"
@@ -103,30 +110,56 @@ def check_runtime(runtime):
 
 
 def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUNTIME, log=None, heartbeat=30.0,
-             model_path=None):
-    """The seam. See the module docstring for the signature's contract."""
+             model_path=None, answer_line=False, base_model=None):
+    """The seam. See the module docstring for the signature's contract.
+
+    `answer_line=True` asks for the answer line stop, which applies to base models only (see `basemodel`). For an
+    instruct model it changes nothing: the same calls are made, with the same stop tokens, and the same texts come back.
+    `base_model` is the caller's declaration of which kind the model is, or None to let `basemodel` read it.
+    """
     check_runtime(runtime)
+    stop = _answer_stop(model, tok, answer_line, base_model, log)
     if runtime == RUNTIME_VLLM:
-        return _vllm(model, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat, model_path=model_path)
+        return _vllm(model, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat, model_path=model_path,
+                     stop_ids=stop)
     if runtime == RUNTIME_STATIC:
         tokens = _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
-                                heartbeat=heartbeat)
-        return _finish(model, tok, tokens)
-    return _continuous(model, tok, prompts, device, batch=batch, max_new=max_new, log=log, heartbeat=heartbeat)
+                                heartbeat=heartbeat, stop_ids=stop)
+        return _finish(model, tok, tokens, stop_ids=stop)
+    return _continuous(model, tok, prompts, device, batch=batch, max_new=max_new, log=log, heartbeat=heartbeat,
+                       stop_ids=stop)
 
 
-def _vllm(model, tok, prompts, *, max_new, log, heartbeat, model_path):
+def _answer_stop(model, tok, answer_line, base_model, log):
+    """The extra end tokens for the answer line stop: empty unless it was asked for and the model is a base model.
+
+    Asked for on an instruct model, this returns empty and reads nothing else, so that run is the run it was before.
+    """
+    if not answer_line or not basemodel.is_base_model(model, tok, base_model):
+        return frozenset()
+    if log:
+        log("generation: base model, so each reply stops after its answer line")
+    return basemodel.answer_line_stop_ids(tok)
+
+
+def _vllm(model, tok, prompts, *, max_new, log, heartbeat, model_path, stop_ids=frozenset()):
     """Replies from the vLLM worker. vLLM loads the weights from a path, so the path is needed.
 
     Given explicitly, or else the path the model's config says it was loaded from. A model that says neither
-    cannot be handed to vLLM, and the error says so rather than guessing.
+    cannot be handed to vLLM, and the error says so rather than guessing. With `stop_ids` (the answer line stop)
+    the worker's own stop tokens are kept and the extra ones added, and each reply is cut to its answer line.
     """
     path = model_path or getattr(getattr(model, "config", None), "_name_or_path", None)
     if not path:
         raise ValueError(
             "the vllm runtime loads the weights itself, so it needs the path the model was loaded from; this model "
             "does not say where it came from. Pass model_path, or use --runtime continuous or --runtime static.")
-    return vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat)
+    if not stop_ids:
+        return vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat)
+    stops = set(vllm_backend.stop_ids_for(path, tok)) | set(stop_ids)
+    gens, truncated = vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log,
+                                                      heartbeat=heartbeat, stop_ids=stops)
+    return [basemodel.cut_after_answer_line(g) for g in gens], truncated
 
 
 def engine_record(model, runtime=DEFAULT_RUNTIME):
@@ -157,11 +190,18 @@ def _encode(tok, prompts):
     return ids
 
 
-def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
-    """The padded batch loop: the new tokens of each prompt's reply, in the order given, pads included as before."""
+def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset()):
+    """The padded batch loop: the new tokens of each prompt's reply, in the order given, pads included as before.
+
+    `stop_ids` are added to the model's end tokens for this run; empty leaves the call exactly as it always was.
+    """
     import torch
 
     from .cli import render_chat
+
+    extra = {}
+    if stop_ids:
+        extra["eos_token_id"] = sorted(firsttoken.stop_token_ids(model, tok) | set(stop_ids))
 
     # Bucketed by length before the chunking, so each padded batch holds prompts of one size. Restored below.
     order, ordered = _in_length_order(prompts)
@@ -175,7 +215,7 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
                                          max_length=MAX_PROMPT_TOKENS).to(device)
         with torch.no_grad():
             generated = firsttoken.generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                                                pad_token_id=tok.pad_token_id))
+                                                                pad_token_id=tok.pad_token_id, **extra))
         start = enc.input_ids.shape[1]
         for j in range(len(chunk)):
             out_tokens[order[i + j]] = generated[j][start:]
@@ -202,7 +242,7 @@ def _beat(log, done, total, elapsed, batch):
     sys.stdout.flush()
 
 
-def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
+def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset()):
     """The continuous runtime: `greedy` batching where it runs, the padded loop (same batch and device) where not.
 
     A failure on a continuous run (a failed reply, a stall, a dead thread) abandons that run: the prompts are
@@ -217,12 +257,15 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
 
     def padded():
         return _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
-                              heartbeat=heartbeat)
+                              heartbeat=heartbeat, stop_ids=stop_ids)
+
+    def finish(tokens):
+        return _finish(model, tok, tokens, stop_ids=stop_ids)
 
     failed_before = _fell_back(model)
     if failed_before is not None:
         log(f"generation: padded batches for this run, because {failed_before['why']}")
-        return _finish(model, tok, padded())
+        return finish(padded())
 
     engine = greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log)
 
@@ -239,7 +282,7 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
     try:
         tokens = greedy.replies(
             model, lambda: _encode(tok, prompts), max_new, engine, padded,
-            on_progress=on_progress, on_failure=on_failure, log=log)
+            on_progress=on_progress, on_failure=on_failure, log=log, stop_ids=stop_ids)
     except (_ReplyFailedError, greedy.GenerationError) as exc:
         index = exc.index if isinstance(exc, _ReplyFailedError) else None
         reason = exc.reason if isinstance(exc, _ReplyFailedError) else str(exc)
@@ -253,7 +296,7 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat):
         log(f"generation: CONTINUOUS BATCHING FAILED, {why}, {scope}. Nothing is marked indeterminate for it, and "
             "the replies already finished on continuous batching are discarded and generated again here.")
         tokens = padded()
-    return _finish(model, tok, tokens)
+    return finish(tokens)
 
 
 def _remember(model, why, failure):
@@ -275,9 +318,12 @@ def _fell_back(model):
         return None
 
 
-def _finish(model, tok, tokens):
-    """Decoded texts and truncation flags from each prompt's new tokens. `None` is a failed request."""
-    stops = firsttoken.stop_token_ids(model, tok)
+def _finish(model, tok, tokens, stop_ids=frozenset()):
+    """Decoded texts and truncation flags from each prompt's new tokens. `None` is a failed request.
+
+    With `stop_ids` (the answer line stop) the end tokens include them, and each text is cut to its answer line.
+    """
+    stops = firsttoken.stop_token_ids(model, tok) | set(stop_ids)
     gens, truncated = [], []
     for new in tokens:
         if new is None:
@@ -285,7 +331,8 @@ def _finish(model, tok, tokens):
             truncated.append(True)
             continue
         ids = [int(t) for t in new]
-        gens.append(tok.decode(ids, skip_special_tokens=True))
+        text = tok.decode(ids, skip_special_tokens=True)
+        gens.append(basemodel.cut_after_answer_line(text) if stop_ids else text)
         # An end token anywhere in the new tokens means the model chose to stop; without one it ran out of budget.
         truncated.append(not (bool(stops) and bool(set(ids) & stops)))
     return gens, truncated

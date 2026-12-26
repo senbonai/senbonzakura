@@ -1566,7 +1566,8 @@ def in_length_order(prompts):
 
 
 def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, *, log=None,
-                             heartbeat=30.0, runtime="continuous", model_path=None):
+                             heartbeat=30.0, runtime="continuous", model_path=None, answer_line=False,
+                             base_model=None):
     """Generate, and say for each item whether it finished or ran out of budget.
 
     Returns (generations, truncated_flags). The work is done by `generation_runtime.generate`, which
@@ -1580,7 +1581,8 @@ def generate_with_truncation(model, tok, prompts, device, batch=8, max_new=320, 
     from . import generation_runtime
 
     return generation_runtime.generate(model, tok, prompts, device, batch=batch, max_new=max_new,
-                                       runtime=runtime, log=log, heartbeat=heartbeat, model_path=model_path)
+                                       runtime=runtime, log=log, heartbeat=heartbeat, model_path=model_path,
+                                       answer_line=answer_line, base_model=base_model)
 
 
 #: How the question is put to the model. Deliberately plain and deliberately fixed: a prompt that
@@ -1815,8 +1817,11 @@ def main(argv=None):
         # reads what it is being asked to do, and after nothing, because a preamble buried under a
         # long question is a preamble a small model has forgotten by the time it answers.
         prompts = [f"{offered}\n\n{p}" for p in prompts]
+    # A one letter answer on its own line is the reply a base model never stops after, so it alone asks for the
+    # answer line stop (applied to base models only, see basemodel). Every other task is generated as before.
     gens, truncated = generate_with_truncation(
-        model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, log=print, runtime="static")
+        model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, log=print, runtime="static",
+        answer_line=a.task in ("multiple-choice", "multiple-choice-wide"))
     verdicts = grade(gens, answers, truncated, task=a.task)
     summary = summarise(verdicts)
     change = None
