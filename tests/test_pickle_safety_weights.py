@@ -164,6 +164,7 @@ def test_refusal_sentence_names_the_folder_and_the_fix():
     sentence = safeweights.REFUSAL.format(path="/models/x")
     assert sentence.startswith("The weights in /models/x are only in the pickle (.bin) format")
     assert "safetensors" in sentence and "\n" not in sentence
+    assert sentence.endswith("or save it again with save_pretrained(..., safe_serialization=True).")
 
 
 def test_a_folder_with_no_weights_is_left_to_transformers_not_called_a_pickle(tmp_path):
