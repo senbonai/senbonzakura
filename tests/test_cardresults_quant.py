@@ -164,6 +164,16 @@ def test_a_top_k_fidelity_from_llama_cpp_is_accepted_and_keeps_its_k(tmp_path):
     assert block["top_k"] == 20 and block["route"] == "llama.cpp" and block["build"] == "b8123"
 
 
+def test_a_fidelity_result_over_a_window_range_is_refused_as_a_partial_run(tmp_path):
+    path = fidelity(tmp_path / "f.json", window_range=[33, 35])
+    with pytest.raises(CardRefused, match="measured only windows 33 to 35 of its text, a partial run"):
+        cardresults._fidelity_block(path)
+
+
+def test_a_fidelity_result_with_no_window_range_is_a_whole_run(tmp_path):
+    assert cardresults._fidelity_block(fidelity(tmp_path / "f.json", window_range=None))["kld"] == 0.0123
+
+
 def test_a_fidelity_result_missing_a_figure_is_refused_by_name(tmp_path):
     path = tmp_path / "f.json"
     path.write_text(json.dumps({"tokens": 5, "kld": 0.1}), encoding="utf-8")

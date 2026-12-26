@@ -253,6 +253,10 @@ def _fidelity_block(path):
     missing = [key for key in FIDELITY_KEYS if key not in data]
     if missing:
         raise CardRefused(f"{path} has no {', '.join(missing)}, so it is not a fidelity result")
+    if data.get("window_range") is not None:
+        first, last = data["window_range"]
+        raise CardRefused(f"{path} measured only windows {first} to {last} of its text, a partial run, so the card "
+                          "cannot state a figure for the whole text")
     route = _route_of(data, path)
     load = data.get("quant_load")
     if load != QUANT_LOAD[route]:

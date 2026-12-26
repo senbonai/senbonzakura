@@ -22,11 +22,12 @@ Fidelity: the next-token distribution at every position of every window, one ser
 position, because the server returns probabilities for generated tokens only. A position is asked as a
 prompt ending at that token with one token to generate. With `top_k` 0 the whole distribution is read,
 which makes the figure a true KL. With `top_k` k the k most likely tokens are read, and the figure is
-labelled top k fidelity, because it is a different quantity: a KL that leaves out the tail.
+labelled top k fidelity (tail bucketed), because it is a different quantity: a KL over the k tokens and one tail bucket.
 """
 
 from __future__ import annotations
 
+import hashlib
 import math
 from pathlib import Path
 
@@ -165,34 +166,51 @@ class GgufTokenizer:
         return self.runner.rendered(messages[0]["content"])
 
 
-def _next_entries(runner, ids, n_probs, *, cache_prompt=False):
+def prefix_hash(ids):
+    """A short hash of a token prefix, the only trace of the prompt an error may carry."""
+    return hashlib.sha256(",".join(str(int(i)) for i in ids).encode()).hexdigest()[:16]
+
+
+def _next_entries(runner, ids, n_probs, *, cache_prompt=False, where="a prompt"):
     """The probabilities of the next token after `ids`, as (token id, log probability) pairs in the server's order.
 
     The server sorts them most likely first. A request with the whole vocabulary asked for returns every token.
     `cache_prompt` is on only for fidelity, where successive requests share a growing prefix and rereading it
-    each time would make a window cost its length squared; the settings record it.
+    each time would make a window cost its length squared; the settings record it. `where` names the window and
+    position for an error, so a refusal can say which position came back empty.
     """
     from . import ggufrun
 
-    out = runner.request(
-        "/completion",
-        {
-            "prompt": list(ids),
-            "n_predict": 1,
-            "temperature": 0.0,
-            "top_k": 1,
-            "seed": 0,
-            "cache_prompt": bool(cache_prompt),
-            "samplers": ["temperature"],
-            "n_probs": int(n_probs),
-        },
-    )
-    rows = (out.get("completion_probabilities") or [{}])[0]
-    entries = rows.get("top_logprobs") or []
+    def ask(n_predict):
+        out = runner.request(
+            "/completion",
+            {
+                "prompt": list(ids),
+                "n_predict": n_predict,
+                "temperature": 0.0,
+                "top_k": 1,
+                "seed": 0,
+                "cache_prompt": bool(cache_prompt),
+                "samplers": ["temperature"],
+                "n_probs": int(n_probs),
+            },
+        )
+        rows = (out.get("completion_probabilities") or [{}])[0]
+        return out, rows, rows.get("top_logprobs") or []
+
+    out, rows, entries = ask(1)
+    if not entries:
+        # Measured on llama-server b13171: when a one token reply's sampled token is an incomplete UTF-8 piece, the
+        # server holds it back and returns no probabilities, because the piece is only flushed by a following token.
+        # The first position's distribution does not depend on that following token, so the first row of a two token
+        # reply is the same distribution, and it is read only where the one token reply came back empty.
+        out, rows, entries = ask(2)
     if not entries:
         raise ggufrun.GgufRunError(
-            f"{ggufrun.SERVER_BIN} returned no token probabilities for a position, so there is nothing to "
-            f"read. Keys present: {sorted(rows)}."
+            f"{ggufrun.SERVER_BIN} returned no token probabilities for {where}, so there is nothing to read. "
+            f"The reply's stop type is {out.get('stop_type')!r}, it predicted {out.get('tokens_predicted')!r} "
+            f"tokens, its keys are {sorted(out)}, its completion row keys are {sorted(rows)}, and {int(n_probs)} "
+            f"probabilities were asked for. The prefix is {len(ids)} tokens, with hash {prefix_hash(ids)}."
         )
     return [(e["id"], e["logprob"]) for e in entries if isinstance(e.get("id"), int)]
 
@@ -331,7 +349,7 @@ def letter_agreement(
 # ── fidelity ─────────────────────────────────────────────────────────────────────────────────
 
 
-def _window_rows(runner, window, *, top_k, width):
+def _window_rows(runner, window, *, top_k, width, window_label="a window"):
     """The GGUF's next token distribution at each position of a window, as (ids, log probabilities) per position.
 
     Position t is asked as the prompt `window[:t + 1]`, so the last token of the window has no row, the same as
@@ -343,7 +361,8 @@ def _window_rows(runner, window, *, top_k, width):
     n_probs = top_k or ggufrun._vocabulary_ceiling(runner)  # noqa: SLF001
     rows = []
     for t in range(len(window) - 1):
-        entries = _next_entries(runner, window[: t + 1], n_probs, cache_prompt=True)
+        where = f"position {t + 1} of {window_label}, which is {len(window)} tokens"
+        entries = _next_entries(runner, window[: t + 1], n_probs, cache_prompt=True, where=where)
         if top_k == 0:
             if len(entries) != width:
                 raise RouteError(
@@ -363,24 +382,28 @@ def _window_rows(runner, window, *, top_k, width):
     return rows
 
 
-def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None):
+def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None, first=1, total=None):
     """Per window sums for the base (transformers) against the GGUF (llama-server), in the shape `fidelity` reports.
 
     With `top_k` 0 the sums are `fidelity.window_stats` on the full distributions, so the KL, the top 1 agreement
     and the perplexities are the same quantities the transformers path reports. With `top_k` k they are
-    `topk_window_stats`, over the k most likely tokens of the GGUF, which carries no perplexity.
+    `topk_window_stats`, over the k most likely tokens of the GGUF, which carries no perplexity. `first` and `total`
+    number the windows as they sit in the whole text, so a range run names window 34 of 35, not window 1 of 2.
     """
     import torch
 
     from . import fidelity
 
+    total = len(windows) if total is None else total
     stats = []
-    for number, window in enumerate(windows, 1):
+    for index, window in enumerate(windows):
+        number = first + index
         ids = torch.tensor([window], dtype=torch.long, device=device)
         with torch.no_grad():
             base_logits = base(input_ids=ids).logits[0].float()
         width = base_logits.shape[-1]
-        rows = _window_rows(runner, window, top_k=top_k, width=width)
+        rows = _window_rows(runner, window, top_k=top_k, width=width,
+                            window_label=f"window {number} of {total}")
         if top_k == 0:
             dense = torch.zeros((len(rows), width), dtype=torch.float32, device=base_logits.device)
             for t, entries in enumerate(rows):
@@ -392,32 +415,61 @@ def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None):
         else:
             stats.append(topk_window_stats(base_logits, rows, window))
         if log:
-            log(f"  {number} of {len(windows)} windows")
+            log(f"  {number} of {total} windows")
     return stats
 
 
 def topk_window_stats(base_logits, rows, ids):
-    """One window's KL over the GGUF's k most likely tokens, and its top 1 agreement.
+    """One window's tail bucketed KL over the GGUF's k most likely tokens, and its top 1 agreement.
 
-    The base side is the full distribution, so each term is p(i) (log p(i) - log q(i)) for the k tokens the GGUF
-    returned. That leaves out the tail of the GGUF's distribution, and the omitted terms can be negative, so the
-    truncated sum is not a bound on the full KL in either direction. That is why it is reported as top k fidelity
-    and never as a KL. The top 1 agreement is exact: the GGUF's most likely token is always among the k returned.
+    At each position both distributions are grouped into the k tokens the GGUF returned, plus one tail bucket that
+    holds the rest of each side's probability. Each side then sums to one over k + 1 buckets, so the KL between them
+    is a KL between two distributions and cannot be negative (Gibbs' inequality). The base's tail is the base's
+    probability of every token outside the k; the GGUF's tail is one minus the mass of its k. The top 1 agreement
+    is exact, because the GGUF's most likely token is always among the k returned.
     """
     import torch
 
     if len(rows) != len(ids) - 1:
         raise RouteError(f"a window of {len(ids)} tokens has {len(rows)} GGUF positions, not {len(ids) - 1}.")
-    lp = torch.log_softmax(base_logits[:-1].float(), dim=-1)
+    lp = torch.log_softmax(base_logits[:-1].double(), dim=-1)
     kl, top1, kept = 0.0, 0, 0.0
     for t, entries in enumerate(rows):
-        idx = torch.tensor([i for i, _ in entries], dtype=torch.long, device=lp.device)
-        lq = torch.tensor([v for _, v in entries], dtype=torch.float32, device=lp.device)
-        base_here = lp[t][idx]
-        kl += float((base_here.exp() * (base_here - lq)).sum())
+        kl += _tail_bucketed_kl(lp[t], entries)
         top1 += int(int(lp[t].argmax()) == entries[0][0])
         kept += math.fsum(math.exp(v) for _, v in entries)
     return {"kl": kl, "top1": top1, "n": len(rows), "kept_mass": kept / len(rows)}
+
+
+def _tail_bucketed_kl(base_logprobs, entries):
+    """The KL, in nats, between the base's and the GGUF's distributions grouped into the GGUF's k tokens and a tail.
+
+    `base_logprobs` is the base's log distribution over the whole vocabulary, in float64. `entries` are the GGUF's
+    (token id, log probability) pairs for its k most likely tokens. The sum is over k + 1 buckets, so it is never
+    negative in exact arithmetic. Rounding can leave a KL of about -1e-16 when the two sides agree, and that is
+    clamped to zero here, but a KL further below zero than rounding explains is raised rather than returned.
+    """
+    import torch
+
+    idx = torch.tensor([i for i, _ in entries], dtype=torch.long, device=base_logprobs.device)
+    lq_top = torch.tensor([v for _, v in entries], dtype=torch.float64, device=base_logprobs.device)
+    lp_top = base_logprobs[idx]
+    masked = base_logprobs.clone()
+    masked[idx] = float("-inf")
+    p_tail = float(masked.logsumexp(dim=-1).exp())
+    q_top_mass = float(lq_top.exp().sum())
+    if q_top_mass > 1.0 + MASS_TOLERANCE:
+        raise RouteError(f"llama-server's {len(entries)} most likely probabilities at a position sum to "
+                         f"{q_top_mass:.4f}, more than one, so they cannot be probabilities of this model.")
+    q_tail = max(1.0 - q_top_mass, 0.0)
+    if p_tail > 0 and q_tail <= 0:
+        raise RouteError(f"the GGUF's {len(entries)} most likely tokens hold all of its probability at a position, "
+                         f"while the base puts {p_tail:.3g} outside them, so the tail bucket has no GGUF mass and "
+                         f"no finite KL can be taken there.")
+    kl = float((lp_top.exp() * (lp_top - lq_top)).sum())
+    if p_tail > 0:
+        kl += p_tail * (math.log(p_tail) - math.log(q_tail))
+    return max(kl, 0.0)
 
 
 def summarise_topk(stats, *, seed=0, resamples=2000):
@@ -472,6 +524,6 @@ def fidelity_label(top_k):
     if not top_k:
         return FIDELITY_LABEL_FULL
     return (
-        f"top k fidelity (k={top_k}): KL and top 1 agreement over the {top_k} most likely tokens of the "
-        f"GGUF, not the full distribution, so the KL here leaves out the tail and is not the full KL"
+        f"top k fidelity (k={top_k}, tail bucketed): KL and top 1 agreement over the {top_k} most likely tokens of "
+        f"the GGUF, with the rest of each distribution grouped as one tail bucket, so the KL here is not the full KL"
     )

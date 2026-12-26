@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 
 from ._prog import PROG
 
@@ -55,6 +56,40 @@ def window_ids(ids, ctx, max_windows):
         raise FidelityError(f"the text is {len(ids)} tokens, shorter than one {ctx} token window. "
                             f"Give it more text, or lower --ctx.")
     return windows
+
+
+def window_span(text):
+    """A window range such as 33-35: first and last window, counted from 1, both included."""
+    m = re.fullmatch(r"(\d+)-(\d+)", text)
+    if m is None:
+        raise FidelityError(f"--window-range is FIRST-LAST, such as 33-35, and was {text!r}.")
+    first, last = int(m.group(1)), int(m.group(2))
+    if first < 1 or last < first:
+        raise FidelityError(f"--window-range must start at window 1 or later and end at or after its start, "
+                            f"and was {text!r}.")
+    return first, last
+
+
+def select_windows(windows, span):
+    """The windows of a range, from a cut of the whole text. A range past the end of the text is refused."""
+    first, last = span
+    if last > len(windows):
+        raise FidelityError(f"--window-range asks for windows {first} to {last}, but the text is {len(windows)} "
+                            f"windows long.")
+    return windows[first - 1:last]
+
+
+def cut_windows(ids, a):
+    """The windows to measure, the range they came from (None for a whole or first-N run), and how many the text has."""
+    if a.window_range is None:
+        windows = window_ids(ids, a.ctx, 64 if a.windows is None else a.windows)
+        return windows, None, len(window_ids(ids, a.ctx, 0))
+    if a.windows is not None:
+        raise FidelityError("--window-range and --windows cannot both be set: --windows takes the first windows, "
+                            "and --window-range picks the ones it names.")
+    span = window_span(a.window_range)
+    whole = window_ids(ids, a.ctx, 0)
+    return select_windows(whole, span), span, len(whole)
 
 
 def window_stats(base_logits, quant_logits, ids):
@@ -117,10 +152,11 @@ def summarise(stats, *, seed=0, resamples=2000):
     return out
 
 
-def compare(base, quant, windows, device, *, batch=1, log=None):
+def compare(base, quant, windows, device, *, batch=1, log=None, first=1, total=None):
     """Run every window through both models and return the per window sums."""
     import torch
 
+    total = len(windows) if total is None else total
     stats = []
     for b in range(0, len(windows), batch):
         chunk = windows[b:b + batch]
@@ -131,7 +167,7 @@ def compare(base, quant, windows, device, *, batch=1, log=None):
         for row, window in enumerate(chunk):
             stats.append(window_stats(lb[row], lq[row], window))
         if log:
-            log(f"  {min(b + batch, len(windows))} of {len(windows)} windows")
+            log(f"  {first - 1 + min(b + batch, len(windows))} of {total} windows")
     return stats
 
 
@@ -192,8 +228,11 @@ def build_parser():
                          "distribution. 0 (the default) reads the whole distribution, which is a full KL. A K is "
                          "labelled top k fidelity in the result, because it is a different quantity")
     ap.add_argument("--ctx", type=whole_number("--ctx", minimum=2), default=512, help="tokens per window (default 512)")
-    ap.add_argument("--windows", type=whole_number("--windows"), default=64,
-                    help="most windows to measure (default 64, 0 = all)")
+    ap.add_argument("--windows", type=whole_number("--windows"), default=None,
+                    help="most windows to measure (default 64, 0 = all); cannot be combined with --window-range")
+    ap.add_argument("--window-range", dest="window_range", default=None, metavar="FIRST-LAST",
+                    help="measure only these windows of the text, counted from 1, both ends included, as in 33-35. "
+                         "The result is marked as a partial run, and a card will not use it")
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=1, help="windows per forward pass")
     ap.add_argument("--seed", type=whole_number("--seed"), default=0, help="seed for the interval")
     ap.add_argument("--bootstrap", type=whole_number("--bootstrap"), default=2000, help="resamples for the intervals")
@@ -236,8 +275,10 @@ def main(argv=None, *, loader=None):
         if route == ggufroute.ROUTE_LLAMACPP:
             with ggufrun.GgufRunner(str(gguf_path), log=print) as runner:
                 ids = shared_ids(tok, ggufroute.GgufTokenizer(runner), text)
-                windows = window_ids(ids, a.ctx, a.windows)
-                stats = ggufroute.fidelity_stats(base, windows, runner, device=a.device, top_k=a.gguf_top_k, log=print)
+                windows, span, total = cut_windows(ids, a)
+                first = span[0] if span else 1
+                stats = ggufroute.fidelity_stats(base, windows, runner, device=a.device, top_k=a.gguf_top_k, log=print,
+                                                 first=first, total=total)
                 result = (ggufroute.summarise_topk(stats, seed=a.seed, resamples=a.bootstrap) if a.gguf_top_k
                           else summarise(stats, seed=a.seed, resamples=a.bootstrap))
                 result["quant_runner"] = runner.provenance()
@@ -248,8 +289,9 @@ def main(argv=None, *, loader=None):
                                  gguf_file=a.quant_gguf_file, trust_remote_code=a.trust_remote_code,
                                  needs_chat_template=False, log=print)
             ids = shared_ids(tok, qtok, text)
-            windows = window_ids(ids, a.ctx, a.windows)
-            stats = compare(base, quant, windows, a.device, batch=a.batch, log=print)
+            windows, span, total = cut_windows(ids, a)
+            stats = compare(base, quant, windows, a.device, batch=a.batch, log=print,
+                            first=span[0] if span else 1, total=total)
             result = summarise(stats, seed=a.seed, resamples=a.bootstrap)
             load = "4bit" if a.quant_4bit else "8bit" if a.quant_8bit else "gguf" if a.quant_gguf_file else "as stored"
     except (FidelityError, ggufroute.RouteError, ggufrun.GgufRunError) as e:
@@ -259,6 +301,7 @@ def main(argv=None, *, loader=None):
                    "ctx": a.ctx, "dtype": str(dtype).removeprefix("torch.") if dtype else "auto", "quant_load": load,
                    "route": ggufroute.ROUTE_NAMES[route], "route_reason": route_reason,
                    "fidelity_basis": "top_k" if top_k else "full distribution", "top_k": top_k or None,
+                   "window_range": list(span) if span else None,
                    "fidelity_label": ggufroute.fidelity_label(top_k)})
     print(f"fidelity of {a.quant} against {a.base} over {result['tokens']} tokens in {result['windows']} windows")
     print(f"  route          {result['route']}, because {route_reason}")
