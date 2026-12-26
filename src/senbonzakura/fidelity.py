@@ -282,6 +282,7 @@ def main(argv=None, *, loader=None):
                 result = (ggufroute.summarise_topk(stats, seed=a.seed, resamples=a.bootstrap) if a.gguf_top_k
                           else summarise(stats, seed=a.seed, resamples=a.bootstrap))
                 result["quant_runner"] = runner.provenance()
+                result.update(ggufroute.raw_sum_record(stats))
             load = "llama.cpp"
         else:
             quant, qtok = loader(a.quant, device=a.device, dtype=dtype, load_in_4bit=a.quant_4bit,
