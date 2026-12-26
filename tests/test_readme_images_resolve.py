@@ -117,7 +117,7 @@ def test_the_pinned_files_are_still_tracked_on_this_branch():
     notices they are gone until the pin needs moving and there is nothing to move it to.
     """
     _require_checkout()
-    tracked = set(_git("ls-files", "assets/brand").stdout.split())
+    tracked = set(_git("ls-files", "assets").stdout.split())
     for m in _refs():
         path = m.group("path")
         assert path in tracked, (

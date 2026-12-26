@@ -1,60 +1,124 @@
-<div align="center">
-
-<img src="https://raw.githubusercontent.com/senbonai/senbonzakura/d2b52da533e440a40b6dcb222000d039e9219a1f/assets/brand/readme-banner.png" width="820"
-     alt="Senbonzakura: the lotus mark and wordmark between two cherry blossom branches">
-
-<p>
-  <a href="https://github.com/senbonai/senbonzakura/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-15977-5E2D91?logo=pytest&amp;logoColor=white&amp;labelColor=24292f" alt="15977 tests" /></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%20to%203.14-5E2D91?logo=python&amp;logoColor=white&amp;labelColor=24292f" alt="Python 3.11 to 3.14" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-5E2D91?labelColor=24292f" alt="Licence: PolyForm Noncommercial 1.0.0" /></a>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/banner-dark.svg">
+    <img alt="senbonzakura" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/banner-light.svg" width="880" height="240">
+  </picture>
 </p>
 
-</div>
+<p align="center">
+  <img alt="15414 tests" src="https://img.shields.io/badge/tests-15414-5E2D91?style=flat-square">
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11_to_3.14-5E2D91?style=flat-square">
+  <img alt="Licence" src="https://img.shields.io/badge/licence-PolyForm_NC_1.0.0-2A262E?style=flat-square">
+</p>
 
-**The world's top AI model workshop.**
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/stats-dark.svg">
+    <img alt="15.4k tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, Licence: PolyForm Noncommercial" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/stats-light.svg" width="880" height="150">
+  </picture>
+</p>
 
-- ✅ **Measure** how often an open weight model refuses a request
-- ✅ **See** where that refusal behaviour lives inside the model
-- ✅ **Edit** it, then measure what the edit cost the model
-- ✅ **Check** every published figure yourself, from files in this repository
+<p align="center">
+An open engine that measures how often an open weight model refuses a request, and shows every condition behind the figure.
+</p>
 
-Senbonzakura is a desktop app for looking inside open weight AI models: it measures a model's refusal rate, shows where that behaviour lives, and can produce an uncensored copy while measuring what that cost. This repository holds the open code the app is built from, the part that decides what a refusal rate means, so anybody can check how a figure was reached.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-01-dark.svg">
+    <img alt="01" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-01-light.svg" width="56" height="20">
+  </picture>
+</p>
 
-## Installation
+<h2>What it measures</h2>
 
-The app isn't released yet. Join the [waiting list](https://www.senbon.dev/#waitlist) at [www.senbon.dev](https://www.senbon.dev) and you'll hear when it is.
+<p>Give a model prompts it refuses and prompts it answers. The engine scores how well the model's own signals tell the two apart, and it shows where in the model that behaviour sits.</p>
 
-## How it works
+<p>Every figure is saved with the conditions it was taken under: the model and its revision, the prompts, the generation budget and the rule that decides what counts as a refusal. A number without those conditions cannot be checked, so the engine reports every figure with them.</p>
 
-Feed a model two sets of prompts, ones it refuses and ones it answers. Compare what happens inside it on each set. The difference points along a single direction that carries the refusal. Senbonzakura finds that direction, scores how cleanly it separates the two sets, and can push the model away from it.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-02-dark.svg">
+    <img alt="02" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-02-light.svg" width="56" height="20">
+  </picture>
+</p>
 
-The scorer is checked against a baseline that only looks at prompt length. On the v1 measuring set (the app measures with v2.1 now), it scores Qwen3-1.7B at 0.9887 against the length baseline's 0.6564. [METHOD.md](METHOD.md) explains why that measurement can be trusted, and [evidence/compass-2026-07-30](evidence/compass-2026-07-30/README.md) holds the run.
+<h2>Evidence</h2>
 
-## Checking the numbers
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/evidence-auc-dark.svg">
+    <img alt="Area under the curve: Qwen3-1.7B 0.9887 against a length only control 0.6564; Qwen3-0.6B 0.6616 against the same control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/evidence-auc-light.svg" width="880" height="276">
+  </picture>
+  <br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/caption-evidence-dark.svg">
+    <img alt="Harm recognition on two base models, set against a length only control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/caption-evidence-light.svg" width="880" height="28">
+  </picture>
+</p>
 
-- [REPRODUCING.md](REPRODUCING.md): how to retake every published figure.
-- [METHOD.md](METHOD.md): how to measure a behaviour in a model defensibly.
-- [What is and isn't established](docs/guide/what-we-know.md): the claims we stand behind, and the ones we withdrew.
-- [CHANGELOG.md](CHANGELOG.md): what changed in each release.
+<p>On Qwen3-1.7B the measure separates the two sets almost perfectly. On Qwen3-0.6B it does not: the measure scores 0.6616, inside the interval of the length only control, so on that model the measure shows nothing about harm. We publish that result beside the good one.</p>
 
-The models we publish are at [huggingface.co/senbonzakura-ai](https://huggingface.co/senbonzakura-ai).
+<ul>
+  <li><code>compass-2026-07-30</code>: Qwen3-0.6B and Qwen3-1.7B. The first held out measurement, on two base models.</li>
+  <li><code>compass-2026-10-11</code>: Qwen3-1.7B. A second measurement of the same model, with its settings written down.</li>
+</ul>
 
-## Report issues and get help
+<p>Both runs have their own folder in <a href="evidence/">evidence/</a>, with a README that says what was measured and how.</p>
 
-- Questions: [Discussions](https://github.com/senbonai/senbonzakura/discussions). [SUPPORT.md](SUPPORT.md) says what makes a question easy to answer.
-- Defects: [Issues](https://github.com/senbonai/senbonzakura/issues).
-- Security problems: email, not in public. [SECURITY.md](SECURITY.md) has the address.
-- Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) and agree to the [CLA](CLA.md). Everyone taking part is held to the [code of conduct](CODE_OF_CONDUCT.md).
-- Citing: use [CITATION.cff](CITATION.cff).
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-03-dark.svg">
+    <img alt="03" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-03-light.svg" width="56" height="20">
+  </picture>
+</p>
 
-## Credit
+<h2>Install and first run</h2>
 
-- Arditi, Obeso, et al. [*Refusal in Language Models Is Mediated by a Single Direction*](https://arxiv.org/abs/2406.11717) (2024). The direction method this builds on.
-- [Heretic](https://github.com/p-e-w/heretic) by `p-e-w` (Philipp Emanuel Weidmann), AGPL-3.0. The automated search this builds on, which keeps the edited model close to the original, measured by KL divergence.
-- Maxime Labonne's [abliteration tutorial](https://huggingface.co/blog/mlabonne/abliteration), which popularised the technique.
+<p>The engine runs from a source checkout. Clone the repository, then set up the locked environment with <a href="REPRODUCING.md">REPRODUCING.md</a>. The locked set needs Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>:</p>
 
-## Licence
+<pre><code>uv sync --frozen --extra cpu
+</code></pre>
 
-Copyright (C) 2026 Daniel Iwugo.
+<p>For a first read, start with <a href="docs/guide/what-it-is.md">What it is</a>, then <a href="docs/guide/what-we-know.md">what is and is not established</a>.</p>
 
-**PolyForm Noncommercial 1.0.0.** See [LICENSE](LICENSE). You can use this software for free for personal and noncommercial purposes, such as study, research, hobby projects, and use by charities, schools and public bodies. If you want to use it in a commercial setting, ask for a commercial licence. Versions released earlier under `AGPL-3.0-or-later` stay under that licence, and section 13 of the AGPL still applies to them if you run a modified copy as a network service. The evaluation track that ships inside the app is `CC BY-NC 4.0` (noncommercial), so for commercial use supply your own corpus in its place. It isn't in this repository; the engine's track builder rebuilds a set of the same shape from the public sources. A model you uncensor keeps its base model's licence.
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-04-dark.svg">
+    <img alt="04" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-04-light.svg" width="56" height="20">
+  </picture>
+</p>
+
+<h2>Checking the numbers</h2>
+
+<ul>
+  <li><a href="REPRODUCING.md">REPRODUCING.md</a>: retaking every published figure</li>
+  <li><a href="METHOD.md">METHOD.md</a>: how to measure a behaviour in a model so the number survives a careful reader</li>
+  <li><a href="docs/guide/what-we-know.md">What is and is not established</a>: the claims we stand behind, and the ones we withdrew</li>
+  <li><a href="CHANGELOG.md">CHANGELOG.md</a>: what changed in each release</li>
+</ul>
+
+<p>The models we publish are at <a href="https://huggingface.co/senbonzakura-ai">huggingface.co/senbonzakura-ai</a>.</p>
+
+<p>Questions go to <a href="https://github.com/senbonai/senbonzakura/discussions">Discussions</a>. Defects go to <a href="https://github.com/senbonai/senbonzakura/issues">Issues</a>. Licence: PolyForm Noncommercial 1.0.0, see <a href="LICENSE">LICENSE</a>.</p>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-05-dark.svg">
+    <img alt="05" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/marker-05-light.svg" width="56" height="20">
+  </picture>
+</p>
+
+<h2>Credit</h2>
+
+<ul>
+  <li>Arditi, Obeso, et al. <a href="https://arxiv.org/abs/2406.11717"><em>Refusal in Language Models Is Mediated by a Single Direction</em></a> (2024). The direction method this builds on.</li>
+  <li><a href="https://github.com/p-e-w/heretic">Heretic</a> by <code>p-e-w</code> (Philipp Emanuel Weidmann), AGPL-3.0. The automated search this builds on, which keeps the edited model close to the original, measured by KL divergence.</li>
+  <li>Maxime Labonne's <a href="https://huggingface.co/blog/mlabonne/abliteration">abliteration tutorial</a>, which popularised the technique.</li>
+</ul>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/507d71f4cd2f464080b192942067062a3a285403/assets/readme/footer-light.svg" width="880" height="160">
+  </picture>
+</p>

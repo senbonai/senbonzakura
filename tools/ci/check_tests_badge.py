@@ -35,9 +35,11 @@ It never writes a number it did not measure: `--write` runs the same single coll
 refuses the same way if collection fails.
 """
 import argparse
+import json
 import re
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +68,57 @@ ALT = re.compile(r'alt="(?P<count>\d+) tests?"')
 #: many tests EXIST, so the number wanted is the total on the right of the slash, never the
 #: selected count on the left: a marker filter must not be able to quietly shrink a public figure.
 COLLECTED = re.compile(r"^(?:\d+/)?(?P<count>\d+) tests? collected", re.MULTILINE)
+
+
+#: The two tiles on the front page that state figures this script also measures. Each is an SVG
+#: whose numerals sit at fixed positions, so a number is replaced only where it is printed.
+TILE_FILES = ("assets/readme/stats-light.svg", "assets/readme/stats-dark.svg")
+TESTS_TILE = re.compile(r'(<text x="101" y="79"[^>]*>)[^<]*(</text>)')
+MODELS_TILE = re.compile(r'(<text x="327" y="79"[^>]*>)[^<]*(</text>)')
+
+#: The public Hub listing of every model the project publishes. It is anonymous: no token is
+#: read, sent or stored, so a fork without secrets gets the same figure.
+HUB_LISTING = "https://huggingface.co/api/models?author=senbonzakura-ai&limit=1000"
+
+
+def tests_figure(count):
+    """The tests tile's figure: `15.4k` from 15414, and the plain count below ten thousand."""
+    return f"{count / 1000:.1f}k" if count >= 10000 else f"{count:,}"
+
+
+def hub_models(url=HUB_LISTING):
+    """How many models the project publishes on the Hub. Exits 2 rather than guessing: a page
+    that spills onto a second page, or a reply that is not a list, is not a count."""
+    try:
+        with urllib.request.urlopen(url, timeout=30) as reply:
+            if 'rel="next"' in (reply.headers.get("Link") or ""):
+                print("the Hub listing has more than one page, so the count would be short.")
+                sys.exit(2)
+            listing = json.loads(reply.read().decode("utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"the Hub listing could not be read, so there is no count to show: {e}")
+        sys.exit(2)
+    if not isinstance(listing, list):
+        print("the Hub listing is not a list, so there is no count to show.")
+        sys.exit(2)
+    return len(listing)
+
+
+def rewrite_tiles(tests, models):
+    """Writes the measured tests and the Hub count into both tile files. Each numeral must be
+    found exactly once, or the layout has changed and the pattern here needs teaching."""
+    for name in TILE_FILES:
+        path = ROOT / name
+        text = path.read_text(encoding="utf-8")
+        text, tests_hits = TESTS_TILE.subn(
+            lambda m: m.group(1) + tests_figure(tests) + m.group(2), text)
+        text, models_hits = MODELS_TILE.subn(
+            lambda m: m.group(1) + str(models) + m.group(2), text)
+        if tests_hits != 1 or models_hits != 1:
+            print(f"{name}: expected one tests numeral and one models numeral, found "
+                  f"{tests_hits} and {models_hits}.")
+            sys.exit(2)
+        path.write_text(text, encoding="utf-8")
 
 
 def collected_count():
@@ -106,6 +159,8 @@ def main(argv=None):
     claimed, alt_claimed, real = int(m.group("count")), int(alt.group("count")), collected_count()
     if claimed == real and alt_claimed == real:
         print(f"tests badge says {claimed} in the URL and the alt text, suite collects {real}")
+        if a.write:
+            rewrite_tiles(real, hub_models())
         return 0
 
     # PER PLACE, because the two can be stale by different amounts and were. This reported the
@@ -121,10 +176,14 @@ def main(argv=None):
     if a.write:
         # BOTH SPANS, rewritten back to front so the earlier offsets stay valid. Correcting one
         # and not the other is the defect this function grew.
+        # The Hub count is read before anything is written, so a failed read leaves every file
+        # as it was rather than a README corrected beside tiles it could not correct.
+        models = hub_models()
         out = text
         for span in sorted((m.span("count"), alt.span("count")), reverse=True):
             out = out[:span[0]] + str(real) + out[span[1]:]
         README.write_text(out, encoding="utf-8")
+        rewrite_tiles(real, models)
         print(f"tests badge set to {real}: URL was {claimed} ({_moved(claimed)}), alt text was "
               f"{alt_claimed} ({_moved(alt_claimed)}).")
         return 0

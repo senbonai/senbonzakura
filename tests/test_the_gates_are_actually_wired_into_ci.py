@@ -244,6 +244,9 @@ def test_the_badge_job_cannot_commit_more_than_the_badge_line(workflow):
         "which is the check that stops this job committing whatever an earlier job produced")
     assert "numstat" in run, (
         "the commit step no longer checks that exactly one line changed")
+    assert "assets/readme/stats-light.svg" in run and '<text x="(101|327)" y="79"' in run, (
+        "the commit step no longer checks that the tile files change only their two numerals, "
+        "which is the check that stops this job committing anything else from the handed-over tree")
 
 
 def test_the_badge_job_says_so_when_no_count_was_handed_over(workflow):
