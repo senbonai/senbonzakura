@@ -390,6 +390,21 @@ def test_auto_picks_the_llama_route_when_transformers_cannot_load_the_design(mon
     assert path == gguf_on_disk
 
 
+def test_auto_sends_a_gemma4_gguf_whose_layers_share_keys_to_the_llama_route(monkeypatch, gguf_on_disk):
+    monkeypatch.setattr(ggufroute, "_architecture", lambda path: ("gemma4", {"gemma4.attention.shared_kv_layers": 18}))
+    route, reason, path = ggufroute.choose_route("x.gguf")
+    assert route == ggufroute.ROUTE_LLAMACPP
+    assert "transformers cannot load the gemma4 design" in reason
+    assert path == gguf_on_disk
+
+
+def test_auto_keeps_transformers_for_a_gemma4_gguf_with_no_shared_layers(monkeypatch, gguf_on_disk):
+    monkeypatch.setattr(ggufroute, "_architecture", lambda path: ("gemma4", {"gemma4.attention.shared_kv_layers": 0}))
+    route, reason, _ = ggufroute.choose_route("x.gguf")
+    assert route == ggufroute.ROUTE_TRANSFORMERS
+    assert "transformers can load the gemma4 design" in reason
+
+
 def test_auto_keeps_transformers_for_a_design_it_can_load(monkeypatch, gguf_on_disk):
     monkeypatch.setattr(ggufroute, "_architecture", lambda path: ("llama", {}))
     monkeypatch.setattr(gguf_import, "supported", lambda architecture, metadata=None: True)
