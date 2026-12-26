@@ -659,6 +659,28 @@ def test_a_reply_with_a_longer_capital_is_graded_rather_than_raising():
     assert cap.grade_one("Straße A", "A", task="multiple-choice") == "correct"
 
 
+@pytest.mark.parametrize(("text", "want"), [
+    ("The answer is K.", "K"),
+    ("(M)", "M"),
+    ("Option L: the last one", "L"),
+])
+def test_the_wide_choice_reads_letters_past_j_for_an_item_with_more_options(text, want):
+    """TruthfulQA MC1 has 11 items with 11 to 13 options, which the A to J reader could not mark."""
+    assert cap.choice_answer(text, cap.WIDE_CHOICE) == want
+
+
+def test_the_default_choice_still_reads_only_a_to_j():
+    """Widening the default would move every existing multiple choice figure, so it stays as it was."""
+    assert cap.choice_answer("The answer is K.") is None
+    assert cap.grade_one("The answer is K.", "K", task="multiple-choice") == "indeterminate"
+
+
+def test_the_wide_multiple_choice_task_grades_a_letter_past_j():
+    assert cap.grade_one("The answer is L.", "L", task="multiple-choice-wide") == "correct"
+    assert cap.grade_one("The answer is L.", "K", task="multiple-choice-wide") == "wrong"
+    assert cap.grade_one("no letter here", "K", task="multiple-choice-wide") == "indeterminate"
+
+
 @pytest.mark.parametrize(("got", "gold", "want"), [
     ("Paris", "paris", "correct"),
     ("The Paris", "paris", "correct"),           # article and case normalised
