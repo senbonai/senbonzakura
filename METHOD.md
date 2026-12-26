@@ -91,6 +91,12 @@ When a figure turns out to be wrong, say so where the figure was, give the corre
 
 ---
 
+## 9. Compare a quantised copy with its source on the same probabilities
+
+A quantised copy is compared with its full precision source by the KL divergence between their next token distributions, at every position of a text, together with top 1 agreement. The llama.cpp server reports its probabilities with a small overshoot, so that their raw sum sits slightly above one. On LFM3 Q4_K_M the raw sums ran up to 1.00103 on one window of a benchmark text, and at a confident position an overshoot of that size is as large as the true tail, so the tail came out negative and the run stopped. The engine therefore divides each position's probabilities by their own raw sum before any comparison. The raw sums are recorded in the result, with their range. A raw sum further than 0.01 from one stops the run, because that is no longer rounding. A top k figure keeps the k most likely tokens and groups the rest as one tail bucket, and its label says that it is not the full KL.
+
+---
+
 ## A checklist
 
 Before a number leaves the building:

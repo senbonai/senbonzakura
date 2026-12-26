@@ -537,8 +537,8 @@ def test_the_full_route_refuses_a_distribution_that_is_not_the_base_models_suppo
         ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], runner, device="cpu", top_k=0)
 
 
-def test_the_full_route_refuses_a_partial_distribution_even_when_the_count_is_right(monkeypatch):
-    # Right count, wrong mass: every entry is present but the probabilities are scaled, so they do not sum to one.
+def test_the_full_route_refuses_a_raw_sum_beyond_the_bound_even_when_the_count_is_right():
+    # Right count, wrong mass: every entry is present, but the probabilities are scaled to about 0.61.
     class Scaled(FakeRunner):
         def request(self, path, payload):
             out = super().request(path, payload)
@@ -547,8 +547,88 @@ def test_the_full_route_refuses_a_partial_distribution_even_when_the_count_is_ri
                     row["logprob"] -= 0.5
             return out
 
-    with pytest.raises(ggufroute.RouteError, match="partial distribution"):
+    with pytest.raises(ggufroute.RouteError, match="further from one"):
         ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], Scaled(logits_fn=_gguf_logits), device="cpu", top_k=0)
+
+
+class Shifted(FakeRunner):
+    """A server whose every log probability is moved by `shift`, so its raw sum is exp(shift) times the true one."""
+
+    def __init__(self, *args, shift=0.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.shift = shift
+
+    def request(self, path, payload):
+        out = super().request(path, payload)
+        if path == "/completion":
+            for row in out["completion_probabilities"][0]["top_logprobs"]:
+                row["logprob"] += self.shift
+        return out
+
+
+def test_an_overshoot_is_renormalised_so_the_full_kl_is_the_one_the_true_distribution_gives():
+    window = [3, 65, 66, 67, 68]
+    exact = ggufroute.fidelity_stats(FakeBase(), [window], FakeRunner(logits_fn=_gguf_logits), device="cpu", top_k=0)
+    over = Shifted(logits_fn=_gguf_logits, shift=math.log(1.0005))
+    shifted = ggufroute.fidelity_stats(FakeBase(), [window], over, device="cpu", top_k=0)
+    assert shifted[0]["kl"] == pytest.approx(exact[0]["kl"], rel=1e-9, abs=1e-12)
+    assert shifted[0]["top1"] == exact[0]["top1"]
+    assert shifted[0]["raw_sums"] == pytest.approx([1.0005] * (len(window) - 1), abs=1e-9)
+
+
+def test_a_top_k_tail_that_the_raw_overshoot_would_drive_negative_stays_positive_after_renormalisation():
+    # Token 5 holds all but about 1e-9 of the mass, so the raw top 1 sum overshoots one and `1 - sum` is negative.
+    def peaked(prompt):
+        logits = [0.0] * V
+        logits[5] = 25.0
+        return logits
+
+    window = [3, 65, 66, 67]
+    raw = Shifted(logits_fn=peaked, shift=math.log(1.0005))
+    probe = {"prompt": [3], "n_predict": 1, "temperature": 0.0, "top_k": 1, "seed": 0, "cache_prompt": False,
+             "samplers": ["temperature"], "n_probs": 1}
+    raw_top1 = math.exp(raw.request("/completion", probe)["completion_probabilities"][0]["top_logprobs"][0]["logprob"])
+    assert 1.0 - raw_top1 < 0.0  # the raw sum would give a negative tail
+
+    stats = ggufroute.fidelity_stats(FakeBase(), [window], Shifted(logits_fn=peaked, shift=math.log(1.0005)),
+                                     device="cpu", top_k=1)
+    assert math.isfinite(stats[0]["kl"])
+    assert stats[0]["raw_sums"] == pytest.approx([1.0005] * (len(window) - 1), abs=1e-9)
+
+
+def test_a_top_k_window_refuses_a_raw_sum_beyond_the_bound():
+    over = Shifted(logits_fn=_gguf_logits, shift=math.log(1.02))
+    with pytest.raises(ggufroute.RouteError, match="further from one"):
+        ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], over, device="cpu", top_k=3)
+
+
+def test_the_renormalisation_accepts_a_raw_sum_inside_the_bound_and_refuses_one_past_it():
+    inside = [(0, math.log(1.0 + 0.99 * ggufroute.RAW_SUM_BOUND))]
+    renorm, raw = ggufroute._renormalised(inside, where="a test position")
+    assert raw == pytest.approx(1.0 + 0.99 * ggufroute.RAW_SUM_BOUND)
+    assert math.fsum(math.exp(lp) for _, lp in renorm) == pytest.approx(1.0, abs=1e-15)
+    past = [(0, math.log(1.0 + 2 * ggufroute.RAW_SUM_BOUND))]
+    with pytest.raises(ggufroute.RouteError, match="further from one"):
+        ggufroute._renormalised(past, where="a test position")
+
+
+def test_a_non_finite_raw_sum_is_refused_with_its_position():
+    with pytest.raises(ggufroute.RouteError, match="position 7"):
+        ggufroute._renormalised([(0, float("nan"))], where="position 7 of window 2 of 35")
+
+
+def test_the_raw_sum_record_gives_the_range_and_the_bound_and_refuses_an_empty_run():
+    record = ggufroute.raw_sum_record([{"raw_sums": [1.0001, 0.9999]}, {"raw_sums": [1.0005]}])
+    assert record == {"renormalised": True, "raw_sum_bound": ggufroute.RAW_SUM_BOUND, "raw_sum_min": 0.9999,
+                      "raw_sum_max": 1.0005, "raw_sum_positions": 3}
+    with pytest.raises(ggufroute.RouteError, match="no position reported a raw probability sum"):
+        ggufroute.raw_sum_record([{"kl": 0.0}])
+
+
+def test_both_labels_say_the_probabilities_were_renormalised():
+    assert "renormalised by their own raw sum" in ggufroute.fidelity_label(0)
+    assert "renormalised by their own raw sum" in ggufroute.fidelity_label(40)
+    assert "k=40" in ggufroute.fidelity_label(40)
 
 
 def test_the_full_route_reports_its_progress_per_window():
@@ -571,7 +651,8 @@ def test_the_top_k_route_asks_for_k_tokens_and_reports_a_kl_over_them_only():
     window = [3, 65, 66, 67]
     runner = FakeRunner(logits_fn=_gguf_logits)
     stats = ggufroute.fidelity_stats(FakeBase(), [window], runner, device="cpu", top_k=3)
-    assert all(c["n_probs"] == 3 for c in runner.completions)
+    # The whole distribution is requested, because the raw sum that the renormalisation divides by lives only there.
+    assert all(c["n_probs"] == ggufrun._vocabulary_ceiling(runner) for c in runner.completions)
     kl = top1 = 0.0
     for t in range(len(window) - 1):
         lp = torch.log_softmax(_base_logits(window[: t + 1]), dim=-1)

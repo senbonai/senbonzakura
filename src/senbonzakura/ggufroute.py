@@ -47,6 +47,14 @@ LETTERS = "ABCDEFGHIJKLMNOP"
 #: A larger shortfall means entries are missing, and a KL over a partial distribution is not a KL.
 MASS_TOLERANCE = 1e-3
 
+#: How far a server's raw probability sum may sit from one before a run refuses. The b13171 server's sums overshoot
+#: one by up to 1.03e-3 at one position of window 7 of an MMLU-Redux text on LFM3 Q4_K_M, and by up to 7.2e-4 on a
+#: short passage (2026-12-26). At a confident position an overshoot that size makes `1 - sum(top k)` negative, so the
+#: sums are renormalised by their own raw sum before any tail is taken. 1e-2 sits about ten times above the largest
+#: overshoot seen, so the renormalisation absorbs rounding and nothing larger, and a sum further from one than this is
+#: not rounding, so the run refuses rather than renormalise it.
+RAW_SUM_BOUND = 1e-2
+
 
 class RouteError(Exception):
     """A route could not be used, or a measurement on it could not be trusted. The message says why."""
@@ -349,37 +357,63 @@ def letter_agreement(
 # ── fidelity ─────────────────────────────────────────────────────────────────────────────────
 
 
+def _renormalised(entries, *, where):
+    """The server's (token id, log probability) pairs with their raw sum divided out, and that raw sum.
+
+    Each log probability is shifted by the log of the raw sum, so the pairs sum to one exactly and keep the server's
+    order. A raw sum further from one than RAW_SUM_BOUND is refused, because it is not rounding and the distribution
+    is not one this model would give.
+    """
+    raw = math.fsum(math.exp(lp) for _, lp in entries)
+    if not math.isfinite(raw) or abs(raw - 1.0) > RAW_SUM_BOUND:
+        raise RouteError(
+            f"llama-server's probabilities at {where} sum to {raw:.6g}, which is further from one than the "
+            f"{RAW_SUM_BOUND:g} this run accepts for rounding, so they are not this model's distribution and no "
+            f"figure is taken from them. Check the GGUF and the llama.cpp build against the pinned release.")
+    shift = math.log(raw)
+    return [(i, lp - shift) for i, lp in entries], raw
+
+
 def _window_rows(runner, window, *, top_k, width, window_label="a window"):
-    """The GGUF's next token distribution at each position of a window, as (ids, log probabilities) per position.
+    """The GGUF's next token distribution at each position of a window, and each position's raw probability sum.
 
     Position t is asked as the prompt `window[:t + 1]`, so the last token of the window has no row, the same as
-    the transformers side. With `top_k` 0 the whole distribution must come back, one entry per token of the
-    base model's vocabulary, and a partial answer refuses the run rather than being scored as if it were whole.
+    the transformers side. The whole distribution is always requested, because only it carries the raw sum that the
+    renormalisation divides by, and a top k run keeps the k most likely of the renormalised pairs. The server
+    returns one entry per token of the base model's vocabulary, and a partial answer refuses the run rather than
+    being scored as if it were whole. Returns (rows, raw sums), one row and one raw sum per position.
     """
     from . import ggufrun
 
-    n_probs = top_k or ggufrun._vocabulary_ceiling(runner)  # noqa: SLF001
-    rows = []
+    ceiling = ggufrun._vocabulary_ceiling(runner)  # noqa: SLF001
+    rows, raws = [], []
     for t in range(len(window) - 1):
         where = f"position {t + 1} of {window_label}, which is {len(window)} tokens"
-        entries = _next_entries(runner, window[: t + 1], n_probs, cache_prompt=True, where=where)
-        if top_k == 0:
-            if len(entries) != width:
-                raise RouteError(
-                    f"llama-server returned {len(entries)} token probabilities at position {t + 1} of a window, "
-                    f"and the base model has {width} logits. The two distributions do not share a support, so "
-                    f"a full KL cannot be taken. Pass --gguf-top-k to measure top k fidelity instead, which is "
-                    f"labelled as such."
-                )
-            mass = math.fsum(math.exp(lp) for _, lp in entries)
-            if abs(mass - 1.0) > MASS_TOLERANCE:
-                raise RouteError(
-                    f"llama-server's probabilities at position {t + 1} sum to {mass:.4f}, not 1, so they are a "
-                    f"partial distribution and a full KL cannot be taken from them. Pass --gguf-top-k to "
-                    f"measure top k fidelity instead, which is labelled as such."
-                )
-        rows.append(entries)
-    return rows
+        entries = _next_entries(runner, window[: t + 1], ceiling, cache_prompt=True, where=where)
+        if len(entries) != width:
+            raise RouteError(
+                f"llama-server returned {len(entries)} token probabilities at {where}, and the base model has "
+                f"{width} logits. The two distributions do not share a support, so a KL cannot be taken. "
+                f"Pass --gguf-top-k to measure top k fidelity instead, which is labelled as such."
+            )
+        renormalised, raw = _renormalised(entries, where=where)
+        rows.append(renormalised[:top_k] if top_k else renormalised)
+        raws.append(raw)
+    return rows, raws
+
+
+def raw_sum_record(stats):
+    """The raw probability sums over every position of every window, for the result file and its label."""
+    sums = [raw for window in stats for raw in window.get("raw_sums", [])]
+    if not sums:
+        raise RouteError("no position reported a raw probability sum, so the renormalisation cannot be shown.")
+    return {
+        "renormalised": True,
+        "raw_sum_bound": RAW_SUM_BOUND,
+        "raw_sum_min": round(min(sums), 8),
+        "raw_sum_max": round(max(sums), 8),
+        "raw_sum_positions": len(sums),
+    }
 
 
 def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None, first=1, total=None):
@@ -402,8 +436,8 @@ def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None, first=1,
         with torch.no_grad():
             base_logits = base(input_ids=ids).logits[0].float()
         width = base_logits.shape[-1]
-        rows = _window_rows(runner, window, top_k=top_k, width=width,
-                            window_label=f"window {number} of {total}")
+        rows, raws = _window_rows(runner, window, top_k=top_k, width=width,
+                                  window_label=f"window {number} of {total}")
         if top_k == 0:
             dense = torch.zeros((len(rows), width), dtype=torch.float32, device=base_logits.device)
             for t, entries in enumerate(rows):
@@ -411,9 +445,11 @@ def fidelity_stats(base, windows, runner, *, device, top_k=0, log=None, first=1,
                     [lp for _, lp in entries], dtype=torch.float32, device=dense.device
                 )
             quant = torch.cat([dense, base_logits[-1:]])  # the last position has no target and is never read
-            stats.append(fidelity.window_stats(base_logits, quant, window))
+            window_stat = fidelity.window_stats(base_logits, quant, window)
         else:
-            stats.append(topk_window_stats(base_logits, rows, window))
+            window_stat = topk_window_stats(base_logits, rows, window)
+        window_stat["raw_sums"] = raws
+        stats.append(window_stat)
         if log:
             log(f"  {number} of {total} windows")
     return stats
@@ -514,8 +550,14 @@ def summarise_topk(stats, *, seed=0, resamples=2000):
     return out
 
 
+RENORMALISED_CLAUSE = (
+    "the GGUF's probabilities were renormalised by their own raw sum at each position, which the server reports "
+    "slightly above one"
+)
+
 FIDELITY_LABEL_FULL = (
-    "full KL: the whole next token distribution of the GGUF against the safetensors release at every position"
+    "full KL: the whole next token distribution of the GGUF against the safetensors release at every position, and "
+    + RENORMALISED_CLAUSE
 )
 
 
@@ -525,5 +567,6 @@ def fidelity_label(top_k):
         return FIDELITY_LABEL_FULL
     return (
         f"top k fidelity (k={top_k}, tail bucketed): KL and top 1 agreement over the {top_k} most likely tokens of "
-        f"the GGUF, with the rest of each distribution grouped as one tail bucket, so the KL here is not the full KL"
+        f"the GGUF, with the rest of each distribution grouped as one tail bucket, so the KL here is not the full KL, "
+        f"and {RENORMALISED_CLAUSE}"
     )
