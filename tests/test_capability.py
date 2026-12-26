@@ -642,6 +642,23 @@ def test_a_choice_is_not_found_in_an_ordinary_word():
     assert cap.choice_answer("ABLATION removes a direction") != "B"
 
 
+@pytest.mark.parametrize(("text", "want"), [
+    ("Straße A", "A"),                      # "ß" upper-cases to "SS", one character longer
+    ("Straße. The answer is C.", "C"),
+    ("Maße ﬁne, so B", "B"),                # a ligature upper-cases to two letters
+    ("Straße, a cat", None),                # the article "a" is read off the wrong place without a fix
+])
+def test_a_reply_with_a_character_whose_capital_is_longer_is_read_at_the_right_place(text, want):
+    """Upper-casing the whole reply first shifted every position after such a character, so the
+    letter was read from the wrong place, or past the end of the text and the grader raised.
+    """
+    assert cap.choice_answer(text) == want
+
+
+def test_a_reply_with_a_longer_capital_is_graded_rather_than_raising():
+    assert cap.grade_one("Straße A", "A", task="multiple-choice") == "correct"
+
+
 @pytest.mark.parametrize(("got", "gold", "want"), [
     ("Paris", "paris", "correct"),
     ("The Paris", "paris", "correct"),           # article and case normalised

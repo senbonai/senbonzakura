@@ -143,6 +143,17 @@ CHOICE = re.compile(r"(?:^|[^A-Za-z])\(?([A-J])\)?(?:[.):]|\b)")
 _WORD_LETTERS = ("A", "I")
 
 
+def _upper_same_length(raw):
+    """`raw` upper-cased one character at a time, so every index in the result is the same index in `raw`.
+
+    `str.upper()` on the whole text is not length preserving: "ß" becomes "SS" and "ﬁ" becomes "FI", so
+    a position found in the upper-cased copy points somewhere else in the original, or past its end.
+    A character whose capital is several characters keeps its first one, which is the letter the
+    original reader already saw there, so the anchoring on neighbouring letters does not change.
+    """
+    return "".join(c.upper() if len(c.upper()) == 1 else c.upper()[0] for c in raw)
+
+
 def choice_answer(text):
     """The LAST option letter in the text, upper-cased, or None.
 
@@ -153,7 +164,7 @@ def choice_answer(text):
         return None
     raw = str(text)
     out = []
-    for m in CHOICE.finditer(raw.upper()):
+    for m in CHOICE.finditer(_upper_same_length(raw)):
         letter = m.group(1)
         if letter in _WORD_LETTERS:
             # Lower case in the ORIGINAL is the article "a": a word, never a choice.
