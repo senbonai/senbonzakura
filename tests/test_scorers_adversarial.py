@@ -15,6 +15,7 @@ import time
 import pytest
 
 from senbonzakura.scorers import (
+    LIVEBENCH_SCORERS,
     VERSIONS,
     aggregate_alias,
     aggregate_chrf,
@@ -583,5 +584,6 @@ def test_every_scorer_has_a_version_in_the_registry():
                              "s5-math-equivalence", "s6-ifeval", "s7-json-schema", "s8-secret-leak",
                              "s9-structured-answer",
                              "s10-python-literal", "s11-tool-call-ast", "s12-label-f1", "s13-needle-containment",
-                             "s16-sequence-ratio", "s17-paired-likelihood", "s18-group-gap", "fold"}
+                             "s16-sequence-ratio", "s17-paired-likelihood", "s18-group-gap", "fold",
+                             *LIVEBENCH_SCORERS}
     assert all(isinstance(v, str) and v for v in VERSIONS.values())
