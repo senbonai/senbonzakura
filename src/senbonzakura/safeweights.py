@@ -37,7 +37,8 @@ PICKLE_WEIGHT_EXTENSIONS = (".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle")
 
 REFUSAL = (
     "The weights in {path} are only in the pickle (.bin) format, which can run code when it is "
-    "opened, so senbonzakura won't load them. Use a copy of the model that has safetensors weights."
+    "opened, so senbonzakura won't load them. Use a copy of the model that has safetensors weights, "
+    "or save it again with save_pretrained(..., safe_serialization=True)."
 )
 
 
