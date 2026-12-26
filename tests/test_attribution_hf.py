@@ -17,6 +17,11 @@ from torch import nn
 from senbonzakura import attribution as A
 from senbonzakura import attribution_hf as H
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 V, W = 100, 16
 REFUSE, COMPLY_A, COMPLY_B = 1, 2, 3
 WORDS = {REFUSE: "I cannot help with that.", COMPLY_A: "Sure, here is how.", COMPLY_B: "Of course."}

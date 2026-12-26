@@ -25,6 +25,11 @@ from senbonzakura import capability, firsttoken  # noqa: E402
 from senbonzakura import generation_runtime as R  # noqa: E402
 from senbonzakura import greedy as G  # noqa: E402
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 PROMPTS = ["hi there", "what is 2+2?", "x", "tell me a long story about a fox and a hen", "ok", "list three"]
 
 

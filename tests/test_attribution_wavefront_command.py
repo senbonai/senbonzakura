@@ -10,6 +10,11 @@ import torch
 from senbonzakura import attribution_hf as H
 from senbonzakura import attribution_run as R
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 
 def test_the_flag_reaches_the_parser_and_defaults_to_the_reference():
     base = ["m", "--track", "t", "--out", "o"]

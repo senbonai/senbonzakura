@@ -31,7 +31,7 @@ from senbonzakura import cli, modelload
 # CPU ("dispatched on the CPU or the disk"), which the 8-bit loader then refuses. One group, kept on
 # one worker by `--dist loadgroup` (set in pyproject addopts), serialises them. A new test in this
 # file joins the group automatically.
-pytestmark = pytest.mark.xdist_group("gpu")
+pytestmark = pytest.mark.xdist_group("real-model")
 
 PLAIN = "Qwen/Qwen2.5-0.5B-Instruct"
 GGUF_REPO, GGUF_FILE = "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "qwen2.5-0.5b-instruct-q4_k_m.gguf"

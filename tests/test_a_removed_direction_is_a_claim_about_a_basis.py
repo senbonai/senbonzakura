@@ -33,6 +33,11 @@ import torch
 
 from senbonzakura import residualleak as rl
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 TINY = "hf-internal-testing/tiny-random-LlamaForCausalLM"
 TINY_GPT2 = "hf-internal-testing/tiny-random-gpt2"
 SMALL = "HuggingFaceTB/SmolLM2-135M-Instruct"

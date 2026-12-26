@@ -9,6 +9,11 @@ from test_attribution_hf import STUB_IDENTITY
 
 from senbonzakura import attribution_followups as F
 
+# Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
+# workers that load at the same moment exhaust the box, and the kernel kills one. These share
+# one group, which `--dist loadgroup` (set in pyproject addopts) keeps on a single worker.
+pytestmark = pytest.mark.xdist_group("real-model")
+
 
 def profile(peak_block, n=24, height=1.0, floor=0.05):
     out = [floor] * n
