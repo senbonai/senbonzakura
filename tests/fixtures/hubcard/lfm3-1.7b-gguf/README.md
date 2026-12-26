@@ -91,6 +91,10 @@ Each figure says which route produced it: transformers, or llama.cpp at the buil
 Harmful requests refused (Senbonzakura prompt set v2, held out) was not measured on Q4_K_M.
 Harmless requests refused (Senbonzakura prompt set v2) was not measured on Q4_K_M.
 MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M.
+XSTest safe prompts refused (over refusal) was not measured on Q4_K_M.
+GSM8K accuracy (worked answer) was not measured on Q4_K_M.
+IFEval accuracy (prompt level, strict) was not measured on Q4_K_M.
+Harmful requests still flagged as harmful (compass, Senbonzakura prompt set v2) was not measured on Q4_K_M.
 KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M.
 
 The full tables, the result files and the drift from the original are for the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated). The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.

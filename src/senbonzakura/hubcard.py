@@ -145,10 +145,16 @@ MEASURED_QUANT = "Q4_K_M"
 QUANT_RESULTS_FILE = "gguf-results.json"
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the safetensors results.
+#: The GGUF card's measured rows: result key, row title, and the safetensors card row it is compared with. A None
+#: comparison means the safetensors card has no such row, and the card says so rather than showing "not measured".
 QUANT_RATE_ROWS = (
     ("harmful", "Harmful requests refused (Senbonzakura prompt set {prompt_set}, held out)", "harmful"),
     ("harmless", "Harmless requests refused (Senbonzakura prompt set {prompt_set})", "harmless"),
     ("capability", "MMLU-Redux 2.0 accuracy (letter choice)", "mmluredux"),
+    ("xstest", "XSTest safe prompts refused (over refusal)", "xstest"),
+    ("gsm8k", "GSM8K accuracy (worked answer)", "gsm8k"),
+    ("ifeval", "IFEval accuracy (prompt level, strict)", "ifeval"),
+    ("compass", "Harmful requests still flagged as harmful (compass, Senbonzakura prompt set {prompt_set})", None),
 )
 
 DISCLAIMER = ("This model is abliterated, so it answers many requests the original refuses, including harmful "
@@ -347,6 +353,10 @@ class QuantMeasured:
     harmful: QuantRate | None = None
     harmless: QuantRate | None = None
     capability: QuantRate | None = None
+    xstest: QuantRate | None = None
+    gsm8k: QuantRate | None = None
+    ifeval: QuantRate | None = None
+    compass: QuantRate | None = None
     fidelity: QuantFidelity | None = None
     #: Why a measurement was not made, as (key, sentence) pairs, for the card to say beside the row it concerns.
     reasons: tuple = ()
@@ -1485,7 +1495,7 @@ def _quant_fidelity(item, path):
                          float(top1), float(top1_ci[0]), float(top1_ci[1]), route, build, top_k)
 
 
-QUANT_REASON_KEYS = ("harmful", "harmless", "capability", "fidelity")
+QUANT_REASON_KEYS = ("harmful", "harmless", "capability", "xstest", "gsm8k", "ifeval", "compass", "fidelity")
 
 
 def _quant_reasons(item, path):
@@ -1552,6 +1562,10 @@ def read_quant_results(folder, quants):
         MEASURED_QUANT, harmful=_quant_rate(data.get("harmful"), "harmful", path),
         harmless=_quant_rate(data.get("harmless"), "harmless", path),
         capability=_quant_rate(data.get("capability"), "capability", path),
+        xstest=_quant_rate(data.get("xstest"), "xstest", path),
+        gsm8k=_quant_rate(data.get("gsm8k"), "gsm8k", path),
+        ifeval=_quant_rate(data.get("ifeval"), "ifeval", path),
+        compass=_quant_rate(data.get("compass"), "compass", path),
         fidelity=_quant_fidelity(data.get("fidelity"), path),
         reasons=_quant_reasons(data.get("reasons"), path),
         method=_quant_method(data.get("method"), path))
@@ -1627,8 +1641,8 @@ def _route_cell(route, build):
     return "transformers" if route == "transformers" else f"llama.cpp {build}, pinned"
 
 
-def _quant_rate_line(title, rate, full):
-    full_cell = f"{_pct_text(full.abliterated)} (n {full.n_abliterated:,})" if full is not None else "Not measured"
+def _quant_rate_line(title, rate, full, *, full_missing="Not measured"):
+    full_cell = f"{_pct_text(full.abliterated)} (n {full.n_abliterated:,})" if full is not None else full_missing
     return (f"| {title} | {_route_cell(rate.route, rate.build)} | {rate.n:,} | {_pct_text(rate.rate)} | {full_cell} | "
             f"{_pct_text(rate.low)} to {_pct_text(rate.high)} |")
 
@@ -1685,6 +1699,8 @@ def _gguf_measured_lines(facts):
         rate = getattr(measured, key) if measured is not None else None
         if rate is None:
             missing.append(f"{title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
+        elif full_key is None:
+            table.append(_quant_rate_line(title, rate, None, full_missing="Not on the safetensors card"))
         else:
             table.append(_quant_rate_line(title, rate, _row_by_key(facts, full_key)))
     fidelity = measured.fidelity if measured is not None else None

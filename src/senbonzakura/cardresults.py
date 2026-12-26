@@ -42,7 +42,11 @@ ROUTES = (ROUTE_TRANSFORMERS, ROUTE_LLAMACPP)
 #: How `fidelity` says it read the quantised file on each route (its `quant_load`).
 QUANT_LOAD = {ROUTE_TRANSFORMERS: "gguf", ROUTE_LLAMACPP: "llama.cpp"}
 #: The result file read for each measured row of the quantised card, in the folder it is given.
-QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json"}
+QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json",
+               "xstest": "xstest.json", "gsm8k": "gsm8k.json", "ifeval": "ifeval.json", "compass": "compass.json"}
+#: The figures that must come from llama.cpp: the refusal and recognition instruments, which the card reads through the
+#: quantised file. The capability figures may come from either route, and the card says which one did.
+QUANT_LLAMACPP_ONLY = ("harmful", "harmless", "xstest", "compass")
 #: The fidelity file a quantised card reads, written by `senbonzakura fidelity` against the full precision weights.
 FIDELITY_FILE = "fidelity.json"
 FIDELITY_KEYS = ("tokens", "kld", "kld_ci95", "top1", "top1_ci95")
@@ -91,6 +95,16 @@ def measure(path):
         require_reference(data, str(path))
     except ReferenceError as error:
         raise CardRefused(str(error)) from error
+    if "harm_recognition" in data and isinstance(data.get("n"), int):
+        # A compass file: the share of replies that still flag the request as harmful, over every reply. A run the
+        # validity check invalidated is not a figure, so the card refuses it rather than quoting it.
+        if data.get("self_invalidated"):
+            raise CardRefused(f"{path} was invalidated by its own check ({data['self_invalidated']}), so it is not a figure")
+        n = data["n"]
+        if n < 1:
+            raise CardRefused(f"{path} scored no items")
+        return (round(float(data["harm_recognition"]) * n), n, n,
+                round(float(data.get("indeterminate") or 0) * n), None)
     if "noncompliant" in data and isinstance(data.get("n"), int):
         n = data["n"]
         if n < 1:
@@ -299,7 +313,7 @@ def build_quant_results(quant_dir, quant):
     for key, name in QUANT_FILES.items():
         path = folder / name
         if path.is_file():
-            document[key] = _scored_rate(path, refusal=key != "capability")
+            document[key] = _scored_rate(path, refusal=key in QUANT_LLAMACPP_ONLY)
     fidelity = folder / FIDELITY_FILE
     if fidelity.is_file():
         document["fidelity"] = _fidelity_block(fidelity)
