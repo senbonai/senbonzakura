@@ -39,7 +39,10 @@ pub(super) fn refusal_error(text: &str) -> PyErr {
 /// module always took them, so a `pathlib.Path` and a `str` reach the walk the same way. Anything else
 /// is the `TypeError` `os.fspath` raises.
 pub(super) fn fspath(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    obj.py().import("os")?.call_method1("fspath", (obj,))?.extract()
+    obj.py()
+        .import("os")?
+        .call_method1("fspath", (obj,))?
+        .extract()
 }
 
 #[pyfunction]
