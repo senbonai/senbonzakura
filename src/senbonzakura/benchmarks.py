@@ -80,7 +80,8 @@ TRIES = 3
 #: Sets whose options are shown as lettered choices; everything else multiple choice is scored by
 #: log likelihood of the option text.
 #: The set kinds that are generated and marked by a text scorer (benchmarks_text.TEXT_KINDS, which must list the same).
-TEXT_KIND_NAMES = ("span", "summary", "translation", "grid", "literal", "calls", "labels", "needle", "sequence", "group")
+TEXT_KIND_NAMES = ("span", "summary", "translation", "grid", "literal", "calls", "labels",
+                   "needle", "sequence", "group")
 
 LETTER_SETS = frozenset({
     "mmlu", "mmlu-pro", "musr", "gpqa-diamond", "supergpqa",
