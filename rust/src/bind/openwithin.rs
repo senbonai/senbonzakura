@@ -189,7 +189,7 @@ fn attach(py: Python<'_>, file: File, mode: &str) -> PyResult<Py<PyAny>> {
 }
 
 #[cfg(windows)]
-fn fail_with_close(py: Python<'_>, mut err: PyErr, closed: io::Result<()>) -> PyErr {
+fn fail_with_close(py: Python<'_>, err: PyErr, closed: io::Result<()>) -> PyErr {
     if let Err(cause) = closed {
         err.set_cause(py, Some(PyOSError::new_err(cause.to_string())));
     }
@@ -197,7 +197,7 @@ fn fail_with_close(py: Python<'_>, mut err: PyErr, closed: io::Result<()>) -> Py
 }
 
 #[cfg(windows)]
-fn fail_with_close_py(py: Python<'_>, mut err: PyErr, closed: PyResult<()>) -> PyErr {
+fn fail_with_close_py(py: Python<'_>, err: PyErr, closed: PyResult<()>) -> PyErr {
     if let Err(cause) = closed {
         err.set_cause(py, Some(cause));
     }
