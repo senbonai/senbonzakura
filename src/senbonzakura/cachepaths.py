@@ -21,10 +21,10 @@ rule both readers use (the Format reshard fence and the research mode cage):
    again and compared with the open file. If anything moved between the check and the open, the read
    is refused. A check that is not tied to the open is a race the attacker wins.
 
-The walk itself is the Rust crate `sz-cachepaths`, which the engine binds as `senbonzakura._native`.
-This module keeps the names callers use and the one step that stays in Python: the open and the
-same-file check in `open_within`. The same-file check needs the file identity of the open handle, and
-the standard library exposes that on Windows only through an unstable API, so it stays here.
+The walk is the Rust crate `sz-cachepaths`, and the open after it is `open_within` in the binding, both
+bound as `senbonzakura._native`. The open needs the file identity of the handle, which the standard library
+exposes on Windows only through an unstable API, so it lives in the binding. This module keeps the names
+callers use.
 
 Every refusal raises `LinkRefusedError` with a plain sentence that names the file and says it wasn't
 read. Nothing here passes a raw system error on to a person, because a person reads these messages.
@@ -65,41 +65,15 @@ def resolve_within(path, root):
     return _native.link_resolve_within(os.fspath(path), os.fspath(root))
 
 
-def _changed(name):
-    return LinkRefusedError(
-        f"{name} changed while it was being read, so it wasn't read. Try again once nothing is changing in the folder."
-    )
-
-
 def open_within(path, root, *, _between_check_and_open: Callable[[str], None] | None = None) -> BinaryIO:
     """Open `path` for binary reading, once, and only if it resolves inside `root`.
 
     The file is opened at the real path that `resolve_within` checked. The path is then resolved again
-    and must still name that same file (same device and inode), or the file is closed and the read is
-    refused. `_between_check_and_open` is a test seam: it runs after the check and before the open, so a
-    test can swap the link at the exact point where a race would land.
+    and must still name that same file, or the file is closed and the read is refused. The binding does
+    all of it, and the caller owns the returned handle. `_between_check_and_open` is a test seam: it runs
+    after the check and before the open, so a test can swap the link where a race would land.
     """
-    name = os.path.basename(path) or path
-    real = resolve_within(path, root)
-    if _between_check_and_open is not None:
-        _between_check_and_open(path)
-    try:
-        handle = open(real, "rb")  # noqa: SIM115  the caller owns the handle and closes it
-    except OSError as exc:
-        raise LinkRefusedError(f"{name} could not be opened, so it wasn't read.") from exc
-    try:
-        again = resolve_within(path, root)
-        same = again == real and os.path.samestat(os.fstat(handle.fileno()), os.stat(again))
-    except LinkRefusedError:
-        handle.close()
-        raise
-    except OSError as exc:
-        handle.close()
-        raise _changed(name) from exc
-    if not same:
-        handle.close()
-        raise _changed(name)
-    return handle
+    return _native.link_open_within(os.fspath(path), os.fspath(root), _between_check_and_open)
 
 
 def is_within(path, root):
