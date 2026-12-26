@@ -191,7 +191,12 @@ pub fn inspect_file(name: &str, path: &Path, deadline: Instant, limits: Limits) 
     }
 }
 
-fn inspect_source<'a>(
+/// The shared scan behind `inspect_bytes` and `inspect_file`, for any `Source`. A caller whose bytes come
+/// from somewhere other than memory or one file (a range-backed reader, say) gives the scan that source and
+/// gets the same report the other two give for the same bytes. `top_pickle_cap` bounds the top level pickle
+/// in bytes: `inspect_bytes` passes `limits.max_pickle_bytes`, and `inspect_file` passes `u64::MAX`, because
+/// a file is read a window at a time. A source whose read fails is `unverified`, never cleared.
+pub fn inspect_source<'a>(
     name: &str,
     src: &dyn Source<'a>,
     deadline: Instant,
