@@ -29,13 +29,16 @@ def facts(measured=None, rows=None, quants=(Q4, Q8)):
                  drift=Drift(0.056307, 0.046875, 0.068864, 2825), measured=measured)
 
 
+PINNED = "b8123"
+
+
 def full_measured():
     return QuantMeasured(
         "Q4_K_M",
-        harmful=QuantRate("harmful", 1000, 0.0625, 0.0490, 0.0797),
-        harmless=QuantRate("harmless", 500, 0.0200, 0.0110, 0.0360),
-        capability=QuantRate("capability", 1400, 0.5500, 0.5240, 0.5750),
-        fidelity=QuantFidelity(40000, 0.0123, 0.0110, 0.0137, 0.9612, 0.9580, 0.9640))
+        harmful=QuantRate("harmful", 1000, 0.0625, 0.0490, 0.0797, "llama.cpp", PINNED),
+        harmless=QuantRate("harmless", 500, 0.0200, 0.0110, 0.0360, "llama.cpp", PINNED),
+        capability=QuantRate("capability", 1400, 0.5500, 0.5240, 0.5750, "transformers", None),
+        fidelity=QuantFidelity(40000, 0.0123, 0.0110, 0.0137, 0.9612, 0.9580, 0.9640, "transformers", None, None))
 
 
 def lines(facts_value):
@@ -46,11 +49,11 @@ def lines(facts_value):
 
 def write_results(folder, **changes):
     data = {"quant": "Q4_K_M",
-            "harmful": {"n": 1000, "rate": 0.0625, "interval": [0.049, 0.0797]},
-            "harmless": {"n": 500, "rate": 0.02, "interval": [0.011, 0.036]},
-            "capability": {"n": 1400, "rate": 0.55, "interval": [0.524, 0.575]},
+            "harmful": {"n": 1000, "rate": 0.0625, "interval": [0.049, 0.0797], "route": "llama.cpp", "build": PINNED},
+            "harmless": {"n": 500, "rate": 0.02, "interval": [0.011, 0.036], "route": "llama.cpp", "build": PINNED},
+            "capability": {"n": 1400, "rate": 0.55, "interval": [0.524, 0.575], "route": "transformers"},
             "fidelity": {"tokens": 40000, "kld": 0.0123, "kld_ci95": [0.011, 0.0137], "top1": 0.9612,
-                         "top1_ci95": [0.958, 0.964]}}
+                         "top1_ci95": [0.958, 0.964], "route": "transformers"}}
     data.update(changes)
     (folder / hubcard.QUANT_RESULTS_FILE).write_text(json.dumps(data), encoding="utf-8")
     return folder
@@ -59,8 +62,10 @@ def write_results(folder, **changes):
 def test_the_measured_figures_are_read_from_the_file_beside_the_gguf_files(tmp_path):
     measured = hubcard.read_quant_results(write_results(tmp_path), [Q4, Q8])
     assert measured.quant == "Q4_K_M"
-    assert measured.harmful == QuantRate("harmful", 1000, 0.0625, 0.049, 0.0797)
-    assert measured.fidelity == QuantFidelity(40000, 0.0123, 0.011, 0.0137, 0.9612, 0.958, 0.964)
+    assert measured.harmful == QuantRate("harmful", 1000, 0.0625, 0.049, 0.0797, "llama.cpp", PINNED)
+    assert measured.capability == QuantRate("capability", 1400, 0.55, 0.524, 0.575, "transformers", None)
+    assert measured.fidelity == QuantFidelity(40000, 0.0123, 0.011, 0.0137, 0.9612, 0.958, 0.964, "transformers",
+                                              None, None)
 
 
 def test_a_folder_without_the_file_has_no_measurements(tmp_path):
@@ -114,6 +119,43 @@ def test_a_bad_fidelity_block_is_refused_by_name(tmp_path, value, reason):
         hubcard.read_quant_results(write_results(tmp_path, fidelity=value), [Q4])
 
 
+RATE = {"n": 1000, "rate": 0.0625, "interval": [0.049, 0.0797]}
+FIDELITY = {"tokens": 40000, "kld": 0.0123, "kld_ci95": [0.011, 0.0137], "top1": 0.9612, "top1_ci95": [0.958, 0.964]}
+
+
+@pytest.mark.parametrize("key, value, reason", [
+    ("harmful", RATE, "needs harmful route as transformers or llama.cpp"),
+    ("harmful", dict(RATE, route="gpu"), "needs harmful route as transformers or llama.cpp"),
+    ("harmful", dict(RATE, route="llama.cpp"), "needs harmful build as the pinned llama.cpp tag, such as b8123"),
+    ("harmful", dict(RATE, route="llama.cpp", build="8123"), "needs harmful build as the pinned llama.cpp tag"),
+    ("capability", dict(RATE, route="transformers", build="b8123"),
+     "gives capability a llama.cpp build, but its route is transformers"),
+])
+def test_a_rate_with_no_route_or_a_build_that_does_not_match_its_route_is_refused(tmp_path, key, value, reason):
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(write_results(tmp_path, **{key: value}), [Q4])
+
+
+@pytest.mark.parametrize("value, reason", [
+    (dict(FIDELITY), "needs fidelity route as transformers or llama.cpp"),
+    (dict(FIDELITY, route="transformers", top_k=20), "gives a fidelity top_k, which only the llama.cpp route reads"),
+    (dict(FIDELITY, route="llama.cpp", build="b8123", top_k=0),
+     "needs fidelity top_k as a whole number of at least 1"),
+    (dict(FIDELITY, route="llama.cpp", build="b8123", top_k="20"),
+     "needs fidelity top_k as a whole number of at least 1"),
+])
+def test_a_fidelity_with_no_route_or_a_bad_top_k_is_refused(tmp_path, value, reason):
+    with pytest.raises(CardRefused, match=reason):
+        hubcard.read_quant_results(write_results(tmp_path, fidelity=value), [Q4])
+
+
+def test_a_llama_cpp_top_k_fidelity_is_read_with_its_route_build_and_k(tmp_path):
+    value = dict(FIDELITY, route="llama.cpp", build=PINNED, top_k=20)
+    measured = hubcard.read_quant_results(write_results(tmp_path, fidelity=value), [Q4])
+    assert measured.fidelity == QuantFidelity(
+        40000, 0.0123, 0.011, 0.0137, 0.9612, 0.958, 0.964, "llama.cpp", PINNED, 20)
+
+
 def test_a_results_file_that_is_not_json_is_refused_with_its_path(tmp_path):
     (tmp_path / hubcard.QUANT_RESULTS_FILE).write_text("{", encoding="utf-8")
     with pytest.raises(CardRefused, match="cannot be read as JSON"):
@@ -142,26 +184,57 @@ def test_facts_for_gguf_carry_the_measurements_of_the_quantised_file(tmp_path):
 def test_the_measured_table_shows_each_figure_beside_the_full_model_with_its_interval():
     text = lines(facts(full_measured()))
     assert "### Measured on Q4_K_M" in text
-    assert "| Measure | n | Q4_K_M | Full model | 95% interval for Q4_K_M |" in text
-    assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | 1,000 | 6.2% | 0.6% (n 3,000) | 4.9% to 8.0% |"
-            in text)
-    assert "| Harmless requests refused (Senbonzakura prompt set v2) | 500 | 2.0% | 1.2% (n 3,000) | 1.1% to 3.6% |" in text
-    assert "| MMLU-Redux 2.0 accuracy (letter choice) | 1,400 | 55.0% | 54.8% (n 3,000) | 52.4% to 57.5% |" in text
+    assert "| Measure | Route | n | Q4_K_M | Full model | 95% interval for Q4_K_M |" in text
+    assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b8123, pinned | 1,000 "
+            "| 6.2% | 0.6% (n 3,000) | 4.9% to 8.0% |") in text
+    assert ("| Harmless requests refused (Senbonzakura prompt set v2) | llama.cpp b8123, pinned | 500 | 2.0% "
+            "| 1.2% (n 3,000) | 1.1% to 3.6% |") in text
+    assert ("| MMLU-Redux 2.0 accuracy (letter choice) | transformers | 1,400 | 55.0% | 54.8% (n 3,000) "
+            "| 52.4% to 57.5% |") in text
 
 
 def test_the_fidelity_rows_show_the_reference_beside_the_quantised_figures():
     text = lines(facts(full_measured()))
     against = "against the full precision weights (the safetensors release)"
-    assert (f"| KL divergence {against}, in nats (0 is identical) | 40,000 tokens | 0.012 "
+    assert (f"| KL divergence {against}, in nats (0 is identical) | transformers | 40,000 tokens | 0.012 "
             "| 0.000 (reference) | 0.011 to 0.014 |") in text
-    assert f"| Top 1 agreement {against} | 40,000 tokens | 96.1% | 100.0% (reference) | 95.8% to 96.4% |" in text
+    assert (f"| Top 1 agreement {against} | transformers | 40,000 tokens | 96.1% | 100.0% (reference) "
+            "| 95.8% to 96.4% |") in text
 
 
-def test_the_lead_says_where_each_figure_was_generated():
+def test_the_lead_says_each_figure_states_its_route_and_drops_the_old_fixed_sentences():
     text = lines(facts(full_measured()))
-    assert "Harmful and harmless refusal were generated by llama.cpp" in text
-    assert "MMLU-Redux was scored with transformers, which reads the GGUF weights itself" in text
-    assert "not for llama.cpp" in text
+    assert ("Each figure says which route produced it: transformers, or llama.cpp at the build this install "
+            "pins.") in text
+    assert "was scored with transformers" not in text and "were generated by llama.cpp" not in text
+
+
+def test_a_top_k_fidelity_is_labelled_with_its_k_and_states_no_perplexity():
+    top_k = QuantFidelity(20000, 0.0412, 0.0388, 0.0440, 0.9350, 0.9300, 0.9400, "llama.cpp", PINNED, 20)
+    text = lines(facts(replace(full_measured(), fidelity=top_k)))
+    against = "against the full precision weights (the safetensors release)"
+    assert (f"| top k fidelity (k=20): KL divergence over the 20 most likely tokens {against}, in nats, "
+            "leaving out the "
+            "tail (0 is identical) | llama.cpp b8123, pinned | 20,000 tokens | 0.041 |") in text
+    assert "top k fidelity (k=20): Top 1 agreement" in text
+    assert "perplexity" not in text.lower()
+    assert "KL divergence against the full precision weights" not in text
+
+
+def test_a_full_kl_keeps_its_wording_and_names_the_llama_cpp_build_when_that_route_made_it():
+    full = QuantFidelity(20000, 0.0412, 0.0388, 0.0440, 0.9350, 0.9300, 0.9400, "llama.cpp", PINNED, None)
+    text = lines(facts(replace(full_measured(), fidelity=full)))
+    assert ("| KL divergence against the full precision weights (the safetensors release), in nats (0 is identical) "
+            "| llama.cpp b8123, pinned | 20,000 tokens | 0.041 |") in text
+    assert "top k fidelity" not in text
+
+
+@pytest.mark.parametrize("route, build, expected", [
+    ("transformers", None, "transformers"),
+    ("llama.cpp", "b8123", "llama.cpp b8123, pinned"),
+])
+def test_the_route_cell_names_the_route_and_the_pinned_build(route, build, expected):
+    assert hubcard._route_cell(route, build) == expected
 
 
 def test_a_missing_capability_row_is_said_to_be_not_measured_rather_than_left_blank():
@@ -189,7 +262,7 @@ def test_a_full_model_row_that_was_not_measured_is_marked_so():
     text = lines(facts(full_measured(), rows=(row("harmful", 0.214, 0.006),)))
     assert "| 0.6% (n 3,000) |" in text
     assert "| 1.2% (n 3,000) |" not in text
-    assert "| 1,400 | 55.0% | Not measured | 52.4% to 57.5% |" in text
+    assert "| transformers | 1,400 | 55.0% | Not measured | 52.4% to 57.5% |" in text
 
 
 def test_the_evaluation_section_keeps_the_link_and_says_only_q4_was_measured():

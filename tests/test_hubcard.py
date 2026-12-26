@@ -432,7 +432,7 @@ def test_the_processor_and_preprocessor_configs_sit_in_the_configuration_row_not
     assert ("| `config.json`, `preprocessor_config.json`, `processor_config.json` | the base model's configuration |"
             in text)
     assert "| `tokenizer.json` | the base model's tokenizer and chat template |" in text
-    assert text.count("processor_config.json") == 1 and text.count("preprocessor_config.json") == 1
+    assert text.count("`processor_config.json`") == 1 and text.count("`preprocessor_config.json`") == 1
 
 
 def test_a_folder_scan_keeps_the_processor_and_preprocessor_configs_for_the_file_table(tmp_path):

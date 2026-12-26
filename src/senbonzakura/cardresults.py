@@ -20,9 +20,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from pathlib import Path
 
+from . import ggufroute
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .hubcard import BENCHMARKS, MEASURED_QUANT, QUANT_RESULTS_FILE, SECTIONS, THINKING_SETTINGS, CardRefused
@@ -33,6 +35,12 @@ Z = 1.959963984540054
 
 #: The runtime a refusal figure of the quantised file must come from (its provenance accelerator).
 LLAMA_CPP = "llama.cpp server"
+#: The routes a figure can come from. The card states the route beside each figure, so a figure's route is recorded.
+ROUTE_TRANSFORMERS = "transformers"
+ROUTE_LLAMACPP = "llama.cpp"
+ROUTES = (ROUTE_TRANSFORMERS, ROUTE_LLAMACPP)
+#: How `fidelity` says it read the quantised file on each route (its `quant_load`).
+QUANT_LOAD = {ROUTE_TRANSFORMERS: "gguf", ROUTE_LLAMACPP: "llama.cpp"}
 #: The result file read for each measured row of the quantised card, in the folder it is given.
 QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json"}
 #: The fidelity file a quantised card reads, written by `senbonzakura fidelity` against the full precision weights.
@@ -176,45 +184,109 @@ def strip(row):
     return copy
 
 
-def _scored_rate(path, *, llama_cpp):
-    """One result file's count for the quantised card: the rate, its scored n and its Wilson 95% interval.
+def _route_of(data, path):
+    """The route that produced a result file: llama.cpp or transformers.
 
-    A refusal figure must have been generated through llama.cpp, and a capability figure must not have been, because
-    the card states the runtime of each row. The runtime is read from the file's provenance, and a file that does not
-    say is refused rather than trusted.
+    A file states its route in `route` (letter sets and fidelity), and a refusal file carries its runtime in its
+    provenance. Where both say something they must agree. A file that says two different things is refused rather
+    than guessed at, because the card would state a route the file does not support.
     """
-    data = _read(path)
+    stated = data.get("route")
+    if stated is not None and stated not in ROUTES:
+        raise CardRefused(f"{path} names the route {stated!r}, which is neither transformers nor llama.cpp")
     provenance = data.get("provenance")
     accelerator = provenance.get("accelerator") if isinstance(provenance, dict) else None
-    if llama_cpp and accelerator != LLAMA_CPP:
-        raise CardRefused(f"{path} was not generated through llama.cpp (its accelerator is {accelerator!r}), so it "
-                          "cannot be the quantised file's refusal figure")
-    if not llama_cpp and accelerator == LLAMA_CPP:
-        raise CardRefused(f"{path} was generated through llama.cpp, but the card states that this figure comes from "
-                          "transformers on the quantised weights")
+    from_runtime = ROUTE_LLAMACPP if accelerator == LLAMA_CPP else None
+    if stated is not None and from_runtime is not None and stated != from_runtime:
+        raise CardRefused(f"{path} says its route is {stated}, but its provenance says it ran through llama.cpp, so "
+                          "the card cannot say which route produced it")
+    return stated or from_runtime or ROUTE_TRANSFORMERS
+
+
+def _pinned_build(data, path):
+    """The llama.cpp build a file was made with, as its pinned tag (such as b8123), or a refusal.
+
+    The card says llama.cpp at its pinned build, so a file that ran another build, or does not say which build it ran,
+    is refused rather than described as pinned. The runner is in `runner` (refusal and letter sets) or `quant_runner`
+    (fidelity).
+    """
+    runner = data.get("runner") if isinstance(data.get("runner"), dict) else data.get("quant_runner")
+    binary = runner.get("binary") if isinstance(runner, dict) else None
+    binary = binary if isinstance(binary, dict) else {}
+    tag = binary.get("pinned_tag")
+    if not isinstance(tag, str) or not re.fullmatch(r"b\d+", tag):
+        raise CardRefused(
+            f"{path} does not say which pinned llama.cpp build it ran, so the card cannot state its build")
+    reported = binary.get("reported_build")
+    built = reported.get("build") if isinstance(reported, dict) else None
+    if built != int(tag[1:]) or binary.get("pin_mismatch"):
+        raise CardRefused(f"{path} was run by llama.cpp build {built if built is not None else 'unknown'}, not the "
+                          f"pinned {tag}, so the card cannot state it as the pinned build")
+    return tag
+
+
+def _scored_rate(path, *, refusal):
+    """One result file's count for the quantised card: the rate, its scored n, its Wilson 95% interval and its route.
+
+    A refusal figure must come from llama.cpp. A capability figure may come from either route, and the card says which.
+    A llama.cpp figure must name the pinned build that ran it. A file whose route cannot be read is refused.
+    """
+    data = _read(path)
+    route = _route_of(data, path)
+    if refusal and route != ROUTE_LLAMACPP:
+        raise CardRefused(f"{path} was not generated through llama.cpp (its route is {route}), so it cannot be the "
+                          "quantised file's refusal figure")
+    build = _pinned_build(data, path) if route == ROUTE_LLAMACPP else None
     correct, n, _set_size, _dropped, _budget = measure(path)
     low, high = wilson(correct, n)
-    return {"n": n, "rate": round(correct / n, 6), "interval": [round(low, 6), round(high, 6)]}
+    return {"n": n, "rate": round(correct / n, 6), "interval": [round(low, 6), round(high, 6)],
+            "route": route, "build": build}
 
 
 def _fidelity_block(path):
-    """The fidelity of the quantised file against the full precision weights, from a `fidelity` result read as a GGUF."""
+    """The fidelity of the quantised file against the full precision weights, from a `fidelity` result.
+
+    The route decides how the file was read (`quant_load`), and whether the KL is a full KL or a top k one. The label
+    must be the one the card would state for that measurement, or the file is refused.
+    """
     data = _read(path)
     missing = [key for key in FIDELITY_KEYS if key not in data]
     if missing:
         raise CardRefused(f"{path} has no {', '.join(missing)}, so it is not a fidelity result")
-    if data.get("quant_load") != "gguf":
-        raise CardRefused(f"{path} did not read the quantised file as a GGUF (quant_load is "
-                          f"{data.get('quant_load')!r}), so it cannot be the quantised file's fidelity")
-    return {key: data[key] for key in FIDELITY_KEYS}
+    route = _route_of(data, path)
+    load = data.get("quant_load")
+    if load != QUANT_LOAD[route]:
+        if route == ROUTE_TRANSFORMERS:
+            raise CardRefused(
+                f"{path} did not read the quantised file as a GGUF (quant_load is {load!r}), so it cannot "
+                              "be the quantised file's fidelity")
+        raise CardRefused(f"{path} ran through llama.cpp but read the quantised file as {load!r}, so it cannot be the "
+                          "quantised file's fidelity")
+    top_k = data.get("top_k")
+    if top_k is not None and (not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1):
+        raise CardRefused(f"{path} needs top_k as a whole number of at least 1, or nothing for a full KL")
+    if top_k is not None and route != ROUTE_LLAMACPP:
+        raise CardRefused(f"{path} gives a top_k, but only the llama.cpp route reads top k, so it cannot be the "
+                          "quantised file's fidelity")
+    basis = "top_k" if top_k else "full distribution"
+    if data.get("fidelity_basis") != basis:
+        raise CardRefused(f"{path} says its fidelity basis is {data.get('fidelity_basis')!r}, but its top_k makes it "
+                          f"{basis!r}, so the card cannot state what was measured")
+    if data.get("fidelity_label") != ggufroute.fidelity_label(top_k or 0):
+        raise CardRefused(f"{path} carries a fidelity label the card would not state for this measurement, so the card "
+                          "cannot say what was measured")
+    block = {key: data[key] for key in FIDELITY_KEYS}
+    build = _pinned_build(data, path) if route == ROUTE_LLAMACPP else None
+    block.update({"route": route, "top_k": top_k, "build": build})
+    return block
 
 
 def build_quant_results(quant_dir, quant):
     """The measured figures of one quantised file, read from the result files in `quant_dir`.
 
     A row whose file is absent is left out of the document, and the card then says that row was not measured. The
-    refusal rows come from llama.cpp, the capability row from transformers on the same weights, and the fidelity row
-    from `senbonzakura fidelity` run with the safetensors release as its base.
+    refusal rows must come from llama.cpp. The capability row and the fidelity row may come from either route, and each
+    records its route (and the pinned llama.cpp build when the route is llama.cpp), so the card can state it.
     """
     if quant != MEASURED_QUANT:
         raise CardRefused(f"the card measures {MEASURED_QUANT} only, so {quant} cannot be recorded here")
@@ -223,7 +295,7 @@ def build_quant_results(quant_dir, quant):
     for key, name in QUANT_FILES.items():
         path = folder / name
         if path.is_file():
-            document[key] = _scored_rate(path, llama_cpp=key != "capability")
+            document[key] = _scored_rate(path, refusal=key != "capability")
     fidelity = folder / FIDELITY_FILE
     if fidelity.is_file():
         document["fidelity"] = _fidelity_block(fidelity)
@@ -235,9 +307,9 @@ def build_quant_results(quant_dir, quant):
 def quant_main(argv=None):
     parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", description=(
         "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
-        "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers on the same weights, and "
-        "fidelity.json from `fidelity` against the safetensors release. Rows with no file are recorded as "
-        "not measured."))
+        "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers or llama.cpp, and "
+        "fidelity.json from `fidelity` against the safetensors release. Each figure records the route that produced "
+        "it. Rows with no file are recorded as not measured."))
     parser.add_argument("--dir", required=True, metavar="DIR", help="the folder of the quantised file's result files")
     parser.add_argument("--quant", default=MEASURED_QUANT, help=f"the quantisation measured (default {MEASURED_QUANT})")
     parser.add_argument("--out", required=True, metavar="FILE",
