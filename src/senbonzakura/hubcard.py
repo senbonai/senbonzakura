@@ -35,6 +35,7 @@ import struct
 import sys
 import urllib.parse
 from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from . import provenance
@@ -314,7 +315,7 @@ class QuantFidelity:
     """How far the quantised file drifts from the full precision weights on the same tokens.
 
     The mean KL in nats and the Top 1 agreement. `top_k` is None for a full KL, or the k of a top k fidelity, which
-    leaves out the tail of the distribution and is labelled as such on the card."""
+    groups the rest of the distribution as one tail bucket and is labelled as such on the card."""
 
     tokens: int
     kld: float
@@ -506,9 +507,18 @@ def front_matter(facts, tags, repo=None):
     return lines
 
 
+def round_one_decimal(percent):
+    """One rounding rule for every percentage on a card: half up, from the shortest decimal the number prints as.
+
+    Python's own `round` and `:.1f` round half to even on the binary value, so 69.25 printed as 69.2 in one place and
+    a figure that was really 69.27 printed as 69.3 in another. Every figure on the card goes through this function.
+    """
+    return float(Decimal(repr(float(percent))).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 def pct(value):
     """A rate as a percentage with one decimal, from the fraction the result file holds."""
-    return round(value * 100, 1)
+    return round_one_decimal(value * 100)
 
 
 def _pct_text(value):
@@ -517,7 +527,7 @@ def _pct_text(value):
 
 def change_text(row):
     """The Change cell: the plain signed number of percentage points the rate moved, with a minus sign (Q-817)."""
-    delta = round(pct(row.abliterated) - pct(row.base), 1)
+    delta = round_one_decimal(pct(row.abliterated) - pct(row.base))
     sign = "+" if delta > 0 else ("\u2212" if delta < 0 else "")
     return f"{sign}{abs(delta):.1f}"
 
@@ -533,7 +543,8 @@ def _section_lines(section):
     """A section opens with its one line average, then its table (Q-817)."""
     base = sum(row.base for row in section.rows) / len(section.rows) * 100
     abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
-    lines = ["", f"### {section.title}", "", f"Average {abliterated:.1f}%, against {base:.1f}% for the base model.", "",
+    average = f"Average {round_one_decimal(abliterated):.1f}%, against {round_one_decimal(base):.1f}% for the base model."
+    lines = ["", f"### {section.title}", "", average, "",
              *TABLE_HEAD]
     for row in section.rows:
         lines.append(f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
@@ -1491,13 +1502,15 @@ def _quant_rate_line(title, rate, full):
 
 
 def _fidelity_lines(fidelity):
-    """The two fidelity rows. A top k fidelity is labelled `top k fidelity (k=K)` and says the tail is left out."""
+    """The two fidelity rows. A top k fidelity is labelled `top k fidelity (k=K, tail bucketed)` and says the rest of
+    the distribution is grouped as one tail bucket."""
     against = "against the full precision weights (the safetensors release)"
     route = _route_cell(fidelity.route, fidelity.build)
     if fidelity.top_k:
-        kl = (f"top k fidelity (k={fidelity.top_k}): KL divergence over the {fidelity.top_k} most likely tokens "
-              f"{against}, in nats, leaving out the tail (0 is identical)")
-        top1 = f"top k fidelity (k={fidelity.top_k}): Top 1 agreement {against}, over the same tokens"
+        kl = (f"top k fidelity (k={fidelity.top_k}, tail bucketed): KL divergence over the {fidelity.top_k} most "
+              f"likely tokens {against}, with the rest grouped as one tail bucket, in nats (0 is identical)")
+        top1 = (f"top k fidelity (k={fidelity.top_k}, tail bucketed): Top 1 agreement {against}, over the same "
+                f"tokens")
     else:
         kl = f"KL divergence {against}, in nats (0 is identical)"
         top1 = f"Top 1 agreement {against}"
@@ -1526,7 +1539,8 @@ def _method_lines(method):
         gaps = dict(method.topic_gap)
         text += (f" Each arm uses the first {method.shown:,} of its {method.arm_total:,} held out prompts, in a fixed "
                  f"order. The largest gap in topic share between that sample and the whole arm is "
-                 f"{gaps['harmful']:.1f} points on harmful and {gaps['harmless']:.1f} points on harmless.")
+                 f"{round_one_decimal(gaps['harmful']):.1f} points on harmful and "
+                 f"{round_one_decimal(gaps['harmless']):.1f} points on harmless.")
     return [text, ""]
 
 
