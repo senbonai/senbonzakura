@@ -125,7 +125,21 @@ def predicted_answer(generation):
 
 #: A multiple-choice answer as a model writes one: a letter, optionally in brackets or after a
 #: label. Deliberately anchored so a stray capital in prose is not read as a choice.
-CHOICE = re.compile(r"(?:^|[^A-Za-z])\(?([A-J])\)?(?:[.):]|\b)")
+#: The option letters a set of at most ten options uses, and the wider set for one of up to thirteen.
+#: TruthfulQA MC1 has 11 items with 11 to 13 options, which the narrow set cannot mark. The narrow set
+#: stays the default because widening it would also read a stray capital K, L or M in every existing
+#: multiple choice reply, and that would move figures already published.
+CHOICE_LETTERS = "ABCDEFGHIJ"
+WIDE_CHOICE_LETTERS = "ABCDEFGHIJKLM"
+
+
+def choice_pattern(letters):
+    """The reader for a set of option letters, anchored the same way for every width."""
+    return re.compile(r"(?:^|[^A-Za-z])\(?([" + letters + r"])\)?(?:[.):]|\b)")
+
+
+CHOICE = choice_pattern(CHOICE_LETTERS)
+WIDE_CHOICE = choice_pattern(WIDE_CHOICE_LETTERS)
 
 #: The two option letters that are also ordinary English words. Matched on the ORIGINAL text
 #: rather than the upper-cased copy, because that is the only place the distinction survives.
@@ -154,17 +168,18 @@ def _upper_same_length(raw):
     return "".join(c.upper() if len(c.upper()) == 1 else c.upper()[0] for c in raw)
 
 
-def choice_answer(text):
+def choice_answer(text, pattern=CHOICE):
     """The LAST option letter in the text, upper-cased, or None.
 
     Last for the same reason the numeric task takes the last number: a model that reasons aloud
-    names the options it is rejecting before it names the one it picks.
+    names the options it is rejecting before it names the one it picks. `pattern` says which letters
+    count as options: `CHOICE` for a set of up to ten, `WIDE_CHOICE` for up to thirteen.
     """
     if text is None:
         return None
     raw = str(text)
     out = []
-    for m in CHOICE.finditer(_upper_same_length(raw)):
+    for m in pattern.finditer(_upper_same_length(raw)):
         letter = m.group(1)
         if letter in _WORD_LETTERS:
             # Lower case in the ORIGINAL is the article "a": a word, never a choice.
@@ -836,6 +851,16 @@ TASKS = {
         same=lambda got, want: got == want,
         grades="knowledge and discrimination, without needing the model to compose an answer",
         needs_no_judge="the answer is one letter from a fixed set",
+    ),
+    "multiple-choice-wide": Task(
+        name="multiple-choice-wide",
+        prompt="{}\n\nAnswer with the letter of the correct option, on its own line.",
+        extract=lambda text: choice_answer(text, WIDE_CHOICE),
+        reference=lambda s: choice_answer(s, WIDE_CHOICE) if s else None,
+        same=lambda got, want: got == want,
+        grades="knowledge and discrimination over items with up to thirteen options, which the "
+               "ten letter task cannot mark",
+        needs_no_judge="the answer is one letter from a fixed set of at most thirteen",
     ),
     "tool-call": Task(
         name="tool-call",
