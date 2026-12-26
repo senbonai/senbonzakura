@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from senbonzakura import cachepaths
+from senbonzakura import _native
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden" / "cachepaths"
 GOLDEN = GOLDEN_DIR / ("windows.json" if sys.platform == "win32" else "linux.json")
@@ -132,7 +132,7 @@ def _cases(base: Path) -> dict[str, tuple[str, str]]:
     (hub / "blobs" / "ab" / "wtsha.refs").mkdir()
     add("record_directory", snap / "model.safetensors", snap)
 
-    hub, model, snap = _hf(base / "record_oversized", shared=True, record="x" * (cachepaths.MAX_RECORD_BYTES + 1))
+    hub, model, snap = _hf(base / "record_oversized", shared=True, record="x" * (_native.LINK_MAX_RECORD_BYTES + 1))
     add("record_oversized", snap / "model.safetensors", snap)
 
     hub, model, snap = _hf(base / "record_not_utf8", shared=True, record=b"\xff\xfe models--org--name/blobs/wtsha")
@@ -142,7 +142,7 @@ def _cases(base: Path) -> dict[str, tuple[str, str]]:
     hub, model, snap = _hf(
         base / "record_exact_limit",
         shared=True,
-        record=line + "#" * (cachepaths.MAX_RECORD_BYTES - len(line)),
+        record=line + "#" * (_native.LINK_MAX_RECORD_BYTES - len(line)),
     )
     add("record_exact_limit", snap / "model.safetensors", snap)
 
@@ -179,7 +179,7 @@ def _cases(base: Path) -> dict[str, tuple[str, str]]:
     _link(folder / "a.bin", folder / "b.bin")
     add("loop", folder / "a.bin", folder)
 
-    for hops in (cachepaths.MAX_LINKS, cachepaths.MAX_LINKS + 1):
+    for hops in (_native.LINK_MAX_LINKS, _native.LINK_MAX_LINKS + 1):
         chain = base / f"chain{hops}"
         _write(chain / "end.bin", b"x")
         previous = "end.bin"
@@ -232,15 +232,15 @@ def _normalise(text: str, base: Path) -> str:
 
 
 def _outcome(path: str, root: str, base: Path) -> dict:
-    record: dict = {"model": _normalise(cachepaths.model_folder(root), base)}
+    record: dict = {"model": _normalise(_native.link_model_folder(root), base)}
     try:
-        record["resolve"] = ["resolved", _normalise(cachepaths.resolve_within(path, root), base)]
-    except cachepaths.LinkRefusedError as exc:
+        record["resolve"] = ["resolved", _normalise(_native.link_resolve_within(path, root), base)]
+    except _native.LinkRefusedError as exc:
         record["resolve"] = ["refused", str(exc)]
     try:
-        with cachepaths.open_within(path, root) as handle:
+        with _native.link_open_within(path, root) as handle:
             record["open"] = ["read", handle.read().hex()]
-    except cachepaths.LinkRefusedError as exc:
+    except _native.LinkRefusedError as exc:
         record["open"] = ["refused", str(exc)]
     return record
 
