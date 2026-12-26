@@ -1361,7 +1361,15 @@ def _names_a_path(text):
     return "/" in text or "\\" in text
 
 
-def host_record(cpuinfo="/proc/cpuinfo"):
+def _first_line(path):
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return text.splitlines()[0].strip() if text.strip() else None
+
+
+def host_record(cpuinfo="/proc/cpuinfo", driver_file="/proc/driver/nvidia/version"):
     """What kind of machine produced the file, with no machine name in it.
 
     A release record is public, so the host name, the user and every path are left out on
@@ -1391,7 +1399,20 @@ def host_record(cpuinfo="/proc/cpuinfo"):
         "cpu_model": model,
         "cpu_flags": flags,
         "threads": os.cpu_count(),
+        # Quantisation is CPU only, so no GPU is used here. The driver is recorded anyway, because
+        # the importance matrix may have been computed on one and the driver is part of that run.
+        "gpu_used": False,
+        "gpu_driver": _first_line(driver_file),
     }
+
+
+#: Files a container runtime leaves at the root. Their presence says the run was containerised.
+CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv")
+
+
+def container_record(markers=CONTAINER_MARKERS):
+    """Whether the run was inside a container. The image digest is not readable from inside, so it is None."""
+    return {"used": any(os.path.exists(m) for m in markers), "image_digest": None}
 
 
 def environment_record(env=None):
@@ -1406,7 +1427,45 @@ def environment_record(env=None):
         if name.startswith(_STEERING_PREFIXES):
             value = env[name]
             found[name] = "<path>" if _names_a_path(value) else value
-    return {"variables": found}
+    return {"variables": found, "container": container_record()}
+
+
+def hub_identity_of(path):
+    """The Hub repo and commit a local copy came from, read from its cache folder, or None.
+
+    A Hub download lives under `models--ORG--NAME/snapshots/<commit>/`, so the name and the commit
+    are in the path itself. Anything else has no identity we can state, and gets None rather than
+    a guess.
+    """
+    parts = Path(path).resolve().parts
+    for i, part in enumerate(parts[:-2]):
+        if part.startswith("models--") and parts[i + 1] == "snapshots":
+            org, _, name = part[len("models--"):].partition("--")
+            if org and name:
+                return {"repo": f"{org}/{name}", "revision": parts[i + 2]}
+    return None
+
+
+#: Keys whose values are machine paths. A record copied forward from another tool carries them, and
+#: a release record must not.
+_PATH_KEYS = ("path", "model", "script")
+
+
+def without_machine_paths(value):
+    """A copy of `value` with every path under a path-like key reduced to its file name."""
+    if isinstance(value, dict):
+        return {k: (Path(v).name if k in _PATH_KEYS and isinstance(v, str)
+                    else without_machine_paths(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_machine_paths(v) for v in value]
+    return value
+
+
+def converter_block(conversion):
+    """The converter's identity from a conversion receipt, or None when this file was not converted here."""
+    if not conversion or not isinstance(conversion.get("converter"), dict):
+        return None
+    return without_machine_paths(conversion["converter"])
 
 
 def argv_record(argv):
@@ -1574,10 +1633,18 @@ def run(argv=None, log=print):
                if cal else " (no calibration sidecar; its provenance is unknown)"))
         # Both hashes, so a rebuild can show it used the same matrix and the same calibration text
         # without trusting a filename. The text hash is absent when the matrix has no sidecar.
-        imatrix_record = {"path": str(im), "name": im.name, "calibration": cal,
+        # The run settings come from the matrix's own sidecar, where the binary's log was read. A
+        # matrix with no sidecar says so with None rather than inventing the settings.
+        imatrix_record = {"path": im.name, "name": im.name,
+                          "calibration": without_machine_paths(cal),
                           "file_sha256": _sha256(im),
                           "calibration_sha256": ((cal.get("calibration") or {}).get("text_sha256")
-                                                 if cal else None)}
+                                                 if cal else None),
+                          "chunks": cal.get("chunks_computed") if cal else None,
+                          "context": cal.get("context") if cal else None,
+                          "batch": cal.get("batch") if cal else None,
+                          "backend": cal.get("backend") if cal else None,
+                          "gpu_layers": cal.get("gpu_layers") if cal else None}
     else:
         imatrix_record = None
 
@@ -1684,6 +1751,11 @@ def run(argv=None, log=print):
     say_what_is_still_different(a, log)
 
     sidecar = Path(str(out) + SIDECAR_SUFFIX)
+    conversion = source_conversion_record(a.source)
+    # The Hub identity of the input, from this file's own location or else from the checkpoint it
+    # was converted from. Both None when the input did not come from the Hub's cache.
+    checkpoint = (conversion or {}).get("source", {}).get("path") if isinstance(conversion, dict) else None
+    hub = hub_identity_of(a.source) or (hub_identity_of(checkpoint) if checkpoint else None) or {}
     record = {
         # /2 CARRIES THE sha256 OF THE SOURCE AND THE OUTPUT; /1 did not, and a reader cannot tell
         # a /1 record from a /2 one where the hash happened to fail unless the version says so. The
@@ -1724,12 +1796,16 @@ def run(argv=None, log=print):
         # the file, so the fact goes here where a downstream reader can act on it, and the
         # comparison below is made only where it is provable.
         "source": {"name": Path(a.source).name, "bytes": src_size,
+                   "repo": hub.get("repo"), "revision": hub.get("revision"),
                    "sha256": digest_for_the_record(a.source, what="source", log=log),
                    "file_type": head["file_type"], "architecture": head["architecture"],
                    "chat_template": gguf_io.has_chat_template(head)},
         # Carried forward so the kept file still names the checkpoint it came from after
         # --prune-source removes the file this receipt describes.
-        "source_conversion": source_conversion_record(a.source),
+        "source_conversion": without_machine_paths(conversion),
+        # The converter that made the GGUF from a checkpoint: its script's hash and the library
+        # versions it ran with. None for a GGUF this tool did not convert.
+        "converter": converter_block(conversion),
         "output": {"name": out.name, "bytes": out_size,
                    "sha256": digest_for_the_record(out, what="output", log=log),
                    "file_type": got["file_type"],

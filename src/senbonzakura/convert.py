@@ -288,6 +288,36 @@ def record_path(out):
     return Path(str(out) + RECORD_SUFFIX)
 
 
+def converter_identity(script):
+    """Who converted the checkpoint: the converter's hash and the library versions it ran with.
+
+    The versions are read from the packages, not from the converter's imports, and `transformers` and
+    `torch` are reported only when they were loaded, which is the honest reading of "if loaded".
+    """
+    import importlib.metadata as metadata
+    import platform
+
+    def version(name):
+        try:
+            return metadata.version(name)
+        except metadata.PackageNotFoundError:
+            return None
+
+    loaded = {name: getattr(sys.modules.get(name), "__version__", None)
+              for name in ("transformers", "torch") if name in sys.modules}
+    return {"script_sha256": digest_for_the_record(script, what="converter script"),
+            "gguf_package": version("gguf"), "python": platform.python_version(),
+            "loaded": loaded}
+
+
+def checkpoint_files(model_dir):
+    """The bytes the conversion read: the config and every weight file, each hashed by name."""
+    files = [Path(model_dir) / "config.json"] + weight_files(model_dir)
+    return [{"name": p.name, "bytes": p.stat().st_size,
+             "sha256": digest_for_the_record(p, what=f"checkpoint file {p.name}")}
+            for p in files if p.is_file()]
+
+
 def build_conversion_record(model_dir, out, pre, got, *, outtype, quantise_to, took_s, lost):
     """Everything this conversion claims, as a value rather than a side effect.
 
@@ -350,7 +380,10 @@ def build_conversion_record(model_dir, out, pre, got, *, outtype, quantise_to, t
             "script": str(pre["script"]),
             "outtype": outtype,
             "seconds": round(took_s, 1),
+            **converter_identity(pre["script"]),
         },
+        # The checkpoint's bytes, identified, so the GGUF can be traced to the weights it came from.
+        "checkpoint_files": checkpoint_files(model_dir),
         # The sentence `chat_template_lost` returns, or None when nothing was lost. Its presence
         # is the signal, exactly as `budget_warning`'s is on the abliteration record.
         "chat_template_warning": lost,
