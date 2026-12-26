@@ -305,8 +305,8 @@ class TestProvenance:
         dirty flag is None rather than False. "Not checked" and "checked and clean" are
         different facts and the file has to be able to say which one it holds.
         """
-        got = crashsafe.git_commit(repo_root=tmp_path, env={crashsafe.COMMIT_ENV: " d4682e6 "})
-        assert got == {"commit": "d4682e6", "dirty": None, "source": "declared"}
+        got = crashsafe.git_commit(repo_root=tmp_path, env={crashsafe.COMMIT_ENV: " 3620ae2 "})
+        assert got == {"commit": "3620ae2", "dirty": None, "source": "declared"}
 
     def test_provenance_carries_every_field_a_rerun_needs(self):
         p = crashsafe.provenance(device="cuda:0", accelerator="NVIDIA GeForce RTX 3090")

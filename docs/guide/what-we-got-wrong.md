@@ -19,7 +19,7 @@ there having been no old one. A reader can't check a figure whose predecessor ha
 app, which reads as though the rows were never public.
 
 **It says:** the obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in
-the public `dev` history from commit `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026),
+the public `dev` history from commit `506af789` (19 December 2026) until commit `2f945956` (21 December 2026),
 when tracking stopped. Anybody who cloned in that window, or who reads that history, can reach it. It is the v1
 track, and it is obfuscated rather than protected. Nothing tracks it now, and the measuring rows (prompt set v2
 since 24 December 2026) go only to signed in accounts through our API. The same pages also still quoted v1's

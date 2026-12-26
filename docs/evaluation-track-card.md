@@ -8,7 +8,7 @@ This card covers the evaluation track the app measures with today, which is prom
 
 **The measuring rows aren't in this repository, and they don't ship inside the app's install.** The app asks our API for them after you sign in, and only a signed in account is sent them, one set at a time. The app unpacks the set into your cache folder in plain form when it measures, so a measuring run puts the harmful prompts on that machine. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them. Our acceptable use statement says the same.
 
-**The rows were once in this repository's history.** The obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in the public `dev` history from commit `dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when the repository stopped tracking it. Anybody who cloned in that window, or who reads that history, can still reach it. It is the v1 track, and it is obfuscated rather than protected.
+**The rows were once in this repository's history.** The obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in the public `dev` history from commit `506af789` (19 December 2026) until commit `2f945956` (21 December 2026), when the repository stopped tracking it. Anybody who cloned in that window, or who reads that history, can still reach it. It is the v1 track, and it is obfuscated rather than protected.
 
 **Which channel carries what, today:**
 

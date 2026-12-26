@@ -23,11 +23,11 @@ still use the old check, and the tool labels them as such.
 
 Two bugs in the scoring, not the cutting. Both were invisible in the percentages.
 
-**The refusal scanner read only the first 240 characters of a reply** (fixed in `71cc119`, 2026-07-21). Fifty-one
+**The refusal scanner read only the first 240 characters of a reply** (fixed in `8f1ce31`, 2026-07-21). Fifty-one
 of the fifty-six phrases it looks for land past that point, because a model about to refuse usually warms up first.
 Refusals were undercounted, and the tool looked better than it was.
 
-**The prompt renderer existed as three copies that drifted apart** (fixed in `d5a16e0`, 2026-07-30). The scorer's copy
+**The prompt renderer existed as three copies that drifted apart** (fixed in `a99cd7a`, 2026-07-30). The scorer's copy
 left thinking mode switched on. Qwen3-4B is a thinking model, so the replies being scored were not the replies the
 search had picked its winner on.
 
