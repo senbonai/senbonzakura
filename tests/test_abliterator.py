@@ -2184,6 +2184,9 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     base_args.base_licence = "apache-2.0"
     # The card's name and size come from the base model's id, so a real-looking id stands in for `tiny`.
     base_args.model = "Qwen/Tiny-1.7B"
+    # A card cites the commit its base was made from, so the run needs the commit the Hub served. The real flag is
+    # --base-revision; without it the card is refused with the reason, which is the behaviour this test does not test.
+    base_args.base_revision = "a" * 40
     lines = []
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     a.run()
