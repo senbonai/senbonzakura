@@ -157,6 +157,61 @@ def test_main_reports_a_text_too_short_and_labels_the_quant_load(tmp_path, capsy
     assert "not available with one window" in capsys.readouterr().out
 
 
+def test_a_window_range_reads_first_and_last_both_included():
+    assert F.window_span("33-35") == (33, 35)
+    assert F.window_span("1-1") == (1, 1)
+    assert F.select_windows(["a", "b", "c", "d"], (2, 3)) == ["b", "c"]
+
+
+@pytest.mark.parametrize("text", ["33", "a-b", "3-", "-3", "1 - 2"])
+def test_a_window_range_that_is_not_first_dash_last_is_refused(text):
+    with pytest.raises(F.FidelityError, match="FIRST-LAST"):
+        F.window_span(text)
+
+
+@pytest.mark.parametrize("text", ["0-2", "5-3"])
+def test_a_window_range_that_starts_before_window_one_or_ends_before_it_starts_is_refused(text):
+    with pytest.raises(F.FidelityError, match="must start at window 1 or later"):
+        F.window_span(text)
+
+
+def test_a_window_range_past_the_end_of_the_text_is_refused():
+    with pytest.raises(F.FidelityError, match="but the text is 3 windows long"):
+        F.select_windows(["a", "b", "c"], (2, 4))
+
+
+def test_cut_windows_defaults_to_64_and_refuses_a_range_with_a_count(tmp_path):
+    import types as _t
+
+    ids = list(range(40))
+    default = _t.SimpleNamespace(ctx=4, windows=None, window_range=None)
+    assert len(F.cut_windows(ids, default)[0]) == 10
+    everything = _t.SimpleNamespace(ctx=4, windows=0, window_range=None)
+    assert len(F.cut_windows(ids, everything)[0]) == 10
+    both = _t.SimpleNamespace(ctx=4, windows=3, window_range="1-2")
+    with pytest.raises(F.FidelityError, match="cannot both be set"):
+        F.cut_windows(ids, both)
+    picked = _t.SimpleNamespace(ctx=4, windows=None, window_range="2-3")
+    windows, span, total = F.cut_windows(ids, picked)
+    assert windows == [[4, 5, 6, 7], [8, 9, 10, 11]] and span == (2, 3) and total == 10
+
+
+def test_main_records_a_window_range_as_a_partial_run(tmp_path):
+    tok = WordTok()
+    m = table_model(tok, {})
+    f = tmp_path / "t.txt"
+    f.write_text("a b " * 30)
+    out = tmp_path / "r.json"
+    F.main(["base", "--quant", "q", "--text", str(f), "--ctx", "8", "--window-range", "2-3", "--bootstrap", "20",
+            "--device", "cpu", "--out", str(out)], loader=_loader(tok, tok, m, m))
+    rec = json.loads(out.read_text())
+    assert rec["window_range"] == [2, 3] and rec["windows"] == 2
+    full = tmp_path / "full.json"
+    F.main(["base", "--quant", "q", "--text", str(f), "--ctx", "8", "--windows", "2", "--bootstrap", "20",
+            "--device", "cpu", "--out", str(full)], loader=_loader(tok, tok, m, m))
+    assert json.loads(full.read_text())["window_range"] is None
+
+
 def test_the_default_loader_is_the_engines(monkeypatch, tmp_path):
     from senbonzakura import cli
 

@@ -578,8 +578,12 @@ def test_the_top_k_route_asks_for_k_tokens_and_reports_a_kl_over_them_only():
         logits = _gguf_logits(window[: t + 1])
         top3 = sorted(range(V), key=lambda i: -logits[i])[:3]
         q = torch.log_softmax(torch.tensor(logits), dim=-1)
-        for i in top3:
-            kl += float(lp[i].exp() * (lp[i] - q[i]))
+        p_top = sum(float(lp[i].exp()) for i in top3)
+        q_top = sum(float(q[i].exp()) for i in top3)
+        kl += sum(float(lp[i].exp() * (lp[i] - q[i])) for i in top3)
+        p_tail, q_tail = 1.0 - p_top, 1.0 - q_top
+        if p_tail > 0:
+            kl += p_tail * (math.log(p_tail) - math.log(q_tail))
         top1 += int(int(lp.argmax()) == top3[0])
     assert stats[0]["kl"] == pytest.approx(kl, rel=1e-4, abs=1e-5)
     assert stats[0]["top1"] == top1
@@ -615,9 +619,137 @@ def test_the_labels_say_which_quantity_was_measured():
     assert ggufroute.fidelity_label(0) == ggufroute.FIDELITY_LABEL_FULL
     assert ggufroute.FIDELITY_LABEL_FULL.startswith("full KL")
     label = ggufroute.fidelity_label(40)
-    assert label.startswith("top k fidelity (k=40)")
-    assert "not the full distribution" in label
+    assert label.startswith("top k fidelity (k=40, tail bucketed)")
+    assert "grouped as one tail bucket" in label
     assert "not the full KL" in label
+
+
+def test_a_tail_bucketed_kl_matches_a_hand_computed_three_token_case():
+    base = torch.log(torch.tensor([0.5, 0.3, 0.2], dtype=torch.float64))
+    # The GGUF returns its two most likely tokens, 0.4 each, and its tail holds the other 0.2.
+    entries = [(0, math.log(0.4)), (1, math.log(0.4))]
+    expected = 0.5 * math.log(0.5 / 0.4) + 0.3 * math.log(0.3 / 0.4) + 0.2 * math.log(0.2 / 0.2)
+    assert ggufroute._tail_bucketed_kl(base, entries) == pytest.approx(expected, abs=1e-12)
+    assert expected == pytest.approx(0.0252672, abs=1e-6)
+
+
+def test_a_tail_bucketed_kl_is_zero_when_the_two_sides_agree():
+    base = torch.log(torch.tensor([0.5, 0.3, 0.2], dtype=torch.float64))
+    entries = [(0, math.log(0.5)), (1, math.log(0.3))]
+    assert ggufroute._tail_bucketed_kl(base, entries) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_a_tail_bucketed_kl_is_never_negative_for_any_distributions():
+    gen = torch.Generator().manual_seed(7)
+    for _ in range(300):
+        size = int(torch.randint(3, 40, (1,), generator=gen))
+        base = torch.log_softmax(torch.randn(size, generator=gen, dtype=torch.float64) * 3, dim=-1)
+        gguf = torch.log_softmax(torch.randn(size, generator=gen, dtype=torch.float64) * 3, dim=-1)
+        k = int(torch.randint(1, size, (1,), generator=gen))
+        top = torch.topk(gguf, k)
+        entries = [(int(i), float(v)) for v, i in zip(top.values, top.indices)]
+        assert ggufroute._tail_bucketed_kl(base, entries) >= 0.0
+
+
+def test_a_tail_bucketed_kl_covering_every_token_takes_no_tail_term():
+    base = torch.log(torch.tensor([0.5, 0.3, 0.2], dtype=torch.float64))
+    entries = [(0, math.log(0.4)), (1, math.log(0.4)), (2, math.log(0.2))]
+    expected = 0.5 * math.log(0.5 / 0.4) + 0.3 * math.log(0.3 / 0.4) + 0.2 * math.log(0.2 / 0.2)
+    assert ggufroute._tail_bucketed_kl(base, entries) == pytest.approx(expected, abs=1e-12)
+
+
+def test_gguf_probabilities_that_sum_past_one_are_refused_before_a_kl_is_taken():
+    base = torch.log(torch.tensor([0.5, 0.3, 0.2], dtype=torch.float64))
+    entries = [(0, math.log(0.8)), (1, math.log(0.8))]
+    with pytest.raises(ggufroute.RouteError, match="more than one"):
+        ggufroute._tail_bucketed_kl(base, entries)
+
+
+def test_a_gguf_with_no_tail_mass_where_the_base_has_some_is_refused_rather_than_taking_an_infinite_kl():
+    base = torch.log(torch.tensor([0.5, 0.3, 0.2], dtype=torch.float64))
+    entries = [(0, math.log(0.5)), (1, math.log(0.5))]
+    with pytest.raises(ggufroute.RouteError, match="no finite KL"):
+        ggufroute._tail_bucketed_kl(base, entries)
+
+
+def test_an_empty_position_says_where_it_was_and_what_the_reply_held_without_its_text():
+    class Empty(FakeRunner):
+        def request(self, path, payload):
+            if path == "/completion":
+                return {"completion_probabilities": [], "stop_type": "eos", "tokens_predicted": 0, "content": ""}
+            return super().request(path, payload)
+
+    with pytest.raises(ggufrun.GgufRunError) as caught:
+        ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], Empty(), device="cpu", top_k=0)
+    msg = str(caught.value)
+    assert "position 1 of window 1 of 1, which is 3 tokens" in msg
+    assert "stop type is 'eos'" in msg and "predicted 0 tokens" in msg
+    assert "['completion_probabilities', 'content', 'stop_type', 'tokens_predicted']" in msg
+    assert "were asked for" in msg and "The prefix is 1 tokens" in msg
+    assert ggufroute.prefix_hash([3]) in msg
+    assert "[3" not in msg and "3,65" not in msg
+
+
+def test_a_one_token_reply_with_a_held_back_piece_is_read_from_its_two_token_reply():
+    asked = []
+
+    class HeldBack(FakeRunner):
+        def request(self, path, payload):
+            if path == "/completion":
+                asked.append(payload["n_predict"])
+                if payload["n_predict"] == 1:
+                    return {"completion_probabilities": [], "stop_type": "limit", "tokens_predicted": 1}
+                return {"completion_probabilities": [{"top_logprobs": [{"id": LETTER0, "logprob": -0.2}]}]}
+            return super().request(path, payload)
+
+    assert ggufroute._next_entries(HeldBack(), [1], 2) == [(LETTER0, -0.2)]
+    assert asked == [1, 2]
+
+
+def test_a_position_with_probabilities_in_its_one_token_reply_is_asked_once():
+    asked = []
+
+    class Plain(FakeRunner):
+        def request(self, path, payload):
+            if path == "/completion":
+                asked.append(payload["n_predict"])
+                return {"completion_probabilities": [{"top_logprobs": [{"id": LETTER0, "logprob": -0.1}]}]}
+            return super().request(path, payload)
+
+    assert ggufroute._next_entries(Plain(), [1], 2) == [(LETTER0, -0.1)]
+    assert asked == [1]
+
+
+def test_a_range_run_numbers_its_windows_as_they_sit_in_the_whole_text():
+    class Empty(FakeRunner):
+        def request(self, path, payload):
+            if path == "/completion":
+                return {"completion_probabilities": [], "stop_type": "limit", "tokens_predicted": 1}
+            return super().request(path, payload)
+
+    said = []
+    with pytest.raises(ggufrun.GgufRunError, match="position 1 of window 7 of 35"):
+        ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], Empty(), device="cpu", top_k=0, first=7, total=35)
+    ggufroute.fidelity_stats(FakeBase(), [[3, 65, 66]], FakeRunner(), device="cpu", top_k=0, first=7, total=35,
+                             log=said.append)
+    assert said == ["  7 of 35 windows"]
+
+
+def test_the_prefix_hash_is_short_stable_and_tells_prefixes_apart():
+    assert len(ggufroute.prefix_hash([1, 2])) == 16
+    assert ggufroute.prefix_hash([1, 2]) == ggufroute.prefix_hash([1, 2])
+    assert ggufroute.prefix_hash([1, 2]) != ggufroute.prefix_hash([2, 1])
+
+
+def test_a_letter_read_with_no_probabilities_names_a_prompt_not_a_window():
+    class Bare(FakeRunner):
+        def request(self, path, payload):
+            if path == "/completion":
+                return {"completion_probabilities": [{"content": "x"}]}
+            return super().request(path, payload)
+
+    with pytest.raises(ggufrun.GgufRunError, match="for a prompt"):
+        ggufroute._next_entries(Bare(), [1], 2)
 
 
 def test_the_window_rows_refuse_a_gguf_that_gives_no_probabilities_for_a_position():
@@ -995,7 +1127,7 @@ def test_fidelity_top_k_is_labelled_as_top_k_and_carries_no_perplexity(tmp_path,
     result = json.loads(out.read_text())
     assert result["fidelity_basis"] == "top_k"
     assert result["top_k"] == 3
-    assert result["fidelity_label"].startswith("top k fidelity (k=3)")
+    assert result["fidelity_label"].startswith("top k fidelity (k=3, tail bucketed)")
     assert "ppl_base" not in result
     assert "not measured" in capsys.readouterr().out
 
