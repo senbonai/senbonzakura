@@ -45,6 +45,13 @@ sz-scan = { path = "crates/sz-scan" }
 # The link rule every model-folder reader asks (see crates/sz-cachepaths). std only, no dependencies of its own.
 sz-cachepaths = { path = "crates/sz-cachepaths" }
 
+# The Windows identity call behind `open_within` (see src/bind/openwithin.rs). Only the binding takes it, and
+# only on Windows: the core crates stay dependency-free, and Linux builds never download it. 0.61.2 was published
+# on 2025-10-06, well outside the seven-day cooldown, and declares a Rust version the workspace already meets.
+# Two features only: the handle and file-system calls, which pull in no other feature groups.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [lints.rust]
 # cargo-llvm-cov sets `coverage` on every toolchain and `coverage_nightly` on a nightly. The cage's
 # coverage-only argument list (argv.rs) keys on the first; the test modules key on the second.

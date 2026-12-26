@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from senbonzakura import cachepaths
+from senbonzakura import _native, cachepaths
 
 GOLDEN_DIR = Path(__file__).resolve().parent / "golden" / "cachepaths"
 GOLDEN = GOLDEN_DIR / ("windows.json" if sys.platform == "win32" else "linux.json")
@@ -231,25 +231,26 @@ def _normalise(text: str, base: Path) -> str:
     return text.replace("\\", "/")
 
 
-def _outcome(path: str, root: str, base: Path) -> dict:
+def _outcome(path: str, root: str, base: Path, open_with=None) -> dict:
+    open_with = open_with or cachepaths.open_within
     record: dict = {"model": _normalise(cachepaths.model_folder(root), base)}
     try:
         record["resolve"] = ["resolved", _normalise(cachepaths.resolve_within(path, root), base)]
     except cachepaths.LinkRefusedError as exc:
         record["resolve"] = ["refused", str(exc)]
     try:
-        with cachepaths.open_within(path, root) as handle:
+        with open_with(path, root) as handle:
             record["open"] = ["read", handle.read().hex()]
     except cachepaths.LinkRefusedError as exc:
         record["open"] = ["refused", str(exc)]
     return record
 
 
-def collect(base: Path) -> dict[str, dict]:
+def collect(base: Path, open_with=None) -> dict[str, dict]:
     """The answer for every case, keyed by case name. `base` must be an empty folder."""
     if base.exists() and any(base.iterdir()):
         raise ValueError(f"{base} is not empty, so the cases would be built over an old layout")
-    return {name: _outcome(path, root, base) for name, (path, root) in sorted(_cases(base).items())}
+    return {name: _outcome(path, root, base, open_with) for name, (path, root) in sorted(_cases(base).items())}
 
 
 def _recorded() -> dict[str, dict]:
@@ -265,6 +266,13 @@ def test_the_answer_for_each_case_matches_the_recorded_one(tmp_path, name):
     actual = collect(tmp_path)
     assert name in actual, f"the case {name} is no longer built"
     assert actual[name] == _recorded()[name]
+
+
+def test_the_native_open_gives_the_recorded_answer_for_each_case(tmp_path, name):
+    # The binding's own open, before the Python function that calls it is removed. Both must match the golden.
+    actual = collect(tmp_path, open_with=_native.link_open_within)
+    assert name in actual, f"the case {name} is no longer built"
+    assert actual[name]["open"] == _recorded()[name]["open"]
 
 
 def test_every_recorded_case_is_built_and_no_case_is_missing(tmp_path):
