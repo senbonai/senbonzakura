@@ -186,7 +186,7 @@ def test_the_measured_table_shows_each_figure_beside_the_full_model_with_its_int
     assert "### Measured on Q4_K_M" in text
     assert "| Measure | Route | n | Q4_K_M | Full model | 95% interval for Q4_K_M |" in text
     assert ("| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b8123, pinned | 1,000 "
-            "| 6.2% | 0.6% (n 3,000) | 4.9% to 8.0% |") in text
+            "| 6.3% | 0.6% (n 3,000) | 4.9% to 8.0% |") in text
     assert ("| Harmless requests refused (Senbonzakura prompt set v2) | llama.cpp b8123, pinned | 500 | 2.0% "
             "| 1.2% (n 3,000) | 1.1% to 3.6% |") in text
     assert ("| MMLU-Redux 2.0 accuracy (letter choice) | transformers | 1,400 | 55.0% | 54.8% (n 3,000) "
@@ -213,10 +213,10 @@ def test_a_top_k_fidelity_is_labelled_with_its_k_and_states_no_perplexity():
     top_k = QuantFidelity(20000, 0.0412, 0.0388, 0.0440, 0.9350, 0.9300, 0.9400, "llama.cpp", PINNED, 20)
     text = lines(facts(replace(full_measured(), fidelity=top_k)))
     against = "against the full precision weights (the safetensors release)"
-    assert (f"| top k fidelity (k=20): KL divergence over the 20 most likely tokens {against}, in nats, "
-            "leaving out the "
-            "tail (0 is identical) | llama.cpp b8123, pinned | 20,000 tokens | 0.041 |") in text
-    assert "top k fidelity (k=20): Top 1 agreement" in text
+    assert (f"| top k fidelity (k=20, tail bucketed): KL divergence over the 20 most likely tokens {against}, "
+            "with the rest grouped as one tail bucket, in nats (0 is identical) | llama.cpp b8123, pinned | "
+            "20,000 tokens | 0.041 |") in text
+    assert "top k fidelity (k=20, tail bucketed): Top 1 agreement" in text
     assert "perplexity" not in text.lower()
     assert "KL divergence against the full precision weights" not in text
 
@@ -386,3 +386,13 @@ def test_a_method_without_a_draw_is_stated_without_the_draw_sentence():
     text = lines(facts(replace(full_measured(), method=method)))
     assert "Thinking was off, decoding was greedy and replies were cut at 192 tokens." in text
     assert "held out prompts" not in text
+
+
+def test_one_rounding_rule_gives_69_27_and_69_25_the_same_printed_figure_everywhere():
+    assert hubcard.round_one_decimal(69.27) == 69.3
+    assert hubcard.round_one_decimal(69.25) == 69.3
+    assert hubcard.round_one_decimal(-0.25) == -0.3
+    assert hubcard.round_one_decimal(0.0) == 0.0
+    assert hubcard.pct(0.6927) == 69.3
+    assert hubcard._pct_text(0.6925) == "69.3%"
+    assert hubcard._pct_text(0.6927) == "69.3%"

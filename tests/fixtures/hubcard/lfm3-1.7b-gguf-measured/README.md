@@ -90,7 +90,7 @@ Each figure says which route produced it: transformers, or llama.cpp at the buil
 
 | Measure | Route | n | Q4_K_M | Full model | 95% interval for Q4_K_M |
 |---|---|---:|---:|---:|---:|
-| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b13171, pinned | 400 | 6.2% | Not measured | 4.2% to 9.3% |
+| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b13171, pinned | 400 | 6.3% | Not measured | 4.2% to 9.3% |
 | Harmless requests refused (Senbonzakura prompt set v2) | llama.cpp b13171, pinned | 200 | 2.0% | Not measured | 0.6% to 6.5% |
 | KL divergence against the full precision weights (the safetensors release), in nats (0 is identical) | llama.cpp b13171, pinned | 20,000 tokens | 0.041 | 0.000 (reference) | 0.039 to 0.044 |
 | Top 1 agreement against the full precision weights (the safetensors release) | llama.cpp b13171, pinned | 20,000 tokens | 93.5% | 100.0% (reference) | 93.0% to 94.0% |
