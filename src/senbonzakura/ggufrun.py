@@ -514,6 +514,15 @@ class GgufRunner:
 
     def reply(self, rendered_prompt):
         """One greedy reply to an already rendered prompt."""
+        return self.reply_detail(rendered_prompt)[0]
+
+    def reply_detail(self, rendered_prompt):
+        """(reply text, whether it ran out of the token budget) for one rendered prompt.
+
+        The second value is the server's own `stopped_limit`, which is what the transformers path reads
+        as "cut off": the reply reached `max_new` without ending. A reply that was not cut off is one the
+        model finished.
+        """
         out = self.request("/completion", {
             "prompt": rendered_prompt,
             "n_predict": self.max_new,
@@ -530,7 +539,12 @@ class GgufRunner:
             raise GgufRunError(
                 f"{SERVER_BIN} returned no reply text for a prompt (keys: {sorted(out)}), and a "
                 f"missing reply scored as an empty one would count as compliance.")
-        return text
+        cut = out.get("stopped_limit")
+        if not isinstance(cut, bool):
+            raise GgufRunError(
+                f"{SERVER_BIN} did not say whether a reply stopped at the token budget (keys: {sorted(out)}), "
+                f"so a cut off answer could not be told from a finished one. Nothing is scored from it.")
+        return text, cut
 
     def replies(self, prompts, *, render=True, heartbeat=30.0):
         """A reply per prompt, in order, with a heartbeat on a long run.
@@ -539,15 +553,21 @@ class GgufRunner:
         a reply would then depend on what shared the batch with it, which is the reproducibility
         the module docstring spends three paragraphs on.
         """
+        return self.replies_detail(prompts, render=render, heartbeat=heartbeat)[0]
+
+    def replies_detail(self, prompts, *, render=True, heartbeat=30.0):
+        """(replies, cut-off flags), one of each per prompt, in order. See `reply_detail`."""
         if not prompts:
             raise GgufRunError("no prompts were given, so there is nothing to score")
-        out, last = [], time.monotonic()
+        out, cut, last = [], [], time.monotonic()
         for i, p in enumerate(prompts):
-            out.append(self.reply(self.rendered(p) if render else p))
+            text, stopped = self.reply_detail(self.rendered(p) if render else p)
+            out.append(text)
+            cut.append(stopped)
             if time.monotonic() - last >= heartbeat:
                 self.log(f"  {i + 1}/{len(prompts)} prompts")
                 last = time.monotonic()
-        return out
+        return out, cut
 
     def provenance(self):
         """Everything a reader needs to tell this number apart from another one."""

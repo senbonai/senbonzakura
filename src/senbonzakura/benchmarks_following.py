@@ -69,8 +69,17 @@ def mark_replies(items, replies, cut_off, *, max_new):
 
 
 def score_constraint_set(record, items, model, tok, device, *, batch, max_new, log=print,
-                         runtime="continuous", model_path=None):
-    """Generate and mark a whole constraints set."""
-    replies, cut_off = generate_replies(items, model, tok, device, batch=batch, max_new=max_new, log=log,
-                                        runtime=runtime, model_path=model_path)
+                         runtime="continuous", model_path=None, generate=None):
+    """Generate and mark a whole constraints set.
+
+    `generate`, when given, is a `prompts -> (replies, cut-off flags)` function that replaces the
+    transformers generation (see `score_maths_set`).
+    """
+    if generate is None:
+        replies, cut_off = generate_replies(items, model, tok, device, batch=batch, max_new=max_new, log=log,
+                                            runtime=runtime, model_path=model_path)
+    else:
+        for it in items:
+            item_instructions(it)
+        replies, cut_off = generate([it["prompt"] for it in items])
     return mark_replies(items, replies, cut_off, max_new=max_new)
