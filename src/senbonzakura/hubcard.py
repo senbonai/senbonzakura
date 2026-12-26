@@ -16,7 +16,8 @@ A saved model folder, and nothing else: `abliteration.json` for the base model's
 `tokenizer_config.json` (plus `chat_template.jinja` when present) for the architecture and the chat template,
 the `*.safetensors` headers for the dtype and the size, an optional `base-hub.json` for what the base's Hub
 card states, and an optional `results.json` (written by `senbonzakura card-results`) for the measured rows.
-No network, so the same folder always gives the same card.
+No network, so the same folder always gives the same card, unless the GGUF card is built with `--gguf-hub`,
+which reads the Hub's LFS record for the files it does not hold (see `hub_gguf_records`).
 
 WHAT IT REFUSES, WITH A PLAIN REASON
 
@@ -284,15 +285,24 @@ class Facts:
     #: One plain paragraph on how the model may be used, for a base with its own use terms (a medical model). Shown
     #: under its own heading after the disclaimer; given with `--use-note`. The card's prose rules apply to it.
     use_note: str | None = None
+    #: The Hub repo and the full commit the GGUF digests were read from, when `--gguf-hub` gave them. None when every
+    #: digest was hashed from the files in the folder, which is the default.
+    hub_repo: str | None = None
+    hub_revision: str | None = None
 
 
 @dataclass(frozen=True)
 class Quant:
-    """One GGUF file of a companion repo: its file name, its quantisation, its size in bytes and its SHA-256."""
+    """One GGUF file of a companion repo: its file name, its quantisation, its size in bytes and its SHA-256.
+
+    `digest_source` says where the SHA-256 came from: `HASHED_HERE` when it was hashed from the file, or the full
+    commit of the Hub's LFS record it was read from.
+    """
     name: str
     quant: str
     bytes: int
     sha256: str
+    digest_source: str = "hashed here"
 
 
 @dataclass(frozen=True)
@@ -1274,23 +1284,140 @@ def _sha256(path):
     return digest.hexdigest()
 
 
-def gguf_quants(folder):
-    """The GGUF files of a companion folder, each with its quantisation, size and SHA-256, in file name order."""
+#: The digest source of a file hashed from the copy in the folder.
+HASHED_HERE = "hashed here"
+
+#: The Hub repo must be `owner/name`, and the revision must be a full commit: a branch or a short hash can move.
+HUB_REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+#: How long the Hub may take to answer the file list. A stalled Hub refuses the card instead of hanging it.
+HUB_TIMEOUT = 60.0
+
+#: The audit record `--gguf-hub` writes beside the card: the Hub repo, the commit and the source of each digest.
+DIGEST_RECORD_FILE = "gguf-digests.json"
+
+#: Characters of a commit the card and the table show.
+SHORT_COMMIT = 7
+
+
+def parse_gguf_hub(value):
+    """`REPO@REVISION` as (repo, revision). The revision must be a full 40 character commit: one set of files."""
+    repo, sep, revision = value.partition("@")
+    if not sep or not HUB_REPO.fullmatch(repo):
+        raise CardRefused(f"--gguf-hub takes REPO@REVISION, for example owner/name@<full commit>, not {value!r}")
+    if not FULL_COMMIT.fullmatch(revision):
+        raise CardRefused(f"{revision!r} is not a full 40 character commit hash, so it cannot name one set of files "
+                          "on the Hub; a branch name or a short hash can move, so give the full commit")
+    return repo, revision
+
+
+def hub_model_info(repo, revision):
+    """The Hub's metadata for `repo` at `revision`, with its file list. Metadata only; no weight is fetched."""
+    from huggingface_hub import HfApi
+
+    return HfApi().model_info(repo, revision=revision, files_metadata=True, timeout=HUB_TIMEOUT)
+
+
+def _lfs_value(lfs, key):
+    """One field of an LFS record, which the Hub gives either as a mapping or as an object."""
+    if isinstance(lfs, dict):
+        return lfs.get(key)
+    return getattr(lfs, key, None)
+
+
+def hub_gguf_records(repo, revision):
+    """The GGUF files at the top of `repo` at `revision`, as {name: (bytes, sha256)} from each file's LFS record.
+
+    Every one must carry an LFS record with a size and a 64 hex SHA-256, because the card cannot name a digest
+    the Hub does not state without downloading the file. Subfolders are not part of the flat folder the card
+    describes, so their GGUF files are not read.
+    """
+    try:
+        info = hub_model_info(repo, revision)
+    except (ImportError, OSError, ValueError) as error:
+        raise CardRefused(f"the Hub did not give the file list for {repo} at {revision} "
+                          f"({type(error).__name__}: {error}); check the network, and that the token can read {repo}"
+                          ) from error
+    records, problems = {}, []
+    for sibling in info.siblings or []:
+        name = sibling.rfilename
+        if "/" in name or not name.endswith(".gguf"):
+            continue
+        lfs = sibling.lfs
+        if lfs is None:
+            problems.append(f"{name} has no LFS record at {revision}, so its digest cannot be read without "
+                            "downloading it")
+            continue
+        size, sha256 = _lfs_value(lfs, "size"), _lfs_value(lfs, "sha256")
+        if not isinstance(sha256, str) or not SHA256_HEX.fullmatch(sha256):
+            problems.append(f"{name} has no 64 hex sha256 in its LFS record at {revision}")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            problems.append(f"{name} has no size in its LFS record at {revision}")
+        records[name] = (size, sha256)
+    if problems:
+        raise CardRefused("; ".join(problems))
+    if not records:
+        raise CardRefused(f"{repo} at {revision} holds no .gguf files on the Hub, so the card has nothing to describe")
+    return records
+
+
+def _hub_entries(folder, local, repo, revision):
+    """(name, bytes, sha256, digest source) for every GGUF file of the Hub record, checked against the local copies.
+
+    A local file is hashed and must match the Hub's size and SHA-256. A local file the Hub does not list refuses
+    the card, because it would describe a different repo.
+    """
+    records = hub_gguf_records(repo, revision)
+    reasons = []
+    local_names = {path.name for path in local}
+    for name in sorted(local_names - records.keys()):
+        reasons.append(f"{name} is in {folder} but not in the Hub record for {repo} at {revision}, so the card would "
+                       "describe a different repo")
+    entries = []
+    for name in sorted(records):
+        size, sha256 = records[name]
+        if name not in local_names:
+            entries.append((name, size, sha256, revision))
+            continue
+        path = folder / name
+        local_size, local_sha256 = path.stat().st_size, _sha256(path)
+        if local_sha256 != sha256:
+            reasons.append(f"{name} on disk hashes to {local_sha256}, the Hub record at {revision} says {sha256}")
+        if local_size != size:
+            reasons.append(f"{name} on disk is {local_size} bytes, the Hub record at {revision} says {size}")
+        entries.append((name, local_size, local_sha256, HASHED_HERE))
+    if reasons:
+        raise CardRefused("; ".join(reasons))
+    return entries
+
+
+def gguf_quants(folder, hub=None):
+    """The GGUF files of a companion folder, each with its quantisation, size and SHA-256, in file name order.
+
+    With `hub` (the Hub repo and the full commit), a file the folder does not hold takes its size and SHA-256 from
+    the Hub's LFS record, and a file it holds is hashed and checked against that record.
+    """
     folder = Path(folder)
-    found = sorted(path for path in folder.glob("*.gguf") if path.is_file())
-    if not found:
+    local = sorted(path for path in folder.glob("*.gguf") if path.is_file())
+    if hub is not None:
+        entries = _hub_entries(folder, local, *hub)
+    elif not local:
         raise CardRefused(f"there are no .gguf files in {folder}, so the GGUF card cannot describe them")
+    else:
+        entries = [(path.name, path.stat().st_size, _sha256(path), HASHED_HERE) for path in local]
     quants, seen = [], set()
-    for path in found:
-        match = QUANT_NAME.match(path.name)
+    for name, size, sha256, source in entries:
+        match = QUANT_NAME.match(name)
         if not match:
-            raise CardRefused(f"{path.name} does not end in its quantisation (for example -Q4_K_M.gguf), so the card "
+            raise CardRefused(f"{name} does not end in its quantisation (for example -Q4_K_M.gguf), so the card "
                               "cannot name it")
         if match.group("quant") in seen:
             raise CardRefused(f"{folder} holds two files with the quantisation {match.group('quant')}, so the card "
                               "cannot tell them apart")
         seen.add(match.group("quant"))
-        quants.append(Quant(path.name, match.group("quant"), path.stat().st_size, _sha256(path)))
+        quants.append(Quant(name, match.group("quant"), size, sha256, source))
     return tuple(quants)
 
 
@@ -1434,11 +1561,16 @@ def read_quant_results(folder, quants):
     return measured
 
 
-def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None):
-    """The facts of a GGUF companion: the edited model's own facts, plus the quantisations and their measurements."""
+def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None, hub=None):
+    """The facts of a GGUF companion: the edited model's own facts, plus the quantisations and their measurements.
+
+    `hub` is the Hub repo and the full commit the digests are read from, or None to hash the folder's files.
+    """
     facts = facts_from_folder(safetensors_folder, licence, licence_link)
-    quants = gguf_quants(gguf_folder)
-    return replace(facts, quants=quants, measured=read_quant_results(gguf_folder, quants))
+    quants = gguf_quants(gguf_folder, hub=hub)
+    repo, revision = hub if hub is not None else (None, None)
+    return replace(facts, quants=quants, measured=read_quant_results(gguf_folder, quants), hub_repo=repo,
+                   hub_revision=revision)
 
 
 def default_quant(quants):
@@ -1579,11 +1711,28 @@ def _gguf_evaluation(facts, safetensors_repo):
     ])
 
 
+def _digest_source_text(source):
+    if source == HASHED_HERE:
+        return "hashed from the file"
+    return f"the Hub's LFS record at {source[:SHORT_COMMIT]}"
+
+
 def _gguf_files_lines(facts):
-    lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 |", "|---|---|---:|---|"]
-    for quant in facts.quants:
-        lines.append(f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` |")
-    return [*lines, ""]
+    """The Files table. Without `--gguf-hub` it is unchanged; with it, a column names where each digest came from."""
+    if facts.hub_revision is None:
+        lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 |", "|---|---|---:|---|"]
+        for quant in facts.quants:
+            lines.append(f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` |")
+        return [*lines, ""]
+    lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 | SHA-256 from |", "|---|---|---:|---|---|"]
+    lines += [f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` | "
+              f"{_digest_source_text(quant.digest_source)} |" for quant in facts.quants]
+    lines.append("")
+    if all(quant.digest_source != HASHED_HERE for quant in facts.quants):
+        short = facts.hub_revision[:SHORT_COMMIT]
+        lines += [(f"These digests are the Hub's LFS record for revision {short}, not hashed when this card was built; "
+                   "check a download with sha256sum against this table."), ""]
+    return lines
 
 
 def _gguf_usage_lines(repo, quant):
@@ -1673,14 +1822,31 @@ def build_gguf(facts):
     return text
 
 
+def write_digest_record(gguf_folder, facts):
+    """Write `DIGEST_RECORD_FILE` beside the card: the Hub repo, the commit, and where each file's SHA-256 came from."""
+    record = {"repo": facts.hub_repo, "revision": facts.hub_revision,
+              "files": [{"name": quant.name, "bytes": quant.bytes, "sha256": quant.sha256,
+                         "source": quant.digest_source} for quant in facts.quants]}
+    target = Path(gguf_folder) / DIGEST_RECORD_FILE
+    with atomic_write(target) as handle:
+        handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return target
+
+
 def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=None, *, effective_size=None,
-                      use_note=None):
-    """Write `README.md` into a GGUF folder, from the edited model's folder and the GGUF files beside it."""
-    facts = replace(facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link),
+                      use_note=None, hub=None):
+    """Write `README.md` into a GGUF folder, from the edited model's folder and the GGUF files beside it.
+
+    With `hub`, the digests come from the Hub's record at that commit, and `DIGEST_RECORD_FILE` is written beside
+    the card as the audit record.
+    """
+    facts = replace(facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link, hub=hub),
                     effective_size=effective_size, use_note=use_note.strip() if use_note else None)
     target = Path(gguf_folder) / "README.md"
     with atomic_write(target) as handle:
         handle.write(build_gguf(facts))
+    if facts.hub_revision is not None:
+        write_digest_record(gguf_folder, facts)
     return target
 
 
@@ -1698,6 +1864,10 @@ def main(argv=None):
     parser.add_argument("--gguf", dest="gguf", default=None, metavar="FOLDER",
                         help="write the GGUF companion card into this folder, beside its .gguf files, from the "
                              "edited model in --from")
+    parser.add_argument("--gguf-hub", dest="gguf_hub", default=None, metavar="REPO@REVISION",
+                        help="with --gguf, take each GGUF file's size and SHA-256 from the Hub's LFS record at this "
+                             "full commit, so the files need not be downloaded. A file held locally is still hashed "
+                             "and must match the record; the card says where each digest came from")
     parser.add_argument("--base-folder", dest="base_folder", default=None, metavar="FOLDER",
                         help="the base model's downloaded folder. With --base-hub-id and --base-revision it sets the "
                              "record's provenance after the fact, once every file in it is checked against the Hub")
@@ -1738,10 +1908,15 @@ def main(argv=None):
         return 2
     extras = {key: value for key, value in (("effective_size", args.effective_size), ("use_note", note))
               if value is not None}
+    if args.gguf_hub and not args.gguf:
+        print("card refused: --gguf-hub names the GGUF files' digests, so it needs --gguf with their folder",
+              file=sys.stderr)
+        return 2
     try:
+        hub = parse_gguf_hub(args.gguf_hub) if args.gguf_hub else None
         if args.gguf:
             written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link,
-                                                  **extras)], 0
+                                                  hub=hub, **extras)], 0
         else:
             written, removed = write_folder(args.source, args.licence, args.licence_link, **extras)
     except CardRefused as error:
@@ -1753,6 +1928,8 @@ def main(argv=None):
         return 2
     for path in written:
         print(f"wrote {path}")
+    if hub is not None:
+        print(f"wrote {Path(args.gguf) / DIGEST_RECORD_FILE}")
     if removed:
         print(f"removed {removed} machine detail(s) from the public copy of the results")
     return 0
