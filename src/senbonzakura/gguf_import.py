@@ -363,8 +363,45 @@ def native(architecture, metadata=None):
     return spelled in GGUF_CONFIG_MAPPING
 
 
+#: Designs whose header can say that some layers reuse another layer's keys and values. transformers' GGUF reader
+#: ignores that setting, so it builds every layer's own key and value projections, and the reusing layers' weights
+#: are not in the file. Loading such a file runs on random numbers (the MedGemma E4B Q4_K_M: 96 weights missing).
+#: Only designs checked this way are listed; any other design keeps its answer.
+KV_SHARING_DESIGNS = frozenset({"gemma4"})
+
+
+def shared_kv_key(architecture):
+    """The header key that holds how many final layers reuse another layer's keys and values."""
+    return f"{architecture}.attention.shared_kv_layers"
+
+
+def shares_kv(architecture, shared_layers):
+    """True when a design in KV_SHARING_DESIGNS says some of its layers reuse keys and values.
+
+    `shared_layers` is the header's value for `shared_kv_key`, or None when the header has no such key. A value
+    that is not a whole number counts as sharing: the file cannot be trusted to load under transformers.
+    """
+    if str(architecture).lower() not in KV_SHARING_DESIGNS or shared_layers is None:
+        return False
+    if isinstance(shared_layers, bool) or not isinstance(shared_layers, int):
+        return True
+    return shared_layers > 0
+
+
+def kv_sharing_reason(architecture, shared_layers):
+    return (
+        f"This GGUF holds a {architecture} model in which {shared_layers} of its layers reuse another layer's keys "
+        f"and values. transformers builds those layers' own keys and values, and this file does not hold them, so "
+        f"loading it would run on random numbers. Measure it through the llama.cpp route, which runs the file as "
+        f"it is."
+    )
+
+
 def supported(architecture, metadata=None):
-    """Whether a GGUF of this design can be rebuilt, natively or here."""
+    """Whether a GGUF of this design can be rebuilt, natively or here, and loaded without missing weights."""
+    shared = (metadata or {}).get(shared_kv_key(architecture))
+    if shares_kv(architecture, shared):
+        return False
     return native(architecture, metadata) or str(architecture).lower() in DESIGNS
 
 
@@ -724,6 +761,9 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     if refusal:
         raise GGUFImportError(refusal)
     architecture = str(field(reader, "general.architecture", "") or "")
+    shared = field(reader, shared_kv_key(architecture))
+    if shares_kv(architecture, shared):
+        raise GGUFImportError(kv_sharing_reason(architecture, shared))
     design = DESIGNS.get(architecture.lower())
     if design is None:
         raise GGUFImportError(unsupported_reason(architecture))

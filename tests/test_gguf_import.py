@@ -403,6 +403,53 @@ def test_a_gguf_of_an_unknown_design_is_refused_naming_the_design(tmp_path):
         G.plan(str(path), fetch=None)
 
 
+def _gemma4_header(path, shared_layers=None):
+    writer = gguf.GGUFWriter(str(path), "gemma4")
+    if shared_layers is not None:
+        writer.add_uint32("gemma4.attention.shared_kv_layers", shared_layers)
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    return path
+
+
+def test_a_gemma4_gguf_whose_layers_share_keys_and_values_is_refused_before_any_weight(tmp_path):
+    path = _gemma4_header(_model_dir(tmp_path) / "shared.gguf", shared_layers=18)
+    with pytest.raises(GGUFImportError, match="18 of its layers reuse another layer's keys and values") as refusal:
+        G.plan(str(path), fetch=None)
+    assert "random numbers" in str(refusal.value) and "llama.cpp route" in str(refusal.value)
+
+
+def test_a_gemma4_gguf_with_no_shared_layers_is_not_refused_as_sharing(tmp_path):
+    path = _gemma4_header(_model_dir(tmp_path) / "plain.gguf", shared_layers=0)
+    with pytest.raises(GGUFImportError) as refusal:
+        G.plan(str(path), fetch=None)
+    assert "reuse another layer" not in str(refusal.value)
+
+
+@pytest.mark.parametrize("architecture, shared, sharing", [
+    ("gemma4", 18, True),
+    ("gemma4", 1, True),
+    ("gemma4", 0, False),
+    ("gemma4", None, False),
+    ("gemma4", "18", True),
+    ("gemma4", 1.5, True),
+    ("gemma4", True, True),
+    ("gemma3n", 18, False),
+    ("llama", 18, False),
+])
+def test_only_the_listed_designs_share_keys_and_a_value_that_is_not_a_whole_number_counts_as_sharing(
+        architecture, shared, sharing):
+    assert G.shares_kv(architecture, shared) is sharing
+
+
+def test_a_gemma4_header_that_shares_layers_is_not_supported_and_one_that_does_not_is_still_native():
+    assert G.supported("gemma4", {"gemma4.attention.shared_kv_layers": 18}) is False
+    assert G.supported("gemma4", {"gemma4.attention.shared_kv_layers": 0}) is True
+    assert G.supported("gemma4", None) is True and G.supported("gemma4") is True
+
+
 def test_a_quant_type_the_installed_gguf_cannot_unpack_is_refused_before_any_weight(tmp_path, monkeypatch):
     gguf_path = write_gguf(_model_dir(tmp_path) / "q.gguf", _tiny("qwen2"), quant="Q8_0")
     monkeypatch.setattr(quants, "_type_traits", [])
