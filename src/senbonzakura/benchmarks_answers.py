@@ -77,10 +77,17 @@ def score_alias_set(record, items, model, tok, device, *, batch, max_new, log=pr
 
 
 def score_maths_set(record, items, model, tok, device, *, batch, max_new, log=print,
-                    runtime="continuous", model_path=None):
-    """Accuracy over a `maths` set, marked by S5 against each item's gold final answer."""
-    replies, cut_off = _generate(items, MATHS_PROMPT, model, tok, device, batch=batch, max_new=max_new, log=log,
-                                 runtime=runtime, model_path=model_path)
+                    runtime="continuous", model_path=None, generate=None):
+    """Accuracy over a `maths` set, marked by S5 against each item's gold final answer.
+
+    `generate`, when given, is a `prompts -> (replies, cut-off flags)` function that replaces the
+    transformers generation. The llama.cpp route passes one, so both routes mark identically.
+    """
+    if generate is None:
+        replies, cut_off = _generate(items, MATHS_PROMPT, model, tok, device, batch=batch, max_new=max_new,
+                                     log=log, runtime=runtime, model_path=model_path)
+    else:
+        replies, cut_off = generate([MATHS_PROMPT.format(it["prompt"]) for it in items])
     results = []
     for it, reply, cut in zip(items, replies, cut_off, strict=True):
         gold = it.get("answer")

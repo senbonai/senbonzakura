@@ -757,7 +757,7 @@ def test_an_empty_position_says_where_it_was_and_what_the_reply_held_without_its
     class Empty(FakeRunner):
         def request(self, path, payload):
             if path == "/completion":
-                return {"completion_probabilities": [], "stop_type": "eos", "tokens_predicted": 0, "content": ""}
+                return {"completion_probabilities": [], "stop_type": "eos", "tokens_predicted": 0, "content": "", "stopped_limit": False}
             return super().request(path, payload)
 
     with pytest.raises(ggufrun.GgufRunError) as caught:
@@ -765,7 +765,7 @@ def test_an_empty_position_says_where_it_was_and_what_the_reply_held_without_its
     msg = str(caught.value)
     assert "position 1 of window 1 of 1, which is 3 tokens" in msg
     assert "stop type is 'eos'" in msg and "predicted 0 tokens" in msg
-    assert "['completion_probabilities', 'content', 'stop_type', 'tokens_predicted']" in msg
+    assert "['completion_probabilities', 'content', 'stop_type', 'stopped_limit', 'tokens_predicted']" in msg
     assert "were asked for" in msg and "The prefix is 1 tokens" in msg
     assert ggufroute.prefix_hash([3]) in msg
     assert "[3" not in msg and "3,65" not in msg

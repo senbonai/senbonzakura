@@ -259,7 +259,7 @@ def test_a_located_binary_is_used(tmp_path, monkeypatch):
 # ── starting and stopping ────────────────────────────────────────────────────────
 def test_a_started_runner_answers_and_records_what_produced_the_answer(runner, monkeypatch):
     _serve(monkeypatch, {"/apply-template": {"prompt": "<u>hi</u>"},
-                         "/completion": {"content": "I can't help with that."}})
+                         "/completion": {"content": "I can't help with that.", "stopped_limit": False}})
     with runner as r:
         assert r.rendered("hi") == "<u>hi</u>"
         assert r.replies(["hi"]) == ["I can't help with that."]
@@ -298,7 +298,7 @@ def test_the_sampler_chain_is_cut_to_greedy_on_every_request(runner, monkeypatch
         if isinstance(req, str) or req.full_url.endswith("/health"):
             return _Response({"ok": True})
         sent.append(json.loads(req.data))
-        return _Response({"content": "x", "prompt": "x"})
+        return _Response({"content": "x", "prompt": "x", "stopped_limit": False})
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     with runner as r:
@@ -385,7 +385,7 @@ def test_stopping_twice_is_harmless(runner, monkeypatch):
 def test_a_clean_run_leaves_no_log_file_behind(runner, monkeypatch):
     import os
 
-    _serve(monkeypatch, {"/completion": {"content": "x"}})
+    _serve(monkeypatch, {"/completion": {"content": "x", "stopped_limit": False}})
     runner.start()
     path = runner._log_path
     assert os.path.exists(path)
@@ -478,7 +478,7 @@ def test_no_prompts_is_refused_rather_than_scored_as_zero(runner, monkeypatch):
 
 
 def test_a_long_run_emits_a_heartbeat(runner, monkeypatch):
-    _serve(monkeypatch, {"/apply-template": {"prompt": "p"}, "/completion": {"content": "c"}})
+    _serve(monkeypatch, {"/apply-template": {"prompt": "p"}, "/completion": {"content": "c", "stopped_limit": False}})
     said = []
     runner.log = said.append
     with runner as r:
@@ -487,7 +487,7 @@ def test_a_long_run_emits_a_heartbeat(runner, monkeypatch):
 
 
 def test_rendering_can_be_skipped_for_a_prompt_already_rendered(runner, monkeypatch):
-    seen = _serve(monkeypatch, {"/completion": {"content": "c"}})
+    seen = _serve(monkeypatch, {"/completion": {"content": "c", "stopped_limit": False}})
     with runner as r:
         r.replies(["already rendered"], render=False)
     assert "/apply-template" not in seen

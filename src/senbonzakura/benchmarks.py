@@ -911,6 +911,8 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     result["route"] = ggufroute.ROUTE_NAMES[route]
     result["route_reason"] = route_reason
     if route == ggufroute.ROUTE_LLAMACPP:
+        if method == "generate" and record["kind"] in GGUF_GENERATED_KINDS:
+            return _run_generated_on_llamacpp(name, a, record, items, result, gguf_path, log=log)
         return _run_set_on_llamacpp(name, a, record, items, method, result, gguf_path, log=log)
     if getattr(a, "agree_with", None):
         raise BenchmarkError(
@@ -956,6 +958,49 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
         result.update(score_choice_set(record, items, model, tok, a.device, method,
                                        batch=a.batch, max_len=a.max_len, log=log))
     result["generation"] = _generation_record(method, model, runtime)
+    result["seconds"] = round(time.time() - start, 1)
+    return result
+
+
+#: The generated set kinds the llama.cpp route can mark: maths (GSM8K's worked answers) and constraints (IFEval).
+GGUF_GENERATED_KINDS = ("maths", "constraints")
+
+
+def _run_generated_on_llamacpp(name, a, record, items, result, gguf_path, *, log=print):
+    """A generated set (maths or constraints) with its replies written by the llama.cpp server.
+
+    Only the generation changes. The replies come from the GGUF through the server's own chat template,
+    greedy, with the same token budget, and each reply records whether it was cut off. Everything after
+    that is the scorer the transformers route uses, so the two routes mark the same way.
+    """
+    from . import ggufrun
+    from .benchmarks_answers import score_maths_set
+    from .benchmarks_following import score_constraint_set
+
+    if getattr(a, "load_in_4bit", False) or getattr(a, "load_in_8bit", False):
+        raise BenchmarkError(
+            "--load-in-4bit and --load-in-8bit need transformers, and the llama.cpp route reads the GGUF at its own "
+            "precision. Drop the flag.")
+    if getattr(a, "agree_with", None):
+        raise BenchmarkError(
+            f"--agree-with is not built for {name} on the llama.cpp route yet, so this figure would stand without its "
+            f"control. Drop the flag. The GGUF card states that the agreement control was not run.")
+    start = time.time()
+    try:
+        with ggufrun.GgufRunner(str(gguf_path), max_new=a.max_new, log=log) as runner:
+            def generate(prompts):
+                return runner.replies_detail(prompts)
+
+            if record["kind"] == "maths":
+                out = score_maths_set(record, items, None, None, a.device, batch=a.batch, max_new=a.max_new,
+                                      log=log, generate=generate)
+            else:
+                out = score_constraint_set(record, items, None, None, a.device, batch=a.batch, max_new=a.max_new,
+                                           log=log, generate=generate)
+            result["runner"] = runner.provenance()
+    except ggufrun.GgufRunError as e:
+        raise BenchmarkError(str(e)) from e
+    result.update(out)
     result["seconds"] = round(time.time() - start, 1)
     return result
 
