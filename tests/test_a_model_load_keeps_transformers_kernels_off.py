@@ -126,3 +126,31 @@ def test_run_provenance_carries_the_kernel_setting(monkeypatch):
 )
 def test_release_tuple_reads_the_leading_numbers(text, release):
     assert safeweights._release_tuple(text) == release
+
+
+@pytest.mark.parametrize(("text", "release"), [("5.rc1", (5,)), ("rc1.5", ())])
+def test_release_tuple_stops_at_the_first_piece_that_is_not_a_number(text, release):
+    assert safeweights._release_tuple(text) == release
+
+
+def test_a_version_with_no_numbers_is_before_the_kernel_default(monkeypatch):
+    _at(monkeypatch, "dev")
+    assert safeweights.kernel_setting() == {"transformers": "dev", "use_kernels": "off by default before 5.25"}
+
+
+def test_the_installed_transformers_version_is_read_from_package_metadata():
+    version = safeweights.installed_transformers_version()
+    assert isinstance(version, str)
+    assert version[:1].isdigit()
+
+
+def test_a_named_keyword_is_passed_off_even_before_the_kernel_default(monkeypatch):
+    _at(monkeypatch, "5.24.9")
+    assert safeweights.kernel_opt_out(_NamesTheSwitch) == {"use_kernels": False}
+
+
+def test_a_refusal_names_the_loader_it_refused(monkeypatch):
+    _at(monkeypatch, "5.25.0")
+    with pytest.raises(safeweights.KernelSettingError) as info:
+        safeweights.kernel_opt_out(_NoSwitch)
+    assert "_NoSwitch.from_pretrained" in str(info.value)
