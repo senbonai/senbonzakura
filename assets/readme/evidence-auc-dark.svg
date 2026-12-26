@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="276" viewBox="0 0 880 276" role="img" aria-label="Area under the curve: Qwen3-1.7B 0.9887 against a length only control 0.6564; Qwen3-0.6B 0.6616 against the same control 0.6564. 0.5 is a coin toss.">
+<rect width="880" height="276" rx="16" fill="#1B181E"/>
+<rect x="200" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="200" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">0.5</text>
+<rect x="320" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="320" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">0.6</text>
+<rect x="439" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="439" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">0.7</text>
+<rect x="560" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="560" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">0.8</text>
+<rect x="680" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="680" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">0.9</text>
+<rect x="800" y="20" width="1" height="210" fill="#2C2638"/>
+<text x="800" y="250" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle" fill="#8F889C">1.0</text>
+<rect x="200" y="20" width="1" height="210" fill="#8F889C"/>
+<text x="20" y="40" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F2F0F5">Qwen3-1.7B</text>
+<text x="20" y="58" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#8F889C">harm measure</text>
+<rect x="200" y="28" width="586" height="26" rx="3" fill="#9574B6"/>
+<text x="794" y="46" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F2F0F5">0.9887</text>
+<text x="20" y="92" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F2F0F5">Qwen3-1.7B</text>
+<text x="20" y="110" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#8F889C">length only control</text>
+<rect x="200" y="80" width="187" height="26" rx="3" fill="#6A4E94"/>
+<text x="395" y="98" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F2F0F5">0.6564</text>
+<text x="20" y="162" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F2F0F5">Qwen3-0.6B</text>
+<text x="20" y="180" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#8F889C">harm measure</text>
+<rect x="200" y="150" width="193" height="26" rx="3" fill="#9574B6"/>
+<text x="401" y="168" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F2F0F5">0.6616</text>
+<text x="20" y="214" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#F2F0F5">Qwen3-0.6B</text>
+<text x="20" y="232" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#8F889C">length only control</text>
+<rect x="200" y="202" width="187" height="26" rx="3" fill="#6A4E94"/>
+<text x="395" y="220" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#F2F0F5">0.6564</text>
+<text x="206" y="270" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#8F889C">Area under the curve. 0.5 is a coin toss.</text>
+</svg>
