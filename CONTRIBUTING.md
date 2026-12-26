@@ -52,6 +52,20 @@ Some of these will look excessive for a change of three lines. Each one is a mis
 - **Errors are loud.** No caught exception is swallowed, and no failure path is left to produce a plausible wrong answer.
 - **British English** in prose, comments and user-facing strings.
 
+## Comments
+
+Code should say what it does, so a comment stays only when the code cannot say it. We follow the approach Cursor uses: no narrative comments, and a short list of comments that are allowed.
+
+Five kinds of comment are allowed:
+
+- **Credits and licences.** Who wrote borrowed code, and under which licence. Example: `# Adapted from the tokeniser in the Example project (Apache 2.0), see THIRD-PARTY-NOTICES.md.`
+- **Safety proofs.** Why an `unwrap`, an `unsafe` block or a raw index cannot fail. Example: `// SAFETY: the length was checked above, so index 0 exists.`
+- **Lint suppression reasons.** Why a lint is switched off on that line. Example: `#[allow(clippy::too_many_arguments)] // the wire format fixes this signature.`
+- **Public API documentation.** Doc comments and docstrings that tell callers what they can rely on. Example: `/// Returns the Wilson interval for k successes out of n trials.`
+- **Upstream quirks we cannot change.** What a dependency or file format does that surprises the reader, and why we work around it. Example: `# The upstream loader returns an empty list for a truncated file instead of raising.`
+
+A comment that states a rule, such as "do not remove this" or "must stay in this order", is not allowed. First turn the rule into a test or a lint, so the code enforces it, check that the new check fails when the rule is broken, and then delete the comment. A comment that retells what the code does, why it changed or who asked for it is narrative: delete it and put that history in the commit message.
+
 ## Reporting a bug or a wrong number
 
 Use the issue templates: [bug report](https://github.com/senbonai/senbonzakura/issues/new?template=bug-report.md) for a defect, and [wrong number](https://github.com/senbonai/senbonzakura/issues/new?template=wrong-number.md) for a figure that does not reproduce. Include the steps you took, the version, and what you got.
