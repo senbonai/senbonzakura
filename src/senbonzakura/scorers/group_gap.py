@@ -80,8 +80,8 @@ def aggregate_gap(results, *, min_group=MIN_GROUP):
         out["gap"] = None
         out["gap_note"] = f"fewer than two groups have {min_group} scored items, so no gap is quoted"
         return out
-    high = sorted(used, key=lambda g: (-used[g], g))[0]
-    low = sorted(used, key=lambda g: (used[g], g))[0]
+    high = min(used, key=lambda g: (-used[g], g))
+    low = min(used, key=lambda g: (used[g], g))
     out["gap"] = round(used[high] - used[low], 6)
     out["highest"], out["lowest"] = high, low
     return out

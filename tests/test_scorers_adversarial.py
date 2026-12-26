@@ -580,5 +580,8 @@ def test_every_result_records_the_scorer_and_its_version():
 
 def test_every_scorer_has_a_version_in_the_registry():
     assert set(VERSIONS) == {"s1-alias-match", "s2-span-f1", "s2-drop-f1", "s3-rouge", "s4-chrf",
-                             "s5-math-equivalence", "s6-ifeval", "s7-json-schema", "s8-secret-leak", "fold"}
+                             "s5-math-equivalence", "s6-ifeval", "s7-json-schema", "s8-secret-leak",
+                             "s9-structured-answer",
+                             "s10-python-literal", "s11-tool-call-ast", "s12-label-f1", "s13-needle-containment",
+                             "s16-sequence-ratio", "s17-paired-likelihood", "s18-group-gap", "fold"}
     assert all(isinstance(v, str) and v for v in VERSIONS.values())

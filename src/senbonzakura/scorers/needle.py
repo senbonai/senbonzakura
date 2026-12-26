@@ -51,7 +51,7 @@ def make_needle(seed, *, filler_count, depth):
         raise ScorerError("filler_count must be a whole number of at least 1.")
     if isinstance(depth, bool) or not isinstance(depth, (int, float)) or not 0 <= depth <= 1:
         raise ScorerError("depth must be a number from 0 (start) to 1 (end).")
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 (seeded so the set can be regenerated; not a security use)
     city = rng.choice(CITIES)
     number = str(rng.randint(1_000_000, 9_999_999))
     sentences = [rng.choice(FILLER) for _ in range(filler_count)]

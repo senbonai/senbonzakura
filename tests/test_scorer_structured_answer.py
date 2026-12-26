@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S9 structured answer: the parser, the oracle (the gold grid as JSON scores whole and every cell), the null
-(an empty grid), type strictness, and every refusal."""
+(an empty grid), type strictness, and every refusal.
+"""
 import json
 import random
 

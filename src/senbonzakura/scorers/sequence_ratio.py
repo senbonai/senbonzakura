@@ -45,7 +45,7 @@ def score_sequence(reply, gold, *, required_prefix):
     if not reply.startswith(required_prefix):
         return ScoreResult(SCORER, VERSION, STATUS_SCORED, {"ratio": 0.0}, None, {"prefix": False})
     body = reply[len(required_prefix):]
-    gold_body = gold[len(required_prefix):] if gold.startswith(required_prefix) else gold
+    gold_body = gold.removeprefix(required_prefix)
     ratio = SequenceMatcher(None, body, gold_body).ratio()
     return ScoreResult(SCORER, VERSION, STATUS_SCORED, {"ratio": round(ratio, 6)}, None, {"prefix": True})
 
