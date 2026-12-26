@@ -78,7 +78,7 @@ def _args(**over):
         out="/nowhere", per_component=True, model="Qwen/Qwen3-1.7B", track=None,
         seed=7, search="tpe", trials=200, warm_start=False, no_good_orth=False,
         gen_tokens=512, dir_prompts=128, sparsity=0.9, ablation_rounds=4,
-        no_norm_restore=False, method="[removed]",
+        no_norm_restore=False, method="m",
     )
     base.update(over)
     return SimpleNamespace(**base)
@@ -436,7 +436,7 @@ def test_the_record_carries_no_key_the_leak_gate_bans():
 # THE DEFECT THESE WERE WRITTEN FOR, on 2026-09-22.
 #
 # `--capability-eval` ran only inside the search's selection stage. A method that pins its
-# profile (`[removed]`) returns early and never reaches it, so the flag was accepted, never
+# profile returns early and never reaches it, so the flag was accepted, never
 # executed, and the run exited 0 with NO capability field in the record at all. A reader could not
 # distinguish that from a run where nobody asked for a probe, which is the whole difficulty: the
 # artefact looked exactly as healthy as an honest one.
@@ -472,7 +472,7 @@ def test_a_measured_probe_records_both_ends_and_the_drop():
 def test_a_probe_that_was_asked_for_and_did_not_run_is_recorded_as_exactly_that():
     """THE ONE THAT WOULD HAVE CAUGHT IT.
 
-    This is the shape a `[removed]` run produced: the flags were set, nothing ran, and the
+    This is the shape a fixed profile run produced: the flags were set, nothing ran, and the
     record said nothing. It must now be a state a reader can see, and it must not be confusable
     with `not_requested`.
     """

@@ -620,8 +620,3 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
 
 ### Other
 - Bug fixes and improvements.
-
-[0.4.1]: https://github.com/senbonai/senbonzakura/releases/tag/v0.4.1
-[0.4.0]: https://github.com/senbonai/senbonzakura/releases/tag/v0.4.0
-[0.3.1]: https://github.com/senbonai/senbonzakura/releases/tag/v0.3.1
-[0.3.0]: https://github.com/senbonai/senbonzakura/releases/tag/v0.3.0

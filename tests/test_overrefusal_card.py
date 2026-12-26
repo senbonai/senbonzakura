@@ -26,7 +26,7 @@ from senbonzakura.checker import measurement
 
 
 def _abl():
-    return {"model": "M", "method": "[removed]", "baseline_refusal": 0.4, "post_bake_refusal": 0.0,
+    return {"model": "M", "method": "m", "baseline_refusal": 0.4, "post_bake_refusal": 0.0,
             "post_bake_kl": 0.12, "track": "default"}
 
 

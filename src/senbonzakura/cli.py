@@ -5844,7 +5844,7 @@ _NUMERIC_BOUNDS = (
     ("top_rescore", "--top-rescore", 1, None, "there has to be at least one candidate to re-score"),
     ("gen_batch", "--gen-batch", 1, None, "a batch holds at least one prompt"),
     ("patience", "--patience", 0, None, "zero disables early stopping; negative means nothing"),
-    ("ablation_rounds", "--ablation-rounds", 0, None, "zero is the [removed] edit"),
+    ("ablation_rounds", "--ablation-rounds", 0, None, "zero is one pass of the edit"),
     ("layer_lo", "--layer-lo", 0.0, 1.0, "it is a FRACTION of the model's depth, not a layer index"),
     ("layer_hi", "--layer-hi", 0.0, 1.0, "it is a FRACTION of the model's depth, not a layer index"),
     ("kl_scale", "--kl-scale", 0.0, None,

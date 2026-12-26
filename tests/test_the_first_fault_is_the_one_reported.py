@@ -32,7 +32,7 @@ from senbonzakura import cli, lengthsweep
 def _args(**over):
     """A namespace with NO track available, which is the state a fresh runner is in."""
     a = dict(model="x", model_positional=None, track=None,
-             method="[removed]", max_directions=1,
+             method="m", max_directions=1,
              good_ds=None, hedge_ds="", clean_ds="", harmless_matched="", text_column=None,
              hf_token=None, load_in_4bit=False, matched_scoring=False,
              gen_tokens=lengthsweep.DEFAULT_BUDGET, short_budget_ok=False,
