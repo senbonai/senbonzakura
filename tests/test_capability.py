@@ -719,6 +719,9 @@ def test_the_task_reaches_the_output_because_an_accuracy_needs_to_say_what_was_a
 
     monkeypatch.setattr(_cli, "load_model_and_tokenizer", lambda *a, **k: (tiny_model, tiny_tok))
     monkeypatch.setattr(_cli, "render_chat", lambda _tok, p: p)
+    # The loader records where the chat template came from. This tokenizer stands for a chat model, so it says its
+    # template is its own, and the answer line stop (for base models only) is not asked of it.
+    tiny_tok.senbon_chat_template = {"source": "tokenizer", "sha256": None, "audit": {}}
     bench = _jsonl(tmp_path, [{"question": "q", "answer": "B"}] * 2)
     out = tmp_path / "c.json"
     cap.main(["--model", "m", "--device", "cpu", "--eval", str(bench), "--n", "2",

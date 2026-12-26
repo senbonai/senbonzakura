@@ -788,18 +788,19 @@ def score_generated_choice_set(record, items, model, tok, device, *, batch, max_
     tasks = [choice_task_of(it) for it in items]
     return _graded_generation(capability, "multiple-choice", prompts, golds, items, model, tok, device,
                               batch=batch, max_new=max_new, log=log, runtime=runtime, model_path=model_path,
-                              tasks=tasks)
+                              tasks=tasks, answer_line=True)
 
 
 def _graded_generation(capability, task, prompts, golds, items, model, tok, device, *, batch, max_new, log,
-                       runtime, model_path, tasks=None):
+                       runtime, model_path, tasks=None, answer_line=False):
     """Generate for each prompt, grade each reply against its gold answer, and report the rate with its counts.
 
     `tasks` says which task grades each item, for a set whose items are not all graded the same way; by default every
-    item is graded by `task`.
+    item is graded by `task`. `answer_line` asks for the answer line stop, which applies to base models only.
     """
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
-                                                          max_new=max_new, log=log, model_path=model_path)
+                                                          max_new=max_new, log=log, model_path=model_path,
+                                                          answer_line=answer_line)
     per_item = tasks if tasks is not None else [task] * len(golds)
     verdicts = [capability.grade_one(g, s, cut, k)
                 for g, s, cut, k in zip(gens, golds, truncated, per_item, strict=True)]
