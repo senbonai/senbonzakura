@@ -334,7 +334,7 @@ class TestDenyFirst:
     @pytest.mark.parametrize("rel", ["src/senbonzakura/data/default-track.bin",
                                      "src/senbonzakura/data/corpora.bin"])
     def test_the_measuring_set_is_refused_now_it_is_out_of_the_repository(self, tmp_path, rel):
-        """The measuring set ships inside the desktop app, so its old paths clear no longer."""
+        """The desktop app fetches the measuring set after sign in, so its old paths clear no longer."""
         assert rel not in guard.SHIPPED_BUNDLED_SETS
         p = tmp_path / rel
         p.parent.mkdir(parents=True, exist_ok=True)

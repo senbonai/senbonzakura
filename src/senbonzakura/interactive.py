@@ -308,7 +308,7 @@ def confirm(question, *, default=True, ask_fn=input, log=print):
 def warn_if_unbundled(log=print):
     """Returns True when no measuring set was supplied here, after saying so.
 
-    The set ships inside the desktop app and in no checkout or plain install, so its absence is
+    The desktop app fetches the set after sign in, and no checkout or plain install carries it, so its absence is
     normal rather than a fault, and the note says how to supply one rather than asking for a report.
 
     It also promised "choose another option" while the caller returned the bundled track anyway, so
@@ -319,7 +319,7 @@ def warn_if_unbundled(log=print):
         return False
     log("")
     log("  NOTE: no measuring set was supplied here.")
-    _say("It ships inside the desktop app. To use the engine on its own, set "
+    _say("The desktop app fetches it after you sign in. To use the engine on its own, set "
          f"{measuringset.DATA_ENV} to a folder holding it, or choose a track of your own.",
          log=log, indent="        ")
     return True

@@ -5,8 +5,8 @@
 
 WHY THIS EXISTS
 
-The bundled evaluation track was generated for this project and ships inside the desktop app,
-not in this repository. A user of the open engine still needs a set of the same shape, and the
+The bundled evaluation track was generated for this project. The desktop app fetches it after sign in,
+and it is not in this repository. A user of the open engine still needs a set of the same shape, and the
 public datasets named below are the stand in for it. They are not where the bundled track came
 from. One of them declares no licence at all, and an absent licence is not a permissive one, so
 redistributing those rows is not something this repository can grant anybody. What it can

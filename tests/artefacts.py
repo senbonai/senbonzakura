@@ -7,8 +7,8 @@ WHY THIS FILE EXISTS, AND WHAT IT COST NOT TO HAVE IT
 
 Four artefacts ship inside a release and are deliberately absent from the git tree: the packed
 evaluation track, the packed corpora, the vendored `convert_hf_to_gguf.py`, and the vendored
-`llama-quantize` binary. The first two are the measuring set, which ships inside the desktop app
-and is supplied to the engine through SENBONZAKURA_DATA_DIR; the last two are fetched at build time.
+`llama-quantize` binary. The first two are the measuring set, which the desktop app fetches after sign in
+and supplies to the engine through SENBONZAKURA_DATA_DIR; the last two are fetched at build time.
 
 A test that needs one of them must SKIP on a checkout and FAIL in a release build, and the project
 worked that out twice, in `test_quantise.py` and then again in `test_convert.py`, whose comment
@@ -80,8 +80,8 @@ FAILURE_FIXTURE = "needs_artefact_check"
 _TEMP_SUFFIXES = (".partial", ".part", ".tmp")
 
 #: Artefacts this repository commits, whose absence is a broken checkout rather than a reason to
-#: skip. None at present: the packed track and corpora are the measuring set, which ships inside the
-#: desktop app and is in no checkout, and the vendored binary and converter are fetched at build time.
+#: skip. None at present: the packed track and corpora are the measuring set, which the desktop app fetches after
+#: sign in and is in no checkout, and the vendored binary and converter are fetched at build time.
 #: A test that reads the real set therefore skips here, and runs where SENBONZAKURA_DATA_DIR supplies it.
 TRACKED = frozenset()
 

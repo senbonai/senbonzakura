@@ -27,8 +27,8 @@ it asks git the same question a clone's contents answer.
 
 NOT TRACKED, ON PURPOSE
 
-`corpora.bin` and `default-track.bin` are the measuring set. It ships inside the desktop app and
-is not in this repository, so this asserts the opposite of what it once did: neither file is
+`corpora.bin` and `default-track.bin` are the measuring set. The desktop app fetches it after sign in
+and it is not in this repository, so this asserts the opposite of what it once did: neither file is
 tracked, and the engine finds the set through the folder its caller supplies.
 """
 from __future__ import annotations
@@ -103,7 +103,7 @@ def test_the_package_data_directory_is_not_swallowed_by_an_ignore_rule():
 
 @pytest.mark.parametrize("blob", ["corpora.bin", "default-track.bin"])
 def test_the_measuring_set_is_not_tracked(blob):
-    """The measuring set ships inside the desktop app, so neither of its files is in git."""
+    """The desktop app fetches the measuring set after sign in, so neither of its files is in git."""
     assert not _tracked(f"src/senbonzakura/data/{blob}"), (
         f"{blob} is tracked by git, which publishes the measuring set. Remove it with "
         f"`git rm --cached src/senbonzakura/data/{blob}`; the ignore rules keep it out after that.")

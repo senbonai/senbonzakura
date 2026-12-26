@@ -1039,7 +1039,7 @@ def test_cuda_is_still_choosable_when_torch_cannot_be_asked(monkeypatch):
 # ── the two dead ends ────────────────────────────────────────────────────────────
 
 def test_a_missing_measuring_set_is_explained_with_how_to_supply_one(monkeypatch):
-    """The set ships inside the desktop app, so its absence is normal: the note says how to supply
+    """The desktop app fetches the set after sign in, so its absence is normal: the note says how to supply
     one, names no packer nobody has, and does not ask for a bug report.
     """
     monkeypatch.setattr(it.measuringset, "is_available", lambda: False)

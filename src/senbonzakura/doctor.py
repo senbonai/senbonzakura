@@ -389,7 +389,7 @@ def check_converter(timeout=300):
 def _corpus_fix():
     """The instruction to hand someone whose corpora are missing.
 
-    The corpora ship inside the desktop app, which supplies them to the engine, so the way on is
+    The desktop app fetches the corpora after sign in and supplies them to the engine, so the way on is
     to supply the folder. Said here because this is where the recommendation is made.
     """
     from .measuringset import CORPORA_NAME, DATA_ENV
@@ -464,8 +464,8 @@ def check_track():
         if not measuringset.is_available():
             where = p if p is not None else f"the folder {measuringset.DATA_ENV} names"
             return _warn("bundled track", f"not found at {where}, so `--track default` is closed",
-                         "every other command works. The measuring set ships inside the desktop "
-                         f"app; set {measuringset.DATA_ENV} to a folder holding it, or point `--track` "
+                         "every other command works. The desktop app fetches the measuring set after sign in. Set "
+                         f"{measuringset.DATA_ENV} to a folder holding it, or point `--track` "
                          "at a track you built")
         # THE PATH, because auditing the track is a real task and `doctor` is where somebody
         # already is when they ask where it is read from.

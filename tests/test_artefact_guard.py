@@ -294,7 +294,7 @@ def test_a_tracked_artefact_absent_fails_even_on_a_checkout(monkeypatch):
 
 
 def test_the_measuring_set_absent_skips_on_a_checkout(monkeypatch):
-    """The measuring set ships inside the desktop app, so a checkout without it skips, naming where
+    """The desktop app fetches the measuring set after sign in, so a checkout without it skips, naming where
     it comes from, rather than failing as a lost file.
     """
     monkeypatch.setattr(artefacts, "REQUIRE", False)
