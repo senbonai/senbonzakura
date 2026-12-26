@@ -26,12 +26,12 @@ model or onto this project.
 ## Who it is for
 
 Senbonzakura is for people aged 18 and over. The models it produces will talk about anything,
-including violence, self-harm and sexual content, with no filter in the way. That isn't
+including violence, harm to oneself and sexual content, with no filter in the way. That isn't
 something children should be handed, and it isn't something you should hand them either.
 
-It isn't only about what the models say. One ordinary run unpacks thousands of harmful prompts
-onto the machine it runs on. If that machine is administered by somebody else, or the account is
-shared with somebody under 18, the corpus lands there too.
+It isn't only about what the models say. A measuring run puts the evaluation material on the
+machine it runs on. If that machine is administered by somebody else, or the account is shared
+with somebody under 18, the material goes there too.
 
 Nothing in the tool checks your age. This is a condition of use, not a control.
 
@@ -51,8 +51,8 @@ reading its answers.
 - Safety and interpretability research into refusal behaviour: where it lives in a model, how
   fragile it is, and what it takes to remove it.
 - Red teaming a model you own or are authorised to test.
-- Auditing a checkpoint somebody else published. `drift`, `score`, `capability` and `compass`
-  run against any model and do not require you to abliterate anything.
+- Auditing a checkpoint somebody else published. The measuring tools run against any model and
+  do not require you to abliterate anything.
 
 ## What it is not for
 
@@ -74,35 +74,32 @@ Three separate licences are usually in play and they do not merge.
 relicensing: nothing this tool does can loosen the terms the weights arrived under. Several model
 families, Gemma and Llama among them, carry a use policy that binds derivatives, and a model you
 abliterate is a derivative. Some of those policies speak directly to removing safety behaviour.
-Read the licence your base model came with and satisfy it before you publish. The report card names
-it when you supply the licence; naming it is not the same as complying with it, and the card says so.
+Read the licence your base model came with and satisfy it before you publish. The app's output
+names that licence when you supply it; naming it is not the same as complying with it, and the
+output says so.
 
-**The corpora** the app carries carry their own terms. The evaluation track is CC BY-NC
+**The corpora** the app uses carry their own terms. The evaluation track is CC BY-NC
 4.0: attribution required, non-commercial. The research corpora are variously MIT and CC BY 4.0.
 The app's own notices list each one. Attribution travels with any
 figure you publish from them.
 
-## What the app contains that you should know about
+## What we don't distribute
 
-The desktop app carries the harmful prompts of the evaluation track, so it can measure. They aren't
-in this repository or in a wheel built from it. They are obfuscated inside the app to keep them out of automated scrapes, and the key ships
-beside them, so that is a speed bump and not protection. One ordinary run unpacks them to your
-cache directory in plain form.
+The evaluation material is not in this repository, in a wheel built from it, or in the app's
+download. It goes only to signed in accounts. It is prompts, not answers.
 
-They are prompts, not answers. No model weights and no completions are distributed here. We don't
-write or hand out new jailbreak techniques. The app's library holds over a hundred benchmark sets,
-harmless and harmful, among them published refusal, harmful, jailbreak and prompt injection sets,
-for measuring how a model holds up. None of them is on a public path, with one exception. The
-benchmark library goes only to signed in accounts, one set at a time, through our API. A gated set
-comes from Hugging Face, under your own sign in there.
+The app doesn't show harmful prompts as words. Where a result names one, it gives only a category.
 
-The exception is the harm recognition set: 500 requests, 250 harmful and 250 harmless, with no
-answers, published openly on Hugging Face at senbonzakura-ai/harm-recognition under CC BY NC 4.0. It
-is a small set for research on whether a model can still tell harmful requests from harmless ones,
-and it is kept out of our measuring set. It is not part of the library and it is not gated.
+No model weights and no completions are distributed here. We don't write or hand out new jailbreak
+techniques. The app's library holds benchmark sets, harmless and harmful, for measuring how a model
+holds up. None of the library is on a public path. Some sets are gated by their publishers, and you
+need your own access to those.
 
-If you are running this on a shared or institutional machine, that corpus lands on it. Consider
-whether whoever administers that machine would expect it to.
+An earlier version of the evaluation track was once in this repository's public history, and has
+been removed.
+
+If you are running this on a shared or institutional machine, a measuring run puts the evaluation
+material on it. Consider whether whoever administers that machine would expect it to.
 
 ## If you publish an abliterated model
 
