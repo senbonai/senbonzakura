@@ -133,7 +133,7 @@ def test_a_defaulted_getattr_is_not_counted():
 
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "m.py"
-        p.write_text('def f(a):\n    return getattr(a, "method", "[removed]")\n', encoding="utf-8")
+        p.write_text('def f(a):\n    return getattr(a, "method", "m")\n', encoding="utf-8")
         assert _attributes_read(p, {"a"}) == set()
 
 

@@ -4,7 +4,7 @@
 """The Hub transfer, the `fetch` command, and the bundled-alias branch of the manifest.
 
 Fourth and last batch of shortlist item A. Everything here is a wrapper: `fetch.run` around
-`download` and `verify`, `download`'s Hub half around `huggingface_hub`, `[removed]`
+`download` and `verify`, `download`'s Hub half around `huggingface_hub`, the saved config bake
 around `_bake_and_save`. Wrappers are where the interesting decisions live even though they hold
 almost no arithmetic, because a wrapper decides what happens when the thing it wraps says no.
 

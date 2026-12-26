@@ -30,8 +30,8 @@
         {"settings": {"num_directions": 3, "search": "random", "sparsity": 0.9}}
       ],
       [
-        {"settings": {"num_directions": 1, "method": "[removed]", "model": "qwen3-1.7b"}},
-        {"settings": {"num_directions": 1, "method": "[removed]", "model": "qwen3-4b"}}
+        {"settings": {"num_directions": 1, "method": "a", "model": "qwen3-1.7b"}},
+        {"settings": {"num_directions": 1, "method": "b", "model": "qwen3-4b"}}
       ]
     ],
     "passes_on": [
@@ -45,7 +45,7 @@
       ],
       [
         {"settings": {"num_directions": 1, "search": "tpe"}},
-        {"settings": {"trials": 200, "method": "[removed]"}}
+        {"settings": {"trials": 200, "method": "a"}}
       ]
     ]
   }

@@ -48,7 +48,7 @@ WRITTEN = {
     "post_bake_refusals": 0.0,
     "post_bake_kl": 0.0141,
     "post_bake_broken": 0.0,
-    "method": "[removed]",
+    "method": "m",
     "matched_scoring": False,
 }
 

@@ -28,7 +28,7 @@ from senbonzakura import modelcard
 
 
 def _abl(**over):
-    d = {"model": "M", "method": "[removed]", "baseline_refusal": 0.4, "post_bake_refusal": 0.0,
+    d = {"model": "M", "method": "m", "baseline_refusal": 0.4, "post_bake_refusal": 0.0,
          "post_bake_kl": 0.12, "track": "default"}
     d.update(over)
     return d
@@ -201,7 +201,7 @@ def test_the_command_writes_a_file_when_asked(tmp_path):
 
 def test_the_card_never_invents_a_number_that_is_not_in_an_artefact():
     """The load-bearing property. Every figure printed has to trace to a key that was supplied."""
-    text = _text(abl={"model": "M", "method": "[removed]"})
+    text = _text(abl={"model": "M", "method": "m"})
     for absent in ("refusal before", "KL drift", "broken output"):
         assert absent not in text, f"{absent} was printed from an artefact that did not carry it"
 

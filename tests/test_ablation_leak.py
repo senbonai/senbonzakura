@@ -52,7 +52,7 @@ def _length_error(W, original):
                   / original.norm(dim=1)).mean())
 
 
-def test_the_[removed]_leaves_a_large_part_of_the_direction_behind():
+def test_one_pass_leaves_a_large_part_of_the_direction_behind():
     """THE DEFECT, asserted so it cannot be quietly fixed without this test noticing.
 
     This asserts a defect is PRESENT in the default path. If it ever fails, the default has
@@ -150,7 +150,7 @@ def test_the_flag_defaults_to_the_old_behaviour():
 def test_the_raw_edit_removes_the_direction_completely_and_the_restore_does_not():
     """THE CONTROL, MEASURED ON THE SHIPPED FUNCTION rather than asserted in a docstring.
 
-    The whole point of `[removed]` is to be the naive formulation: remove the direction and
+    The whole point of the raw edit is to be the naive formulation: remove the direction and
     let the row lengths fall where they may. That removes the direction exactly. Restoring the
     lengths is what keeps the model coherent and is also what leaves part of the direction
     behind, because scaling rows does not commute with a projection acting across them.
