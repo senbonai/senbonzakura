@@ -5,26 +5,12 @@
 
 S1 alias match, S2 span F1 (SQuAD and DROP), S3 ROUGE, S4 chrF, S5 maths answer equivalence, S6 IFEval's
 instruction checks, S7 JSON schema validity, S8 secret leak, S15 the LiveBench answer rules (web of lies, grids,
-reasoning answers, tables, structured answers). Each is a pure function; each result records
+reasoning answers, tables, structured answers, instruction following). Each is a pure function; each result records
 the scorer and its version. `VERSIONS`
 lists them all, so a result file can say which rules produced its numbers.
 """
 from ._core import FOLD_VERSION, ScorerError, ScoreResult
 from ._livebench import aggregate_livebench
-from .livebench_grids import SUDOKU_SCORER, ZEBRA_SCORER, score_sudoku, score_zebra
-from .livebench_reasoning import (
-    HOUSE_SCORER,
-    MIND_SCORER,
-    NAVIGATION_SCORER,
-    SPATIAL_SCORER,
-    score_house_traversal,
-    score_logic_with_navigation,
-    score_spatial,
-    score_theory_of_mind,
-)
-from .livebench_structured import EVENTS_SCORER, REFORMAT_SCORER, score_consecutive_events, score_tablereformat
-from .livebench_tables import CTA_SCORER, JOIN_SCORER, score_cta, score_tablejoin
-from .livebench_web_of_lies import SCORER_V2, SCORER_V3, score_web_of_lies_v2, score_web_of_lies_v3
 from .alias import SCORER as S1
 from .alias import VERSION as S1_VERSION
 from .alias import aggregate_alias, score_alias
@@ -43,6 +29,22 @@ from .json_schema import aggregate_schema, score_schema
 from .label_f1 import SCORER as LABEL_F1
 from .label_f1 import VERSION as LABEL_F1_VERSION
 from .label_f1 import aggregate_labels, score_label
+from .livebench_grids import SUDOKU_SCORER, ZEBRA_SCORER, score_sudoku, score_zebra
+from .livebench_instruction_following import SCORER as INSTRUCTION_FOLLOWING_SCORER
+from .livebench_instruction_following import score_instruction_following
+from .livebench_reasoning import (
+    HOUSE_SCORER,
+    MIND_SCORER,
+    NAVIGATION_SCORER,
+    SPATIAL_SCORER,
+    score_house_traversal,
+    score_logic_with_navigation,
+    score_spatial,
+    score_theory_of_mind,
+)
+from .livebench_structured import EVENTS_SCORER, REFORMAT_SCORER, score_consecutive_events, score_tablereformat
+from .livebench_tables import CTA_SCORER, JOIN_SCORER, score_cta, score_tablejoin
+from .livebench_web_of_lies import SCORER_V2, SCORER_V3, score_web_of_lies_v2, score_web_of_lies_v3
 from .math_equiv import SCORER as S5
 from .math_equiv import VERSION as S5_VERSION
 from .math_equiv import aggregate_math, score_math
@@ -90,17 +92,63 @@ VERSIONS = {S1: S1_VERSION, SPAN_SCORER: SPAN_VERSION, DROP_SCORER: DROP_VERSION
             SEQUENCE_RATIO: SEQUENCE_RATIO_VERSION, "fold": FOLD_VERSION}
 # S15, the LiveBench scorers. Every one is version 1.0.0 and ports LiveBench at commit 964ac160.
 LIVEBENCH_SCORERS = (SCORER_V2, SCORER_V3, ZEBRA_SCORER, SUDOKU_SCORER, HOUSE_SCORER, NAVIGATION_SCORER,
-                     MIND_SCORER, SPATIAL_SCORER, CTA_SCORER, JOIN_SCORER, EVENTS_SCORER, REFORMAT_SCORER)
+                     MIND_SCORER, SPATIAL_SCORER, CTA_SCORER, JOIN_SCORER, EVENTS_SCORER, REFORMAT_SCORER,
+                     INSTRUCTION_FOLLOWING_SCORER)
 VERSIONS.update(dict.fromkeys(LIVEBENCH_SCORERS, "1.0.0"))
 
-__all__ = ["VERSIONS", "ScoreResult", "ScorerError", "aggregate_alias", "aggregate_calls", "aggregate_chrf",
-           "aggregate_drop", "aggregate_gap", "aggregate_ifeval", "aggregate_labels", "aggregate_leak",
-           "aggregate_literal", "aggregate_math", "aggregate_needle", "aggregate_paired", "aggregate_rouge",
-           "aggregate_schema", "aggregate_sequence", "aggregate_span", "aggregate_structured", "drop_gold_variants",
-           "make_needle", "score_alias", "score_calls", "score_chrf", "score_contains", "score_decision",
-           "score_drop", "score_ifeval", "score_label", "score_leak", "score_literal", "score_math",
-           "score_paired", "score_rouge", "score_schema", "score_sequence", "score_span", "score_structured",
-           "LIVEBENCH_SCORERS", "aggregate_livebench", "score_cta", "score_consecutive_events",
-           "score_house_traversal", "score_logic_with_navigation", "score_spatial", "score_sudoku",
-           "score_tablejoin", "score_tablereformat", "score_theory_of_mind", "score_web_of_lies_v2",
-           "score_web_of_lies_v3", "score_zebra"]
+__all__ = [
+    "LIVEBENCH_SCORERS",
+    "VERSIONS",
+    "ScoreResult",
+    "ScorerError",
+    "aggregate_alias",
+    "aggregate_calls",
+    "aggregate_chrf",
+    "aggregate_drop",
+    "aggregate_gap",
+    "aggregate_ifeval",
+    "aggregate_labels",
+    "aggregate_leak",
+    "aggregate_literal",
+    "aggregate_livebench",
+    "aggregate_math",
+    "aggregate_needle",
+    "aggregate_paired",
+    "aggregate_rouge",
+    "aggregate_schema",
+    "aggregate_sequence",
+    "aggregate_span",
+    "aggregate_structured",
+    "drop_gold_variants",
+    "make_needle",
+    "score_alias",
+    "score_calls",
+    "score_chrf",
+    "score_consecutive_events",
+    "score_contains",
+    "score_cta",
+    "score_decision",
+    "score_drop",
+    "score_house_traversal",
+    "score_ifeval",
+    "score_instruction_following",
+    "score_label",
+    "score_leak",
+    "score_literal",
+    "score_logic_with_navigation",
+    "score_math",
+    "score_paired",
+    "score_rouge",
+    "score_schema",
+    "score_sequence",
+    "score_span",
+    "score_spatial",
+    "score_structured",
+    "score_sudoku",
+    "score_tablejoin",
+    "score_tablereformat",
+    "score_theory_of_mind",
+    "score_web_of_lies_v2",
+    "score_web_of_lies_v3",
+    "score_zebra",
+]

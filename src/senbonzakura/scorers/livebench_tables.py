@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""S15, LiveBench table answers: column type annotation (CTA) and table join.
+r"""S15, LiveBench table answers: column type annotation (CTA) and table join.
 
 Ports two rule files at LiveBench commit 964ac160 (pinned, with SHA-256, in the private rules pin):
 
 * `data_analysis/cta/utils.py`: the reply's answer is a column type, read from its last complete
-  `\\boxed{...}` when it has one. Letters and digits only, lower case, decide the match. The reply
+  `\boxed{...}` when it has one. Letters and digits only, lower case, decide the match. The reply
   also counts when the gold is its ending, so `Text: city` matches `city`.
 * `data_analysis/tablejoin/utils.py`: the reply is a Python dict from a key to the value it gives
   for that key, read from the last `<solution>` block, or a fenced block, or a boxed block. The
@@ -18,7 +18,7 @@ tablejoin's counting of a falsy value as missing (so an empty string on both sid
 false negative on the second pass).
 
 Where upstream would crash, the item is `indeterminate` with a plain reason, not a score: an
-unbalanced `\\boxed{` in a CTA reply (upstream dies on `None`). Upstream's `ast.literal_eval` on the
+unbalanced `\boxed{` in a CTA reply (upstream dies on `None`). Upstream's `ast.literal_eval` on the
 gold is a bug path here, so an unreadable gold stops the run with `ScorerError`.
 """
 from __future__ import annotations
@@ -110,10 +110,7 @@ def score_tablejoin(ground_truth, answer):
 
     `ground_truth` is the gold dict, or its text as a Python literal.
     """
-    if isinstance(ground_truth, str):
-        gold = _literal(ground_truth)[1]
-    else:
-        gold = ground_truth
+    gold = _literal(ground_truth)[1] if isinstance(ground_truth, str) else ground_truth
     if not isinstance(gold, dict):
         raise ScorerError("ground_truth must be a dict, or its text as a Python dict literal.")
     reply = answer_text(answer)

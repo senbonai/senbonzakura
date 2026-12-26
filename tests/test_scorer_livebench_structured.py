@@ -8,9 +8,10 @@ import pytest
 
 from senbonzakura.scorers import ScorerError
 from senbonzakura.scorers.livebench_structured import (
-    _Unreadable,
     _formats,
     _read,
+    _read_separated_from,
+    _UnreadableError,
     score_consecutive_events,
     score_tablereformat,
 )
@@ -174,11 +175,90 @@ def test_reformat_an_unreadable_reply_scores_zero(reply):
     assert (value(result), result.detail["reason"]) == (0.0, "unreadable")
 
 
-@pytest.mark.parametrize("command", [V1_HTML, V1_MD])
-def test_reformat_formats_upstream_reads_that_this_engine_does_not_is_indeterminate(command):
-    result = score_tablereformat(command, "<table></table>" if command == V1_HTML else CSV_GOLD, CSV_GOLD)
-    assert not result.scored
-    assert result.reason == "unsupported_format"
+HTML_GOLD = ("<table><thead><tr><th>a</th><th>b</th></tr></thead>"
+             "<tbody><tr><td>1</td><td>x</td></tr><tr><td>2</td><td>y</td></tr></tbody></table>")
+V1_MD_GOLD = "| a | b | c |\n|---|---|---|\n| 1 | x | 2 |"
+
+
+def test_reformat_html_oracle_and_fenced_html_score_one():
+    assert value(score_tablereformat(V1_HTML, HTML_GOLD, HTML_GOLD)) == 1.0
+    assert value(score_tablereformat(V1_HTML, HTML_GOLD, "Here is the table:\n```html\n" + HTML_GOLD + "\n```")) == 1.0
+
+
+def test_reformat_html_a_wrong_cell_scores_zero_and_a_reply_with_no_table_is_unreadable():
+    wrong = HTML_GOLD.replace("<td>y</td>", "<td>z</td>")
+    assert value(score_tablereformat(V1_HTML, HTML_GOLD, wrong)) == 0.0
+    result = score_tablereformat(V1_HTML, HTML_GOLD, "just words")
+    assert (value(result), result.detail["reason"]) == (0.0, "unreadable")
+
+
+def test_reformat_html_a_span_repeats_its_cell_across_the_slots_it_covers():
+    gold = "<table><tr><th>a</th><th>b</th></tr><tr><td colspan='2'>1</td></tr></table>"
+    reply = "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>1</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, gold, reply)) == 1.0
+
+
+def test_reformat_html_a_row_span_takes_the_slot_below_it():
+    gold = "<table><tr><th>a</th><th>b</th></tr><tr><td rowspan='2'>1</td><td>x</td></tr><tr><td>y</td></tr></table>"
+    reply = "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>x</td></tr><tr><td>1</td><td>y</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, gold, reply)) == 1.0
+
+
+def test_reformat_html_a_span_past_the_end_and_a_bad_span_are_read_as_upstream_reads_them():
+    gold = "<table><tr><th>a</th></tr><tr><td rowspan='9'>1</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, gold, gold)) == 1.0
+    bad = "<table><tr><th colspan='x'>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, bad, bad)) == 1.0
+    assert value(score_tablereformat(V1_HTML, bad, bad.replace("colspan='x'", "colspan='0'"))) == 1.0
+
+
+def test_reformat_html_tables_in_one_reply_are_joined_and_a_missing_cell_is_nan():
+    one = "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>x</td></tr></table>"
+    two = "<table><tr><th>a</th><th>b</th></tr><tr><td>2</td><td>y</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, one + two, one + two)) == 1.0
+    joined = "<table><tr><th>a</th><th>c</th></tr><tr><td>1</td><td>x</td></tr></table>"
+    assert value(score_tablereformat(V1_HTML, one + joined, one + joined)) == 1.0
+
+
+def test_reformat_html_an_unclosed_table_is_closed_at_the_end_of_the_text():
+    unclosed = "<table><tr><th>a</th></tr><tr><td>1</td>"
+    assert value(score_tablereformat(V1_HTML, "<table><tr><th>a</th></tr><tr><td>1</td></tr></table>", unclosed)) == 1.0
+
+
+def test_reformat_html_a_stray_closing_tag_outside_a_table_is_ignored():
+    assert value(score_tablereformat(V1_HTML, HTML_GOLD, "</td></tr></table>" + HTML_GOLD)) == 1.0
+
+
+def test_reformat_html_refuses_what_it_cannot_read_and_a_gold_it_cannot_read_stops_the_run():
+    with pytest.raises(ScorerError):
+        score_tablereformat(V1_HTML, "<table><tr><td>1</td></tr></table>", HTML_GOLD)
+    for reply in ("<table><thead><tr><th>a</th></tr><tr><th>b</th></tr></thead></table>",
+                  "<table><tr><th>a</th></tr><tr><td><table><tr><td>1</td></tr></table></td></tr></table>",
+                  "<table><tr><th>a</th></tr><tr><td>1</td><td>2</td></tr></table>",
+                  "<table><td>a</td></table>",
+                  "<table><tr><td>a</td></tr></table>"):
+        result = score_tablereformat(V1_HTML, HTML_GOLD, reply)
+        assert (value(result), result.detail["reason"]) == (0.0, "unreadable")
+    for gold in ("<table><thead><tr><th>a</th></tr><tr><th>b</th></tr></thead></table>",
+                 "<table><tr><td>1</td></tr></table>"):
+        with pytest.raises(ScorerError):
+            score_tablereformat(V1_HTML, gold, HTML_GOLD)
+
+
+def test_reformat_v1_markdown_oracle_scores_one_and_the_second_column_is_not_compared():
+    assert value(score_tablereformat(V1_MD, V1_MD_GOLD, V1_MD_GOLD)) == 1.0
+    assert value(score_tablereformat(V1_MD, V1_MD_GOLD, V1_MD_GOLD.replace("| 1 |", "| 9 |"))) == 1.0
+    assert value(score_tablereformat(V1_MD, V1_MD_GOLD, V1_MD_GOLD.replace("| 2 |", "| 7 |"))) == 0.0
+
+
+def test_reformat_v1_markdown_an_unreadable_reply_scores_zero_and_a_bad_gold_stops_the_run():
+    assert value(score_tablereformat(V1_MD, V1_MD_GOLD, "| a |")) == 0.0
+    result = score_tablereformat(V1_MD, V1_MD_GOLD, "| a |\n| 1 | 2 | 3 | 4 |")
+    assert (value(result), result.detail["reason"]) == (0.0, "unreadable")
+    with pytest.raises(ScorerError):
+        score_tablereformat(V1_MD, "| a |\n| 1 | 2 | 3 | 4 |", V1_MD_GOLD)
+    with pytest.raises(ScorerError):
+        score_tablereformat(V1_MD, "x", V1_MD_GOLD)
 
 
 def test_reformat_over_the_length_limit_is_indeterminate():
@@ -266,9 +346,31 @@ def test_the_command_formats_are_read_for_each_version():
 
 
 def test_the_reader_refuses_a_format_it_does_not_hold_and_a_markdown_table_with_no_columns():
-    with pytest.raises(_Unreadable):
+    with pytest.raises(_UnreadableError):
         _read("html", "<table></table>", "v1")
-    with pytest.raises(_Unreadable):
+    with pytest.raises(_UnreadableError):
+        _read("html", "just words", "v1")
+    with pytest.raises(_UnreadableError):
+        _read("markdown", "  \n", "v1")
+    with pytest.raises(_UnreadableError):
+        _read("markdown", "| a | b |\n| 1 | 2 | 3 |", "v1")
+    with pytest.raises(_UnreadableError):
+        _read("xml", "<a/>", "v1")
+    with pytest.raises(_UnreadableError):
         _read("markdown", "x", "v1")
-    with pytest.raises(_Unreadable):
+    with pytest.raises(_UnreadableError):
         _read("markdown", "x", "v2")
+
+
+def test_reformat_html_text_outside_the_table_is_ignored():
+    assert value(score_tablereformat(V1_HTML, HTML_GOLD, "<p>Here</p>" + HTML_GOLD)) == 1.0
+
+
+def test_reformat_a_format_the_engine_does_not_read_is_indeterminate():
+    result = score_tablereformat("Please convert the Input Table from csv format to xml format.", CSV_GOLD, CSV_GOLD)
+    assert (result.scored, result.reason) == (False, "unsupported_format")
+
+
+def test_a_header_line_the_csv_reader_refuses_is_not_found_as_a_table():
+    long_header = "x" * 140_000
+    assert _read_separated_from(long_header, long_header, ",") is None
