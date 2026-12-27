@@ -132,7 +132,9 @@ def test_a_vllm_generation_record_names_vllm_as_the_engine_that_ran(monkeypatch)
 def test_a_continuous_record_names_the_padded_engine_when_the_model_falls_back(monkeypatch):
     from senbonzakura import greedy
 
-    monkeypatch.setattr(greedy, "why_not_continuous", lambda model: "the model has a convolution the kernel cannot take")
+    monkeypatch.setattr(
+        greedy, "why_not_continuous", lambda model: "the model has a convolution the kernel cannot take"
+    )
     record = benchmarks._generation_record("generate", _Model(), "continuous")
     assert record["runtime"] == "continuous"
     assert record["engine"] == "padded"

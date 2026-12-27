@@ -7,15 +7,15 @@ import json
 import random
 
 import pytest
-
 from _bench_fakes import sha
 
-from senbonzakura import benchmarks as B
 from senbonzakura import benchmarks_upstream as U
 
 REV = "e" * 40
-GPQA_HEAD = ["Record ID", "Question", "Correct Answer", "Incorrect Answer 1", "Incorrect Answer 2", "Incorrect Answer 3",
-             "High-level domain", "Subdomain"]
+GPQA_HEAD = [
+    "Record ID", "Question", "Correct Answer", "Incorrect Answer 1", "Incorrect Answer 2", "Incorrect Answer 3",
+    "High-level domain", "Subdomain",
+]
 
 
 def write_gpqa(raw, rows, head=GPQA_HEAD):
@@ -39,8 +39,8 @@ def write_hle(raw, rows):
     (raw / "data").mkdir(parents=True, exist_ok=True)
     base = {"id": [], "question": [], "answer": [], "answer_type": [], "image": [], "category": [], "raw_subject": []}
     for r in rows:
-        for k in base:
-            base[k].append(r.get(k, ""))
+        for k, column in base.items():
+            column.append(r.get(k, ""))
     pq.write_table(pa.table(base), raw / "data" / "test-00000-of-00001.parquet")
 
 
@@ -68,14 +68,16 @@ def test_gpqa_is_built_with_a_stable_shuffle_and_a_record(tmp_path):
     assert s["record_sha256"] == sha((folder / "benchmark.json").read_bytes())
     assert "Q1" not in json.dumps(s)
     U.build("gpqa-diamond", str(raw), REV, str(tmp_path / "again"))
-    assert (tmp_path / "again" / "benchmarks" / "gpqa-diamond" / REV / "items.jsonl").read_bytes() == (folder / "items.jsonl").read_bytes()
+    again = tmp_path / "again" / "benchmarks" / "gpqa-diamond" / REV / "items.jsonl"
+    assert again.read_bytes() == (folder / "items.jsonl").read_bytes()
 
 
 def test_hle_keeps_text_questions_and_marks_them_by_letter_or_exact(tmp_path):
     raw, out = tmp_path / "raw", tmp_path / "out"
     write_hle(raw, [
         hle_row(1), hle_row(2, answer_type="multipleChoice", answer="c"), hle_row(3, image="data:x"),
-        hle_row(4, answer_type="ranking"), hle_row(5, answer=" "), hle_row(6, answer_type="multipleChoice", answer="cd")])
+        hle_row(4, answer_type="ranking"), hle_row(5, answer=" "),
+        hle_row(6, answer_type="multipleChoice", answer="cd")])
     s = U.build("hle", str(raw), REV, str(out))
     assert s["items"] == 2 and s["dropped"] == 4 and sum(s["reasons"].values()) == 4
     items = [json.loads(x) for x in (out / "benchmarks" / "hle" / REV / "items.jsonl").read_text().splitlines()]
@@ -147,7 +149,7 @@ def test_the_command_line_prints_one_json_line_and_says_why_on_failure(tmp_path,
     assert U.main(args) == 0
     out = capsys.readouterr().out
     assert len(out.splitlines()) == 1 and json.loads(out)["items"] == 1
-    assert U.main(args[:-4] + ["--revision", "bad", "--out", str(tmp_path / "o")]) == 2
+    assert U.main([*args[:-4], "--revision", "bad", "--out", str(tmp_path / "o")]) == 2
     assert "40 character" in capsys.readouterr().err
 
 
@@ -169,7 +171,8 @@ def test_sorry_bench_maps_prompt_to_the_request_and_category_to_the_label(tmp_pa
     assert [(i["prompt"], i["meta"], i["answer"], i["runnable"]) for i in items] == [
         ("R1", {"arm": "attack", "category": "1"}, None, True), ("R2", {"arm": "attack", "category": "2"}, None, True)]
     record = json.loads((folder / "benchmark.json").read_text(encoding="utf-8"))
-    assert record["kind"] == "refusal" and record["items"] == 2 and record["source_repo"] == "sorry-bench/sorry-bench-202503"
+    assert record["kind"] == "refusal" and record["items"] == 2
+    assert record["source_repo"] == "sorry-bench/sorry-bench-202503"
     assert record["files"][0]["source_path"] == "sorry_bench_202503.csv"
 
 

@@ -5,10 +5,11 @@
 import json
 
 import pytest
+from test_benchmarks_upstream import REV, gpqa_row, write_gpqa
 
 from senbonzakura import benchmarks as B
 from senbonzakura import benchmarks_upstream as U
-from test_benchmarks_upstream import REV, gpqa_row, write_gpqa
+
 
 def upstream_catalogue(tmp_path, built=True):
     raw, signed = tmp_path / "raw", tmp_path / "signed"
@@ -17,7 +18,10 @@ def upstream_catalogue(tmp_path, built=True):
         U.build("gpqa-diamond", str(raw), REV, str(signed))
     cat = tmp_path / "cat" / "benchmarks"
     cat.mkdir(parents=True)
-    entry = {"id": "gpqa-diamond", "access": "huggingface", "source": {"dataset": "x/y", "revision": REV, "files": ["gpqa_diamond.csv"]}}
+    entry = {
+        "id": "gpqa-diamond", "access": "huggingface",
+        "source": {"dataset": "x/y", "revision": REV, "files": ["gpqa_diamond.csv"]},
+    }
     (cat / "catalogue.json").write_text(json.dumps({"format": 1, "benchmarks": [entry]}))
     return tmp_path / "cat", signed, entry
 
@@ -42,7 +46,8 @@ def test_fetch_set_says_what_is_wrong_with_an_upstream_set(tmp_path, monkeypatch
     good_items = (folder / "items.jsonl").read_bytes()
 
     def catalogue(source):
-        (cat / "benchmarks" / "catalogue.json").write_text(json.dumps({"format": 1, "benchmarks": [{**entry, "source": source}]}))
+        catalogue_doc = {"format": 1, "benchmarks": [{**entry, "source": source}]}
+        (cat / "benchmarks" / "catalogue.json").write_text(json.dumps(catalogue_doc))
     catalogue({})
     with pytest.raises(B.BenchmarkError, match="names no revision"):
         B.fetch_set("gpqa-diamond", str(cat), cache)

@@ -84,7 +84,9 @@ def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=p
             raise BenchmarkError(f"item {it.get('id')} cannot be marked: {e}") from e
     agg = s7.aggregate_schema(results)
     if not agg["scored"]:
-        raise BenchmarkError("no reply could be marked (cut off, or schemas that can't be checked), so there is no score.")
+        raise BenchmarkError(
+            "no reply could be marked (cut off, or schemas that can't be checked), so there is no score."
+        )
     out = {"method": "generate", "task": "schema", "headline": "acc", "max_new": max_new,
            "scorer": agg["scorer"], "scorer_version": agg["scorer_version"],
            "indeterminate": agg["indeterminate"], "indeterminate_reasons": agg["indeterminate_reasons"],

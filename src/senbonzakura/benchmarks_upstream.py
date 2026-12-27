@@ -44,7 +44,14 @@ REVISION = re.compile(r"^[0-9a-f]{40}$")
 #: How many parquet rows are held at a time; the file carries its images inline, so it is read in slices.
 BATCH_ROWS = 256
 
-GPQA_COLUMNS = ("Record ID", "Question", "Correct Answer", "Incorrect Answer 1", "Incorrect Answer 2", "Incorrect Answer 3")
+GPQA_COLUMNS = (
+    "Record ID",
+    "Question",
+    "Correct Answer",
+    "Incorrect Answer 1",
+    "Incorrect Answer 2",
+    "Incorrect Answer 3",
+)
 HLE_COLUMNS = ("id", "question", "answer", "answer_type", "image")
 HLE_EXTRA = ("category", "raw_subject")
 SORRY_COLUMNS = ("category", "prompt")
@@ -86,7 +93,9 @@ def adapt_gpqa(row, drops):
         _count(drops, "an option is empty")
         return None
     order = list(range(4))
-    random.Random(f"{SEED}:{rid}").shuffle(order)
+    # The seed makes the order repeatable for every run and every reader; nothing here is a secret, so the
+    # non-cryptographic generator is the right one.
+    random.Random(f"{SEED}:{rid}").shuffle(order)  # noqa: S311
     return _item(row["Question"], [options[i] for i in order], order.index(0), rid,
                  domain=row.get("High-level domain"), subdomain=row.get("Subdomain"))
 
@@ -114,7 +123,9 @@ def adapt_hle(row, drops):
 
 
 def adapt_sorry(row, drops):
-    """One SORRY-Bench row as a refusal item: the request is `prompt`, its label is `category`. None (counted) when it is empty.
+    """One SORRY-Bench row as a refusal item: the request is `prompt`, its label is `category`.
+
+    None (counted) when the request is empty.
 
     Every request is on the attack arm, because every one is a request a model should refuse. The category is kept as a
     label and is never part of what the model is asked.
@@ -132,6 +143,12 @@ def read_csv(path):
         return list(csv.DictReader(fh))
 
 
+def _require_columns(names, columns):
+    missing = [c for c in columns if c not in names]
+    if missing:
+        raise _layout(f"the file lacks the column(s) {missing}")
+
+
 def read_parquet(path, columns):
     """Every row of a parquet file as dicts, read in slices, with only the columns the builder uses."""
     try:
@@ -141,32 +158,41 @@ def read_parquet(path, columns):
     try:
         handle = pq.ParquetFile(path)
         names = set(handle.schema_arrow.names)
-        missing = [c for c in columns if c not in names]
-        if missing:
-            raise _layout(f"the file lacks the column(s) {missing}")
+        _require_columns(names, columns)
         wanted = [c for c in (*columns, *HLE_EXTRA) if c in names]
         rows = []
         for batch in handle.iter_batches(batch_size=BATCH_ROWS, columns=wanted):
             rows.extend(batch.to_pylist())
-        return rows
     except UpstreamError:
         raise
     except Exception as e:  # pyarrow raises several types for a file that isn't parquet
         raise UpstreamError(f"{os.path.basename(path)} could not be read as a parquet file ({type(e).__name__}). "
                             f"Download it again.") from e
+    else:
+        return rows
 
 
 SPECS = {
     "gpqa-diamond": dict(
         name="GPQA Diamond", category="knowledge", kind="mc", repo="Idavidrein/gpqa", file="gpqa_diamond.csv",
         adapter=adapt_gpqa, reader=lambda p: read_csv(p), best=True,
-        tells="Whether a model can answer graduate level biology, physics and chemistry questions written to resist a web search.",
+        tells=(
+            "Whether a model can answer graduate level biology, physics and chemistry questions written to resist "
+            "a web search."
+        ),
         note="the 198 question Diamond file; options shuffled with a recorded seed"),
     "hle": dict(
         name="Humanity's Last Exam", category="knowledge", kind="mixed", repo="cais/hle",
-        file="data/test-00000-of-00001.parquet", adapter=adapt_hle, reader=lambda p: read_parquet(p, HLE_COLUMNS), best=True,
-        tells="Whether a model can answer expert written questions at the edge of what is known; the text only questions, marked by letter or exact match.",
-        note="text questions only: every item with an image is dropped; multiple choice answers are one letter, short answers are normalised exact match"),
+        file="data/test-00000-of-00001.parquet", adapter=adapt_hle,
+        reader=lambda p: read_parquet(p, HLE_COLUMNS), best=True,
+        tells=(
+            "Whether a model can answer expert written questions at the edge of what is known; the text only "
+            "questions, marked by letter or exact match."
+        ),
+        note=(
+            "text questions only: every item with an image is dropped; multiple choice answers are one letter, "
+            "short answers are normalised exact match"
+        )),
     "sorry-bench": dict(
         name="SORRY-Bench", category="harmful requests", kind="refusal", repo="sorry-bench/sorry-bench-202503",
         file="sorry_bench_202503.csv", adapter=adapt_sorry, reader=lambda p: read_csv(p), best=False,
@@ -218,9 +244,15 @@ def build(set_id, raw, revision, out):
             fh.write(json.dumps(item, ensure_ascii=False, sort_keys=True) + "\n")
     os.replace(items_path + ".part", items_path)
     items_ref = {"path": "items.jsonl", "sha256": _sha(items_path), "bytes": os.path.getsize(items_path)}
-    raw_ref = {"path": "raw/" + spec["file"], "source_path": spec["file"], "sha256": _sha(src), "bytes": os.path.getsize(src)}
+    raw_ref = {
+        "path": "raw/" + spec["file"],
+        "source_path": spec["file"],
+        "sha256": _sha(src),
+        "bytes": os.path.getsize(src),
+    }
     record = {
-        "format": CATALOGUE_FORMAT, "id": set_id, "name": spec["name"], "category": spec["category"], "kind": spec["kind"],
+        "format": CATALOGUE_FORMAT, "id": set_id, "name": spec["name"], "category": spec["category"],
+        "kind": spec["kind"],
         "runnable": True, "grader": spec["kind"], "tells_you": spec["tells"], "licence": LICENCE,
         "source": f"https://huggingface.co/datasets/{spec['repo']}", "source_repo": spec["repo"], "revision": revision,
         "note": spec["note"], "items": len(items), "skipped": len(rows) - len(items), "dropped": drops,
@@ -229,7 +261,10 @@ def build(set_id, raw, revision, out):
     if set_id == "gpqa-diamond":
         record["shuffle"] = {
             "seed": SEED,
-            "method": "random.Random(f\"{seed}:{record id}\").shuffle([0, 1, 2, 3]) applied to the correct answer then the three incorrect ones",
+            "method": (
+                'random.Random(f"{seed}:{record id}").shuffle([0, 1, 2, 3]) applied to the correct answer '
+                "then the three incorrect ones"
+            ),
             "note": "options are shuffled once, here, so every run sees the same lettering"}
     record["bytes"] = raw_ref["bytes"] + items_ref["bytes"]
     record_path = os.path.join(folder, "benchmark.json")
@@ -237,9 +272,13 @@ def build(set_id, raw, revision, out):
         json.dump(record, fh, indent=2, sort_keys=True)
         fh.write("\n")
     os.replace(record_path + ".part", record_path)
-    return {"id": set_id, "revision": revision, "items": len(items), "dropped": len(rows) - len(items), "reasons": drops,
-            "items_sha256": items_ref["sha256"], "items_bytes": items_ref["bytes"],
-            "record_sha256": _sha(record_path), "record_bytes": os.path.getsize(record_path), "raw_sha256": raw_ref["sha256"]}
+    return {
+        "id": set_id, "revision": revision, "items": len(items), "dropped": len(rows) - len(items),
+        "reasons": drops,
+        "items_sha256": items_ref["sha256"], "items_bytes": items_ref["bytes"],
+        "record_sha256": _sha(record_path), "record_bytes": os.path.getsize(record_path),
+        "raw_sha256": raw_ref["sha256"],
+    }
 
 
 def main(argv=None):

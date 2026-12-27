@@ -270,7 +270,9 @@ def test_loglik_requests_per_kind():
     with pytest.raises(B.BenchmarkError, match="lacks its prefix"):
         B.likelihood_requests("winogrande", {"id": 1, "choices": ["a"], "meta": {}})
     assert B.likelihood_requests("xwinograd", wino) == [("so Sam", " won"), ("so Al", " won")]
-    assert B.likelihood_requests("lambada-multilingual", {"id": 1, "prompt": "ctx", "answer": " fin "}) == [("ctx", " fin")]
+    assert B.likelihood_requests(
+        "lambada-multilingual", {"id": 1, "prompt": "ctx", "answer": " fin "}
+    ) == [("ctx", " fin")]
     with pytest.raises(B.BenchmarkError, match="no options"):
         B.likelihood_requests("hellaswag", {"id": 1, "prompt": "x", "choices": None})
 
@@ -461,9 +463,10 @@ def test_choice_scoring_refuses_an_item_with_no_answer_index():
 def test_generated_scoring_grades_with_the_capability_graders(monkeypatch):
     from senbonzakura import capability
 
-    monkeypatch.setattr(capability, "generate_with_truncation",
-                        lambda model, tok, prompts, device, batch, max_new, log=None, runtime=None, model_path=None, **_kw:
-                        (["it is 2", "7", "cut"], [False, False, True]))
+    def fake_generate(model, tok, prompts, device, batch, max_new, log=None, runtime=None, model_path=None, **_kw):
+        return ["it is 2", "7", "cut"], [False, False, True]
+
+    monkeypatch.setattr(capability, "generate_with_truncation", fake_generate)
     items = [{"id": i, "prompt": "q", "answer": a} for i, a in ((1, "2"), (2, "3"), (3, "4"))]
     out = B.score_generated_set({"kind": "numeric"}, items, None, None, "cpu", batch=2, max_new=8)
     assert out["acc"]["correct"] == 1 and out["acc"]["n"] == 2 and out["indeterminate"] == 1
