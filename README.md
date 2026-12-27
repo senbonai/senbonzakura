@@ -14,7 +14,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/stats-dark.svg">
-    <img alt="15.4k tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, Licence: PolyForm Noncommercial" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/stats-light.svg" width="880" height="150">
+    <img alt="Tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, Licence: PolyForm Noncommercial" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/stats-light.svg" width="880" height="150">
   </picture>
 </p>
 
