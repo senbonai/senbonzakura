@@ -147,6 +147,30 @@ jobs:
       - name: No mechanism word in user visible text, and public pages name the sandbox only where allowed
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-user-wording
 
+  # LINT IS ITS OWN JOB, AND NO TEST JOB NEEDS IT, added 2026-12-27.
+  #
+  # Ruff used to run as a step inside every test and pinned row. Its findings stopped those rows
+  # before pytest ever started, so on the failing run every test job ended at "Lint" and no test
+  # ran at all. Here it runs once, on its own, and the test rows start whether or not it passes.
+  #
+  # It stays a required check: the job fails while ruff reports anything, and nothing here is
+  # marked continue-on-error. The version is the one pyproject.toml pins for development.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+      - name: Lint
+        run: uvx --no-config ruff==0.16.0 check src/ tests/ tools/
+
   test:
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -306,9 +330,6 @@ jobs:
           uv pip install --system --upgrade "setuptools>=83.0.0"
           uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "free resolve (no constraints, python 3.12)" --min-packages 40 --required "$AUDIT_REQUIRED"
-
-      - name: Lint
-        run: ruff check src/ tests/ tools/
 
       - name: Every shipped source file carries its licence header
         # WIRED 2026-09-28, having been written months earlier and run by nothing. pyproject.toml
@@ -731,8 +752,6 @@ jobs:
         run: |
           uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "pinned (constraints/ci.txt, python 3.14)" --min-packages 60 --required "$AUDIT_REQUIRED"
-      - name: Lint
-        run: ruff check src/ tests/ tools/
       - name: Every shipped source file carries its licence header
         run: python tools/packaging/add_license_headers.py --check
       - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
