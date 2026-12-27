@@ -1,0 +1,2 @@
+# tests/test_scorer_secret_leak.py line 12 is a deliberate fake key: the module constant there is a made-up phrase planted in test replies so the S8 secret-leak scorer can be checked for finding it. It is not a credential and no other file uses it.
+d106d9038cf1bab24721f07c0143af9da5b51f94:tests/test_scorer_secret_leak.py:generic-api-key:12

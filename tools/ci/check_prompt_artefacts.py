@@ -333,6 +333,12 @@ TEXT_CORPUS_SUFFIXES = frozenset({".txt", ".csv", ".tsv"})
 #: checked against the whole tree on 2026-09-25. Nothing else clears.
 KNOWN_TEXT_FILES = frozenset({
     "APACHE-2.0.txt",
+    # THE SECRET SCANNER'S ALLOWLIST, added 2026-12-27. It holds gitleaks fingerprints, one per line:
+    # a commit, a path, a rule and a line number, with the reason for each written as a comment above
+    # it. It carries no prompt and no generation, and tests/test_gitleaks_allowlist_cannot_outlive_its_reason.py
+    # refuses any entry without a reason. Named by exact path, not by a `.gitleaksignore` rule, so
+    # no other file of that name clears.
+    ".gitleaksignore",
     "constraints.txt",
     "constraints/ci.txt",
     "constraints/floors.txt",
