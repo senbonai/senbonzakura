@@ -46,6 +46,9 @@ from .editname import edited_name
 
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
+#: The arrow on the card's call-to-action buttons. Kept out of the f-strings that use it, because
+#: Python 3.11 rejects a backslash inside an f-string's braces.
+ARROW = "\u2192"
 
 #: The logo the published cards show at the top. It is served from the site, so it renders on the Hub.
 LOGO = f"{SITE}/mark.svg"
@@ -851,7 +854,7 @@ def _products_lines():
         f'<p>\U0001F338 <strong>Made with <a href="{SITE}">Senbonzakura</a></strong></p>',
         "<p>See how often an open weight model refuses, change it, and check what the change cost, all on your own "
         "machine. For Windows, Linux and Mac. Every number on this card came out of Senbonzakura.</p>",
-        f'<p><a href="{SITE}"><img src="{_button("Get Senbonzakura \u2192")}" alt="Get Senbonzakura"></a></p>',
+        f'<p><a href="{SITE}"><img src="{_button("Get Senbonzakura " + ARROW)}" alt="Get Senbonzakura"></a></p>',
         "</td>",
         "</tr>",
         "<tr>",
@@ -859,7 +862,7 @@ def _products_lines():
         "<p>\U0001F4CF <strong>Measure a model you already have</strong></p>",
         "<p>Point Senbonzakura at any open weight model and get its refusal rate, over refusal and capability, with a "
         "card like this one to publish.</p>",
-        f'<p><a href="{SITE}"><img src="{_button("Measure a model \u2192")}" alt="Measure a model"></a></p>',
+        f'<p><a href="{SITE}"><img src="{_button("Measure a model " + ARROW)}" alt="Measure a model"></a></p>',
         "</td>",
         "</tr>",
         "</table>",
