@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""hubcard.py must not put a backslash inside the braces of an f-string.
+r"""hubcard.py must not put a backslash inside the braces of an f-string.
 
 Python 3.11, which the project still supports, rejects `f'{f("\\u2192")}'` with a SyntaxError, so the
 module cannot be imported at all on that interpreter. Python 3.12 accepts it, which is why the defect

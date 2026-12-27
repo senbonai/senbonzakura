@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
 """The GGUF companion card: its quantisations, its front matter, its body, and the command that writes it.
 
 The golden is the real companion card text for LFM3 1.7B, built from the recorded LFM3 facts and two small
@@ -61,7 +64,7 @@ def test_a_gguf_name_without_its_quantisation_is_refused_by_name(tmp_path, name)
         with pytest.raises(CardRefused, match="does not end in its quantisation"):
             hubcard.gguf_quants(tmp_path)
     else:
-        with pytest.raises(CardRefused, match="there are no .gguf files"):
+        with pytest.raises(CardRefused, match=r"there are no .gguf files"):
             hubcard.gguf_quants(tmp_path)
 
 
@@ -73,7 +76,7 @@ def test_two_files_with_one_quantisation_are_refused(tmp_path):
 
 
 def test_a_folder_with_no_gguf_files_is_refused_with_its_path(tmp_path):
-    with pytest.raises(CardRefused, match="there are no .gguf files in"):
+    with pytest.raises(CardRefused, match=r"there are no .gguf files in"):
         hubcard.gguf_quants(tmp_path)
 
 
@@ -87,7 +90,10 @@ def test_a_repo_with_no_default_quantisation_uses_its_first_file():
     assert hubcard.default_quant((Quant("a-IQ4_XS.gguf", "IQ4_XS", 1, "0"),)) == "IQ4_XS"
 
 
-@pytest.mark.parametrize("size, text", [(3_466_626_688, "3.47 GB"), (1_107_409_536, "1.11 GB"), (512_000, "0.5 MB")])
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(3_466_626_688, "3.47 GB"), (1_107_409_536, "1.11 GB"), (512_000, "0.5 MB")],
+)
 def test_a_size_reads_in_gigabytes_from_a_gigabyte_and_megabytes_below(size, text):
     assert hubcard.size_text(size) == text
 
@@ -131,8 +137,10 @@ def test_the_usage_covers_llama_cpp_ollama_and_lm_studio_with_the_default_quanti
 
 def test_the_companion_summary_says_the_figures_are_the_safetensors_models():
     text = hubcard.build_gguf(qwen_facts())
-    assert "> Measured on the safetensors model, refusal on held out harmful requests falls from **21.4%** to " \
-           "**0.6%**." in text
+    assert (
+        "> Measured on the safetensors model, refusal on held out harmful requests falls from **21.4%** to "
+        "**0.6%**."
+    ) in text
     assert "> Mean drift from the original is **0.056 nats**." in text
 
 
@@ -159,7 +167,7 @@ def test_a_companion_with_the_thinking_setting_states_it_in_the_limitations():
 
 
 def test_a_companion_with_no_quantisations_is_refused_by_name():
-    with pytest.raises(CardRefused, match="no GGUF quantisations for Qwen/Qwen3-1.7B"):
+    with pytest.raises(CardRefused, match=r"no GGUF quantisations for Qwen/Qwen3-1.7B"):
         hubcard.build_gguf(qwen_facts(quants=None))
 
 

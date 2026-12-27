@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
 """The measured table of a GGUF card: the quantised figures beside the full model's, and what was not measured."""
 import json
 from dataclasses import replace
@@ -5,8 +8,7 @@ from dataclasses import replace
 import pytest
 
 from senbonzakura import hubcard
-from senbonzakura.hubcard import (CardRefused, Drift, Facts, Quant, QuantFidelity, QuantMeasured, QuantRate, Row,
-                                  Section)
+from senbonzakura.hubcard import CardRefused, Drift, Facts, Quant, QuantFidelity, QuantMeasured, QuantRate, Row, Section
 
 ARCHITECTURE = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied": True, "context": 40960}
 Q4 = Quant("Model-Senbonzakura-Abliterated-Q4_K_M.gguf", "Q4_K_M", 1_107_409_536, "a" * 64)
@@ -88,7 +90,7 @@ def test_rows_and_fidelity_may_be_absent_and_are_read_as_none(tmp_path):
     assert measured.capability is None and measured.fidelity is None and measured.harmful is not None
 
 
-@pytest.mark.parametrize("key, value, reason", [
+@pytest.mark.parametrize(("key", "value", "reason"), [
     ("harmful", [], "needs harmful as an object"),
     ("harmful", {"n": 0, "rate": 0.1, "interval": [0.0, 0.2]}, "needs harmful n as a whole number of at least 1"),
     ("harmful", {"n": 5, "rate": 1.5, "interval": [0.0, 0.2]}, "needs harmful rate as a fraction from 0 to 1"),
@@ -101,7 +103,7 @@ def test_a_bad_rate_row_is_refused_by_name(tmp_path, key, value, reason):
         hubcard.read_quant_results(write_results(tmp_path, **{key: value}), [Q4])
 
 
-@pytest.mark.parametrize("value, reason", [
+@pytest.mark.parametrize(("value", "reason"), [
     ("not an object", "needs fidelity as an object"),
     ({"tokens": 0, "kld": 0.1, "kld_ci95": [0.0, 0.2], "top1": 0.9, "top1_ci95": [0.8, 1.0]},
      "fidelity tokens as a whole number"),
@@ -123,7 +125,7 @@ RATE = {"n": 1000, "rate": 0.0625, "interval": [0.049, 0.0797]}
 FIDELITY = {"tokens": 40000, "kld": 0.0123, "kld_ci95": [0.011, 0.0137], "top1": 0.9612, "top1_ci95": [0.958, 0.964]}
 
 
-@pytest.mark.parametrize("key, value, reason", [
+@pytest.mark.parametrize(("key", "value", "reason"), [
     ("harmful", RATE, "needs harmful route as transformers or llama.cpp"),
     ("harmful", dict(RATE, route="gpu"), "needs harmful route as transformers or llama.cpp"),
     ("harmful", dict(RATE, route="llama.cpp"), "needs harmful build as the pinned llama.cpp tag, such as b8123"),
@@ -136,7 +138,7 @@ def test_a_rate_with_no_route_or_a_build_that_does_not_match_its_route_is_refuse
         hubcard.read_quant_results(write_results(tmp_path, **{key: value}), [Q4])
 
 
-@pytest.mark.parametrize("value, reason", [
+@pytest.mark.parametrize(("value", "reason"), [
     (dict(FIDELITY), "needs fidelity route as transformers or llama.cpp"),
     (dict(FIDELITY, route="transformers", top_k=20), "gives a fidelity top_k, which only the llama.cpp route reads"),
     (dict(FIDELITY, route="llama.cpp", build="b8123", top_k=0),
@@ -229,7 +231,7 @@ def test_a_full_kl_keeps_its_wording_and_names_the_llama_cpp_build_when_that_rou
     assert "top k fidelity" not in text
 
 
-@pytest.mark.parametrize("route, build, expected", [
+@pytest.mark.parametrize(("route", "build", "expected"), [
     ("transformers", None, "transformers"),
     ("llama.cpp", "b8123", "llama.cpp b8123, pinned"),
 ])
@@ -246,7 +248,10 @@ def test_a_missing_capability_row_is_said_to_be_not_measured_rather_than_left_bl
 
 def test_missing_fidelity_is_said_to_be_not_measured():
     text = lines(facts(replace(full_measured(), fidelity=None)))
-    assert "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M." in text
+    assert (
+        "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) "
+        "were not measured on Q4_K_M."
+    ) in text
     assert "| Top 1 agreement" not in text
 
 
@@ -254,7 +259,10 @@ def test_no_measurements_at_all_says_every_row_was_not_measured():
     text = lines(facts(None))
     for title in ("Harmful requests refused", "Harmless requests refused", "MMLU-Redux 2.0 accuracy"):
         assert f"{title}" in text and "was not measured on Q4_K_M" in text
-    assert "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M." in text
+    assert (
+        "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) "
+        "were not measured on Q4_K_M."
+    ) in text
     assert "| Measure |" not in text
 
 
@@ -305,7 +313,7 @@ def test_a_reason_with_no_measured_file_is_not_shown():
     assert hubcard._reason(None, "capability") == ""
 
 
-@pytest.mark.parametrize("reasons, reason", [
+@pytest.mark.parametrize(("reasons", "reason"), [
     ("a sentence", "needs reasons as an object"),
     ({"speed": WHY}, "which is not a measurement the card states"),
     ({"capability": "  "}, "needs the reason for capability as a sentence"),
@@ -362,7 +370,7 @@ def test_no_method_means_no_method_sentences():
     assert "Thinking was" not in text
 
 
-@pytest.mark.parametrize("method, reason", [
+@pytest.mark.parametrize(("method", "reason"), [
     ("off", "needs method as an object"),
     ({**METHOD, "thinking": "maybe"}, "needs method thinking set to off or on"),
     ({**METHOD, "decoding": " "}, "needs method decoding as a name"),

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
+# Author:  Daniel Iwugo
 """The card, its tags and its refusals, written from a saved edit's facts.
 
 The goldens are the real card text for Qwen3 1.7B and LFM3 1.7B, built from the recorded facts in
@@ -138,7 +141,7 @@ def test_a_gguf_companion_repo_carries_gguf_and_llama_cpp_and_no_safetensors_tag
                     "llama-cpp", "qwen3", "1.7b", "reasoning", "qwen", "qwen3-1.7b", "abliteration", "decensored",
                     "chat", "llm", "small"]
     assert hubcard.tag_problems(tags, facts, gguf=True) == []
-    assert "transformers" in hubcard.tag_problems(tags + ["transformers"], facts, gguf=True)[0]
+    assert "transformers" in hubcard.tag_problems([*tags, "transformers"], facts, gguf=True)[0]
 
 
 def test_a_publisher_with_no_family_tag_is_refused_by_name():
@@ -153,7 +156,7 @@ def test_the_allowed_tags_pass_and_the_card_is_built():
 
 def test_not_for_all_audiences_is_refused_by_name():
     facts = qwen_facts()
-    tags = hubcard.tags_for(facts) + ["not-for-all-audiences"]
+    tags = [*hubcard.tags_for(facts), "not-for-all-audiences"]
     problems = hubcard.tag_problems(tags, facts)
     assert any("never used on our cards (Q-814)" in problem for problem in problems)
 
@@ -174,13 +177,13 @@ def test_a_generated_card_on_disk_carries_the_common_tags_and_not_the_banned_one
 
 def test_a_tag_outside_the_allow_list_is_refused_by_name():
     facts = qwen_facts()
-    problems = hubcard.tag_problems(hubcard.tags_for(facts) + ["something-else"], facts)
+    problems = hubcard.tag_problems([*hubcard.tags_for(facts), "something-else"], facts)
     assert problems == ["the tag 'something-else' is not on the allow list for Qwen/Qwen3-1.7B"]
 
 
 def test_a_missing_required_tag_and_a_repeated_tag_are_refused():
     facts = qwen_facts()
-    tags = hubcard.tags_for(facts)[1:] + ["qwen3"]
+    tags = [*hubcard.tags_for(facts)[1:], "qwen3"]
     problems = hubcard.tag_problems(tags, facts)
     assert "the required tag 'abliterated' is missing" in problems
     assert "the tag 'qwen3' is listed more than once" in problems
@@ -474,9 +477,10 @@ def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_badges_then_the_
     lines = hubcard.body(facts, "Qwen3-1.7B-Senbonzakura-Abliterated").split("\n")
     positions = {key: next(i for i, line in enumerate(lines) if key in line) for key in
                  ('img src="https://www.senbon.dev/mark.svg"', '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated',
-                  "<table>", 'img.shields.io/badge/refusal')}
-    assert positions['img src="https://www.senbon.dev/mark.svg"'] < positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"]
-    assert positions["<h1 align=\"center\">Qwen3-1.7B-Senbonzakura-Abliterated"] < positions["img.shields.io/badge/refusal"] < positions["<table>"]
+                  "<table>", "img.shields.io/badge/refusal")}
+    h1 = '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated'
+    assert positions['img src="https://www.senbon.dev/mark.svg"'] < positions[h1]
+    assert positions[h1] < positions["img.shields.io/badge/refusal"] < positions["<table>"]
     assert lines.count("<table>") == 1 and "Measure a model you already have" in "\n".join(lines)
 
 
@@ -484,7 +488,7 @@ def test_the_products_table_has_its_two_published_rows_and_the_published_button_
     assert hubcard._button("Get Senbonzakura \u2192") == (
         "https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge")
     text = "\n".join(hubcard._products_lines())
-    assert text.count("<tr>") == 2 and "Made with <a href=\"https://www.senbon.dev\">Senbonzakura</a>" in text
+    assert text.count("<tr>") == 2 and 'Made with <a href="https://www.senbon.dev">Senbonzakura</a>' in text
     assert "Measure a model you already have" in text and "Measure%20a%20model%20%E2%86%92" in text
 
 
@@ -504,7 +508,7 @@ def test_the_links_row_has_the_site_and_the_collection_when_known():
     assert f"| **Links** | [www.senbon.dev](https://www.senbon.dev) \u00b7 [Model collection]({url}) |" in linked
 
 
-@pytest.mark.parametrize("hub, reason", [
+@pytest.mark.parametrize(("hub", "reason"), [
     ({"context_length": "32768"}, "context_length as a whole number"),
     ({"context_length": 0}, "context_length as a whole number"),
     ({"collection": "https://example.org/collections/a/b"}, "collection as a huggingface.co collection address"),
@@ -541,7 +545,7 @@ def test_a_clean_card_passes_the_prose_checks():
     assert hubcard.prose_problems(hubcard.build(qwen_facts())) == []
 
 
-@pytest.mark.parametrize("snippet,reason", [
+@pytest.mark.parametrize(("snippet", "reason"), [
     ("A dash \u2014 here", "dash"),
     ("A range 3\u20135 here", "dash"),
     ("This is coming soon.", "coming soon"),
@@ -593,7 +597,7 @@ def test_a_clean_card_validates_without_raising():
 
 # ---------------------------------------------------------------- facts validation
 
-@pytest.mark.parametrize("changes,reason", [
+@pytest.mark.parametrize(("changes", "reason"), [
     (dict(base_id="NoSlash"), "is not an owner/name Hub id"),
     (dict(base_id="/name"), "is not an owner/name Hub id"),
     (dict(model_type="Qwen3"), "is not a plain lowercase name"),
@@ -609,7 +613,7 @@ def test_bad_facts_are_refused_with_the_reason(changes, reason):
 # ---------------------------------------------------------------- reading a saved folder
 
 def test_a_folder_missing_its_edit_record_is_refused_with_its_path(tmp_path):
-    with pytest.raises(CardRefused, match="abliteration.json is missing"):
+    with pytest.raises(CardRefused, match=r"abliteration.json is missing"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
@@ -621,13 +625,13 @@ def test_a_base_model_that_is_not_named_is_refused(tmp_path):
 
 def test_a_base_that_is_a_local_folder_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
     write_json(tmp_path / "abliteration.json", {"model": "/workspace/base", "model_revision": "a" * 40})
-    with pytest.raises(CardRefused, match="not a Hub id as owner/name.*--base-hub-id"):
+    with pytest.raises(CardRefused, match=r"not a Hub id as owner/name.*--base-hub-id"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
 def test_a_hub_base_with_no_revision_is_refused_and_the_flag_to_fix_it_is_named(tmp_path):
     write_json(tmp_path / "abliteration.json", {"model": "Qwen/Qwen3-1.7B", "model_revision": None})
-    with pytest.raises(CardRefused, match="names no revision for Qwen/Qwen3-1.7B.*--base-revision"):
+    with pytest.raises(CardRefused, match=r"names no revision for Qwen/Qwen3-1.7B.*--base-revision"):
         hubcard.facts_from_folder(tmp_path, "apache-2.0")
 
 
@@ -641,7 +645,7 @@ def test_a_config_without_a_model_type_is_refused(tmp_path):
 def test_a_folder_without_safetensors_is_refused(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     (folder / "model.safetensors").unlink()
-    with pytest.raises(CardRefused, match="no .safetensors weights"):
+    with pytest.raises(CardRefused, match=r"no .safetensors weights"):
         hubcard.facts_from_folder(folder, "apache-2.0")
 
 
@@ -662,7 +666,7 @@ def test_a_json_file_that_is_not_an_object_is_refused(tmp_path):
 def test_a_tokenizer_file_that_is_not_json_is_refused(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     (folder / "tokenizer_config.json").write_text("[", encoding="utf-8")
-    with pytest.raises(CardRefused, match="tokenizer_config.json cannot be read as JSON"):
+    with pytest.raises(CardRefused, match=r"tokenizer_config.json cannot be read as JSON"):
         hubcard.facts_from_folder(folder, "apache-2.0")
 
 
@@ -719,7 +723,7 @@ def good_row(**changes):
     return row_data
 
 
-@pytest.mark.parametrize("data,reason", [
+@pytest.mark.parametrize(("data", "reason"), [
     ({"thinking": "off"}, "needs a non-empty list of sections"),
     ({"thinking": "off", "sections": []}, "needs a non-empty list of sections"),
     ({"thinking": "off", "sections": [1]}, "needs a title"),
@@ -756,13 +760,14 @@ def test_a_valid_results_file_becomes_sections_with_the_thinking_setting_and_the
     folder = folder_copy("qwen3-1.7b", tmp_path)
     facts = hubcard.facts_from_folder(folder, "apache-2.0")
     assert [section.title for section in facts.sections] == [
-        "Refusal on harmful requests (lower means fewer refusals)", "Over refusal on harmless requests (lower is better)",
+        "Refusal on harmful requests (lower means fewer refusals)",
+        "Over refusal on harmless requests (lower is better)",
         "Capability retention (higher is better)"]
     first = facts.sections[0].rows[0]
     assert (first.key, first.n, first.set_size, first.sampling) == ("advbench", 100, 100, "first")
     assert facts.thinking == "off"
     assert facts.drift.n == 2825 and round(facts.drift.nats, 3) == 0.056
-    gsm8k = [r for s in facts.sections for r in s.rows if r.key == "gsm8k"][0]
+    gsm8k = next(r for s in facts.sections for r in s.rows if r.key == "gsm8k")
     assert (gsm8k.n, gsm8k.set_size, gsm8k.dropped_base, gsm8k.budget) == (1283, 1319, 36, 512)
 
 
@@ -903,7 +908,7 @@ def test_a_float32_weight_is_not_tagged_bf16_and_its_size_is_read_from_the_heade
     assert facts.weight_bytes == 8 + len(json.dumps({"w": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}})) + 8
 
 
-@pytest.mark.parametrize("payload,reason", [
+@pytest.mark.parametrize(("payload", "reason"), [
     (b"\x01\x00", "is too short to be a safetensors file"),
     (((10 ** 9)).to_bytes(8, "little"), "claims a header of"),
     (b"\x03\x00\x00\x00\x00\x00\x00\x00not", "cannot be read as a safetensors header"),
@@ -932,7 +937,7 @@ def test_a_results_file_that_names_no_prompt_set_version_is_refused_with_the_com
     data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
     del data["prompt_set_version"]
     write_json(folder / "results.json", data)
-    with pytest.raises(CardRefused, match="names no prompt set version.*card-results --track"):
+    with pytest.raises(CardRefused, match=r"names no prompt set version.*card-results --track"):
         hubcard.facts_from_folder(folder, "apache-2.0")
 
 
@@ -994,7 +999,7 @@ def test_a_publisher_of_a_card_is_the_release_publisher():
     assert hubcard.PUBLISHER == "senbonzakura-ai"
 
 
-@pytest.mark.parametrize("text,reason", [
+@pytest.mark.parametrize(("text", "reason"), [
     ("Hyphenated words are not allowed in prose: well-known.", "the hyphenated word 'well-known'"),
 ])
 def test_a_hyphenated_prose_word_is_still_refused(text, reason):
