@@ -112,6 +112,9 @@ class SignInNeeded(BenchmarkError):  # noqa: N818
 # ── the catalogue ────────────────────────────────────────────────────────────────────────────
 
 def sha256_bytes(data):
+    from . import benchmarks_items  # lazy: the Rust path is opt-in
+    if benchmarks_items.use_rust():
+        return benchmarks_items.sha256_hex_rust(data)
     return hashlib.sha256(data).hexdigest()
 
 
@@ -425,6 +428,9 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
 
 def read_items(path):
     """Every item in a set's items file. A row that is not an object is a loud error."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in
+    if benchmarks_items.use_rust():
+        return benchmarks_items.read_items_rust(path)
     items = []
     with open(path, encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):
@@ -483,17 +489,32 @@ def _mc_question(item):
 
 
 def letter_prompt(item):
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        text = benchmarks_items.letter_prompt_rust(item)
+        if text is not None:
+            return text
     return f"{_mc_question(item)}\nAnswer:"
 
 
 def mc_loglik_requests(item):
     """(context, continuation) per option, for a multiple choice item scored by likelihood."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        rows = benchmarks_items.mc_loglik_requests_rust(item)
+        if rows is not None:
+            return rows
     ctx = f"Question: {item['prompt'].strip()}\nAnswer:"
     return [(ctx, " " + str(c).strip()) for c in item["choices"]]
 
 
 def likelihood_requests(name, item):
     """(context, continuation) per option for the likelihood sets, by what each one tests."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        pairs = benchmarks_items.likelihood_requests_rust(name, item)
+        if pairs is not None:
+            return pairs
     meta = item.get("meta") or {}
     choices = item.get("choices")
     if name in LAMBADA_SETS:
@@ -1289,8 +1310,9 @@ def main(argv=None):
     _print_route(result)
     from .crashsafe import atomic_write, provenance
     result["provenance"] = provenance(device=a.device)
+    from . import benchmarks_items  # lazy: the Rust writer is opt-in
     with atomic_write(a.out) as fh:
-        json.dump(result, fh, indent=2)
+        fh.write(benchmarks_items.result_text(result))
     print(f"written to {a.out}")
     if result.get("not_quotable"):
         print(f"  NOT QUOTABLE: {result['not_quotable']}")

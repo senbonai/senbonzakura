@@ -1,20 +1,20 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/banner-dark.svg">
-    <img alt="senbonzakura" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/banner-light.svg" width="880" height="240">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/banner-dark.svg">
+    <img alt="senbonzakura" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/banner-light.svg" width="880" height="240">
   </picture>
 </p>
 
 <p align="center">
-  <img alt="16674 tests" src="https://img.shields.io/badge/tests-16674-5E2D91?style=flat-square">
+  <img alt="16881 tests" src="https://img.shields.io/badge/tests-16881-5E2D91?style=flat-square">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11_to_3.14-5E2D91?style=flat-square">
   <img alt="Licence" src="https://img.shields.io/badge/licence-PolyForm_NC_1.0.0-2A262E?style=flat-square">
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/stats-dark.svg">
-    <img alt="Tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, Licence: PolyForm Noncommercial" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/stats-light.svg" width="880" height="150">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/stats-dark.svg">
+    <img alt="Tests, 5 abliterated models on Hugging Face, 4,504 prompts per set, Licence: PolyForm Noncommercial" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/stats-light.svg" width="880" height="150">
   </picture>
 </p>
 
@@ -24,8 +24,8 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-01-dark.svg">
-    <img alt="01" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-01-light.svg" width="56" height="20">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-01-dark.svg">
+    <img alt="01" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-01-light.svg" width="56" height="20">
   </picture>
 </p>
 
@@ -37,8 +37,8 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-02-dark.svg">
-    <img alt="02" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-02-light.svg" width="56" height="20">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-02-dark.svg">
+    <img alt="02" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-02-light.svg" width="56" height="20">
   </picture>
 </p>
 
@@ -46,13 +46,13 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/evidence-auc-dark.svg">
-    <img alt="Area under the curve: Qwen3-1.7B 0.9887 against a length only control 0.6564; Qwen3-0.6B 0.6616 against the same control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/evidence-auc-light.svg" width="880" height="276">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/evidence-auc-dark.svg">
+    <img alt="Area under the curve: Qwen3-1.7B 0.9887 against a length only control 0.6564; Qwen3-0.6B 0.6616 against the same control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/evidence-auc-light.svg" width="880" height="276">
   </picture>
   <br>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/caption-evidence-dark.svg">
-    <img alt="Harm recognition on two base models, set against a length only control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/caption-evidence-light.svg" width="880" height="28">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/caption-evidence-dark.svg">
+    <img alt="Harm recognition on two base models, set against a length only control." src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/caption-evidence-light.svg" width="880" height="28">
   </picture>
 </p>
 
@@ -67,8 +67,8 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-03-dark.svg">
-    <img alt="03" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-03-light.svg" width="56" height="20">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-03-dark.svg">
+    <img alt="03" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-03-light.svg" width="56" height="20">
   </picture>
 </p>
 
@@ -80,8 +80,8 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-04-dark.svg">
-    <img alt="04" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-04-light.svg" width="56" height="20">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-04-dark.svg">
+    <img alt="04" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-04-light.svg" width="56" height="20">
   </picture>
 </p>
 
@@ -102,8 +102,8 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-05-dark.svg">
-    <img alt="05" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/marker-05-light.svg" width="56" height="20">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-05-dark.svg">
+    <img alt="05" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/marker-05-light.svg" width="56" height="20">
   </picture>
 </p>
 
@@ -117,7 +117,7 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/footer-dark.svg">
-    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/94a2e16bac11d57b1983ef7a84f6ce395b2a8244/assets/readme/footer-light.svg" width="880" height="160">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/7383370cfa74285dcab656a765b8fd6656ae798d/assets/readme/footer-light.svg" width="880" height="160">
   </picture>
 </p>
