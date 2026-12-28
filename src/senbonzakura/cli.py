@@ -664,6 +664,17 @@ def _available_ram_bytes():
     return host_ram_available()
 
 
+def host_copy(W):
+    """A detached copy of a weight, on the CPU, with the same values, dtype and shape.
+
+    One copy, made by the transfer itself. The earlier form cloned on the weight's own device first
+    and then moved the clone, so a weight on the card briefly had two copies there, one of them the
+    clone that only existed to be moved. The result is the same tensor either way; only the transient
+    device memory differs.
+    """
+    return W.detach().to("cpu", copy=True)
+
+
 def layer_weight(idx, P, wmax, wmin, D):
     # Refinement 1 (Heretic windowed strength): the ablation strength PEAKS at layer
     # position P (wmax) and tapers linearly to wmin at distance D, and is ZERO beyond D.
@@ -3202,7 +3213,7 @@ class Abliterator:
         if need > 8e9:
             self.log(f"  snapshot: holding {need/1e9:.1f} GB of pristine weights in host RAM")
         for W in targets:
-            self._pristine[id(W)] = (W, W.detach().clone().to("cpu"))
+            self._pristine[id(W)] = (W, host_copy(W))
 
     def _mark_dirty(self, W):
         self._dirty.add(id(W))
