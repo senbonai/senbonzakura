@@ -333,6 +333,9 @@ FLAG_GROUPS = {
     "the output": (
         "base_licence", "base_licence_link", "free_base_model", "json_events", "no_panel",
         "panel",
+        # Filed with the output because they name the base the saved model is written from, which
+        # is what the record and card carry. Declared only by the abliterate command.
+        "base_hub_id", "base_revision",
     ),
 }
 
