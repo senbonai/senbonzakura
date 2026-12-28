@@ -85,14 +85,14 @@ def conflicted_files(run) -> list[str]:
 def failed_tests(junit: Path) -> list[str]:
     """Names of the test cases that failed or errored, from a JUnit report."""
     try:
-        tree = ET.parse(junit)
+        tree = ET.parse(junit)  # noqa: S314 - reads the JUnit report this tool's own test run wrote
     except (OSError, ET.ParseError) as e:
         raise MergeError(f"the test report at {junit} could not be read: {e}") from e
-    names = []
-    for case in tree.iter("testcase"):
-        if case.find("failure") is not None or case.find("error") is not None:
-            names.append(f"{case.get('classname', '')}::{case.get('name', '')}")
-    return names
+    return [
+        f"{case.get('classname', '')}::{case.get('name', '')}"
+        for case in tree.iter("testcase")
+        if case.find("failure") is not None or case.find("error") is not None
+    ]
 
 
 def run_tests(workers: int, run, workdir: Path) -> tuple[int, list[str]]:
@@ -162,10 +162,11 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory(prefix="merge-branch-") as tmp:
             code, text = merge(a.source, workers=a.workers, run=default_run, workdir=Path(tmp))
         print(text)
-        return code
     except MergeError as e:
         print(f"merge_branch: {str(e).rstrip('.')}. Nothing was committed.", file=sys.stderr)
         return 2
+    else:
+        return code
 
 
 if __name__ == "__main__":   # pragma: no cover

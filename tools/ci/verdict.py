@@ -74,7 +74,7 @@ NOT_VERIFIED = "NOT VERIFIED"
 INCONCLUSIVE = "INCONCLUSIVE"
 EXIT_CODES = {VERIFIED: 0, NOT_VERIFIED: 1, INCONCLUSIVE: 3}
 
-PASS = "pass"
+PASS = "pass"  # noqa: S105 - a verdict word, not a credential
 FAIL = "fail"
 UNDECIDED = "inconclusive"
 
@@ -116,6 +116,7 @@ class Step:
 @dataclass(frozen=True)
 class Run:
     """What happened when a step ran. `error` is set when it could not start or did not finish."""
+
     returncode: int | None
     output: str
     error: str = ""
@@ -133,7 +134,8 @@ def is_pytest(argv: tuple[str, ...]) -> bool:
 
 def classify(step: Step, run: Run) -> Outcome:
     """Decide one step's state from what it did. The order is the rule: a failure is named before
-    any excuse for it, and a step that collected nothing is never a pass."""
+    any excuse for it, and a step that collected nothing is never a pass.
+    """
     if run.error:
         return Outcome(UNDECIDED, f"blocked: {run.error}")
     rc = run.returncode

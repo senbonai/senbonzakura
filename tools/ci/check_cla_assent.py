@@ -120,7 +120,8 @@ def main(argv: list[str] | None = None) -> int:
         print("\nAdd a line to CONTRIBUTORS.md, as CONTRIBUTING.md describes:\n"
               "  Name <email>  YYYY-MM-DD  I agree to the CLA in CLA.md.\n"
               "\nThis is not a formality. CLA.md clause 2 is what allows this code to be offered "
-              "under terms other than the PolyForm Noncommercial licence later, and that permission can only be given by "
+              "under terms other than the PolyForm Noncommercial licence later, and that permission can only be "
+              "given by "
               "the person who wrote the contribution. One commit without it closes the option for "
               "the code it touched, permanently, because a contributor who cannot be found cannot "
               "be asked.", file=sys.stderr)

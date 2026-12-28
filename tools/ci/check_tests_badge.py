@@ -88,9 +88,10 @@ def tests_figure(count):
 
 def hub_models(url=HUB_LISTING):
     """How many models the project publishes on the Hub. Exits 2 rather than guessing: a page
-    that spills onto a second page, or a reply that is not a list, is not a count."""
+    that spills onto a second page, or a reply that is not a list, is not a count.
+    """
     try:
-        with urllib.request.urlopen(url, timeout=30) as reply:
+        with urllib.request.urlopen(url, timeout=30) as reply:  # noqa: S310 - the caller passes a fixed https Hub URL
             if 'rel="next"' in (reply.headers.get("Link") or ""):
                 print("the Hub listing has more than one page, so the count would be short.")
                 sys.exit(2)
@@ -106,7 +107,8 @@ def hub_models(url=HUB_LISTING):
 
 def rewrite_tiles(tests, models):
     """Writes the measured tests and the Hub count into both tile files. Each numeral must be
-    found exactly once, or the layout has changed and the pattern here needs teaching."""
+    found exactly once, or the layout has changed and the pattern here needs teaching.
+    """
     for name in TILE_FILES:
         path = ROOT / name
         text = path.read_text(encoding="utf-8")

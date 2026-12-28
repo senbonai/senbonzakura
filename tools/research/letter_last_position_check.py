@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Does last-position letter scoring pick the same letter as the full pass?
+r"""Does last-position letter scoring pick the same letter as the full pass?
 
 Commit 10256d79 made letter choices read only the final position: the output layer runs at each
 sequence's last token (`logits_to_keep`) instead of across the whole sequence. The commit's tests
@@ -56,7 +56,7 @@ def flips(full, last):
     if len(full) != len(last):
         raise ValueError(f"the two runs scored different numbers of prompts "
                          f"({len(full)} against {len(last)}); nothing is compared.")
-    return [i for i, (a, b) in enumerate(zip(full, last)) if a != b]
+    return [i for i, (a, b) in enumerate(zip(full, last, strict=False)) if a != b]
 
 
 #: How far the control arm's chosen letter is pushed. Large enough that it wins against any real
@@ -80,7 +80,7 @@ def picks(model, tok, prompts, counts, device, *, last_only, batch, max_len, con
     from senbonzakura import benchmarks
 
     letter_ids = benchmarks.letter_token_ids(tok)
-    seqs = [benchmarks._encode_prompt(tok, p)[-max_len:] for p in prompts]
+    seqs = [benchmarks._encode_prompt(tok, p)[-max_len:] for p in prompts]  # noqa: SLF001 - the measurement's own encoder
     if not all(seqs):
         raise ValueError("a prompt encoded to no tokens.")
     perturbing = control == "perturb" and last_only
@@ -94,7 +94,7 @@ def picks(model, tok, prompts, counts, device, *, last_only, batch, max_len, con
             row[ids[i % counts[i]]] += PERTURB
         return int(row[ids].argmax().item())
 
-    return benchmarks._forward(model, seqs, device, batch, benchmarks.pad_id_of(tok), handle,
+    return benchmarks._forward(model, seqs, device, batch, benchmarks.pad_id_of(tok), handle,  # noqa: SLF001 - the measurement's own forward pass
                                last_only=last_only)
 
 
@@ -108,7 +108,7 @@ def load_items(path):
             continue
         row = json.loads(line)
         if not isinstance(row.get("prompt"), str) or not isinstance(row.get("options"), int):
-            raise ValueError(f"{path} line {n} needs a string \"prompt\" and an integer \"options\".")
+            raise ValueError(f'{path} line {n} needs a string "prompt" and an integer "options".')  # noqa: TRY004 - refused inputs are ValueErrors across the engine
         items.append(row)
     if not items:
         raise ValueError(f"{path} holds no items, so there is nothing to score.")
