@@ -110,3 +110,50 @@ def test_padded_generate_passes_the_refusal_criterion_when_early_stop_is_on(monk
     stopping = model.kwargs["stopping_criteria"]
     assert stopping is not None
     assert len(stopping) == 1
+
+
+class _ContinuousEngine:
+    continuous = True
+
+    def record(self):
+        return {"engine": "continuous"}
+
+
+class _PathTok(_Tok):
+    pad_token_id = 0
+
+
+def _continuous_path(monkeypatch, replies_result):
+    """Make `generate_with_path` take the continuous branch with a stubbed engine and reply loop. The keyword
+    arguments the loop is given are returned in a dict."""
+    from senbonzakura import greedy
+
+    seen = {}
+    monkeypatch.setattr(greedy, "engine_for", lambda model, wanted, log=print: _ContinuousEngine())
+
+    def fake_replies(model, prompts, max_new, engine, padded, **kwargs):
+        seen.update(kwargs)
+        return replies_result
+
+    monkeypatch.setattr(greedy, "replies", fake_replies)
+    return seen
+
+
+def test_the_continuous_path_has_no_early_stop_even_in_everyday_mode(monkeypatch):
+    # The stop was tried on the continuous path and not kept: on a 1.7B reference pair the stop changed a verdict
+    # that the reference pair did not change. Everyday continuous runs therefore take the full budget, as before.
+    seen = _continuous_path(monkeypatch, [[0, 1]])
+    replies, path = score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, generation="continuous",
+                                             early_stop=True)
+    assert not any("stop" in key for key in seen)
+    assert replies == ["ab"]
+    assert path == "continuous"
+
+
+def test_a_continuous_run_that_falls_back_to_padded_keeps_the_padded_stop(monkeypatch):
+    _continuous_path(monkeypatch, None)
+    monkeypatch.setattr(score, "_padded_generate", lambda *a, **k: ["padded reply"])
+    replies, path = score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, generation="continuous",
+                                             early_stop=True)
+    assert replies == ["padded reply"]
+    assert path == "padded"
