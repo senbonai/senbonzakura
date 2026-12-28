@@ -100,6 +100,15 @@ class _Broken:
         self.reason = reason
 
 
+def _runnable(path):
+    """Whether the OS will run this file. Windows has no execute bit, so there a file runs when its
+    extension is one the shell runs (PATHEXT), and os.access would call every file executable."""
+    if os.name == "nt":
+        extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";")
+        return path.suffix.lower() in extensions
+    return os.access(path, os.X_OK)
+
+
 def resolve_python(explicit=None):
     """The Python of the vLLM environment, from the argument or `SBZ_VLLM_PYTHON`.
 
@@ -112,7 +121,7 @@ def resolve_python(explicit=None):
             f"and see {SETUP_DOC} for how to create it."
         )
     candidate = Path(path)
-    if not candidate.is_file() or not os.access(candidate, os.X_OK):
+    if not candidate.is_file() or not _runnable(candidate):
         raise VllmUnavailableError(
             f"{ENV_PYTHON} is set to {path}, which is not an executable Python. See {SETUP_DOC} "
             f"for how to create the vLLM environment."

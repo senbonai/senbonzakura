@@ -184,6 +184,16 @@ def test_a_python_that_is_not_executable_is_refused(monkeypatch, tmp_path):
         vb.resolve_python()
 
 
+def test_on_windows_a_file_runs_only_with_an_executable_extension(monkeypatch, tmp_path):
+    """Windows has no execute bit, so the check is the extension, not os.access."""
+    monkeypatch.setattr(vb.os, "name", "nt")
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    assert vb._runnable(tmp_path / "python.EXE")
+    assert vb._runnable(tmp_path / "python.bat")
+    assert not vb._runnable(tmp_path / "python-but-not-executable")
+    assert not vb._runnable(tmp_path / "notes.txt")
+
+
 def test_an_explicit_python_wins_over_the_environment(monkeypatch, python_exe):
     monkeypatch.setenv(vb.ENV_PYTHON, "/does/not/exist")
     assert vb.resolve_python(python_exe) == python_exe
