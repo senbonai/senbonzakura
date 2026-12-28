@@ -406,29 +406,23 @@ def main(argv=None):
     # The weights and the config must be on disk before a card can describe them. Checked, not assumed.
     check_saved_weights(model_dir)
 
-    # The card a human reads, written by the RUN rather than by a second command nobody
-    # remembers. Checked for content and not merely for existence: an empty README beside a set
-    # of weights is worse than none, because it looks like provenance.
+    # The card a human reads is generated wholly from result files, and a smoke run measures no prompt set v2
+    # topics, so the run must REFUSE to write it, say why, and leave no half card beside the weights. The refusal
+    # is the behaviour checked here: a README written from nothing would look like provenance.
     saved_card = model_dir / "README.md"
-    if not saved_card.is_file():
-        # The CLI prints its own reason for a refused card as a warning. Quote it here, because the
-        # run's output is otherwise discarded on success and the reason would be lost.
-        # The CLI wraps its lines to the terminal, so the warning is searched for with whitespace folded.
-        folded = " ".join(abliterate_out.split())
-        start = folded.find("model card NOT written")
-        end = folded.find("to produce one.", start) if start >= 0 else -1
-        why = (folded[start:end + len("to produce one.")] if end >= 0
-               else "the run printed no reason for the missing card, which is itself a fault")
+    # The CLI wraps its lines to the terminal, so the warning is searched for with whitespace folded.
+    folded = " ".join(abliterate_out.split())
+    if saved_card.is_file():
         raise SmokeError(
-            f"--base-licence was given and no model card was written to {saved_card}. The CLI said:\n"
-            f"  {why}\n"
-            f"The weights and config were checked above, so the fault is in the card step.")
-    body = saved_card.read_text(encoding="utf-8")
-    # The licence line the card generator writes for the base model: "inherited from the base model".
-    for want in ("license: apache-2.0", "inherited from the base model"):
-        if want not in body:
-            raise SmokeError(f"the card beside the weights does not contain {want!r}")
-    print(f"  and a model card beside the weights ({len(body)} bytes)")
+            f"a card was written to {saved_card} by a run that measured no topics, so it was not generated "
+            "from result files. A card must never exist without the figures it shows.")
+    start = folded.find("model card NOT written")
+    if start < 0 or "CardIncomplete" not in folded[start:]:
+        raise SmokeError(
+            f"--base-licence was given and the run neither wrote a card nor said why it refused one. The CLI said:\n"
+            f"  {folded[-400:]}\n"
+            "The weights and config were checked above, so the fault is in the card step.")
+    print("  and no card beside the weights, with the reason the run gave (no measured topics)")
 
     for want in ("config.json", "abliteration.json", "run.json"):
         if not (model_dir / want).is_file():
