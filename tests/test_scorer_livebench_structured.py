@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S15 structured answers (LiveBench commit 964ac160): consecutive events and table reformat."""
+import csv
 import json
 
 import pytest
@@ -373,4 +374,12 @@ def test_reformat_a_format_the_engine_does_not_read_is_indeterminate():
 
 def test_a_header_line_the_csv_reader_refuses_is_not_found_as_a_table():
     long_header = "x" * 140_000
-    assert _read_separated_from(long_header, long_header, ",") is None
+    # csv.field_size_limit is process-wide, and benchmarks_upstream.read_csv raises it to 4 MiB on every call,
+    # so whether this header is refused depended on which test ran first in the worker. Pin the csv default
+    # here, the limit this test is about, and put back whatever was set.
+    csv_default = 128 * 1024
+    previous = csv.field_size_limit(csv_default)
+    try:
+        assert _read_separated_from(long_header, long_header, ",") is None
+    finally:
+        csv.field_size_limit(previous)
