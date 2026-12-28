@@ -37,7 +37,7 @@ import math
 import sys
 from pathlib import Path
 
-from . import metrics
+from . import argresolve, metrics
 
 #: The agreement floor from the standard.
 MIN_AGREEMENT = 0.99
@@ -201,7 +201,7 @@ def decide(reference_verdicts, everyday_verdicts, reference_metrics, everyday_me
 def main(argv=None):
     import argparse
 
-    ap = argparse.ArgumentParser(prog="python -m senbonzakura.equivalence", allow_abbrev=False,
+    ap = argresolve.ParserThatNamesUnknownFlags(prog="python -m senbonzakura.equivalence", allow_abbrev=False,
                                  description="Compare an everyday run with its reference run against the Q-882 standard.")
     ap.add_argument("reference_verdicts", type=Path,
                     help="per-prompt verdict JSONL of the reference run, or its saved generations with --generations")
