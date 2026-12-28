@@ -323,7 +323,7 @@ def build_quant_results(quant_dir, quant):
 
 
 def quant_main(argv=None):
-    parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", description=(
+    parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", allow_abbrev=False, description=(
         "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
         "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers or llama.cpp, and "
         "fidelity.json from `fidelity` against the safetensors release. Each figure records the route that produced "
@@ -350,7 +350,7 @@ def quant_main(argv=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog=f"{PROG} card-results", description=(
+    parser = argparse.ArgumentParser(prog=f"{PROG} card-results", allow_abbrev=False, description=(
         "Build the results file a model card reads, from the engine's own result files for the original and the "
         "abliterated model. Counts and intervals only; the card shows the plain numbers."))
     parser.add_argument("--base", required=True, metavar="DIR", help="the original model's result files, by key")

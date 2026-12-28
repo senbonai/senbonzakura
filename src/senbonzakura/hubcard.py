@@ -1955,7 +1955,7 @@ def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=Non
 
 def main(argv=None):
     """`senbonzakura card --from FOLDER --base-licence ID`: write the card and its public results beside the weights."""
-    parser = argparse.ArgumentParser(prog=f"{PROG} card", description=(
+    parser = argparse.ArgumentParser(prog=f"{PROG} card", allow_abbrev=False, description=(
         "Write the model card for a saved edit. Its name, tags and text come from the folder's own facts, and it "
         "is refused, with the reason, when it would break a copy or disclosure rule."))
     parser.add_argument("--from", dest="source", required=True, metavar="FOLDER",
