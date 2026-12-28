@@ -2021,19 +2021,17 @@ mod tests {
                 .spawn()
                 .expect("cat starts")
         };
-        let err = take_pipes(None, None).err().expect("no pipes is refused");
+        let err = take_pipes(None, None).expect_err("no pipes is refused");
         assert!(err.detail.contains("input pipe"), "{err}");
 
         let mut first = piped();
-        let err = take_pipes(first.stdin.take(), None)
-            .err()
-            .expect("no output is refused");
+        let err = take_pipes(first.stdin.take(), None).expect_err("no output is refused");
         assert!(err.detail.contains("output pipe"), "{err}");
         first.wait().expect("cat exits when its input closes");
 
         let mut second = piped();
         let out = second.stdout.take();
-        let err = take_pipes(None, out).err().expect("no input is refused");
+        let err = take_pipes(None, out).expect_err("no input is refused");
         assert!(err.detail.contains("input pipe"), "{err}");
         second.wait().expect("cat exits when its input closes");
     }

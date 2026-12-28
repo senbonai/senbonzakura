@@ -1173,9 +1173,11 @@ mod tests {
         }
     }
 
+    type BadSpec = (fn(&mut CageSpec), &'static str);
+
     #[test]
     fn each_bad_limit_and_entry_is_refused_with_its_own_reason() {
-        let cases: Vec<(fn(&mut CageSpec), &str)> = vec![
+        let cases: Vec<BadSpec> = vec![
             (|s| s.entry = vec![String::new()], "invalid part"),
             (|s| s.cpu_seconds = 0, "cpu_seconds must be at least 1"),
             (|s| s.wall_seconds = 0, "wall_seconds must be between 1 and"),
