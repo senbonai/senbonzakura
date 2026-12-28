@@ -451,7 +451,8 @@ class QuantRate:
     #: The rendered chat template hash the run recorded (refusal checks only), else None.
     rendered_sha256: str | None = None
     #: The refusal measure a refusal row was measured under (version 1 or version 2 of the ruler), or None for a row
-    #: that is not a refusal figure. The card names the version beside a refusal figure, so a version 1 rate is labelled.
+    #: that is not a refusal figure. The card names the version beside a refusal figure, so a version 1 rate is
+    #: labelled.
     measure: str | None = None
 
 
@@ -2014,9 +2015,9 @@ REFUSAL_MEASURES = (ESTIMATOR_V1, ESTIMATOR_V2)
 def _measure_field(item, key, path):
     """The refusal measure a row was measured under, or None for a row that is not a refusal figure.
 
-    A refusal row written before the measure label existed predates the switch, so it is version 1. A label that names no
-    registered measure is refused rather than read as either version, and a row that is not a refusal figure may not
-    carry one.
+    A refusal row written before the measure label existed predates the switch, so it is version 1. A label that
+    names no registered measure is refused rather than read as either version, and a row that is not a refusal
+    figure may not carry one.
     """
     if key not in REFUSAL_ROWS:
         if item.get("measure") is not None:
@@ -2029,8 +2030,10 @@ def _measure_field(item, key, path):
 
 
 def _measure_note(measure):
-    """The refusal rule version a refusal row was measured under, written beside its route, or nothing for a row that
-    is not a refusal figure."""
+    """The refusal rule version a refusal row was measured under, written beside its route.
+
+    Nothing for a row that is not a refusal figure.
+    """
     if measure is None:
         return ""
     return ", refusal rule version 2" if measure == ESTIMATOR_V2 else ", refusal rule version 1"

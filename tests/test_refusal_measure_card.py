@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """The card's refusal rows name the refusal measure they were made under: version 2 for a file scored since the switch,
 version 1 for a file written before it, and a refusal for an instrument the engine does not register.
 

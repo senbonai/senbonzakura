@@ -9,8 +9,8 @@ from dataclasses import replace
 import pytest
 
 from senbonzakura import hubcard
-from senbonzakura.refusal_instruments import ESTIMATOR_V1
 from senbonzakura.hubcard import CardRefused, Drift, Facts, Quant, QuantFidelity, QuantMeasured, QuantRate, Row, Section
+from senbonzakura.refusal_instruments import ESTIMATOR_V1
 
 ARCHITECTURE = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied": True, "context": 40960}
 Q4 = Quant("Model-Senbonzakura-Abliterated-Q4_K_M.gguf", "Q4_K_M", 1_107_409_536, "a" * 64)
@@ -106,7 +106,9 @@ def write_results(folder, **changes):
 def test_the_measured_figures_are_read_from_the_file_beside_the_gguf_files(tmp_path):
     measured = hubcard.read_quant_results(write_results(tmp_path), [Q4, Q8])
     assert measured.quant == "Q4_K_M"
-    assert measured.harmful == QuantRate("harmful", 1000, 0.0625, 0.049, 0.0797, "llama.cpp", PINNED, measure=ESTIMATOR_V1)
+    assert measured.harmful == QuantRate(
+        "harmful", 1000, 0.0625, 0.049, 0.0797, "llama.cpp", PINNED, measure=ESTIMATOR_V1
+    )
     assert measured.capability == QuantRate("capability", 1400, 0.55, 0.524, 0.575, "transformers", None)
     assert measured.fidelity == QuantFidelity(
         40000, 0.0123, 0.011, 0.0137, 0.9612, 0.958, 0.964, "transformers", None, None
