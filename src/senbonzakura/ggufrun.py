@@ -579,7 +579,8 @@ class GgufRunner:
         if old is not None and not isinstance(old, bool):
             raise GgufRunError(
                 f"{SERVER_BIN} did not say whether a reply stopped at the token budget (stopped_limit is {old!r}, "
-                f"not a yes or no), so a cut off answer could not be told from a finished one. Nothing is scored from it.")
+                f"not a yes or no), so a cut off answer could not be told from a finished one. "
+                "Nothing is scored from it.")
         if new is not None and not isinstance(new, str):
             raise GgufRunError(
                 f"{SERVER_BIN} did not say whether a reply stopped at the token budget (stop_type is {new!r}, "
