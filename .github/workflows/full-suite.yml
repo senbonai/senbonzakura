@@ -28,9 +28,11 @@ on:
 permissions:
   contents: read
 
+# A run that has started always finishes. A push that arrives meanwhile waits, and only the newest
+# waiting one is kept, so a busy day skips the pushes in between and never leaves half a run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   # One collection, on Linux, is the reference every shard is measured against. Collection is the same
