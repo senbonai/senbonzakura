@@ -1,0 +1,14 @@
+[package]
+name = "sz-bench-checks"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Daniel Iwugo <info@senbon.dev>"]
+description = "Pure IFEval checker core for senbonzakura: the instruction rules, reproduced without Python."
+publish = false
+
+# No dependencies. The rules reproduce Python's `str` and `re` behaviour on code points, and the
+# tables that carry that behaviour are generated from CPython (see tables.rs and data.rs), so a
+# Unicode crate would be a second, unpinned copy of the same facts.
+[dependencies]

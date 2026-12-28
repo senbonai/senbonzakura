@@ -60,7 +60,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)', 'cfg(coverage_nightly)'] }
 
 [workspace]
-members = ["crates/sz-scan", "crates/sz-cachepaths", "crates/sz-bench-items"]
+members = ["crates/sz-scan", "crates/sz-cachepaths", "crates/sz-bench-items", "crates/sz-bench-checks"]
 
 [profile.release]
 # A parser over attacker-controlled bytes must not wrap on overflow in release when it would have
