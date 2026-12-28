@@ -285,6 +285,18 @@ def memory_percent(free_bytes):
     return budget / free_bytes, int(budget)
 
 
+def library_percent(budget):
+    """The share to hand transformers so that its cache takes at most `budget` bytes.
+
+    transformers applies the share to its own memory reading (the card's, or the machine's whole RAM on a
+    processor), not to the reading the budget came from, so the share has to be worked out against that one.
+    """
+    from transformers.generation.continuous_batching.utils import get_device_and_memory_breakdown
+
+    _, total, reserved, allocated = get_device_and_memory_breakdown()
+    return min(MEMORY_SHARE, budget / max(total - max(allocated, reserved), 1))
+
+
 #: Whether this transformers release runs CUDA graphs for continuous batching. It does not: with graphs on, runs fell
 #: back to padded batches, and the replies differed from the graphs-off replies. Set to True only with the byte identity
 #: check (tests/test_cuda_graph_parity.py) passing for both models.
@@ -450,9 +462,9 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
     engine.cuda_graphs, engine.why_cuda_graphs = graphs, why_graphs
     manager = None
     try:
-        percent, budget = memory_percent(free_memory(next(model.parameters()).device))
+        _, budget = memory_percent(free_memory(next(model.parameters()).device))
         config, penalty = generation_config(model, max_new_tokens, stop_ids)
-        batching = _batching_config(percent, batch_tokens, graphs)
+        batching = _batching_config(library_percent(budget), batch_tokens, graphs)
         manager = model.init_continuous_batching(generation_config=config,
                                                  continuous_batching_config=batching,
                                                  workload_hints=_hints(prompts, max_new_tokens))
