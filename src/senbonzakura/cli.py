@@ -4961,9 +4961,12 @@ class Abliterator:
             for path in written:
                 log(f"  wrote {path}")
         except Exception as e:          # best effort by design: a card is not worth a lost save
-            log(f"  model card NOT written ({type(e).__name__}: {e}). The weights and "
-                f"abliteration.json are unaffected; run `{PROG} card --from {args.out} --base-licence "
-                f"{licence}` to produce one.")
+            # A warning, not a quiet skip: the reason is printed in full and the run record it can be
+            # checked against is named, so a refusal is never a silent absence (fail loud).
+            log(f"  warning: model card NOT written ({type(e).__name__}: {e}). The weights and "
+                f"abliteration.json are unaffected. Diagnostic: "
+                f"{os.path.join(args.out, 'abliteration.json')}. Run `{PROG} card --from {args.out} "
+                f"--base-licence {licence}` to produce one.")
 
 
 

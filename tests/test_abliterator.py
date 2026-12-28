@@ -2233,3 +2233,28 @@ def test_the_weights_survive_a_card_that_cannot_be_written(
         "a failed card took the run down with it")
     assert "model card NOT written" in "\n".join(lines)
     assert "unaffected" in "\n".join(lines)
+
+
+def test_a_card_refusal_is_a_warning_that_gives_its_reason_and_the_diagnostic(
+        base_args, tiny_model, tiny_tok, track, monkeypatch):
+    """Fail loud: the refusal is printed as a warning with its full reason and the run record to check.
+
+    The smoke run used to lose this line, because its output was dropped on success. A refusal is now
+    a named warning, so it is never a silent absence.
+    """
+    base_args.base_licence = "apache-2.0"
+    from senbonzakura import hubcard
+    from senbonzakura.hubcard import CardRefused
+
+    def refuse(*a, **k):
+        raise CardRefused("the card reason, as the generator states it")
+
+    monkeypatch.setattr(hubcard, "write_folder", refuse)
+    lines = []
+    a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
+    a.run()
+    # The log wraps long lines to the terminal, so the text is compared with its whitespace folded.
+    said = " ".join("\n".join(lines).split())
+    assert ("warning: model card NOT written (CardRefused: the card reason, as the generator states it)"
+            in said)
+    assert os.path.join(base_args.out, "abliteration.json") in said, "the warning must name the diagnostic"

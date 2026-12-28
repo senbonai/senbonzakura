@@ -361,7 +361,7 @@ def main(argv=None):
         ["senbonzakura", "setup"], expect_text="platform")
 
     # THE STAGE THIS FILE EXISTS FOR: a real search, a real bake, a real model on disk.
-    run("abliterate a real model, end to end",
+    abliterate_out = run("abliterate a real model, end to end",
         ["senbonzakura", "abliterate", "--model", MODEL, "--track", str(TRACK),
          "--out", str(model_dir), "--device", "cpu", "--trials", "2", "--dir-prompts", "8",
          "--eval-refusal", "4", "--eval-kl", "4", "--eval-refusal-final", "4",
@@ -387,8 +387,18 @@ def main(argv=None):
     # of weights is worse than none, because it looks like provenance.
     saved_card = model_dir / "README.md"
     if not saved_card.is_file():
+        # The CLI prints its own reason for a refused card as a warning. Quote it here, because the
+        # run's output is otherwise discarded on success and the reason would be lost.
+        # The CLI wraps its lines to the terminal, so the warning is searched for with whitespace folded.
+        folded = " ".join(abliterate_out.split())
+        start = folded.find("model card NOT written")
+        end = folded.find("to produce one.", start) if start >= 0 else -1
+        why = (folded[start:end + len("to produce one.")] if end >= 0
+               else "the run printed no reason for the missing card, which is itself a fault")
         raise SmokeError(
-            f"--base-licence was given and no model card was written to {saved_card}. The weights "
+            f"--base-licence was given and no model card was written to {saved_card}. The CLI said:\n"
+            f"  {why}\n"
+            f"The weights "
             f"saved fine, so this is the card path, not the save path.")
     body = saved_card.read_text(encoding="utf-8")
     for want in ("license: apache-2.0", "base model's licence"):
