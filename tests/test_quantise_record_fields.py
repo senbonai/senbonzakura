@@ -104,7 +104,9 @@ def test_a_carried_receipt_is_scrubbed_of_its_folders(tmp_path):
 
 def test_the_converter_identity_hashes_its_script(tmp_path):
     script = tmp_path / "convert_hf_to_gguf.py"
-    script.write_text("print('convert')\n", encoding="utf-8")
+    # Bytes, not text: the identity hashes the file's bytes, and text mode writes CRLF on Windows,
+    # so the expected digest must be of the same bytes on every platform.
+    script.write_bytes(b"print('convert')\n")
     ident = convert.converter_identity(script)
     assert ident["script_sha256"] == _sha("print('convert')\n")
     assert ident["python"] and isinstance(ident["python"], str)
