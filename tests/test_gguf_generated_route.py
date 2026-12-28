@@ -7,6 +7,7 @@ Only the generation changes between the routes. These tests pin the server's rep
 whether it was cut off), the marking through an injected generator, and the dispatch that sends a generated
 set on a GGUF to the server rather than refusing it.
 """
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -194,6 +195,27 @@ def test_a_constraint_set_on_the_gguf_is_marked_through_the_server(monkeypatch):
     result = B._run_generated_on_llamacpp("ifeval", _args(), {"kind": "constraints"}, [item("1")], {},
                                           "/x/m.gguf", log=lambda _m: None)
     assert result["task"] == "constraints"
+
+
+def test_a_saved_constraint_result_from_the_gguf_route_prints_its_unscored_and_cut_off_counts(
+        monkeypatch, tmp_path, capsys):
+    class Replies(_FakeRunner):
+        replies = (["fine", "more"], [False, True])
+
+    monkeypatch.setattr(ggufrun, "GgufRunner", Replies)
+    result = B._run_generated_on_llamacpp("ifeval", _args(), {"kind": "constraints"}, [item("1"), item("2")], {},
+                                          "/x/m.gguf", log=lambda _m: None)
+    saved = tmp_path / "ifeval.json"
+    saved.write_text(json.dumps(result), encoding="utf-8")
+    loaded = json.loads(saved.read_text(encoding="utf-8"))
+    loaded.update(route="llama.cpp", route_reason="forced by --route llamacpp")
+    B._print_route(loaded)
+    out = capsys.readouterr().out
+    assert loaded["unscored"] == {"count": 1, "reasons": {"cut_off": 1}}
+    assert loaded["cut_off"] == 1
+    assert "unscored: 1 questions" in out and "1 of them: cut_off" in out
+    assert "cut off by the reply budget: 1 replies" in out
+    assert "AGREEMENT NOT MEASURED" in out
 
 
 @pytest.mark.parametrize(("over", "why"), [
