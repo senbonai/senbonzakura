@@ -667,7 +667,7 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # tests on GPU memory shared between workers.
 # `-n auto` runs one worker per core by default. The Linux runs of this suite matched the serial counts
 # exactly, so it is order-independent. `-n 0` restores a single process for anyone who needs one.
-addopts = "--cov=senbonzakura --cov-branch --cov-report=term-missing -W error::ResourceWarning -rs --strict-markers --dist loadgroup -n auto -m 'not journey and not slow'"
+addopts = "--cov=senbonzakura --cov-branch --cov-report=term-missing -W error::ResourceWarning -rs --strict-markers --dist loadgroup -n auto -m 'not journey and not slow and not live'"
 # WHERE THE SUITE LOOKS, which until 2026-10-13 was "everywhere below the root". A bare `pytest`
 # collected the private tree, so a design prototype's `lightdark_test.py` matched the default
 # `*_test.py` pattern, ran its argv parsing at import time and ended four workers with
@@ -684,6 +684,7 @@ markers = [
   "needs_artefact(kind): the test needs a built artefact (track, corpora, binary or converter). Absent skips it on a checkout and fails it in a release build; partial or corrupt always fails it. See tests/artefacts.py.",
   "reads_the_real_install(*probes): this test is about what the machine actually has, so `a_machine_with_nothing_on_it` leaves the named probes real. Naming none leaves them all real.",
   "slow: a proof that costs minutes (a real model, a seed sweep, a full end to end run). Excluded from the default run, run with `pytest -m slow` in the CI `slow` job. See CONTRIBUTING.md, running the suites fast.",
+  "live: a check against a real network service. Excluded from the default run, run with `pytest -m live`.",
 ]
 # THE REPO ROOT ON sys.path, EXPLICITLY, because the two ways of starting pytest do not agree.
 # `python -m pytest` puts the working directory on sys.path and the `pytest` console script does

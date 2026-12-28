@@ -98,7 +98,7 @@ def failed_tests(junit: Path) -> list[str]:
 def run_tests(workers: int, run, workdir: Path) -> tuple[int, list[str]]:
     junit = workdir / "junit.xml"
     cmd = [sys.executable, "-m", "pytest", "-q", "--no-cov", "-n", str(workers),
-           "-m", "not journey and not slow", f"--junitxml={junit}"]
+           "-m", "not journey and not slow and not live", f"--junitxml={junit}"]
     proc = run(cmd, ROOT)
     if not junit.exists():
         raise MergeError(f"pytest wrote no JUnit report (exit {proc.returncode}); the suite did not "
