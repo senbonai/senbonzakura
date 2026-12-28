@@ -557,7 +557,7 @@ def _older_shapes(doc) -> dict:
     if isinstance(doc.get("refusal"), (int, float)):
         # The measure name is read from the file's own instrument record. A file written before the switch has
         # none and is version 1, so an old figure keeps its old name and its old meaning.
-        from ... import refusal_instruments
+        from senbonzakura import refusal_instruments
         estimator = refusal_instruments.estimator_for_doc(doc)
         out[f"refusal_rate.{estimator}"] = {
             "metric": "refusal_rate", "value": doc["refusal"],

@@ -1,9 +1,12 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """The refusal measure switch: version 2 under its own name, version 1 still reachable by its name.
 
 A figure is filed under the name of the ruler that labelled it. Every stored file written before the switch
 carries the version 1 name and no instrument record, and it must keep reading as version 1 with the same value.
 """
 import json
+import re
 
 import pytest
 
@@ -28,7 +31,9 @@ def test_each_measure_name_resolves_to_its_own_ruler():
 
 
 def test_an_unknown_measure_name_is_refused_and_not_defaulted():
-    with pytest.raises(ValueError, match="no refusal ruler is registered under the measure name 'senbonzakura-ruler-v9'"):
+    with pytest.raises(
+        ValueError, match=re.escape("no refusal ruler is registered under the measure name 'senbonzakura-ruler-v9'")
+    ):
         RI.ruler_for_estimator("senbonzakura-ruler-v9")
 
 

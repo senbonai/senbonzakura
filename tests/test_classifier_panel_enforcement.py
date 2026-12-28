@@ -156,7 +156,7 @@ def test_a_cache_directory_is_not_scanned(tmp_path):
     assert bypasses == []
 
 
-@pytest.mark.parametrize("text, suspect", [
+@pytest.mark.parametrize(("text", "suspect"), [
     ("out = pipeline('text-classification')(rows)\n", True),
     ("model = AutoModelForSequenceClassification.from_pretrained(p)\n", True),
     ("model = AutoModelForTokenClassification.from_pretrained(p)\n", True),

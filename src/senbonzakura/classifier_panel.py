@@ -29,8 +29,8 @@ re-read later without re-running the models.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Callable, Iterable, Optional, Sequence
 
 #: The fewest distinct model families a panel may have. Not a parameter: nothing lowers it.
 MIN_FAMILIES = 3
@@ -81,7 +81,7 @@ class Question:
 
     text: str
     labels: tuple[str, ...]
-    parse: Callable[[str], Optional[str]]
+    parse: Callable[[str], str | None]
 
     def __post_init__(self) -> None:
         if not isinstance(self.text, str) or not self.text.strip():
@@ -104,7 +104,7 @@ class Vote:
 
     member: Member
     raw: str
-    label: Optional[str]
+    label: str | None
 
     def to_record(self) -> dict:
         return {
@@ -122,8 +122,8 @@ class Verdict:
 
     item_id: str
     status: str
-    label: Optional[str]
-    reason: Optional[str]
+    label: str | None
+    reason: str | None
     votes: tuple[Vote, ...]
 
     @property
