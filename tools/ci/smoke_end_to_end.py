@@ -401,7 +401,8 @@ def main(argv=None):
             f"The weights "
             f"saved fine, so this is the card path, not the save path.")
     body = saved_card.read_text(encoding="utf-8")
-    for want in ("license: apache-2.0", "base model's licence"):
+    # The licence line the card generator writes for the base model: "inherited from the base model".
+    for want in ("license: apache-2.0", "inherited from the base model"):
         if want not in body:
             raise SmokeError(f"the card beside the weights does not contain {want!r}")
     print(f"  and a model card beside the weights ({len(body)} bytes)")
