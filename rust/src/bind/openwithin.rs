@@ -73,7 +73,8 @@ fn open_checked(path: &str, root: &str, real: &str, name: &str) -> Result<File, 
         text: format!("{name} could not be opened, so it wasn't read."),
         cause: Some(cause),
     })?;
-    let again = resolve_within(path, root).map_err(|refused| Failure::plain(refused.message().to_string()))?;
+    let again = resolve_within(path, root)
+        .map_err(|refused| Failure::plain(refused.message().to_string()))?;
     confirm(name, real, &again, || same_file(&file, &again))?;
     Ok(file)
 }
@@ -173,7 +174,8 @@ fn attach(py: Python<'_>, file: File, mode: &str) -> PyResult<Py<PyAny>> {
     use std::os::windows::io::IntoRawHandle;
     let msvcrt = py.import("msvcrt")?;
     let os = py.import("os")?;
-    let flags: i32 = os.getattr("O_RDONLY")?.extract::<i32>()? | os.getattr("O_BINARY")?.extract::<i32>()?;
+    let flags: i32 =
+        os.getattr("O_RDONLY")?.extract::<i32>()? | os.getattr("O_BINARY")?.extract::<i32>()?;
     let handle = file.into_raw_handle();
     let fd = match msvcrt.call_method1("open_osfhandle", (handle as isize, flags)) {
         Ok(fd) => fd,
@@ -214,8 +216,9 @@ mod win {
 
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
 
     /// What names a file on a volume: the volume serial number and the file index.
@@ -241,7 +244,10 @@ mod win {
     /// The identity of the file a path names, read without any access right to its contents. The reparse
     /// point is opened rather than followed, so a link answers with its own identity and never another file's.
     pub fn identity_of_path(path: &str) -> io::Result<Identity> {
-        let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(std::iter::once(0)).collect();
+        let wide: Vec<u16> = OsStr::new(path)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         // SAFETY: `wide` is NUL-terminated and lives across the call. No security attributes or template handle is passed.
         let handle = unsafe {
             CreateFileW(
@@ -278,7 +284,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("sbz-openwithin-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("sbz-openwithin-{}-{name}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).expect("an earlier run's scratch folder can be removed");
         }
@@ -325,15 +332,20 @@ mod tests {
 
     #[test]
     fn confirm_refuses_a_different_path_without_asking_about_identity() {
-        let failure = confirm("f", "/r/a", "/r/b", || panic!("identity is not asked for a different path"))
-            .expect_err("a different path is refused");
-        assert!(failure.text.starts_with("f changed while it was being read"));
+        let failure = confirm("f", "/r/a", "/r/b", || {
+            panic!("identity is not asked for a different path")
+        })
+        .expect_err("a different path is refused");
+        assert!(failure
+            .text
+            .starts_with("f changed while it was being read"));
         assert!(failure.cause.is_none());
     }
 
     #[test]
     fn confirm_refuses_a_different_file_at_the_same_path() {
-        let failure = confirm("f", "/r/a", "/r/a", || Ok(false)).expect_err("a different file is refused");
+        let failure =
+            confirm("f", "/r/a", "/r/a", || Ok(false)).expect_err("a different file is refused");
         assert!(failure.text.contains("changed while it was being read"));
         assert!(failure.cause.is_none());
     }
@@ -343,7 +355,10 @@ mod tests {
         let failure = confirm("f", "/r/a", "/r/a", || Err(io::Error::other("no identity")))
             .expect_err("an identity that cannot be read is refused");
         assert!(failure.text.contains("changed while it was being read"));
-        assert_eq!(failure.cause.map(|c| c.to_string()).as_deref(), Some("no identity"));
+        assert_eq!(
+            failure.cause.map(|c| c.to_string()).as_deref(),
+            Some("no identity")
+        );
     }
 
     #[test]
@@ -357,7 +372,10 @@ mod tests {
             "gone.bin",
         )
         .expect_err("a file that is not there cannot be opened");
-        assert_eq!(failure.text, "gone.bin could not be opened, so it wasn't read.");
+        assert_eq!(
+            failure.text,
+            "gone.bin could not be opened, so it wasn't read."
+        );
         assert!(failure.cause.is_some());
     }
 

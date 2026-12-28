@@ -284,8 +284,11 @@ fn wait_readable(stdout: &std::process::ChildStdout, timeout: Duration) -> PyRes
 /// The same wait on Windows, where the output is a pipe and `PeekNamedPipe` says whether bytes are waiting.
 #[cfg(windows)]
 fn wait_readable(stdout: &std::process::ChildStdout, timeout: Duration) -> PyResult<bool> {
-    super::windows::wait_pipe_readable(std::os::windows::io::AsRawHandle::as_raw_handle(stdout), timeout)
-        .map_err(|err| PyOSError::new_err(format!("waiting for the model's output failed: {err}")))
+    super::windows::wait_pipe_readable(
+        std::os::windows::io::AsRawHandle::as_raw_handle(stdout),
+        timeout,
+    )
+    .map_err(|err| PyOSError::new_err(format!("waiting for the model's output failed: {err}")))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
