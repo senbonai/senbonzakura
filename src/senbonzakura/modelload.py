@@ -806,7 +806,7 @@ def _could_not_load(model_id, error):
         # A refused load of a model's own code is not a question of access, so the hub's token
         # advice is wrong here. Remote code runs only inside the desktop app's sandbox, and
         # `--trust-remote-code` cannot change that from this command.
-        advice = ("  Model code runs only inside the desktop app's sandbox, so this command refuses it "
+        advice = ("  Model code runs only inside the desktop app, so this command refuses it "
                   "whatever flags are given. If the installed transformers supports this "
                   "architecture natively, no extra setting is needed.\n")
     elif local:
