@@ -598,3 +598,18 @@ def test_a_remembered_model_is_held_and_an_unremembered_one_is_not(tok):
 def test_the_engine_record_of_a_vllm_run_names_vllm_and_its_version(monkeypatch):
     monkeypatch.setattr(R.vllm_backend, "worker_version", lambda: "0.0-test")
     assert R.engine_record(None, runtime="vllm") == {"engine": "vllm", "vllm_version": "0.0-test", "why_padded": None}
+
+
+def test_the_kv_cache_is_sized_from_the_free_memory_reading_not_the_machines_ram(model, tok, cuda_like, monkeypatch):
+    from transformers.generation.continuous_batching.cache import PagedAttentionMemoryHandler as Handler
+
+    given = []
+    real = Handler.get_available_memory
+
+    def spy(handler):
+        given.append(real(handler))
+        return given[-1]
+
+    monkeypatch.setattr(Handler, "get_available_memory", spy)
+    R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=4, runtime="continuous")
+    assert given and max(given) <= G.MEMORY_SHARE * 256 * 2**20
