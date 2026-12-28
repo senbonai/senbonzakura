@@ -483,21 +483,41 @@ def test_the_n_cell_shows_the_scored_count_with_separators_and_the_set_size_when
     assert hubcard.n_text(row(n=1283, set_size=1319)) == "1,283 of 1,319"
 
 
-def test_a_section_has_its_table_and_one_line_average():
-    section = Section(
-        "Capability",
-        (
-            row(base=0.5, abliterated=0.4),
-            row(benchmark="GSM8K (worked answer)", n=1283, set_size=1319, base=0.7, abliterated=0.8),
-        ),
+def test_a_section_with_every_benchmark_has_its_table_and_one_line_average():
+    complete = tuple(
+        Row(
+            key=key,
+            benchmark=template,
+            sampling="all",
+            n=100,
+            n_abliterated=100,
+            set_size=100,
+            base=0.5,
+            abliterated=0.4,
+            dropped_base=0,
+            dropped_abliterated=0,
+            budget=None,
+            change_low=0.0,
+            change_high=0.0,
+        )
+        for key, section, template, _sampling in hubcard.BENCHMARKS
+        if section == "capability"
     )
-    lines = hubcard._section_lines(section)
+    lines = hubcard._section_lines("capability", "Capability", complete, "v2")
     assert lines[1] == "### Capability"
-    assert lines[3] == "Average 60.0%, against 60.0% for the base model."
+    assert lines[3] == "Average 40.0%, against 50.0% for the base model."
     assert lines[5:7] == ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
-    assert lines[7] == "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
-    assert lines[8] == "| GSM8K (worked answer) | 1,283 of 1,319 | 70.0% | 80.0% | +10.0 |"
-    assert len(lines) == 9
+    assert lines[7] == "| MMLU (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
+    assert len(lines) == 7 + len(complete)
+
+
+def test_a_partly_measured_section_prints_pending_for_each_missing_benchmark():
+    lines = hubcard._section_lines("capability", "Capability", (row(base=0.5, abliterated=0.4),), "v2")
+    assert lines[3] == "Average pending."
+    assert lines[7] == "| MMLU (letter choice) | pending | pending | pending | pending |"
+    assert lines[8] == "| MMLU-Pro (letter choice) | pending | pending | pending | pending |"
+    assert "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |" in lines
+    assert sum("pending" in line for line in lines) == 6
 
 
 def test_the_drift_section_opens_with_its_average_and_is_one_row_in_nats():

@@ -3,6 +3,8 @@
 """`senbonzakura card-quant`: the measured figures of the quantised file a GGUF card reads."""
 import json
 
+from senbonzakura.metrics import REFUSAL_INSTRUMENT as REFUSAL2
+
 import pytest
 
 from senbonzakura import cardresults, ggufroute
@@ -16,7 +18,7 @@ FULL_LABEL = ggufroute.fidelity_label(0)
 
 
 def refusal(path, refusal, n, **extra):
-    data = {"n": n, "refusal": refusal, "refusal_instrument": "refusal/2"}
+    data = {"n": n, "refusal": refusal, "refusal_instrument": REFUSAL2}
     data.update(LLAMA if extra.pop("llama", True) else {})
     data.update(extra)
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -77,7 +79,7 @@ def test_a_refusal_file_not_generated_through_llama_cpp_is_refused(tmp_path):
 
 def test_a_refusal_file_with_no_provenance_is_refused_rather_than_trusted(tmp_path):
     path = tmp_path / "h.json"
-    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": "refusal/2", "provenance": "not a dict"}), encoding="utf-8")
+    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "provenance": "not a dict"}), encoding="utf-8")
     with pytest.raises(CardRefused, match="its route is transformers"):
         cardresults._scored_rate(path, refusal=True)
 
@@ -109,7 +111,7 @@ def test_a_file_that_is_not_a_rate_file_is_refused_by_the_reader(tmp_path):
 
 def test_a_refusal_file_from_everyday_mode_is_refused_before_it_is_counted(tmp_path):
     path = tmp_path / "h.json"
-    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": "refusal/2", "run_mode": "everyday", **LLAMA}), encoding="utf-8")
+    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "run_mode": "everyday", **LLAMA}), encoding="utf-8")
     with pytest.raises(CardRefused, match="was produced in everyday mode"):
         cardresults._scored_rate(path, refusal=True)
 
@@ -137,7 +139,7 @@ def test_a_file_that_says_transformers_but_ran_through_llama_cpp_is_refused(tmp_
 ])
 def test_a_llama_cpp_figure_that_does_not_name_the_pinned_build_it_ran_is_refused(tmp_path, runner, reason):
     path = tmp_path / "h.json"
-    data = {"n": 10, "refusal": 0.1, "refusal_instrument": "refusal/2", "provenance": {"accelerator": "llama.cpp server"}}
+    data = {"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "provenance": {"accelerator": "llama.cpp server"}}
     if runner is not None:
         data["runner"] = runner
     path.write_text(json.dumps(data), encoding="utf-8")

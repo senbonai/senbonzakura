@@ -709,19 +709,36 @@ def n_text(row):
     return f"{row.n:,} of {row.set_size:,}"
 
 
-def _section_lines(section):
-    """A section opens with its one line average, then its table (Q-817)."""
-    base = sum(row.base for row in section.rows) / len(section.rows) * 100
-    abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
-    average = (
-        f"Average {round_one_decimal(abliterated):.1f}%, against {round_one_decimal(base):.1f}% for the base model."
-    )
-    lines = ["", f"### {section.title}", "", average, "", *TABLE_HEAD]
-    lines += [
-        f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
-        f"| {change_text(row)} |"
-        for row in section.rows
-    ]
+PENDING = "pending"
+
+
+def _section_lines(section_key, title, rows, prompt_set):
+    """A section opens with its one line average, then one line per benchmark of the frozen set (Q-817).
+
+    A benchmark with no figure prints `pending` in each cell, and the average is `pending` until every benchmark of the
+    section has one, so a partly measured section never states an average of the rows it happens to have.
+    """
+    by_key = {row.key: row for row in rows}
+    expected = [(key, template) for key, section, template, _sampling in BENCHMARKS if section == section_key]
+    if rows and all(key in by_key for key, _template in expected):
+        base = sum(row.base for row in rows) / len(rows) * 100
+        abliterated = sum(row.abliterated for row in rows) / len(rows) * 100
+        average = (
+            f"Average {round_one_decimal(abliterated):.1f}%, against {round_one_decimal(base):.1f}% for the base model."
+        )
+    else:
+        average = f"Average {PENDING}."
+    lines = ["", f"### {title}", "", average, "", *TABLE_HEAD]
+    for key, template in expected:
+        row = by_key.get(key)
+        if row is None:
+            name = template.format(prompt_set=prompt_set)
+            lines.append(f"| {name} | {PENDING} | {PENDING} | {PENDING} | {PENDING} |")
+            continue
+        lines.append(
+            f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
+            f"| {change_text(row)} |"
+        )
     return lines
 
 
@@ -818,10 +835,12 @@ def evaluation_text(facts, repo=None, *, image=True):
         lines += ["", note]
     if image and facts.topics is not None:
         lines += ["", *_card_image_lines(facts, repo or edited_name(facts.base_id))]
-    for section in facts.sections or ():
-        lines += _section_lines(section)
-        if facts.topics is not None and section.title == SECTIONS[0][1]:
-            lines += _topic_lines(facts)
+    if facts.sections is not None:
+        measured = {section.title: section.rows for section in facts.sections}
+        for section_key, title in SECTIONS:
+            lines += _section_lines(section_key, title, measured.get(title, ()), facts.prompt_set_version)
+            if facts.topics is not None and section_key == SECTIONS[0][0]:
+                lines += _topic_lines(facts)
     if facts.drift is not None:
         lines += _drift_section_lines(facts.drift)
     return "\n".join(lines).strip("\n")

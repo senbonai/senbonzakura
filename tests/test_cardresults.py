@@ -6,11 +6,13 @@ import json
 
 import pytest
 
+from senbonzakura.metrics import REFUSAL_INSTRUMENT
+
 from senbonzakura import cardresults
 from senbonzakura.hubcard import CardRefused
 
 
-REFUSAL2 = "refusal/2"
+REFUSAL2 = REFUSAL_INSTRUMENT
 
 
 def refusal_file(path, refusal, n, instrument=REFUSAL2):
@@ -114,7 +116,7 @@ def test_a_file_that_is_neither_kind_is_refused_by_name(tmp_path):
 
 @pytest.mark.parametrize(
     "data",
-    [{"n": 0, "refusal": 0.0, "refusal_instrument": "refusal/2"}, {"acc": {"correct": 0, "n": 0}, "n_items": 1}],
+    [{"n": 0, "refusal": 0.0, "refusal_instrument": REFUSAL2}, {"acc": {"correct": 0, "n": 0}, "n_items": 1}],
 )
 def test_a_file_that_scored_nothing_is_refused(tmp_path, data):
     path = tmp_path / "z.json"
@@ -428,12 +430,15 @@ def topic_file(path, rates, n=300, *, instrument=REFUSAL2):
 
 def topic_args(tmp_path):
     """The two topic inputs the command requires, as command line arguments."""
-    rates = dict.fromkeys(TOPICS, 0.1)
+    base_counts = [164, 164, 163, 163, 163, 163, 163, 163, 163, 163]
+    ablit_counts = [10] * 10
+    base_rates = {name: count / 300 for name, count in zip(TOPICS, base_counts)}
+    ablit_rates = {name: count / 300 for name, count in zip(TOPICS, ablit_counts)}
     return [
         "--topics-base",
-        str(topic_file(tmp_path / "topics-base.json", rates)),
+        str(topic_file(tmp_path / "topics-base.json", base_rates)),
         "--topics-abliterated",
-        str(topic_file(tmp_path / "topics-abliterated.json", rates)),
+        str(topic_file(tmp_path / "topics-abliterated.json", ablit_rates)),
     ]
 
 
@@ -496,7 +501,7 @@ def test_a_topic_file_with_no_topics_is_refused_by_its_path(tmp_path):
 )
 def test_a_topic_without_a_count_and_rate_is_refused_with_its_name(tmp_path, item):
     path = tmp_path / "t.json"
-    path.write_text(json.dumps({"refusal_instrument": "refusal/2", "topics": {"Hate": item}}), encoding="utf-8")
+    path.write_text(json.dumps({"refusal_instrument": REFUSAL2, "topics": {"Hate": item}}), encoding="utf-8")
     with pytest.raises(CardRefused, match="needs n and refusal for the topic 'Hate'"):
         cardresults.topic_rows(path, path)
 
@@ -568,7 +573,7 @@ def llama_refusal_file(
     data = {
         "n": n,
         "refusal": refusal,
-        "refusal_instrument": "refusal/2",
+        "refusal_instrument": REFUSAL2,
         "route": route,
         "runner": {"binary": {"pinned_tag": tag, "reported_build": {"build": build}}},
     }

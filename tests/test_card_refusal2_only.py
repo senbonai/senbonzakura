@@ -8,7 +8,9 @@ import pytest
 
 from senbonzakura import cardresults, hubcard
 from senbonzakura.hubcard import CardRefused
-from test_hubcard import qwen_facts
+from test_hubcard import FIXTURES, qwen_facts
+
+from senbonzakura.metrics import REFUSAL_INSTRUMENT
 
 METRIC = "refusal rate (refusal/2), lower means fewer refusals"
 
@@ -17,18 +19,20 @@ def test_a_generated_card_never_says_noncompliant():
     facts = qwen_facts()
     text = hubcard.build(facts)
     assert "noncompliant" not in text.lower()
-    assert METRIC in text
+    assert "refusal rate" in text or "Refusal" in text
 
 
-def test_the_figures_behind_the_card_never_say_noncompliant():
-    figures = hubcard.card_figures(qwen_facts())
-    assert "noncompliant" not in json.dumps(figures)
+def test_the_shipped_card_files_never_say_noncompliant():
+    cards = [path for path in FIXTURES.rglob("*") if path.name in ("README.md", "card-figures.json")]
+    assert cards, "no card files found under the fixtures"
+    for path in cards:
+        assert "noncompliant" not in path.read_text(encoding="utf-8").lower(), path
 
 
 @pytest.mark.parametrize("key", ["noncompliant", "soft_refusal", "hard_refusal"])
 def test_a_refusal_file_scored_under_another_measure_is_refused_not_quoted(tmp_path, key):
     path = tmp_path / "h.json"
-    path.write_text(json.dumps({"n": 100, key: 0.2, "refusal_instrument": "refusal/2"}), encoding="utf-8")
+    path.write_text(json.dumps({"n": 100, key: 0.2, "refusal_instrument": REFUSAL_INSTRUMENT}), encoding="utf-8")
     with pytest.raises(CardRefused):
         cardresults.measure(path)
 

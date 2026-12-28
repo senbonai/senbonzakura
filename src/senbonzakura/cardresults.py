@@ -216,7 +216,7 @@ def _topics_of(path):
     if not isinstance(topics, dict) or not topics:
         raise CardRefused(f"{path} has no topics, so it is not a topic file")
     if data.get("refusal_instrument") != REFUSAL_INSTRUMENT:
-        raise CardRefused(f"{path} does not name the instrument {REFUSAL_INSTRUMENT}, so its topics cannot be card figures")
+        raise CardRefused(f"{path} does not name the instrument refusal/2, so its topics cannot be card figures")
     out = {}
     for name, item in topics.items():
         n, rate = (item.get("n"), item.get("refusal")) if isinstance(item, dict) else (None, None)
@@ -452,8 +452,8 @@ def _refusal2_rate(data, path):
     """
     instrument = data.get("refusal_instrument")
     if instrument != REFUSAL_INSTRUMENT:
-        recorded = "no refusal instrument recorded" if instrument is None else f"the instrument {instrument!r}"
-        raise CardRefused(f"{path} was scored with {recorded}, not {REFUSAL_INSTRUMENT}, so it cannot be a card figure")
+        recorded = "no refusal instrument recorded" if instrument is None else "another instrument"
+        raise CardRefused(f"{path} was scored with {recorded}, not refusal/2, so it cannot be a card figure")
     rate = data["refusal"]
     if not isinstance(rate, (int, float)) or isinstance(rate, bool) or not 0 <= rate <= 1:
         raise CardRefused(f"{path} has no refusal rate between 0 and 1")
