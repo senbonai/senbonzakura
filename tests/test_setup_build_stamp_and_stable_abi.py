@@ -149,6 +149,7 @@ def test_two_vendored_platforms_stop_the_build(monkeypatch, tmp_path):
         wheel.finalize_options()
 
 
+@pytest.mark.skipif(not (ROOT / ".git").exists(), reason="this tree has no .git, so there is no HEAD to stamp")
 def test_the_commit_comes_from_git_when_no_environment_variable_is_set(monkeypatch):
     mod = load_setup(monkeypatch)
     monkeypatch.delenv("SENBON_BUILD_COMMIT", raising=False)
