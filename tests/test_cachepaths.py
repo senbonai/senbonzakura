@@ -426,6 +426,11 @@ def test_a_seam_that_raises_stops_the_read_and_nothing_is_returned(tmp_path, rea
     assert len(reached) == 1
 
 
+def _open_descriptors():
+    """The numbers of this process's open descriptors. Linux lists them in /proc, macOS in /dev/fd."""
+    return os.listdir("/dev/fd" if sys.platform == "darwin" else "/proc/self/fd")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="counts the open descriptors through /proc, which Windows lacks")
 def test_a_failed_fdopen_is_raised_and_the_descriptor_is_released(tmp_path, monkeypatch):
     hub, snapshot = _hf_layout(tmp_path)
@@ -435,10 +440,10 @@ def test_a_failed_fdopen_is_raised_and_the_descriptor_is_released(tmp_path, monk
         raise OSError("injected fdopen failure")
 
     monkeypatch.setattr(os, "fdopen", refuse)
-    before = len(os.listdir("/proc/self/fd"))
+    before = len(_open_descriptors())
     with pytest.raises(OSError, match="injected fdopen failure"):
         _native.link_open_within(str(snapshot / "model.safetensors"), root)
-    assert len(os.listdir("/proc/self/fd")) == before
+    assert len(_open_descriptors()) == before
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the C runtime descriptor exists on Windows only")
