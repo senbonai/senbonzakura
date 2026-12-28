@@ -47,7 +47,7 @@ def test_choose_matches_python_item_for_item_over_seeds_and_sizes(monkeypatch):
     for length in LENGTHS:
         items = [{"id": f"q{i}", "prompt": f"p{i}"} for i in range(length)]
         for seed in SEEDS:
-            for n in COUNTS + [length - 1, length, 0]:
+            for n in [*COUNTS, length - 1, length, 0]:
                 for skip in (0, 3, -2):
                     try:
                         want = _python_choose(monkeypatch, items, n, skip, seed)
