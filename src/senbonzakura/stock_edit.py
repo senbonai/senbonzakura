@@ -31,11 +31,11 @@ edited weights.
 from __future__ import annotations
 
 import math
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import gguf_export, gguf_io, quantise
+from ._lazyre import LazyPattern
 
 #: Whether a stock file may be edited at all. OFF in this build.
 EDIT_ENABLED = False
@@ -49,7 +49,7 @@ NOT_CLAIMED = ("Equality between the edited copy and the stock file plus the edi
 
 #: A Hugging Face style repository name: an owner and a name, each starting with a letter or digit and then
 #: holding letters, digits, '.', '_' or '-'.
-_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+_REPO = LazyPattern(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 
 
 class EditRefusedError(Exception):

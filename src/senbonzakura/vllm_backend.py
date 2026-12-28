@@ -31,13 +31,13 @@ from __future__ import annotations
 import json
 import os
 import queue
-import re
 import subprocess
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from ._lazyre import LazyPattern
 from ._prog import doc_url
 
 #: The environment variable that names the Python of the vLLM environment.
@@ -143,7 +143,7 @@ def resolve_worker(explicit=None):
     return path
 
 
-_TEMPLATE_TOKEN = re.compile(r"<\|[^|<>\s]+\|>|<[^<>\s]+>")
+_TEMPLATE_TOKEN = LazyPattern(r"<\|[^|<>\s]+\|>|<[^<>\s]+>")
 _END_OF_TURN_WORDS = ("end", "eot", "eos", "stop")
 
 

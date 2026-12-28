@@ -26,10 +26,10 @@ those words, rather than being quietly omitted: an absent section reads as nothi
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from . import argresolve, say
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from ._version import __version__
 
@@ -1087,7 +1087,7 @@ def build(abl=None, cap=None, licence=None, licence_link=None,
 #: refused is a value the Hub will silently decline, such as `Apache 2.0` where it wants
 #: `apache-2.0`. The flag's help text already names the right forms; this stops a near-miss being
 #: written straight through into the YAML and publishing weights the Hub reports as unlicensed.
-_LICENCE_ID = re.compile(r"^[a-z0-9][a-z0-9.\-]*$")
+_LICENCE_ID = LazyPattern(r"^[a-z0-9][a-z0-9.\-]*$")
 
 #: The identifiers the HuggingFace Hub actually renders. Not exhaustive of SPDX, deliberately: this
 #: is the list the Hub's own licence picker offers, and an identifier outside it renders as no

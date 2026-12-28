@@ -32,8 +32,9 @@ refusing an `out_proj` on a `mixer` that is really a Mamba-2 block. It is used t
 to walk a checkpoint, never to decide a close case; the real check still runs with the weights
 resident, in `refuse_unrecognised_writers`.
 """
-import re
 from dataclasses import dataclass
+
+from ._lazyre import LazyPattern
 
 #: Child names that can hold an attention block. `mixer` is NemotronH, whose decoder layer holds
 #: exactly ONE child called `mixer` that is an attention block, a Mamba-2 mixer, an MLP or a MoE
@@ -227,7 +228,7 @@ FAMILY_LAYOUTS = {
 TOWER_CONFIG_WORDS = ("vision", "audio", "speech", "visual", "image", "video", "projector", "perceiver")
 
 #: A fused or per-expert stack's index, which a writer's identity does not depend on.
-_EXPERT_INDEX = re.compile(r"\.experts\.\d+\.")
+_EXPERT_INDEX = LazyPattern(r"\.experts\.\d+\.")
 
 
 class UndeclaredExpertLayoutError(ValueError):

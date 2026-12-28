@@ -44,6 +44,7 @@ import time
 from pathlib import Path
 
 from . import argresolve, gguf_io, say, vendored
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for
 from .vendored import VendorError, find_binary
@@ -100,7 +101,7 @@ def _now():
 #: the sidecar had started writing `reported_build: null` while every other field stayed correct,
 #: so a quantisation looked fully provenanced and had lost the one field that can catch a binary
 #: disagreeing with its pin.
-_BUILD_RE = re.compile(
+_BUILD_RE = LazyPattern(
     r"build\s*=\s*(\d+)\s*\(([0-9a-f]+)\)"
     r"|build\s+(\d+)\s*,\s*commit\s+([0-9a-f]+)")
 
@@ -437,7 +438,7 @@ def _preflight_arguments(a, log=print):
 
 #: llama-quantize's own count of tensors the recipe could not be applied to. It reports this once,
 #: in the middle of several hundred per-tensor lines, and then exits 0.
-_FALLBACK = re.compile(r"WARNING:\s*(\d+)\s+of\s+(\d+)\s+tensor\(s\)\s+required fallback")
+_FALLBACK = LazyPattern(r"WARNING:\s*(\d+)\s+of\s+(\d+)\s+tensor\(s\)\s+required fallback")
 
 
 def _run_quantiser(argv_q, *, verbose=False, log=print):

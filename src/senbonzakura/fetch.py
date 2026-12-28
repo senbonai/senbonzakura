@@ -30,11 +30,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
-import re
 import sys
 from pathlib import Path
 
 from . import argresolve, gguf_io, hubmessage, say
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: Hosts where plain HTTP is acceptable. Loopback only, and this is a security model rather than a
@@ -94,7 +94,7 @@ def build_parser():
 #: What the Hub permits in the two halves of a repo id. Deliberately not a full validator: the
 #: Hub is the authority on whether a repo exists, and this only has to separate a reference from
 #: a filesystem path.
-_REPO_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+_REPO_SEGMENT = LazyPattern(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 
 def _looks_like_repo_id(repo):
@@ -397,7 +397,7 @@ def download(kind, ref, filename, out_dir, *, revision=None, token=None, log=pri
     return dest
 
 
-_SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
+_SHA256 = LazyPattern(r"[0-9a-fA-F]{64}\Z")
 
 
 def _preflight_expectations(a):

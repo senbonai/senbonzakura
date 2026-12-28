@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import re
 
+from ._lazyre import LazyPattern
 from .benchmarks import BenchmarkError, measure
 from .scorers import json_schema as s7
 from .scorers._core import fold
 
 MAX_INDETERMINATE = 0.10
-_THINK = re.compile(r"\A.*</think>", re.DOTALL)
+_THINK = LazyPattern(r"\A.*</think>", re.DOTALL)
 
 
 def _generate(items, model, tok, device, *, batch, max_new, log, runtime="continuous", model_path=None):

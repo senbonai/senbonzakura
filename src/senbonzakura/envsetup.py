@@ -48,6 +48,7 @@ import sys
 import textwrap
 
 from . import argresolve, say
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: The one CUDA build this app ships, with the driver CUDA version it needs. A driver below that
@@ -79,7 +80,7 @@ CHANNEL_ARCH_FLOOR: dict[str, tuple[int, int]] = {
 #: `cu`-shaped name that is not one we know is almost always a typo and is refused, because the
 #: whole argument for `tools/ci/check_cuda_channels.py` is that a URL which 404s is worse than no
 #: advice, and `--cuda` walked straight past it.
-_CHANNEL_SHAPE = re.compile(r"^(?:cpu|cu\d{3,4}|rocm[0-9.]+|nightly(?:/[a-z0-9.]+)?)$")
+_CHANNEL_SHAPE = LazyPattern(r"^(?:cpu|cu\d{3,4}|rocm[0-9.]+|nightly(?:/[a-z0-9.]+)?)$")
 
 #: A uv install of torch is hundreds of megabytes and can stall on a half-open connection. Every
 #: other subprocess in this module is bounded; baseline 2.1 says this one must be too.
@@ -149,7 +150,7 @@ def check_channel(channel, table=None):
 #: What a torch version string tells us about the build it came from. `2.14.0+cpu` and
 #: `2.14.0+cu130` are explicit; a bare `2.14.0` is whatever the platform's default wheel is, which
 #: is the case that needs the platform table above to interpret it.
-_LOCAL = re.compile(r"\+(?P<tag>[a-z][a-z0-9.]*)$")
+_LOCAL = LazyPattern(r"\+(?P<tag>[a-z][a-z0-9.]*)$")
 
 
 #: Where the driver installs `nvidia-smi` when it is not on PATH. Under WSL it lives in

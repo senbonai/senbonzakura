@@ -40,6 +40,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from . import argresolve, provenance
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
@@ -279,19 +280,19 @@ PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
 # The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
 # models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
-_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[BbMm])(?![A-Za-z0-9])")
-_MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
-_FAMILY = re.compile(r"^[a-z]+")
-_HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
-_FLAG = re.compile(r"(?<![\w-])--[A-Za-z]")
-_METHOD_WORD = re.compile(r"\b(engine|seeds?|trials?|search settings?)\b", re.IGNORECASE)
-_HASH = re.compile(r"\b[0-9a-f]{12,40}\b")
-_MACHINE_PATH = re.compile(
+_SIZE = LazyPattern(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[BbMm])(?![A-Za-z0-9])")
+_MODEL_TYPE = LazyPattern(r"^[a-z][a-z0-9_]*$")
+_FAMILY = LazyPattern(r"^[a-z]+")
+_HYPHEN_WORD = LazyPattern(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
+_FLAG = LazyPattern(r"(?<![\w-])--[A-Za-z]")
+_METHOD_WORD = LazyPattern(r"\b(engine|seeds?|trials?|search settings?)\b", re.IGNORECASE)
+_HASH = LazyPattern(r"\b[0-9a-f]{12,40}\b")
+_MACHINE_PATH = LazyPattern(
     r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp|var|srv|workspace|data|runpod|usr)/"
     r"|[A-Za-z]:[\\/])"
 )
-_GPU = re.compile(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
-_REPO_FILE = re.compile(
+_GPU = LazyPattern(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
+_REPO_FILE = LazyPattern(
     r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.index\.json|config\.json|"
     r"generation_config\.json|processor_config\.json|preprocessor_config\.json|"
     r"tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
@@ -299,12 +300,12 @@ _REPO_FILE = re.compile(
     r"LICENSE.*)$"
 )
 _COLLECTION_PATTERN = r"https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
-_COLLECTION = re.compile(rf"^{_COLLECTION_PATTERN}$")
+_COLLECTION = LazyPattern(rf"^{_COLLECTION_PATTERN}$")
 #: A Hub collection address ends in a hexadecimal id, so the engine-hash check skips these addresses only.
-_COLLECTION_IN_TEXT = re.compile(_COLLECTION_PATTERN)
+_COLLECTION_IN_TEXT = LazyPattern(_COLLECTION_PATTERN)
 #: The footer's banner addresses. They name the commit the banner was published at, which is the one hash allowed on
 #: a card: the footer is fixed text, so it is exempt from the engine hash rule and nothing else is.
-_FOOTER_IN_TEXT = re.compile(
+_FOOTER_IN_TEXT = LazyPattern(
     r"https://raw\.githubusercontent\.com/senbonai/senbonzakura/[0-9a-f]{40}/"
     r"assets/readme/footer-(?:dark|light)\.svg"
 )
@@ -1255,7 +1256,7 @@ def _check_facts(facts):
 
 
 #: An effective size as a publisher writes it: a number, then B or M.
-_EFFECTIVE_SIZE = re.compile(r"^\d+(?:\.\d+)?[BM]$")
+_EFFECTIVE_SIZE = LazyPattern(r"^\d+(?:\.\d+)?[BM]$")
 #: The longest use note a card carries: a short paragraph, three or four sentences.
 USE_NOTE_MAX = 800
 
@@ -1822,7 +1823,7 @@ def write_folder(folder, licence, licence_link=None, *, effective_size=None, use
 # ---------------------------------------------------------------- the GGUF companion card
 
 #: A GGUF file name ends in its quantisation: `<stem>-<QUANT>.gguf`.
-QUANT_NAME = re.compile(r"^(?P<stem>.+)-(?P<quant>F32|F16|BF16|Q[0-9]_[A-Z0-9_]+|IQ[0-9]_[A-Z0-9_]+)\.gguf$")
+QUANT_NAME = LazyPattern(r"^(?P<stem>.+)-(?P<quant>F32|F16|BF16|Q[0-9]_[A-Z0-9_]+|IQ[0-9]_[A-Z0-9_]+)\.gguf$")
 
 #: The quantisation the usage snippets name, first one the repo carries.
 DEFAULT_QUANTS = ("Q4_K_M", "Q5_K_M", "Q8_0", "F16", "BF16", "F32")
@@ -1842,9 +1843,9 @@ def _sha256(path):
 HASHED_HERE = "hashed here"
 
 #: The Hub repo must be `owner/name`, and the revision must be a full commit: a branch or a short hash can move.
-HUB_REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
-FULL_COMMIT = re.compile(r"[0-9a-f]{40}")
-SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+HUB_REPO = LazyPattern(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+FULL_COMMIT = LazyPattern(r"[0-9a-f]{40}")
+SHA256_HEX = LazyPattern(r"[0-9a-f]{64}")
 
 #: How long the Hub may take to answer the file list. A stalled Hub refuses the card instead of hanging it.
 HUB_TIMEOUT = 60.0

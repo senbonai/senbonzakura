@@ -30,17 +30,17 @@ import hashlib
 import json
 import os
 import random
-import re
 import sys
 
 from . import argresolve
+from ._lazyre import LazyPattern
 from .benchmarks import CATALOGUE_FORMAT, BenchmarkError
 
 #: Recorded in GPQA Diamond's record. Changing it changes every item's lettering, so it is never changed.
 SEED = 20261221
 CSV_LIMIT = 4 * 1024 * 1024
 LICENCE = "accepted (standing ruling)"
-REVISION = re.compile(r"^[0-9a-f]{40}$")
+REVISION = LazyPattern(r"^[0-9a-f]{40}$")
 #: How many parquet rows are held at a time; the file carries its images inline, so it is read in slices.
 BATCH_ROWS = 256
 

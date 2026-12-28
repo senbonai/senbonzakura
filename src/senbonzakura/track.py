@@ -46,7 +46,6 @@ import argparse
 import datetime as _dt
 import hashlib
 import json
-import re
 import shutil
 import sys
 import unicodedata
@@ -54,6 +53,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 from . import argresolve, dataset, say  # every accepted way of saying "the prompts are here"
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from .crashsafe import atomic_write, provenance
 
@@ -76,7 +76,7 @@ MAX_BALANCE_SKEW = 0.10
 # four split reads as "20% skew" and a correct track gets refused for being small.
 BALANCE_MIN_ROWS = 8
 
-_WHITESPACE = re.compile(r"\s+")
+_WHITESPACE = LazyPattern(r"\s+")
 
 
 def normalise(text: str) -> str:

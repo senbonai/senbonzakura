@@ -38,6 +38,7 @@ import argparse
 import re
 
 from . import entry
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from .parser import MODES, build_parser
 
@@ -52,10 +53,10 @@ COMPLETION_ENABLED = False
 COMMAND = "senbonzakura"
 
 #: A command word: lower-case letters, digits and hyphens, starting with a letter or digit.
-_WORD = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_WORD = LazyPattern(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 #: A flag: one or two dashes, then letters, digits and hyphens.
-_FLAG = re.compile(r"^--?[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
+_FLAG = LazyPattern(r"^--?[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 
 
 class CompletionRefusedError(Exception):

@@ -57,11 +57,11 @@ own file.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from senbonzakura.checker.measurement import METRICS_KEY
 
+from ._lazyre import LazyPattern
 from .crashsafe import atomic_write
 
 #: The field an artefact declares its own shape in.
@@ -88,7 +88,7 @@ INVALIDATION_FIELD = "self_invalidated"
 #: ONE SOURCE OF TRUTH: anything that reads a behaviour set imports this rather than spelling its
 #: own, because a key one side accepts and the writer refuses is a behaviour that can be named and
 #: never measured.
-KEY_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+KEY_PATTERN = LazyPattern(r"^[a-z][a-z0-9-]{0,39}$")
 
 #: The behaviours a result may be stamped under with `score --behaviour`. A key outside this list
 #: would cost a full run and be read by nothing, so `score` refuses it before the model loads.
