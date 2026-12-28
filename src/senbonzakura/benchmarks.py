@@ -430,7 +430,9 @@ def read_items(path):
     """Every item in a set's items file. A row that is not an object is a loud error."""
     from . import benchmarks_items  # lazy: the Rust path is opt-in
     if benchmarks_items.use_rust():
-        return benchmarks_items.read_items_rust(path)
+        items = benchmarks_items.read_items_rust(path)
+        if items is not None:
+            return items
     items = []
     with open(path, encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):

@@ -41,3 +41,22 @@ def test_read_items_refuses_bytes_that_are_not_utf8_on_both_paths(tmp_path):
     assert python[0] == "err" and python == rust
 
 
+def test_read_items_error_order_matches_python_when_bad_json_precedes_bad_utf8(tmp_path):
+    # Both lines sit in one 8 KiB read, so Python decodes the chunk first and reports the bytes.
+    path = tmp_path / "same_chunk.jsonl"
+    path.write_bytes(b"{bad json\n{\"id\": 1, \"prompt\": \"\xff\"}\n")
+    python, rust = _both(B.read_items, path)
+    assert python[0] == "err" and "UnicodeDecodeError" in python[1]
+    assert python == rust
+
+
+def test_read_items_error_order_matches_python_when_bad_json_is_in_an_earlier_chunk(tmp_path):
+    # The bad JSON line ends before the 8 KiB boundary, so Python parses it before the bad bytes.
+    path = tmp_path / "earlier_chunk.jsonl"
+    padding = b"x" * 9000
+    path.write_bytes(b"{bad json\n" + padding + b"\n{\"id\": 1, \"prompt\": \"\xff\"}\n")
+    python, rust = _both(B.read_items, path)
+    assert python[0] == "err" and "not valid JSON" in python[2]
+    assert python == rust
+
+
