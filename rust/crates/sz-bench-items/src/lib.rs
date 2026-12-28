@@ -20,5 +20,6 @@ pub mod choose;
 pub mod digest;
 pub mod items;
 pub mod mt;
+pub mod prompts;
 pub mod sha256;
 pub mod text;

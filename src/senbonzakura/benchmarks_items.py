@@ -86,3 +86,90 @@ def read_items_rust(path):
     return items
 
 
+def _texts(values):
+    """The values as a list of str, or None when any is not a str (the Python body handles those)."""
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        return None
+    return values
+
+
+def letter_prompt_rust(item):
+    from .benchmarks import _subject
+
+    try:
+        if not isinstance(item, dict):
+            return None
+        choices = _texts(item.get("choices") or [])
+        prompt = item["prompt"]
+        if choices is None or not isinstance(prompt, str):
+            return None
+        subject = _subject(item)
+        item_id = str(item["id"])
+    except Exception:  # any shape the Python body must judge itself, including the errors it raises first
+        return None
+    try:
+        return _native_module().bench_letter_prompt(item_id, subject, prompt, choices)
+    except _native_module().BenchItemError as e:
+        raise _refused(e) from e
+
+
+def mc_loglik_requests_rust(item):
+    try:
+        prompt = item["prompt"]
+        choices = _texts(item["choices"])
+    except Exception:
+        return None
+    if not isinstance(prompt, str) or choices is None:
+        return None
+    return _native_module().bench_mc_loglik_requests(prompt, choices)
+
+
+def _likelihood_fields(name, item):
+    """(kind, id, prompt, answer, blank, options) for a likelihood item, or None for a shape Python judges."""
+    from .benchmarks import BLANK_SETS, LAMBADA_SETS
+
+    try:
+        if not isinstance(item, dict):
+            return None
+        meta = item.get("meta") or {}
+        choices = item.get("choices")
+        item_id = str(item["id"])
+        if not isinstance(meta, dict):
+            return None
+        if name in LAMBADA_SETS:
+            prompt = item["prompt"]
+            if not isinstance(prompt, str):
+                return None
+            return ("last_word", item_id, prompt, str(item["answer"]), None, [])
+        if choices and not isinstance(choices, list):
+            return None
+        options = _texts(choices) if choices else []
+        if options is None:
+            return None
+        if name in BLANK_SETS:
+            blank = None
+            if "prefix" in meta and "suffix" in meta:
+                prefix, suffix = meta["prefix"], meta["suffix"]
+                if not isinstance(prefix, str) or not isinstance(suffix, str):
+                    return None
+                blank = (prefix, suffix)
+            return ("blank", item_id, "", "", blank, options)
+        prompt = item["prompt"]
+        if not isinstance(prompt, str):
+            return None
+        return ("options", item_id, prompt, "", None, options)
+    except Exception:  # a shape the Python body must judge itself, including the error it raises first
+        return None
+
+
+def likelihood_requests_rust(name, item):
+    fields = _likelihood_fields(name, item)
+    if fields is None:
+        return None
+    kind, item_id, prompt, answer, blank, options = fields
+    try:
+        return _native_module().bench_likelihood_requests(kind, item_id, prompt, answer, blank, options)
+    except _native_module().BenchItemError as e:
+        raise _refused(e) from e
+
+

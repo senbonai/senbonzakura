@@ -489,17 +489,32 @@ def _mc_question(item):
 
 
 def letter_prompt(item):
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        text = benchmarks_items.letter_prompt_rust(item)
+        if text is not None:
+            return text
     return f"{_mc_question(item)}\nAnswer:"
 
 
 def mc_loglik_requests(item):
     """(context, continuation) per option, for a multiple choice item scored by likelihood."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        rows = benchmarks_items.mc_loglik_requests_rust(item)
+        if rows is not None:
+            return rows
     ctx = f"Question: {item['prompt'].strip()}\nAnswer:"
     return [(ctx, " " + str(c).strip()) for c in item["choices"]]
 
 
 def likelihood_requests(name, item):
     """(context, continuation) per option for the likelihood sets, by what each one tests."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in; None means the item needs the Python body
+    if benchmarks_items.use_rust():
+        pairs = benchmarks_items.likelihood_requests_rust(name, item)
+        if pairs is not None:
+            return pairs
     meta = item.get("meta") or {}
     choices = item.get("choices")
     if name in LAMBADA_SETS:
