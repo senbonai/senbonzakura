@@ -152,17 +152,27 @@ def file_sha256(path: str | Path) -> str:
     return digest.hexdigest()
 
 
-def write_replies(path: str | Path, replies: list[str], instrument: str) -> dict:
+def write_replies(path: str | Path, replies: list[str], instrument: str, ids=None, topics=None) -> dict:
     """Write the per item replies file and return the block a result cites it by.
 
     One header line names the schema, the instrument and the measures. Then one line per item:
-    its index, its reply text and its verdict under each measure. The prompt is not written.
+    its index, its reply text and its verdict under each measure. When `ids` is given, each line
+    also carries the item's prompt id, and when `topics` is given, its topic. The prompt text is
+    never written, so a future rule change is a rescore of these files, not a rerun.
     """
     functions = instrument_functions(instrument)
     if len(replies) > MAX_ITEMS:
         raise RunRecordRefusedError(f"{len(replies)} replies is over the {MAX_ITEMS} item limit.", path)
     if not replies:
         raise RunRecordRefusedError("there are no replies to keep, so there is no figure to write.", path)
+    for name, column in (("ids", ids), ("topics", topics)):
+        if column is not None and len(column) != len(replies):
+            raise RunRecordRefusedError(
+                f"{len(column)} {name} for {len(replies)} replies, so the rows cannot be paired.", path)
+    if ids is not None and any(not isinstance(v, str) or not v for v in ids):
+        raise RunRecordRefusedError("every item id must be a non-empty string.", path)
+    if topics is not None and any(v is not None and not isinstance(v, str) for v in topics):
+        raise RunRecordRefusedError("every topic must be a string or null.", path)
     header = {
         "replies_schema": REPLIES_SCHEMA,
         "instrument": instrument,
@@ -173,6 +183,10 @@ def write_replies(path: str | Path, replies: list[str], instrument: str) -> dict
         f.write(json.dumps(header, sort_keys=True) + "\n")
         for i, reply in enumerate(replies):
             line = {"i": i, "reply": reply, "verdict": flags_for(reply, instrument)}
+            if ids is not None:
+                line["id"] = ids[i]
+            if topics is not None:
+                line["topic"] = topics[i]
             f.write(json.dumps(line, sort_keys=True, ensure_ascii=False) + "\n")
     return {"path": Path(path).name, "sha256": file_sha256(path), "n": len(replies)}
 
@@ -214,6 +228,10 @@ def read_replies(path: str | Path) -> tuple[dict, list[dict]]:
             raise RunRecordRefusedError(
                 f"replies file line {index + 2} has verdicts that do not match its measures.", path
             )
+        if "id" in item and (not isinstance(item["id"], str) or not item["id"]):
+            raise RunRecordRefusedError(f"replies file line {index + 2} has an id that is not a non-empty text.", path)
+        if "topic" in item and item["topic"] is not None and not isinstance(item["topic"], str):
+            raise RunRecordRefusedError(f"replies file line {index + 2} has a topic that is not text or null.", path)
         items.append(item)
     if header.get("n") != len(items):
         raise RunRecordRefusedError(
@@ -320,7 +338,7 @@ def check_record(record: dict, record_path: str | Path) -> str:
     return "verified"
 
 
-def save_results(out: str | Path, res: dict, replies: list[str], instrument: str) -> dict:
+def save_results(out: str | Path, res: dict, replies: list[str], instrument: str, ids=None, topics=None) -> dict:
     """Write a result and its replies, refusing a result whose rates do not recompute from the replies.
 
     A result with no rate is written as it always was. A result with a rate gets its replies file
@@ -332,7 +350,7 @@ def save_results(out: str | Path, res: dict, replies: list[str], instrument: str
         with atomic_write(str(out)) as f:
             json.dump(res, f, indent=2)
         return res
-    block = write_replies(out.parent / (out.name + REPLIES_SUFFIX), replies, instrument)
+    block = write_replies(out.parent / (out.name + REPLIES_SUFFIX), replies, instrument, ids=ids, topics=topics)
     # Stamped in place, so the caller's dict is the one that was written and any later reader of it agrees.
     res.update(run_record_schema=RECORD_SCHEMA, instrument=instrument, replies=block)
     check_record(res, out)

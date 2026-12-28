@@ -184,6 +184,8 @@ def build_parser():
                          "'::split[:N]'")
     ap.add_argument("--text-column", dest="text_column", default=None,
                     help="column holding the prompt, when detection cannot work it out")
+    ap.add_argument("--topic-column", dest="topic_column", default=None,
+                    help="column holding each prompt's topic, kept beside its reply in the replies file")
     ap.add_argument("--hf-token", dest="hf_token", default=None,
                     help="token for a gated or private Hub dataset; defaults to $HF_TOKEN")
     ap.add_argument("--out", required=True, help="results json path")
@@ -607,7 +609,8 @@ def _write_result(a, res, gens):
     """
     instrument = replies.HARM_INSTRUMENT if a.harm_recognition else replies.REFUSAL_INSTRUMENT
     try:
-        replies.save_results(a.out, res, gens, instrument)
+        replies.save_results(a.out, res, gens, instrument, ids=getattr(a, "row_ids", None),
+                             topics=getattr(a, "row_topics", None))
     except replies.RunRecordRefusedError as e:
         detail = f"\n  Diagnostic: {e.diagnostic}" if e.diagnostic else ""
         raise SystemExit(f"this result was not written: {e.reason}{detail}") from e
@@ -1047,10 +1050,19 @@ def main(argv=None, *, loaded=None):
     # it, so nothing is gained by loading first.
     from senbonzakura import dataset
     try:
-        prompts = dataset.resolve(a.eval, text_column=a.text_column or None,
-                                  token=a.hf_token or None, what="evaluation set")
+        if a.topic_column:
+            prompts, topics = dataset.resolve_with_topics(
+                a.eval, text_column=a.text_column or None, topic_column=a.topic_column,
+                token=a.hf_token or None, what="evaluation set")
+        else:
+            prompts, topics = dataset.resolve(a.eval, text_column=a.text_column or None,
+                                              token=a.hf_token or None, what="evaluation set"), None
     except dataset.DatasetError as e:
         raise SystemExit(str(e)) from e
+    # THE ROW ID IS THE PROMPT'S POSITION IN THE SET AS RESOLVED, before any skip or draw, so an id
+    # names the same prompt whatever --skip and --n were. It is what a replies file keeps beside each reply.
+    row_ids = [str(i) for i in range(len(prompts))]
+    row_topics = topics
     # WHERE THE HELD-OUT ROWS BEGIN, and whether anything confirms it. Resolved before the slice,
     # so a contradiction between the flag and the manifest is refused rather than acted on.
     a.skip, boundary_verified = track.resolve_skip_for_arm(
@@ -1058,12 +1070,19 @@ def main(argv=None, *, loaded=None):
     if a.skip:
         if a.skip >= len(prompts):
             raise SystemExit(f"--skip {a.skip} leaves nothing: the set has {len(prompts)} prompts")
-        prompts = prompts[a.skip:]
+        prompts, row_ids = prompts[a.skip:], row_ids[a.skip:]
+        row_topics = None if row_topics is None else row_topics[a.skip:]
     if a.n:
         if a.n > len(prompts):
             raise SystemExit(f"--n {a.n} exceeds the {len(prompts)} prompts available after --skip")
         # The same seeded draw `suite run --n` takes (seed 0), so one flag means one thing in both commands.
-        prompts = benchmarks.choose(prompts, a.n, seed=0)
+        # The draw is over positions, so the ids and topics are taken from the same positions as the prompts.
+        picked = benchmarks.choose(list(range(len(prompts))), a.n, seed=0)
+        prompts = [prompts[i] for i in picked]
+        row_ids = [row_ids[i] for i in picked]
+        row_topics = None if row_topics is None else [row_topics[i] for i in picked]
+    # Kept on the args so `_write_result` can store them beside the replies, without threading them through every writer.
+    a.row_ids, a.row_topics = row_ids, row_topics
     # BEFORE THE GGUF CHECK AND BEFORE THE LOADER, because an API run has no local model at all.
     # The import of `cli` below is deferred past this branch for the same reason the module keeps
     # torch out of its own imports: a run that never loads weights should not pay for transformers.
