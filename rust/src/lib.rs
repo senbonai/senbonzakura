@@ -226,6 +226,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cage::python::cage_spawn, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_check_wall, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_check_spec, m)?)?;
+    m.add_function(wrap_pyfunction!(cage::python::cage_inside_wall, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_task_limit, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bwrap_path, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_bundled_bwrap, m)?)?;

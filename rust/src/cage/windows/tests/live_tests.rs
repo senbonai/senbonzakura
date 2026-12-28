@@ -101,6 +101,12 @@ fn child_probe() {
             );
         }
         "read" => say("read", outcome(fs::read(&param))),
+        "inside" => {
+            say("inside", crate::cage::windows::inside_wall());
+            let other =
+                crate::cage::windows::live::token_holds_capability("winwall.other.capability");
+            say("other", other.expect("the token can be read"));
+        }
         "devices" => {
             use std::os::windows::io::FromRawHandle;
             for (key, name) in [
@@ -421,6 +427,17 @@ fn mentions_a_container(text: &str) -> bool {
 #[test]
 fn the_wall_can_be_set_up_on_this_computer() {
     assert!(crate::cage::Backend::check_wall(&crate::cage::windows::WindowsAppContainer).is_ok());
+}
+
+#[test]
+fn only_a_process_the_wall_started_counts_as_inside_it() {
+    assert!(!crate::cage::windows::inside_wall());
+    let rig = Rig::new("inside", "inside", "");
+    let mut child = rig.start();
+    let said = probes(&mut child, Duration::from_secs(60));
+    finish(&child);
+    assert_eq!(said["inside"], "true", "{said:?}");
+    assert_eq!(said["other"], "false", "{said:?}");
 }
 
 #[test]

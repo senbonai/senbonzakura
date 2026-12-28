@@ -110,6 +110,20 @@ pub fn cage_check_spec(py: Python<'_>, spec_json: &str) -> PyResult<()> {
     check_launch(&spec).map_err(|refusal| refused(py, refusal))
 }
 
+/// True only in a process the Windows wall started. Always false elsewhere: the Linux wall is recognised
+/// by the marker it binds, which Python reads itself.
+#[pyfunction]
+pub fn cage_inside_wall() -> bool {
+    #[cfg(windows)]
+    {
+        crate::cage::windows::inside_wall()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Starts the child inside the wall, or raises `CageRefused` with the plain reason.
 #[pyfunction]
 pub fn cage_spawn(py: Python<'_>, spec_json: &str) -> PyResult<PyCageChild> {

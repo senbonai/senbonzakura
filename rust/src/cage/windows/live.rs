@@ -56,6 +56,9 @@ type PWSTR = *mut u16;
 
 const INVALID_HANDLE_VALUE: HANDLE = usize::MAX as HANDLE;
 const TRUE: BOOL = 1;
+const TOKEN_QUERY: u32 = 0x0008;
+const TOKEN_IS_APP_CONTAINER_CLASS: u32 = 29;
+const TOKEN_CAPABILITIES_CLASS: u32 = 30;
 const GENERIC_READ: u32 = 0x8000_0000;
 const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_SHARE_READ_WRITE: u32 = 3;
@@ -287,6 +290,15 @@ extern "system" {
         new_acl: *mut *mut c_void,
     ) -> u32;
     fn ConvertStringSidToSidW(text: PCWSTR, sid: *mut PSID) -> BOOL;
+    fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> BOOL;
+    fn GetTokenInformation(
+        token: HANDLE,
+        class: u32,
+        information: *mut c_void,
+        length: u32,
+        returned: *mut u32,
+    ) -> BOOL;
+    fn EqualSid(first: PSID, second: PSID) -> BOOL;
     fn GetEffectiveRightsFromAclW(
         acl: *const c_void,
         trustee: *const TRUSTEE_W,
@@ -299,6 +311,7 @@ extern "system" {
     fn LoadLibraryW(name: PCWSTR) -> HANDLE;
     fn GetProcAddress(module: HANDLE, name: *const u8) -> *const c_void;
     fn GetLastError() -> u32;
+    fn GetCurrentProcess() -> HANDLE;
     fn LocalFree(mem: *mut c_void) -> *mut c_void;
     fn CloseHandle(h: HANDLE) -> BOOL;
     fn CreateNamedPipeW(
@@ -551,7 +564,7 @@ impl Drop for Profile {
 fn runtime_capability() -> Result<&'static Sid, String> {
     static CAPABILITY: OnceLock<Result<Sid, String>> = OnceLock::new();
     CAPABILITY
-        .get_or_init(derive_capability)
+        .get_or_init(|| derive_capability(RUNTIME_CAPABILITY))
         .as_ref()
         .map_err(Clone::clone)
 }
@@ -585,9 +598,9 @@ fn derive_function() -> Result<DeriveCapabilitySidsFromName, String> {
     Ok(unsafe { std::mem::transmute::<*const c_void, DeriveCapabilitySidsFromName>(found) })
 }
 
-fn derive_capability() -> Result<Sid, String> {
+fn derive_capability(capability: &str) -> Result<Sid, String> {
     let derive = derive_function()?;
-    let name = wide(RUNTIME_CAPABILITY);
+    let name = wide(capability);
     let mut groups: *mut PSID = null_mut();
     let mut group_count = 0u32;
     let mut capabilities: *mut PSID = null_mut();
@@ -629,6 +642,73 @@ fn derive_capability() -> Result<Sid, String> {
             free: SidFree::LocalFree,
         })
         .ok_or_else(|| "the runtime capability has no identifier".to_string())
+}
+
+/// One piece of this process's token, in a buffer aligned for the structures Windows writes there.
+fn token_information(token: &Handle, class: u32) -> Result<Vec<usize>, String> {
+    let mut bytes = 0u32;
+    // SAFETY: a null buffer of length 0 with a live out value asks how much room is needed.
+    unsafe {
+        GetTokenInformation(token.raw(), class, null_mut(), 0, &mut bytes);
+    }
+    if bytes == 0 {
+        return Err(format!(
+            "GetTokenInformation gave no size, Windows error {}",
+            last_error()
+        ));
+    }
+    let mut buffer = vec![0usize; (bytes as usize).div_ceil(size_of::<usize>())];
+    // SAFETY: the buffer is at least `bytes` long and aligned for a pointer.
+    check(
+        unsafe {
+            GetTokenInformation(
+                token.raw(),
+                class,
+                buffer.as_mut_ptr().cast(),
+                bytes,
+                &mut bytes,
+            )
+        },
+        "GetTokenInformation",
+    )?;
+    Ok(buffer)
+}
+
+/// Whether this process is in an AppContainer that holds the capability of this name.
+pub(crate) fn token_holds_capability(name: &str) -> Result<bool, String> {
+    let mut raw: HANDLE = null_mut();
+    // SAFETY: the pseudo handle of this process needs no closing, and `raw` receives one handle.
+    check(
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) },
+        "OpenProcessToken",
+    )?;
+    let token = Handle::new(raw);
+    let contained = token_information(&token, TOKEN_IS_APP_CONTAINER_CLASS)?;
+    // SAFETY: the class writes one DWORD at the start of the buffer, which holds at least one word.
+    if unsafe { *contained.as_ptr().cast::<u32>() } == 0 {
+        return Ok(false);
+    }
+    let wanted = derive_capability(name)?;
+    let groups = token_information(&token, TOKEN_CAPABILITIES_CLASS)?;
+    // SAFETY: a TOKEN_GROUPS starts with the count, and its entries follow at pointer alignment, which
+    // is one word into the buffer. Windows wrote `count` entries.
+    let held = unsafe {
+        let count = *groups.as_ptr().cast::<u32>() as usize;
+        std::slice::from_raw_parts(groups.as_ptr().add(1).cast::<SID_AND_ATTRIBUTES>(), count)
+    };
+    // SAFETY: both identifiers are valid for as long as `groups` and `wanted` live.
+    Ok(held
+        .iter()
+        .any(|entry| unsafe { EqualSid(entry.Sid, wanted.raw()) } != 0))
+}
+
+/// Whether this process is a child of the Windows wall. Only the launcher gives a process the runtime
+/// capability, and no process can add one to its own token. A failed question is answered no.
+pub fn inside_wall() -> bool {
+    token_holds_capability(RUNTIME_CAPABILITY).unwrap_or_else(|detail| {
+        eprintln!("senbonzakura-cage: whether this process is inside the wall could not be read: {detail}");
+        false
+    })
 }
 
 /// The group every AppContainer belongs to. A folder that already lets it read, such as Program Files,

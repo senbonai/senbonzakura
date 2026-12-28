@@ -22,6 +22,7 @@ import itertools
 import logging
 import os
 import stat
+import sys
 
 logger = logging.getLogger(__name__)
 
@@ -140,13 +141,29 @@ class RemoteCodeRefusedError(OSError):
     """A model, config or tokenizer whose repository needs its own code. `str()` is the plain sentence."""
 
 
+def _inside_windows_wall() -> bool:
+    """The Windows wall binds no marker, so the launcher's native module reads this process's own token."""
+    try:
+        from senbonzakura import _native
+    except ImportError:
+        logger.exception("the native module could not be imported, so this process is taken to be outside the wall")
+        return False
+    check = getattr(_native, "cage_inside_wall", None)
+    return check is not None and check() is True
+
+
 def inside_wall(path=WALL_MARKER) -> bool:
-    """True only when `path` is the character device the launcher binds into a research child.
+    """True only inside the wall that runs a model's own code.
+
+    On Windows that is a process holding the launcher's own capability, and `path` is not read. Elsewhere it is
+    true only when `path` is the character device the launcher binds into a research child.
 
     A bind of `/dev/null` has device numbers 1:3. Anything else at the path, a regular file a model wrote
     or a missing path on the host, is not the wall. Only a process inside the wall can have it, because
     the launcher binds it read-only and a model cannot `mknod` a device.
     """
+    if sys.platform == "win32":
+        return _inside_windows_wall()
     try:
         info = os.stat(path)
     except OSError:

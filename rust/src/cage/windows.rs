@@ -394,9 +394,9 @@ pub fn canonical_plain(path: &Path) -> io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-mod live;
+pub(crate) mod live;
 #[cfg(windows)]
-pub use live::{wait_pipe_readable, WinSupervised, WindowsAppContainer};
+pub use live::{inside_wall, wait_pipe_readable, WinSupervised, WindowsAppContainer};
 
 #[cfg(test)]
 mod tests;
