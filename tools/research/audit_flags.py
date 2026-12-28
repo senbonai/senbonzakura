@@ -210,8 +210,8 @@ class _Walk(ast.NodeVisitor):
         """
         args = node.args
         positional = [*args.posonlyargs, *args.args]
-        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults))
-        pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
+        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults, strict=True))
+        pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True) if d is not None]
         for arg, default in pairs:
             value = default.value if isinstance(default, ast.Constant) else None
             self.defaults[(self.module, node.name, arg.arg)] = value if isinstance(value, bool) else None
@@ -375,10 +375,7 @@ def analyse(root, not_offered=None):
         for asked in asks:
             on = True
             for switch in switches:
-                if switch in asked:
-                    value = asked[switch]
-                else:
-                    value = defaults.get((target, imported, switch))
+                value = asked[switch] if switch in asked else defaults.get((target, imported, switch))
                 # Only a literal False switches a flag off. None is an unknown value, and reads as ON.
                 if value is False:
                     on = False

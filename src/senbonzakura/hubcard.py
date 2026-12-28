@@ -28,7 +28,6 @@ where it runs at publish time.
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import re

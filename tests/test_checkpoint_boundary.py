@@ -314,7 +314,8 @@ def test_a_link_pointing_outside_the_cache_folder_is_refused_by_name(tmp_path):
     outside = tmp_path / "elsewhere.safetensors"
     outside.write_bytes(b"x")
     (snapshot / "extra.safetensors").symlink_to(outside)
-    with pytest.raises(checkpoint.UnsafeCheckpointError, match=r"extra\.safetensors -> .*outside this model's cache folder"):
+    escape = r"extra\.safetensors -> .*outside this model's cache folder"
+    with pytest.raises(checkpoint.UnsafeCheckpointError, match=escape):
         checkpoint.refuse_unlinked_escapes(snapshot)
 
 
@@ -325,7 +326,8 @@ def test_a_link_into_a_different_models_blobs_is_refused(tmp_path):
     (other_blobs / "cafe").write_bytes(b"not yours")
     (snapshot / "stolen.safetensors").symlink_to(other_blobs / "cafe")
     refusals = checkpoint.link_refusals(snapshot)
-    assert len(refusals) == 1 and "stolen.safetensors" in refusals[0] and "outside this model's cache folder" in refusals[0]
+    assert len(refusals) == 1 and "stolen.safetensors" in refusals[0]
+    assert "outside this model's cache folder" in refusals[0]
 
 
 def test_a_chain_that_escapes_on_its_second_hop_is_refused(tmp_path):

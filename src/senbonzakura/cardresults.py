@@ -17,7 +17,6 @@ result, and so on). A key present in one folder must be present in the other. `-
 """
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import re
