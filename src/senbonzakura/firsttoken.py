@@ -34,10 +34,11 @@ Both sides of the head-to-head go through THIS function.
 """
 import contextlib
 import datetime as _dt
-import re
 
 import torch
 import torch.nn.functional as F
+
+from ._lazyre import LazyPattern
 
 # Model classes seen to reject logits_to_keep, so the warning fires once each rather
 # than once per batch. Keyed by class name because two models in one process (a base
@@ -45,7 +46,7 @@ import torch.nn.functional as F
 _NO_LOGITS_TO_KEEP: set[str] = set()
 
 
-_DATE_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_DATE_FORM = LazyPattern(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def check_template_date(text):

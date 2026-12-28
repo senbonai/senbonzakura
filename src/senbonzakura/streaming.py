@@ -44,12 +44,12 @@ import itertools
 import json
 import os
 import pathlib
-import re
 import struct
 import sys
 import warnings
 
 from . import modelmap, writers
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: safetensors pads its header to this boundary. Writing a header that is not padded produces a
@@ -95,7 +95,7 @@ LAYER_COUNT_KEYS = modelmap.LAYER_COUNT_KEYS
 
 #: An integer path component, which is how every architecture spells an index:
 #: `model.layers.3.mlp.experts.7.w2.weight` has two, and only the first of them is the layer.
-_INDEXED = re.compile(r"(?<=\.)(\d+)(?=\.)")
+_INDEXED = LazyPattern(r"(?<=\.)(\d+)(?=\.)")
 
 
 class ShardError(Exception):

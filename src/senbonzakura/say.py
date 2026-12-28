@@ -39,9 +39,10 @@ having been told that the alternative could break the head-to-head harness.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import textwrap
+
+from ._lazyre import LazyPattern
 
 #: Nothing this tool prints assumes more than this. 80 is the floor a terminal is allowed to be, and
 #: the last column is left alone because a line that exactly fills the width wraps anyway on some
@@ -61,7 +62,7 @@ CEILING = 79
 #:
 #: Every real marker in this project contains an underscore except the two below, so the rule is
 #: cheap and the exceptions are named rather than inferred.
-MARKER = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
+MARKER = LazyPattern(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 
 #: The markers with no underscore in them. Short, closed, and worth stating: `DONE` is the needle the
 #: end-to-end smoke greps for to decide an abliteration finished.

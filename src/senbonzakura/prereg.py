@@ -66,11 +66,12 @@ import textwrap
 from pathlib import Path
 
 from . import argresolve
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: The fenced block the machine reads. One per file: two would mean two documents disagreeing
 #: about what was promised, which is the ambiguity this whole format exists to remove.
-BLOCK = re.compile(r"^```prereg[ \t]*\r?\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
+BLOCK = LazyPattern(r"^```prereg[ \t]*\r?\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
 
 #: Fields every pre-registration must carry, each with the reason it is mandatory.
 REQUIRED = {

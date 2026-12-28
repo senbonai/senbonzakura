@@ -68,6 +68,7 @@ import urllib.request
 from pathlib import Path
 
 from . import metrics, vendored
+from ._lazyre import LazyPattern
 
 #: The four bytes every GGUF starts with, imported from the reader that owns the format rather
 #: than spelled a second time here.
@@ -153,7 +154,7 @@ def _sha256(path, *, chunk=1 << 20):
 
 
 #: One line of `llama-server --list-devices`: "  CUDA0: NVIDIA RTX 2000 Ada Generation (16380 MiB, 15910 MiB free)".
-_DEVICE_LINE = re.compile(r"^\s+([A-Za-z][A-Za-z_]*?)(\d+): (.+) \(\d+ MiB, \d+ MiB free\)\s*$", re.MULTILINE)
+_DEVICE_LINE = LazyPattern(r"^\s+([A-Za-z][A-Za-z_]*?)(\d+): (.+) \(\d+ MiB, \d+ MiB free\)\s*$", re.MULTILINE)
 _DEVICE_HEADER = "Available devices:"
 
 

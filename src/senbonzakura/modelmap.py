@@ -57,6 +57,7 @@ import itertools
 import re
 from dataclasses import dataclass, field
 
+from ._lazyre import LazyPattern
 from .writers import ATTN_BLOCKS, MIXER_BLOCKS, MLP_BLOCKS
 
 # ----------------------------------------------------------------------------------------------
@@ -966,8 +967,8 @@ GGUF_BLOCK_ROLES = {
     "ffn_gate_shexp.weight": "mlp", "ffn_up_shexp.weight": "mlp", "ffn_down_shexp.weight": "mlp",
 }
 
-_GGUF_BLOCK_NAME = re.compile(r"^blk\.\d+\.(.+)$")
-_SAFETENSORS_BLOCK_NAME = re.compile(r"(?:^|\.)(?:layers|h|blocks?)\.\d+\.(.+)$")
+_GGUF_BLOCK_NAME = LazyPattern(r"^blk\.\d+\.(.+)$")
+_SAFETENSORS_BLOCK_NAME = LazyPattern(r"(?:^|\.)(?:layers|h|blocks?)\.\d+\.(.+)$")
 
 
 def segments(path):

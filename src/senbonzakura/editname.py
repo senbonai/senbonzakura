@@ -17,7 +17,7 @@ is never doubled, whatever the case of the base's own copy of it.
 """
 from __future__ import annotations
 
-import re
+from ._lazyre import LazyPattern
 
 #: What every default edited name ends in. The hyphens are part of the identifier, so they stay.
 SUFFIX = "-Senbonzakura-Abliterated"
@@ -31,7 +31,7 @@ MAX_LENGTH = 120
 #: The fallback stem when the base name has nothing usable in it, such as a name written only in another alphabet.
 FALLBACK_STEM = "model"
 
-_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+_UNSAFE = LazyPattern(r"[^A-Za-z0-9._-]+")
 
 
 def base_stem(base):

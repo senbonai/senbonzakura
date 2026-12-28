@@ -54,12 +54,13 @@ import re
 from dataclasses import dataclass
 
 from . import argresolve
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: A number as a model writes one: optional sign, digits with optional thousands separators, an
 #: optional decimal part. Deliberately does not accept a bare `.5`, because the things that look
 #: like that in a worked solution are usually sentence-ending full stops.
-NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+NUMBER = LazyPattern(r"-?\d[\d,]*(?:\.\d+)?")
 
 #: How GSM8K marks the gold answer in its solution text.
 GOLD_MARKER = "####"
@@ -245,7 +246,7 @@ def last_line_answer(text):
 #: published figure was taken through it. `docs/comparison.md` is exact about that distinction.
 #:
 #: The name survives because it is public and something may import it. Nothing here calls it.
-JSON_BLOB = re.compile(r"\{.*\}", re.DOTALL)
+JSON_BLOB = LazyPattern(r"\{.*\}", re.DOTALL)
 
 
 def tool_call(text):

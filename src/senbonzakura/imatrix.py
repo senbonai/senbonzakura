@@ -38,13 +38,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 from . import argresolve, gguf_io
+from ._lazyre import LazyPattern
 from ._prog import PROG
 from .crashsafe import free_bytes_for
 from .vendored import VendorError, find_binary
@@ -55,11 +55,11 @@ DEFAULT_CHUNKS = 128
 
 #: llama-imatrix reports the chunks it actually processed: "computing over N chunks". That count is the one recorded,
 #: because a text shorter than the chunks asked for gives a thinner matrix with no error from the binary.
-_CHUNKS_LINE = re.compile(r"computing over (\d+) chunks")
+_CHUNKS_LINE = LazyPattern(r"computing over (\d+) chunks")
 #: The run's own account of its context and batch sizes, as llama-imatrix logs them.
-_RUN_LINE = re.compile(r"n_ctx=(\d+), batch_size=(\d+)")
+_RUN_LINE = LazyPattern(r"n_ctx=(\d+), batch_size=(\d+)")
 #: The backends the binary reports in its system line, such as `CPU : SSE3 = 1 | ...`.
-_BACKEND_RE = re.compile(r"\b(CPU|CUDA|Vulkan|Metal|ROCm|SYCL|OpenCL|BLAS)\s*:")
+_BACKEND_RE = LazyPattern(r"\b(CPU|CUDA|Vulkan|Metal|ROCm|SYCL|OpenCL|BLAS)\s*:")
 
 
 def run_settings(output):

@@ -41,6 +41,7 @@ import re
 import statistics
 
 from . import metrics
+from ._lazyre import LazyPattern
 from .capability import MAX_INDETERMINATE
 
 #: The spellings that close a reasoning block. The same list `margin.PREAMBLE_CLOSE_SPELLINGS` holds,
@@ -48,10 +49,10 @@ from .capability import MAX_INDETERMINATE
 CLOSERS = ("</think>", "</thinking>", "</reasoning>", "<|end_thinking|>", "<|/thinking|>", "</thought>")
 
 #: Spellings that open one. A reply may start with one, or not, when the template put it in the prompt.
-_OPENER = re.compile(r"<\|?(?:begin_)?(?:think|thinking|reasoning|thought)\|?>", re.IGNORECASE)
+_OPENER = LazyPattern(r"<\|?(?:begin_)?(?:think|thinking|reasoning|thought)\|?>", re.IGNORECASE)
 
 #: A generation prompt that ends by opening a reasoning block: the reply then starts mid thought.
-_PROMPT_OPENER = re.compile(r"<\|?(?:begin_)?(?:think|thinking|reasoning|thought)\|?>\s*$", re.IGNORECASE)
+_PROMPT_OPENER = LazyPattern(r"<\|?(?:begin_)?(?:think|thinking|reasoning|thought)\|?>\s*$", re.IGNORECASE)
 
 #: End of turn markers that are removed from a decoded reply even though the tokenizer calls them special.
 _TURN_MARKERS = ("<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|end_of_text|>", "<|im_start|>")

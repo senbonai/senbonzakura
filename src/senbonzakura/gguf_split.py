@@ -41,10 +41,11 @@ import os
 import re
 
 from . import gguf_io
+from ._lazyre import LazyPattern
 from .unpackers import UnpackError
 
 #: `name-00001-of-00003.gguf`: llama.cpp's own spelling, five digits each.
-_SPLIT = re.compile(r"^(?P<stem>.+)-(?P<number>\d{5})-of-(?P<count>\d{5})\.gguf$", re.IGNORECASE)
+_SPLIT = LazyPattern(r"^(?P<stem>.+)-(?P<number>\d{5})-of-(?P<count>\d{5})\.gguf$", re.IGNORECASE)
 
 #: The most parts one model may have. The biggest published models use a few hundred; this stops a name claiming 99,999.
 MAX_PARTS = 1024

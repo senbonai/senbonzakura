@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import json
 import os
-import re
 
+from ._lazyre import LazyPattern
 from .crashsafe import atomic_write
 
 FORMAT = "senbonzakura.set-mismatch"
@@ -33,7 +33,7 @@ VERSION = 1
 #: The environment variable the app sets to the path the record is written to.
 ENV = "SENBONZAKURA_MISMATCH_REPORT"
 FIELDS = ("dataset", "expected_sha256", "file", "format", "got_sha256", "revision", "set", "version")
-_SHA256 = re.compile(r"[0-9a-f]{64}")
+_SHA256 = LazyPattern(r"[0-9a-f]{64}")
 
 
 class MismatchReportError(Exception):

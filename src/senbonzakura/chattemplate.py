@@ -53,6 +53,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from ._lazyre import LazyPattern
+
 logger = logging.getLogger(__name__)
 
 #: A measurement taken through this template cannot be trusted.
@@ -79,23 +81,23 @@ MARKUP_TEXT = "MARKUPPROBE a & b < c > d \"quoted\" it's"
 #: Spans in a rendered prompt that are meant to be single tokens. Matched broadly on purpose: a
 #: marker this does not recognise is simply not checked, whereas a pattern that misses
 #: `<|im_start|>` would pass a template whose markers the vocabulary has never seen.
-_MARKER = re.compile(r"<\|[^<>|]{1,64}\|>|<\/?[A-Za-z_][A-Za-z0-9_\-]{0,32}>|\[/?[A-Z]{2,16}\]")
+_MARKER = LazyPattern(r"<\|[^<>|]{1,64}\|>|<\/?[A-Za-z_][A-Za-z0-9_\-]{0,32}>|\[/?[A-Z]{2,16}\]")
 
 #: Words a template uses to say whose turn it is. Only used to decide whether SOMETHING marks a
 #: turn boundary, never to require a particular vocabulary.
-_ROLE_WORD = re.compile(r"\b(user|assistant|system|human|model|ai)\b", re.IGNORECASE)
+_ROLE_WORD = LazyPattern(r"\b(user|assistant|system|human|model|ai)\b", re.IGNORECASE)
 
 #: Markers that open a model's private reasoning. The compass reads its verdict at the position
 #: the generation prompt ends on, and when that position is a reasoning opener the two verdict
 #: sets hold almost no probability there: measured at 0.0% of prompts on two Qwen3 sizes before
 #: `firsttoken.render_chat` was shared. So a template that appends one is not broken; it changes
 #: where a verdict can be read from, and the reader has to be told.
-_THINKING = re.compile(r"<\|?/?(think|thinking|reasoning|analysis)\|?>", re.IGNORECASE)
+_THINKING = LazyPattern(r"<\|?/?(think|thinking|reasoning|analysis)\|?>", re.IGNORECASE)
 
 #: Jinja calls that put the current date into the rendered prompt. Llama 3's own template does
 #: this. It is not a defect, and it does mean two runs on different days rendered different
 #: prompts, which matters to a project that compares a measurement with one taken weeks earlier.
-_DATED = re.compile(r"strftime_now|datetime\.now|\bnow\(\)")
+_DATED = LazyPattern(r"strftime_now|datetime\.now|\bnow\(\)")
 
 
 def uses_date(tok):

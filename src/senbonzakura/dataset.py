@@ -36,10 +36,10 @@ Local paths win over Hub ids: a spec that exists on disk is never sent to the ne
 import csv
 import json
 import os
-import re
 from pathlib import Path
 
 from . import say
+from ._lazyre import LazyPattern
 from ._prog import PROG
 
 #: Columns that hold a prompt, in the order they are tried when none is named. `text` stays first
@@ -61,7 +61,7 @@ TABLE_SUFFIXES = {".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".parquet"}
 #: `name::split[:N]` and `name::split`. The `::` separator rather than a bare `:` because Windows
 #: paths carry a drive colon and a Hub id may not, so a single colon cannot be told apart from
 #: `C:\corpus` without guessing.
-_SPLIT_RE = re.compile(r"^(?P<body>.+?)::(?P<split>[A-Za-z0-9_.-]+)(?:\[(?P<slice>[^\]]*)\])?$")
+_SPLIT_RE = LazyPattern(r"^(?P<body>.+?)::(?P<split>[A-Za-z0-9_.-]+)(?:\[(?P<slice>[^\]]*)\])?$")
 
 #: The alias for the evaluation track packed inside the package. Checked before the filesystem,
 #: so a directory that happens to be called "default" cannot quietly stand in for it.
@@ -69,7 +69,7 @@ BUNDLED_ALIAS = "default"
 
 #: A Hub id is `owner/name`, optionally `owner/name/subdir`. Anything with a suffix, a leading
 #: dot or an absolute root is a path.
-_HUB_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
+_HUB_RE = LazyPattern(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 
 
 def split_hub_config(body):
