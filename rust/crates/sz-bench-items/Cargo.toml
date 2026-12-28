@@ -1,0 +1,14 @@
+[package]
+name = "sz-bench-items"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["Daniel Iwugo <info@senbon.dev>"]
+description = "Choosing a benchmark's questions and fingerprinting them, reproduced exactly from CPython's random module."
+publish = false
+
+# No dependencies. SHA-256 and the Mersenne Twister are written here from their published specifications,
+# and checked against CPython's own output in the parity tests, so nothing unpinned sits between a
+# benchmark's questions and the figure it produces.
+[dependencies]
