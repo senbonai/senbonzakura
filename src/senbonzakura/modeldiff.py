@@ -247,13 +247,15 @@ def _magnitude(a, b, dtype, on_progress=None):
     width = _width(dtype)
     total = len(a) // width
     state = (0.0, 0.0, 0.0)
+    # Views, not copies: a slice of bytes copies the chunk, and the extension reads a buffer in place.
+    view_a, view_b = memoryview(a), memoryview(b)
     for start in range(0, total, CHUNK_ELEMENTS):
         n = min(CHUNK_ELEMENTS, total - start)
         lo, hi = start * width, (start + n) * width
         # A bounded slice per call, so the memory bound holds, and the extension folds each slice
         # onto the running sums in element order. That order is what makes the result the same
         # bits as `_magnitude_reference`, whatever CHUNK_ELEMENTS is.
-        state = _native.diff_accumulate(a[lo:hi], b[lo:hi], dtype, state)
+        state = _native.diff_accumulate(view_a[lo:hi], view_b[lo:hi], dtype, state)
         if on_progress is not None:
             on_progress(start + n, total)
     num, base, peak = state

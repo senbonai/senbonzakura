@@ -27,6 +27,7 @@
 
 #![cfg_attr(coverage_nightly, feature(coverage_attribute))]
 
+use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -55,11 +56,32 @@ fn dtype_named(name: &str) -> PyResult<modeldiff::Dtype> {
 /// Folds one chunk of a candidate and a base onto a running `(num, base, peak)` state, element by
 /// element and in order, and returns the new state. The Python caller threads the state through
 /// its chunks, so the result is the same bits as one call over the whole tensor.
+/// The bytes of a Python buffer, read in place. A `bytes`, a `bytearray` or a `memoryview` over
+/// either works, and a view over a slice of a larger buffer reads only its own bytes, so the caller
+/// never has to copy a chunk out first.
+///
+/// Refused unless the buffer is C-contiguous: a strided view has no single run of bytes to hand
+/// the kernel, and reading it as one would fold the wrong bytes into the sums.
+fn buffer_bytes<'a>(buf: &'a PyBuffer<u8>) -> PyResult<&'a [u8]> {
+    if !buf.is_c_contiguous() {
+        return Err(PyValueError::new_err(
+            "the buffer is not C-contiguous, so its bytes cannot be read in place; pass a contiguous view",
+        ));
+    }
+    // SAFETY: `buf` holds a live Python buffer export for its whole lifetime, and it is C-contiguous
+    // (checked above), so `len_bytes` bytes starting at `buf_ptr` are readable. The GIL is held for
+    // this whole call, so no Python code can resize or reuse the exporter while the slice is in use.
+    Ok(unsafe { std::slice::from_raw_parts(buf.buf_ptr().cast::<u8>(), buf.len_bytes()) })
+}
+
+/// Folds one chunk of a candidate and a base onto a running `(num, base, peak)` state, element by
+/// element and in order, and returns the new state. The Python caller threads the state through
+/// its chunks, so the result is the same bits as one call over the whole tensor.
 #[pyfunction]
 #[pyo3(signature = (candidate, base, dtype, state))]
 fn diff_accumulate(
-    candidate: &[u8],
-    base: &[u8],
+    candidate: PyBuffer<u8>,
+    base: PyBuffer<u8>,
     dtype: &str,
     state: (f64, f64, f64),
 ) -> PyResult<(f64, f64, f64)> {
@@ -69,16 +91,17 @@ fn diff_accumulate(
         base: state.1,
         peak: state.2,
     };
-    let s = modeldiff::accumulate(candidate, base, dtype, start).map_err(diff_error)?;
+    let s = modeldiff::accumulate(buffer_bytes(&candidate)?, buffer_bytes(&base)?, dtype, start)
+        .map_err(diff_error)?;
     Ok((s.num, s.base, s.peak))
 }
 
 /// True when a buffer holds a NaN or an infinity, for the Python caller to say which side it was.
 #[pyfunction]
 #[pyo3(signature = (raw, dtype))]
-fn diff_has_non_finite(raw: &[u8], dtype: &str) -> PyResult<bool> {
+fn diff_has_non_finite(raw: PyBuffer<u8>, dtype: &str) -> PyResult<bool> {
     let dtype = dtype_named(dtype)?;
-    modeldiff::any_non_finite(raw, dtype).map_err(diff_error)
+    modeldiff::any_non_finite(buffer_bytes(&raw)?, dtype).map_err(diff_error)
 }
 
 /// The signature catalogue, as a list of dicts. Callable without evaluating anything, so a caller
