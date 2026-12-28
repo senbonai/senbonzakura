@@ -11,6 +11,7 @@ import json
 
 from senbonzakura import cli, score
 
+
 class _Tokenizer:
     """A callable stand-in for the tokeniser: `score` only reads it when it is handed to the stubbed generation."""
 

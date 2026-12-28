@@ -1081,7 +1081,7 @@ def main(argv=None, *, loaded=None):
         prompts = [prompts[i] for i in picked]
         row_ids = [row_ids[i] for i in picked]
         row_topics = None if row_topics is None else [row_topics[i] for i in picked]
-    # Kept on the args so `_write_result` can store them beside the replies, without threading them through every writer.
+    # Kept on the args so `_write_result` can store them beside the replies.
     a.row_ids, a.row_topics = row_ids, row_topics
     # BEFORE THE GGUF CHECK AND BEFORE THE LOADER, because an API run has no local model at all.
     # The import of `cli` below is deferred past this branch for the same reason the module keeps

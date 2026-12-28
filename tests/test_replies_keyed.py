@@ -53,7 +53,7 @@ def test_ids_and_topics_are_read_back_and_rescored(tmp_path):
     assert R.rescore(path)["counts"]["refusal"] == 2
 
 
-@pytest.mark.parametrize("ids, topics", [(IDS[:3], None), (None, TOPICS[:2])])
+@pytest.mark.parametrize(("ids", "topics"),[(IDS[:3], None), (None, TOPICS[:2])])
 def test_a_column_of_the_wrong_length_is_refused(tmp_path, ids, topics):
     with pytest.raises(R.RunRecordRefusedError, match="cannot be paired"):
         R.write_replies(tmp_path / "r.jsonl", REPLIES, "toy/1", ids=ids, topics=topics)
