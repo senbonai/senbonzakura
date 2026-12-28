@@ -147,8 +147,10 @@ SLICE_BYTES = 1536 * 1024**2
 
 
 def requirements(found):
-    """`(disk_bytes, memory_bytes)` the unpack needs: the bf16 copy with a margin, and the largest step (the largest
-    tensor at bf16, twice over for a reorder, and one slice being unpacked into it, capped at that tensor's 32 bit size).
+    """`(disk_bytes, memory_bytes)` the unpack needs: the bf16 copy with a margin, and the largest step.
+
+    The largest step is the largest tensor at bf16, twice over for a reorder, and one slice being unpacked into it,
+    capped at that tensor's 32 bit size.
     """
     slice_bytes = min(SLICE_BYTES, int(found.largest) * 4)
     return int(found.weights * 2 * DISK_MARGIN), int(found.largest * 2 * 2 + slice_bytes)
