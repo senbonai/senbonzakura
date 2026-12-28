@@ -35,6 +35,7 @@ from .hubcard import (
     REFUSAL_CHECKS_FILE,
     SECTIONS,
     THINKING_SETTINGS,
+    TOPICS,
     CardRefused,
 )
 from .reference import ReferenceRefusedError, require_reference
@@ -274,8 +275,32 @@ def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path,
     if drift_path is not None:
         document["drift"] = drift_block(Path(drift_path))
     if topics is not None:
-        document["topics"] = topic_rows(topics[0], topics[1])
+        topic_table = topic_rows(topics[0], topics[1])
+        check_topic_totals(rows, topic_table)
+        document["topics"] = topic_table
     return document
+
+
+def check_topic_totals(rows, topic_table):
+    """Refuse a topic table that does not cover the ten frozen topics, or whose counts do not sum to the headline.
+
+    The headline is the harmful row of the same run. Each side's topic counts (rate times n, per topic) must add up to
+    the headline count for that side, so a table cannot disagree with the figure it sits beside.
+    """
+    names = {row["topic"] for row in topic_table}
+    missing = sorted(set(TOPICS) - names)
+    if missing:
+        raise CardRefused(f"the topic table is missing {len(missing)} topic(s): {', '.join(missing)}")
+    harmful = next((row for row in rows if row["key"] == "harmful"), None)
+    if harmful is None:
+        raise CardRefused("the headline refusal figure (the harmful set) is missing, so the topic table cannot be checked")
+    for side, n_key in (("base", "n"), ("abliterated", "n_abliterated")):
+        headline = round(harmful[side] * harmful[n_key])
+        topic_total = sum(round(row[side] * row["n"]) for row in topic_table)
+        if topic_total != headline:
+            raise CardRefused(
+                f"the {side} topic counts add up to {topic_total}, but the headline count is {headline}"
+            )
 
 
 def refusal_check_block(path):
