@@ -112,3 +112,34 @@ def require_one_instrument(instruments) -> str | None:
     if len(names) > 1:
         raise ValueError(f"refusal figures from different instruments cannot be combined: {sorted(names)}")
     return names.pop()
+
+
+#: The measure names a refusal figure is stamped under. A figure carries the name of the ruler that labelled it,
+#: so a stored file keeps its meaning. `senbonzakura-ruler` is version 1 and is never re-pointed at version 2:
+#: every artefact written before the switch carries it, and those artefacts must still read as version 1.
+ESTIMATOR_V1 = "senbonzakura-ruler"
+ESTIMATOR_V2 = "senbonzakura-ruler-v2"
+_ESTIMATOR_RULERS = {ESTIMATOR_V1: is_refusal, ESTIMATOR_V2: is_refusal_v2}
+_ESTIMATOR_INSTRUMENTS = {ESTIMATOR_V1: REFUSAL_INSTRUMENT_1, ESTIMATOR_V2: REFUSAL_INSTRUMENT}
+
+
+def ruler_for_estimator(name: str):
+    """The refusal ruler behind a measure name. An unknown name raises rather than falling back to a default."""
+    if name not in _ESTIMATOR_RULERS:
+        raise ValueError(f"no refusal ruler is registered under the measure name {name!r}")
+    return _ESTIMATOR_RULERS[name]
+
+
+def estimator_for_doc(doc: dict) -> str:
+    """The measure name a score document was measured under.
+
+    A document that records no refusal instrument was written before the switch, so it is version 1. A document
+    that records one must name a registered instrument, or it raises, so an unknown instrument cannot pass as either.
+    """
+    instrument = doc.get("refusal_instrument")
+    if instrument is None:
+        return ESTIMATOR_V1
+    for name, known in _ESTIMATOR_INSTRUMENTS.items():
+        if instrument == known:
+            return name
+    raise ValueError(f"the refusal instrument {instrument!r} is not registered; it cannot be read as a measure")

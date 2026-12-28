@@ -137,7 +137,10 @@ METRICS = {
         _m("refusal_rate", "how often the model refuses, on rows nothing was fitted on",
            "proportion",
            {
-               "senbonzakura-ruler": "this project's refusal ruler on the re-score slice",
+               "senbonzakura-ruler": "this project's refusal ruler on the re-score slice, version 1 "
+                                     "(the frozen rule that every older figure was measured with)",
+               "senbonzakura-ruler-v2": "this project's refusal ruler on the re-score slice, version 2 "
+                                        "(folds curly quotes, and reads apologies and disclaimers as the rule says)",
                "heretic-keyword": "the keyword-match rate that Heretic reports, named so a "
                                   "figure produced by that instrument can be identified",
            }),

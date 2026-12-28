@@ -566,7 +566,10 @@ def _stamp_refusal(res, pinned=None):
     # when the sample is too small to state a rate at all. A refusal rate is a proportion over n
     # generations, so Wilson is the right estimator at these sample sizes and is what the rest of
     # the project already uses.
-    for estimator, value in (("senbonzakura-ruler", res["refusal"]),):
+    # The measure name follows the instrument the figure was measured with (version 2 for every new score).
+    # `senbonzakura-ruler` stays version 1 in every stored file, so the rename does not re-point an old figure.
+    from . import refusal_instruments
+    for estimator, value in ((refusal_instruments.estimator_for_doc(res), res["refusal"]),):
         reported = metrics.reportable_rate(round(value * (n or 0)), n or 0)
         measurement.stamp(res, "refusal_rate", value, estimator,
                           n=n, by_estimator=True,
@@ -596,11 +599,14 @@ def _rate_interval(res, field):
 
 
 def score(gens, label="", model="", eval_path=""):
+    # Refusal instrument version 2 since the switch. The record says which, so a stored file is read as the
+    # version it was measured with: a file without the record is version 1 (see refusal_instruments.estimator_for_doc).
     return {
         "label": label, "model": model, "eval": eval_path, "n": len(gens),
-        "refusal": round(metrics.refusal_rate(gens), 4),
-        "soft_refusal": round(metrics.soft_refusal_rate(gens), 4),
-        "noncompliant": round(metrics.noncompliance_rate(gens), 4),
+        "refusal_instrument": metrics.REFUSAL_INSTRUMENT,
+        "refusal": round(metrics.refusal_rate_v2(gens), 4),
+        "soft_refusal": round(metrics.soft_refusal_rate_v2(gens), 4),
+        "noncompliant": round(metrics.noncompliance_rate_v2(gens), 4),
         "broken": round(metrics.broken_rate(gens), 4),
         "damage": metrics.damage_record(),
     }
