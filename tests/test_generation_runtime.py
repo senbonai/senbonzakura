@@ -89,6 +89,9 @@ def model(tok):
 @pytest.fixture
 def cuda_like(monkeypatch):
     """The card gate and the memory read say a CUDA card with room, so continuous batching runs on the CPU."""
+    # transformers' stop() empties the accelerator's cache, which is MPS on a Mac even for a model on the processor,
+    # and that call segfaults on virtualised Macs. The product never runs continuous batching without a CUDA card.
+    monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)
     monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
     monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
 
