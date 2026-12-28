@@ -145,11 +145,11 @@ def _inside_windows_wall() -> bool:
     """The Windows wall binds no marker, so the launcher's native module reads this process's own token."""
     try:
         from senbonzakura import _native
-    except ImportError:
-        logger.exception("the native module could not be imported, so this process is taken to be outside the wall")
+
+        return _native.cage_inside_wall() is True
+    except (ImportError, AttributeError):
+        logger.exception("the native module is missing or old, so this process may not run a model's own code")
         return False
-    check = getattr(_native, "cage_inside_wall", None)
-    return check is not None and check() is True
 
 
 def inside_wall(path=WALL_MARKER) -> bool:

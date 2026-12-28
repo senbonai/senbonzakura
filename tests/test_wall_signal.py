@@ -56,7 +56,7 @@ def test_without_the_native_module_a_windows_process_is_outside_the_wall(monkeyp
     monkeypatch.delattr(senbonzakura, "_native", raising=False)
     monkeypatch.setitem(sys.modules, "senbonzakura._native", None)
     assert safeweights.inside_wall() is False
-    assert "outside the wall" in caplog.text
+    assert "may not run a model" in caplog.text
 
 
 def test_this_test_process_is_not_inside_the_native_modules_wall():
