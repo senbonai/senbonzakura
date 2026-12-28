@@ -444,6 +444,9 @@ def read_items(path):
 
 def choose(items, n=0, skip=0, seed=0):
     """A seeded random subset in file order. n=0 means every item (after `skip`)."""
+    from . import benchmarks_items  # lazy: the Rust draw is opt-in, and benchmarks_items imports this module's error
+    if benchmarks_items.use_rust():
+        return benchmarks_items.choose_rust(items, n, skip, seed)
     items = items[skip:]
     if not items:
         raise BenchmarkError(f"--skip {skip} leaves nothing.")
