@@ -318,7 +318,7 @@ PIP_RUN_QUOTED = {
     "constraints/loaders.lock": 1,
     "constraints.txt": 1,
     "pyproject.toml": 5,
-    "setup.py": 2,
+    "setup.py": 0,
     "src/senbonzakura/cli.py": 1,
     "src/senbonzakura/doctor.py": 1,
     "src/senbonzakura/entry.py": 1,
