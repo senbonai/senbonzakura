@@ -263,3 +263,32 @@ def test_run_set_still_refuses_a_generated_kind_the_server_cannot_mark(monkeypat
                  method="auto", gguf_file=None, runtime="continuous", revision=None)
     with pytest.raises(B.BenchmarkError, match="scores letter sets only"):
         B.run_set("gsm8k", args, log=lambda _m: None)
+
+
+def test_a_route_that_returns_no_cut_off_flags_for_its_prompts_is_refused_and_nothing_is_saved(monkeypatch):
+    class Replies(_FakeRunner):
+        replies = (["fine"], [False])
+
+    def scorer_that_never_asks_the_server(record, items, model, tok, device, *, batch, max_new, log, generate):
+        return {"indeterminate_reasons": {}, "acc": {"correct": 1, "total": 1}}
+
+    monkeypatch.setattr(ggufrun, "GgufRunner", Replies)
+    monkeypatch.setattr(F, "score_constraint_set", scorer_that_never_asks_the_server)
+    with pytest.raises(B.BenchmarkError, match="cut off flags for 1 ifeval prompts, so the cut off count is unknown"):
+        B._run_generated_on_llamacpp("ifeval", _args(), {"kind": "constraints"}, [item("1")], {},
+                                     "/x/m.gguf", log=lambda _m: None)
+
+
+def test_a_result_with_no_count_of_unmarked_replies_is_refused_with_its_reason(monkeypatch):
+    class Replies(_FakeRunner):
+        replies = (["fine"], [False])
+
+    def scorer_without_reason_counts(record, items, model, tok, device, *, batch, max_new, log, generate):
+        generate([it["prompt"] for it in items])
+        return {"acc": {"correct": 1, "total": 1}}
+
+    monkeypatch.setattr(ggufrun, "GgufRunner", Replies)
+    monkeypatch.setattr(F, "score_constraint_set", scorer_without_reason_counts)
+    with pytest.raises(B.BenchmarkError, match="unscored count is unknown"):
+        B._run_generated_on_llamacpp("ifeval", _args(), {"kind": "constraints"}, [item("1")], {},
+                                     "/x/m.gguf", log=lambda _m: None)
