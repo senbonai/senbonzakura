@@ -11,7 +11,7 @@
 //! ORDER OF A LAUNCH. Make this run's AppContainer profile; make the app's program folders readable to
 //! the runtime capability if they are not already; write the run's own read entry on the model folder and
 //! modify entry on the scratch folder; make the job; start the child suspended inside the AppContainer
-//! with only its three pipe ends inherited; put it in the job; let it run. Anything that fails on the way
+//! with only its three pipe ends and the null device inherited; put it in the job; let it run. Anything that fails on the way
 //! unwinds what was done: the entries are removed, the profile is deleted, a started child is ended.
 
 #![allow(non_snake_case, non_camel_case_types, clippy::upper_case_acronyms)]
@@ -44,7 +44,7 @@ use super::super::{
 use super::{
     canonical_plain, check_spec, child_environment, command_line, environment_block,
     folder_refusal, job_plan, plain_path, profile_name, runtime_folders, spec_refusal, JobPlan,
-    RUNTIME_CAPABILITY, WINDOWS_SCRATCH_TICK,
+    NULL_HANDLE_VARIABLE, RUNTIME_CAPABILITY, WINDOWS_SCRATCH_TICK,
 };
 
 type HANDLE = *mut c_void;
@@ -56,6 +56,10 @@ type PWSTR = *mut u16;
 
 const INVALID_HANDLE_VALUE: HANDLE = usize::MAX as HANDLE;
 const TRUE: BOOL = 1;
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const FILE_SHARE_READ_WRITE: u32 = 3;
+const OPEN_EXISTING: u32 = 3;
 /// The size of each pipe's buffer, in bytes.
 const PIPE_BUFFER: u32 = 64 * 1024;
 const STARTF_USESTDHANDLES: u32 = 0x100;
@@ -903,9 +907,6 @@ fn make_pipe(parent_reads: bool) -> Result<PipePair, String> {
     const FILE_FLAG_FIRST_PIPE_INSTANCE: u32 = 0x0008_0000;
     const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
     const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
-    const GENERIC_READ: u32 = 0x8000_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const OPEN_EXISTING: u32 = 3;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -972,6 +973,35 @@ fn make_pipe(parent_reads: bool) -> Result<PipePair, String> {
         parent: server,
         child: client,
     })
+}
+
+/// The null device as an inheritable handle. The parent opens it, so the access check is the person's own.
+fn open_null_device() -> Result<Handle, String> {
+    let name = wide(r"\\.\NUL");
+    let attrs = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: null_mut(),
+        bInheritHandle: TRUE,
+    };
+    // SAFETY: `name` is live and NUL ended, and the attributes outlive the call.
+    let device = Handle::new(unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ_WRITE,
+            &attrs,
+            OPEN_EXISTING,
+            0,
+            null_mut(),
+        )
+    });
+    if device.raw() == INVALID_HANDLE_VALUE {
+        return Err(format!(
+            "opening the null device failed, Windows error {}",
+            last_error()
+        ));
+    }
+    Ok(device)
 }
 
 /// A started child, suspended, with the app's ends of its three pipes.
@@ -1051,6 +1081,7 @@ fn start_child(
     spec: &CageSpec,
     container: &Sid,
     capability: &Sid,
+    null_device: &Handle,
     environment: &[u16],
 ) -> Result<Started, String> {
     let stdin = make_pipe(false)?;
@@ -1074,11 +1105,16 @@ fn start_child(
         size_of::<SECURITY_CAPABILITIES>(),
         "UpdateProcThreadAttribute (security capabilities)",
     )?;
-    let mut inherited = [stdin.child.raw(), stdout.child.raw(), stderr.child.raw()];
+    let mut inherited = [
+        stdin.child.raw(),
+        stdout.child.raw(),
+        stderr.child.raw(),
+        null_device.raw(),
+    ];
     list.set(
         PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         inherited.as_mut_ptr().cast(),
-        size_of::<[HANDLE; 3]>(),
+        size_of::<[HANDLE; 4]>(),
         "UpdateProcThreadAttribute (handle list)",
     )?;
     let mut mitigation = MITIGATION_POLICY;
@@ -1211,9 +1247,23 @@ impl Backend for WindowsAppContainer {
             cleanup.granted.push(folder.clone());
             edit_dacl(folder, cleanup.profile.sid.raw(), SET_ACCESS, mask).map_err(setup)?;
         }
-        let environment = environment_block(&child_environment(&real, &system_root()));
-        let started = start_child(&real, &cleanup.profile.sid, capability, &environment)
-            .map_err(|detail| CageRefusal::new(REASON_START_FAILED, detail))?;
+        let start_failed = |detail: String| CageRefusal::new(REASON_START_FAILED, detail);
+        let null_device = open_null_device().map_err(setup)?;
+        let mut vars = child_environment(&real, &system_root());
+        vars.push((
+            NULL_HANDLE_VARIABLE.to_string(),
+            (null_device.raw() as usize).to_string(),
+        ));
+        let environment = environment_block(&vars);
+        let started = start_child(
+            &real,
+            &cleanup.profile.sid,
+            capability,
+            &null_device,
+            &environment,
+        )
+        .map_err(start_failed)?;
+        drop(null_device);
         let ended_badly = |started: &Started, detail: String| {
             // SAFETY: the process handle is the live one just made.
             unsafe {

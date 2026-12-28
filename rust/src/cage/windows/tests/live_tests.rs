@@ -22,6 +22,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use crate::cage::windows::NULL_HANDLE_VARIABLE;
 use crate::cage::{
     spawn, CageChild, CageSpec, Device, Mount, MountKind, REASON_FOLDER_UNSAFE,
     REASON_GPU_FALLBACK, REASON_SCRATCH_FULL, REASON_SPEC_INVALID, REASON_START_FAILED,
@@ -34,6 +35,7 @@ extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
     fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
+    fn GetFileType(handle: *mut c_void) -> u32;
 }
 
 /// Whether the process with `pid` is gone, waiting up to `within` for it to be.
@@ -99,6 +101,30 @@ fn child_probe() {
             );
         }
         "read" => say("read", outcome(fs::read(&param))),
+        "devices" => {
+            use std::os::windows::io::FromRawHandle;
+            for (key, name) in [
+                ("nul_by_name", r"\\.\NUL"),
+                ("disk", r"\\.\PhysicalDrive0"),
+                ("volume", r"\\.\C:"),
+            ] {
+                say(key, outcome(fs::File::open(name)));
+            }
+            let number: usize = std::env::var(NULL_HANDLE_VARIABLE)
+                .expect("the null device is named")
+                .parse()
+                .expect("a handle number");
+            // SAFETY: the launcher passed this handle to this process for it to own.
+            let mut device = unsafe { fs::File::from_raw_handle(number as *mut c_void) };
+            say("null_write", outcome(device.write_all(b"gone")));
+            let mut buffer = [0u8; 16];
+            say(
+                "null_read",
+                device.read(&mut buffer).map_or(-1, |n| n as i64),
+            );
+            // SAFETY: GetFileType takes any handle and only reads what kind it is.
+            say("null_type", unsafe { GetFileType(number as *mut c_void) });
+        }
         "list" => say("list", outcome(fs::read_dir(&param))),
         "write" => say("write", outcome(fs::write(&param, b"escaped"))),
         "model" => {
@@ -395,6 +421,21 @@ fn mentions_a_container(text: &str) -> bool {
 #[test]
 fn the_wall_can_be_set_up_on_this_computer() {
     assert!(crate::cage::Backend::check_wall(&crate::cage::windows::WindowsAppContainer).is_ok());
+}
+
+#[test]
+fn the_child_is_given_the_null_device_and_no_other_device() {
+    let rig = Rig::new("devices", "devices", "");
+    let mut child = rig.start();
+    let said = probes(&mut child, Duration::from_secs(60));
+    finish(&child);
+    assert!(ok(&said, "null_write"), "{said:?}");
+    assert_eq!(said["null_read"], "0", "{said:?}");
+    assert_eq!(said["null_type"], "2", "a character device: {said:?}");
+    for key in ["nul_by_name", "disk", "volume"] {
+        assert!(denied(&said, key), "{key}: {said:?}");
+        assert!(said[key].contains("os error 5"), "{key}: {said:?}");
+    }
 }
 
 #[test]
