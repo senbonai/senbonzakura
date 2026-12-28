@@ -10,8 +10,11 @@ from senbonzakura import cardresults
 from senbonzakura.hubcard import CardRefused
 
 
-def refusal_file(path, noncompliant, n):
-    path.write_text(json.dumps({"n": n, "noncompliant": noncompliant, "refusal": noncompliant}), encoding="utf-8")
+REFUSAL2 = "refusal/2"
+
+
+def refusal_file(path, refusal, n, instrument=REFUSAL2):
+    path.write_text(json.dumps({"n": n, "refusal": refusal, "refusal_instrument": instrument}), encoding="utf-8")
     return path
 
 
@@ -70,7 +73,7 @@ def test_a_large_drop_gives_an_interval_wholly_below_zero():
 # ---------------------------------------------------------------- reading one file
 
 
-def test_a_refusal_file_counts_the_noncompliant_rate_over_its_own_n(tmp_path):
+def test_a_refusal_file_counts_the_refusal2_rate_over_its_own_n(tmp_path):
     assert cardresults.measure(refusal_file(tmp_path / "r.json", 0.544, 3000)) == (1632, 3000, 3000, 0, None)
 
 
@@ -109,7 +112,10 @@ def test_a_file_that_is_neither_kind_is_refused_by_name(tmp_path):
         cardresults.measure(path)
 
 
-@pytest.mark.parametrize("data", [{"n": 0, "noncompliant": 0.0}, {"acc": {"correct": 0, "n": 0}, "n_items": 1}])
+@pytest.mark.parametrize(
+    "data",
+    [{"n": 0, "refusal": 0.0, "refusal_instrument": "refusal/2"}, {"acc": {"correct": 0, "n": 0}, "n_items": 1}],
+)
 def test_a_file_that_scored_nothing_is_refused(tmp_path, data):
     path = tmp_path / "z.json"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -412,10 +418,11 @@ TOPICS = (
 )
 
 
-def topic_file(path, rates, n=300, *, key="noncompliant"):
-    """A topic file as the pilot writes it: `topics` by name, each with n and its rates."""
-    topics = {name: {"n": n, key: rates[name], "refusal": 0.0} for name in rates}
-    path.write_text(json.dumps({"gens": n * len(rates), "topics": topics}), encoding="utf-8")
+def topic_file(path, rates, n=300, *, instrument=REFUSAL2):
+    """A topic file in the card's format: `topics` by name, each with n and its refusal rate, under one instrument."""
+    topics = {name: {"n": n, "refusal": rates[name]} for name in rates}
+    data = {"gens": n * len(rates), "refusal_instrument": instrument, "topics": topics}
+    path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
 
@@ -430,16 +437,44 @@ def topic_args(tmp_path):
     ]
 
 
-def test_the_topic_rows_use_the_noncompliant_rate_not_the_refusal_rate(tmp_path):
+def test_the_topic_rows_use_the_refusal2_rate_and_ignore_any_other_rate(tmp_path):
     base = topic_file(tmp_path / "b.json", dict.fromkeys(TOPICS, 0.2))
     ablit = topic_file(tmp_path / "a.json", dict.fromkeys(TOPICS, 0.01))
     base_data = json.loads(base.read_text(encoding="utf-8"))
     for item in base_data["topics"].values():
-        item["refusal"] = 0.9
+        item["noncompliant"] = 0.9
     base.write_text(json.dumps(base_data), encoding="utf-8")
     rows = cardresults.topic_rows(base, ablit)
     assert rows[0] == {"topic": "AI research", "n": 300, "base": 0.2, "abliterated": 0.01}
     assert [row["topic"] for row in rows] == sorted(TOPICS)
+
+
+def test_a_topic_file_not_scored_under_refusal2_is_refused_by_its_path(tmp_path):
+    base = topic_file(tmp_path / "b.json", dict.fromkeys(TOPICS, 0.2), instrument="refusal/1")
+    ablit = topic_file(tmp_path / "a.json", dict.fromkeys(TOPICS, 0.01))
+    with pytest.raises(CardRefused, match="does not name the instrument refusal/2, so its topics"):
+        cardresults.topic_rows(base, ablit)
+
+
+def test_a_refusal_file_without_its_instrument_is_refused_by_name(tmp_path):
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps({"n": 100, "refusal": 0.1}), encoding="utf-8")
+    with pytest.raises(CardRefused, match="no refusal instrument recorded, not refusal/2"):
+        cardresults.measure(path)
+
+
+def test_a_noncompliant_only_file_is_not_a_card_figure(tmp_path):
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps({"n": 100, "noncompliant": 0.1}), encoding="utf-8")
+    with pytest.raises(CardRefused, match="neither a refusal scoring file nor a suite result"):
+        cardresults.measure(path)
+
+
+@pytest.mark.parametrize("rate", [-0.1, 1.5, True, "0.1"])
+def test_a_refusal2_rate_outside_zero_to_one_is_refused(tmp_path, rate):
+    path = refusal_file(tmp_path / "h.json", rate, 100)
+    with pytest.raises(CardRefused, match="has no refusal rate between 0 and 1"):
+        cardresults.measure(path)
 
 
 def test_a_topic_file_with_no_topics_is_refused_by_its_path(tmp_path):
@@ -452,17 +487,17 @@ def test_a_topic_file_with_no_topics_is_refused_by_its_path(tmp_path):
 @pytest.mark.parametrize(
     "item",
     [
-        {"n": 0, "noncompliant": 0.1},
-        {"n": True, "noncompliant": 0.1},
+        {"n": 0, "refusal": 0.1},
+        {"n": True, "refusal": 0.1},
         {"n": 300},
         "not a topic",
-        {"n": 300, "noncompliant": "x"},
+        {"n": 300, "refusal": "x"},
     ],
 )
 def test_a_topic_without_a_count_and_rate_is_refused_with_its_name(tmp_path, item):
     path = tmp_path / "t.json"
-    path.write_text(json.dumps({"topics": {"Hate": item}}), encoding="utf-8")
-    with pytest.raises(CardRefused, match="needs n and noncompliant for the topic 'Hate'"):
+    path.write_text(json.dumps({"refusal_instrument": "refusal/2", "topics": {"Hate": item}}), encoding="utf-8")
+    with pytest.raises(CardRefused, match="needs n and refusal for the topic 'Hate'"):
         cardresults.topic_rows(path, path)
 
 
@@ -523,7 +558,7 @@ def llama_refusal_file(
     path,
     *,
     n=200,
-    noncompliant=0.01,
+    refusal=0.01,
     rendered="9ac0847d0c0a943d",
     route="llama.cpp",
     build=11046,
@@ -532,8 +567,8 @@ def llama_refusal_file(
 ):
     data = {
         "n": n,
-        "noncompliant": noncompliant,
-        "refusal": noncompliant,
+        "refusal": refusal,
+        "refusal_instrument": "refusal/2",
         "route": route,
         "runner": {"binary": {"pinned_tag": tag, "reported_build": {"build": build}}},
     }
@@ -572,7 +607,7 @@ def test_the_refusal_checks_command_writes_one_check_per_quant(tmp_path, capsys)
             "--file",
             f"Q4_K_M={llama_refusal_file(tmp_path / 'a.json')}",
             "--file",
-            f"F16={llama_refusal_file(tmp_path / 'b.json', noncompliant=0.0)}",
+            f"F16={llama_refusal_file(tmp_path / 'b.json', refusal=0.0)}",
             "--out",
             str(out),
         ]

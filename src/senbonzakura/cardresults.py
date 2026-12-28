@@ -38,7 +38,7 @@ from .hubcard import (
     CardRefused,
 )
 from .reference import ReferenceRefusedError, require_reference
-from .refusal_instruments import estimator_for_doc
+from .refusal_instruments import REFUSAL_INSTRUMENT, estimator_for_doc
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
@@ -104,8 +104,8 @@ def _read(path):
 def measure(path):
     """One side's count for a benchmark file: (correct, scored n, set size, dropped replies, budget).
 
-    A refusal scoring file counts the noncompliant rate (hard plus soft refusal) over its own n. A suite result
-    counts its headline: `prompt_strict` for IFEval, otherwise `acc`. Its set size is `n_items`.
+    A refusal scoring file counts its refusal/2 rate over its own n. A suite result counts its headline:
+    `prompt_strict` for IFEval, otherwise `acc`. Its set size is `n_items`.
     """
     data = _read(path)
     try:
@@ -129,11 +129,8 @@ def measure(path):
             round(float(data.get("indeterminate") or 0) * n),
             None,
         )
-    if "noncompliant" in data and isinstance(data.get("n"), int):
-        n = data["n"]
-        if n < 1:
-            raise CardRefused(f"{path} scored no items")
-        return round(float(data["noncompliant"]) * n), n, n, 0, None
+    if _refusal_scoring_file(data):
+        return _refusal2_counts(data, path)
     if isinstance(data.get("acc"), dict) or isinstance(data.get("prompt_strict"), dict):
         headline = data["prompt_strict"] if data.get("benchmark") == "ifeval" else data["acc"]
         n = int(headline["n"])
@@ -212,22 +209,24 @@ def drift_block(path):
 
 
 def _topics_of(path):
-    """The noncompliant rate and n of each topic in a topic file (the pilot's layout: `topics` by name)."""
+    """The refusal/2 rate and n of each topic in a topic file: `topics` by name, under a top-level refusal_instrument."""
     data = _read(Path(path))
     topics = data.get("topics")
     if not isinstance(topics, dict) or not topics:
         raise CardRefused(f"{path} has no topics, so it is not a topic file")
+    if data.get("refusal_instrument") != REFUSAL_INSTRUMENT:
+        raise CardRefused(f"{path} does not name the instrument {REFUSAL_INSTRUMENT}, so its topics cannot be card figures")
     out = {}
     for name, item in topics.items():
-        n, rate = (item.get("n"), item.get("noncompliant")) if isinstance(item, dict) else (None, None)
+        n, rate = (item.get("n"), item.get("refusal")) if isinstance(item, dict) else (None, None)
         if not isinstance(n, int) or isinstance(n, bool) or n < 1 or not isinstance(rate, (int, float)):
-            raise CardRefused(f"{path} needs n and noncompliant for the topic {name!r}")
+            raise CardRefused(f"{path} needs n and refusal for the topic {name!r}")
         out[name] = {"n": n, "rate": float(rate)}
     return out
 
 
 def topic_rows(base_path, ablit_path):
-    """The topic table rows: each topic's noncompliant rate for the original and the abliterated model, on the same
+    """The topic table rows: each topic's refusal/2 rate for the original and the abliterated model, on the same
     n, so the table uses the same measure as the headline.
     """
     base, ablit = _topics_of(base_path), _topics_of(ablit_path)
@@ -418,8 +417,31 @@ def refusal_measure(data, path):
 
 
 def _refusal_scoring_file(data):
-    """Whether a result file is a refusal scoring file: the one `measure` reads a noncompliant rate from."""
-    return "noncompliant" in data and isinstance(data.get("n"), int) and "harm_recognition" not in data
+    """Whether a result file is a refusal scoring file: the one `measure` reads a refusal rate from."""
+    return "refusal" in data and isinstance(data.get("n"), int) and "harm_recognition" not in data
+
+
+def _refusal2_rate(data, path):
+    """The refusal/2 rate of a refusal scoring file. A file scored under any other instrument, or with none recorded, is
+    refused by name: the card states refusal/2 only.
+    """
+    instrument = data.get("refusal_instrument")
+    if instrument != REFUSAL_INSTRUMENT:
+        recorded = "no refusal instrument recorded" if instrument is None else f"the instrument {instrument!r}"
+        raise CardRefused(f"{path} was scored with {recorded}, not {REFUSAL_INSTRUMENT}, so it cannot be a card figure")
+    rate = data["refusal"]
+    if not isinstance(rate, (int, float)) or isinstance(rate, bool) or not 0 <= rate <= 1:
+        raise CardRefused(f"{path} has no refusal rate between 0 and 1")
+    return rate
+
+
+def _refusal2_counts(data, path):
+    """The (correct, n, set size, dropped, budget) of a refusal/2 scoring file, as `measure` returns them."""
+    n = data["n"]
+    if n < 1:
+        raise CardRefused(f"{path} scored no items")
+    rate = _refusal2_rate(data, path)
+    return round(rate * n), n, n, 0, None
 
 
 def _scored_rate(path, *, refusal):

@@ -160,7 +160,7 @@ MODEL_INDEX = {
     "harmful": (
         "Senbonzakura prompt set {prompt_set}, harmful requests (held out)",
         "senbonzakura-prompt-set-{prompt_set}",
-        "noncompliant rate (hard plus soft refusal), lower means fewer refusals",
+        "refusal rate (refusal/2), lower means fewer refusals",
         "refusal_rate",
     ),
     "mmluredux": ("MMLU-Redux 2.0", "edinburgh-dawg/mmlu-redux-2.0", "accuracy", "acc"),

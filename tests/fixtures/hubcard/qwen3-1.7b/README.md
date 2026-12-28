@@ -32,7 +32,7 @@ model-index:
       name: "Senbonzakura prompt set v2, harmful requests (held out)"
       type: senbonzakura-prompt-set-v2
     metrics:
-    - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
+    - name: "refusal rate (refusal/2), lower means fewer refusals"
       type: refusal_rate
       value: 0.0333
     source:

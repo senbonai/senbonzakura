@@ -20,9 +20,9 @@ PINNED_RUNNER = {"binary": {"pinned_tag": "b8123", "reported_build": {"build": 8
 LLAMA = {"provenance": {"accelerator": "llama.cpp server"}, "runner": PINNED_RUNNER}
 
 
-def refusal(path, noncompliant=0.25, n=100, instrument=None, **extra):
+def refusal(path, rate=0.25, n=100, instrument=None, **extra):
     """A refusal scoring file from llama.cpp. A file with no instrument is one written before the switch."""
-    data = {"n": n, "noncompliant": noncompliant, "refusal": noncompliant, **LLAMA, **extra}
+    data = {"n": n, "refusal": rate, **LLAMA, **extra}
     if instrument is not None:
         data["refusal_instrument"] = instrument
     path.write_text(json.dumps(data), encoding="utf-8")
