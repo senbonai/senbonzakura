@@ -613,3 +613,40 @@ def test_the_kv_cache_is_sized_from_the_free_memory_reading_not_the_machines_ram
     monkeypatch.setattr(Handler, "get_available_memory", spy)
     R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=4, runtime="continuous")
     assert given and max(given) <= G.MEMORY_SHARE * 256 * 2**20
+
+
+# A SMALL CARD: FEWER REPLIES AT ONCE, AND EVERY ONE WRITTEN
+
+
+def test_a_small_memory_budget_writes_every_reply_in_smaller_batches(tok, cuda_like, monkeypatch):
+    monkeypatch.setattr(G, "free_memory", lambda _device: 64 * 2**20)
+    prompts = [tok(p)["input_ids"] for p in PROMPTS] * 4
+    engine = G.Engine(G.ENGINE_CONTINUOUS, None)
+    failed = []
+    replies = G.continuous(_tiny_model(tok), prompts, 2000, engine, on_failure=lambda i, why: failed.append(why))
+    assert not failed and len(replies) == len(prompts) and all(r is not None for r in replies)
+    record = engine.record()
+    assert 1 <= record["max_requests_per_batch"] < len(prompts)
+
+
+def test_a_cache_that_can_schedule_no_request_steps_down_instead_of_failing_every_reply(tok, monkeypatch):
+    monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
+    monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
+    why = "No requests can be scheduled and no requests can be offloaded."
+    stuck = _Manager([_Result("req_0", [], error=why), _Result("req_1", [], error=why)])
+    works = _Manager([_Result("req_0", [5]), _Result("req_1", [6])])
+    managers = [stuck, works]
+    model = _tiny_model(tok)
+    model.init_continuous_batching = lambda **_kwargs: managers.pop(0)
+    engine = G.Engine(G.ENGINE_CONTINUOUS, None)
+    failed = []
+    got = G.continuous(model, [[1, 2], [3]], 4, engine, on_failure=lambda i, why: failed.append(why))
+    assert got == [[5], [6]] and not failed
+    assert engine.rung == 1 and engine.record()["max_requests_per_batch"] >= 1
+
+
+def test_the_replies_at_once_shrink_with_the_budget_and_stay_between_one_and_the_prompt_count(tok):
+    model = _tiny_model(tok)
+    prompts = [[1, 2, 3]] * 50
+    large, small, none = (G.request_limit(model, prompts, 2000, budget) for budget in (2**30, 2**24, 0))
+    assert large == len(prompts) and 1 == none <= small < large
