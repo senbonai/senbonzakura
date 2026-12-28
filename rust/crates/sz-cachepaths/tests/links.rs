@@ -598,6 +598,9 @@ impl Disk for Failing<'_> {
         if self.fail == "reparse" && path == self.path {
             return Err(io::Error::from(io::ErrorKind::PermissionDenied));
         }
+        if self.fail == "reparse_missing" && path == self.path {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
         self.inner.has_reparse_attribute(path)
     }
     fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>> {
@@ -863,4 +866,66 @@ fn on_windows_a_junction_is_refused_as_a_shortcut() {
         text.ends_with("is a shortcut or junction, which this doesn't follow, so it wasn't read."),
         "{text}"
     );
+}
+
+/// A dangling link and an escaping link, resolved under a verbatim (`\\?\`) root as the reader gives it. The
+/// link's own target does not exist as written, so the reparse check on it must read "not there" as "no
+/// reparse point" and let `real_path` decide where it leads, not report the whole path as uncheckable.
+#[test]
+#[cfg(windows)]
+fn a_dangling_link_and_an_escape_under_a_verbatim_root_resolve_on_windows() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    fs::write(scratch.path().join("outside.bin"), b"xxxx").expect("outside");
+    link_file(Path::new("missing.bin"), &folder.join("dangling.bin"));
+    link_file(Path::new("../outside.bin"), &folder.join("escape.bin"));
+    let verbatim = fs::canonicalize(&folder).expect("canonical");
+    let root = s(&verbatim);
+    let dangling = resolve_within_on(&OsDisk, &s(&verbatim.join("dangling.bin")), &root, true)
+        .expect("a dangling link resolves to where it points");
+    assert!(dangling.ends_with("missing.bin"), "{dangling}");
+    let text = refusal_text(resolve_within_on(
+        &OsDisk,
+        &s(&verbatim.join("escape.bin")),
+        &root,
+        true,
+    ));
+    assert!(text.contains("outside the model's folder"), "{text}");
+}
+
+/// A link whose target is missing, with the reparse check failing as "not there" on the target. The target
+/// has no reparse point, so the rule goes on to `real_path` and resolves the link to where it points.
+#[test]
+fn a_missing_link_target_is_not_a_reparse_point_and_resolves_to_where_it_points() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    link_file(Path::new("missing.bin"), &folder.join("dangling.bin"));
+    let link = s(&folder.join("dangling.bin"));
+    let target = s(&folder.join("missing.bin"));
+    let disk = Failing {
+        inner: OsDisk,
+        fail: "reparse_missing",
+        path: &target,
+    };
+    let resolved = resolve_within_on(&disk, &link, &s(&folder), true)
+        .expect("a dangling link resolves to where it points");
+    assert!(resolved.ends_with("missing.bin"), "{resolved}");
+}
+
+/// A missing name that is not a link's target stays unchecked when its reparse check cannot find it.
+#[test]
+fn a_missing_name_that_is_not_a_target_stays_unchecked() {
+    let scratch = Scratch::new();
+    let folder = scratch.path().join("model");
+    fs::create_dir_all(&folder).expect("folder");
+    let missing = s(&folder.join("missing.bin"));
+    let disk = Failing {
+        inner: OsDisk,
+        fail: "reparse_missing",
+        path: &missing,
+    };
+    let text = refusal_text(resolve_within_on(&disk, &missing, &s(&folder), true));
+    assert_eq!(text, "missing.bin could not be checked, so it wasn't read.");
 }

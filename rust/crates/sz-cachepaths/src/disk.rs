@@ -170,7 +170,7 @@ const MAX_REAL_HOPS: usize = 40;
 
 /// A verbatim (`\\?\`) path is resolved in its plain form. Windows does not resolve `..` inside a verbatim
 /// path, so a link target joined onto one would otherwise fail to resolve.
-fn plain_form(path: &str, windows: bool) -> String {
+pub(crate) fn plain_form(path: &str, windows: bool) -> String {
     if !windows {
         return path.to_string();
     }
