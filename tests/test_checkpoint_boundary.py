@@ -163,6 +163,35 @@ def test_convert_refuses_a_checkpoint_with_an_escaping_index(tmp_path):
                           log=lambda *_a: None)
 
 
+def _convert_folder(tmp_path, weight_map, shards=()):
+    """A checkpoint folder for `convert.preflight`: a config, the given shard files, and an index."""
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "config.json").write_text(
+        json.dumps({"architectures": ["Qwen3ForCausalLM"], "torch_dtype": "bfloat16"}), encoding="utf-8")
+    for name in shards:
+        (d / name).write_bytes(b"\x00" * 2048)
+    (d / "model.safetensors.index.json").write_text(json.dumps({"weight_map": weight_map}), encoding="utf-8")
+    return d
+
+
+def _preflight(d, tmp_path):
+    from senbonzakura import convert
+    return convert.preflight(d, tmp_path / "out.gguf", force=True, skip_arch_check=True,
+                             log=lambda *_a: None)
+
+
+def test_convert_refuses_an_absolute_shard_path_before_the_missing_shard_check(tmp_path):
+    """No shard exists at all, so the missing-shard check would have fired. The refusal must name the
+    absolute path instead, because that is the fault, and a download that stopped is not.
+    """
+    from senbonzakura import convert
+    d = _convert_folder(tmp_path, {"w": "/etc/passwd"})
+    with pytest.raises(convert.ConvertError, match="is an absolute path") as refused:
+        _preflight(d, tmp_path)
+    assert "is incomplete" not in str(refused.value)
+
+
 def test_the_loader_checks_a_local_directory_before_accelerate_sees_it(monkeypatch, tmp_path):
     """`device_map` routes placement through accelerate's sharded loader, which is the code the
     advisory is about. The refusal has to happen before that call, not after it.

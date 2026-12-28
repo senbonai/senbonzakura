@@ -510,6 +510,16 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     if pickles:
         raise ConvertError(PICKLE_CONVERT_REFUSAL.format(name=d.name or str(d)))
 
+    # BEFORE ANY SHARD IS LOOKED FOR, AND BEFORE THE MISSING-SHARD CHECK BELOW. The converter and the loaders
+    # both take shard names out of the index and open them relative to this directory, and an index is a file
+    # a stranger wrote. The missing-shard check used to run first, so an index that escaped the folder was
+    # reported as a download that stopped, and the refusal that names the real fault never came. Baseline
+    # section 2.1: validate at the boundary, where untrusted data enters.
+    try:
+        checkpoint.refuse_unsafe_index(d)
+    except checkpoint.UnsafeCheckpointError as e:
+        raise ConvertError(str(e)) from e
+
     shards = weight_files(d)
     if not shards:
         raise ConvertError(
@@ -533,14 +543,6 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     arch = (cfg.get("architectures") or [None])[0]
     if not arch:
         raise ConvertError(f"{d}/config.json names no architecture, so nothing can be dispatched.")
-
-    # BEFORE ANYTHING READS THE SHARDS. The converter and the loaders both take shard names out
-    # of the index and open them relative to this directory, and an index is a file a stranger
-    # wrote. Baseline section 2.1: validate at the boundary, where untrusted data enters.
-    try:
-        checkpoint.refuse_unsafe_index(d)
-    except checkpoint.UnsafeCheckpointError as e:
-        raise ConvertError(str(e)) from e
 
     if Path(out).resolve() == d.resolve():
         raise ConvertError(f"the output path is the model directory ({d}). Name a file instead.")
