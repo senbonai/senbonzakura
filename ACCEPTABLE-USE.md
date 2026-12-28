@@ -64,6 +64,8 @@ reading its answers.
 - Claiming a measurement this tool did not produce. If you publish numbers from it, publish the
   artefacts too, or say which ones you are withholding and why.
 
+The models this project publishes are on Hugging Face at https://huggingface.co/senbonzakura-ai.
+
 ## The licences that follow the weights
 
 Three separate licences are usually in play and they do not merge.
