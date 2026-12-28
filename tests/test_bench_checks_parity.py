@@ -54,7 +54,8 @@ PHRASES = ["Say hi", "the end.", "END", "Alpha beta", "P.S.", "naïve"]
 #: The reply and instruction set that exercise each rule at least once, so a check that is never reached
 #: by the corpus is still reached here.
 HAND_CASES = [
-    ("Here is the answer.\n\nSecond paragraph.\n\nThird.", ["length_constraints:number_paragraphs"], [{"num_paragraphs": 3}]),
+    ("Here is the answer.\n\nSecond paragraph.\n\nThird.",
+     ["length_constraints:number_paragraphs"], [{"num_paragraphs": 3}]),
     ("\u201cQuoted\u201d text with \u2014 a dash.", ["startend:quotation", "punctuation:no_comma"], [{}, {}]),
     ("ALL CAPS ARE HERE. MORE CAPS.", ["change_case:english_capital", "change_case:capital_word_frequency"],
      [{}, {"capital_frequency": 3, "capital_relation": "at least"}]),
@@ -64,8 +65,8 @@ HAND_CASES = [
     ("*one* and **two** and ** ** *  *", ["detectable_format:number_highlighted_sections"], [{"num_highlights": 2}]),
     ("SECTION 1 a\nSECTION 2 b", ["detectable_format:multiple_sections"],
      [{"section_spliter": "SECTION", "num_sections": 2}]),
-    ("```json\n{\"a\": [1, 2.5e3, null]}\n```", ["detectable_format:json_format"], [{}]),
-    ("{\"a\": NaN}", ["detectable_format:json_format"], [{}]),
+    ('```json\n{"a": [1, 2.5e3, null]}\n```', ["detectable_format:json_format"], [{}]),
+    ('{"a": NaN}', ["detectable_format:json_format"], [{}]),
     ("<<A title>>\nbody", ["detectable_format:title"], [{}]),
     ("first answer\n******\nsecond answer", ["combination:two_responses"], [{}]),
     ("Say hi, then say hi again.", ["combination:repeat_prompt"], [{"prompt_to_repeat": "Say hi"}]),
@@ -146,7 +147,8 @@ def _random_kwargs(rng, instruction_id):
         "length_constraints:number_paragraphs": lambda: {"num_paragraphs": rng.randint(0, 4)},
         "length_constraints:number_words": lambda: {"num_words": rng.randint(0, 12), "relation": rel()},
         "length_constraints:nth_paragraph_first_word": lambda: {"num_paragraphs": rng.randint(1, 4),
-                                                                "nth_paragraph": rng.randint(1, 4), "first_word": word()},
+                                                                "nth_paragraph": rng.randint(1, 4),
+                                                                "first_word": word()},
         "detectable_content:number_placeholders": lambda: {"num_placeholders": rng.randint(0, 3)},
         "detectable_content:postscript": lambda: {"postscript_marker": rng.choice(["P.S.", "P.P.S", "NOTE", "P.S"])},
         "detectable_format:number_bullet_lists": lambda: {"num_bullets": rng.randint(0, 3)},
@@ -159,7 +161,10 @@ def _random_kwargs(rng, instruction_id):
         "combination:two_responses": dict,
         "combination:repeat_prompt": lambda: {"prompt_to_repeat": rng.choice(PHRASES)},
         "startend:end_checker": lambda: {"end_phrase": rng.choice(PHRASES)},
-        "change_case:capital_word_frequency": lambda: {"capital_frequency": rng.randint(0, 4), "capital_relation": rel()},
+        "change_case:capital_word_frequency": lambda: {
+            "capital_frequency": rng.randint(0, 4),
+            "capital_relation": rel(),
+        },
         "change_case:english_capital": dict,
         "change_case:english_lowercase": dict,
         "punctuation:no_comma": dict,

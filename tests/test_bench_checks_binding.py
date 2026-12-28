@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Error paths of the Rust IFEval binding: argument types, refusals and the flag table.
 
 The parity tests compare values with the Python scorer. These tests call the native functions directly

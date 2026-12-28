@@ -23,7 +23,7 @@ def test_the_default_engine_is_python(monkeypatch):
 
 def test_an_unknown_engine_is_refused_with_its_name(monkeypatch):
     monkeypatch.setenv(m.ENGINE_ENV, "fortran")
-    with pytest.raises(ScorerError, match="SENBONZAKURA_IFEVAL_ENGINE must be one of .*'fortran'"):
+    with pytest.raises(ScorerError, match=r"SENBONZAKURA_IFEVAL_ENGINE must be one of .*'fortran'"):
         score_ifeval("text", ["punctuation:no_comma"], [{}])
 
 

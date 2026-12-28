@@ -493,17 +493,18 @@ def _engine():
 def _clamped(kwargs):
     out = {}
     for name, value in kwargs.items():
+        bounded = value
         if isinstance(value, int) and not isinstance(value, bool):
-            value = min(max(value, -_INT_CLAMP), _INT_CLAMP)
+            bounded = min(max(value, -_INT_CLAMP), _INT_CLAMP)
         elif isinstance(value, (list, tuple)):
-            value = list(value)
-        out[name] = value
+            bounded = list(value)
+        out[name] = bounded
     return out
 
 
 def _rust_marks(text, instruction_ids, kwargs):
     """The marks from the compiled checks, or None when they cannot take this reply (the Python path then does)."""
-    from .. import _native
+    from senbonzakura import _native
     got = _native.bench_checks_score(text, list(instruction_ids), [_clamped(k) for k in kwargs])
     if got is None:
         return None
