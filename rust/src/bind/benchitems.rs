@@ -2,17 +2,20 @@
 // Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 // Author:  Daniel Iwugo
 
-//! The Python face of `sz-bench-items`, bound as `senbonzakura._native`. The Python caller turns each
-//! item into its index or id text first; this module returns indices, digests and hashes only, so no
-//! Python object is built here. A refusal crosses as `ValueError` with the plain sentence.
+//! The Python face of `sz-bench-items`, bound as `senbonzakura._native`. The Python caller reads each
+//! field first and passes it as text; this module returns indices, digests, hashes, line numbers and
+//! prompt text only. A refusal crosses as `ValueError` (or `BenchSkipError` and `BenchItemError`, both
+//! `ValueError` subclasses) with the plain sentence the Python code would have raised.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use sz_bench_items::check::sha256_matches;
 use sz_bench_items::choose::{choose, ChooseError};
 use sz_bench_items::digest::items_digest;
+use sz_bench_items::items::item_lines;
 use sz_bench_items::sha256;
 
 create_exception!(
@@ -22,7 +25,7 @@ create_exception!(
     "A `skip` that leaves no items to choose from. The message is the plain sentence."
 );
 
-/// Runs one check behind `catch_unwind`, so a bug surfaces as a `ValueError` naming the check.
+
 fn guarded<T>(what: &str, check: impl FnOnce() -> T) -> PyResult<T> {
     catch_unwind(AssertUnwindSafe(check)).map_err(|_| {
         PyValueError::new_err(format!(
@@ -63,10 +66,26 @@ fn bench_sha256_hex(data: &[u8]) -> PyResult<String> {
     guarded("sha256", || sha256::hex(data))
 }
 
+/// True when `data` hashes to `want`, compared as text.
+#[pyfunction]
+#[pyo3(signature = (data, want))]
+fn bench_sha256_matches(data: &[u8], want: &str) -> PyResult<bool> {
+    guarded("sha256 check", || sha256_matches(data, want))
+}
+
+/// The non-blank lines of an items text, as `(number, line)` pairs, numbered as `read_items` numbers them.
+#[pyfunction]
+#[pyo3(signature = (text))]
+fn bench_item_lines(text: &str) -> PyResult<Vec<(usize, String)>> {
+    guarded("item lines", || item_lines(text))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BenchSkipError", m.py().get_type::<BenchSkipError>())?;
     m.add_function(wrap_pyfunction!(bench_choose_indices, m)?)?;
     m.add_function(wrap_pyfunction!(bench_items_digest, m)?)?;
     m.add_function(wrap_pyfunction!(bench_sha256_hex, m)?)?;
+    m.add_function(wrap_pyfunction!(bench_sha256_matches, m)?)?;
+    m.add_function(wrap_pyfunction!(bench_item_lines, m)?)?;
     Ok(())
 }

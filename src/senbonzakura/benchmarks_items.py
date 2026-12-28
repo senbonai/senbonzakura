@@ -45,3 +45,44 @@ def choose_rust(items, n, skip, seed):
     except _native.BenchSkipError as e:
         raise BenchmarkError(str(e)) from e
     return [items[i] for i in indices]
+
+
+# The functions below are called from `benchmarks.py` after its own switch check. Each returns None for an
+# item or a file it does not take (a missing key, a field of an unexpected type). The caller then runs its
+# Python body, which raises whatever it always raised, so an odd shape never changes behaviour.
+
+def _native_module():
+    from . import _native
+
+    return _native
+
+
+def _refused(e):
+    return BenchmarkError(str(e))
+
+
+def sha256_hex_rust(data):
+    """The SHA-256 hex of `data` through the native module."""
+    return _native_module().bench_sha256_hex(bytes(data))
+
+
+def read_items_rust(path):
+    """`benchmarks.read_items` through the native line numbering, with the JSON and shape checks kept in Python."""
+    import json
+    from pathlib import Path
+
+    text = Path(path).read_bytes().decode("utf-8")  # the same codec and strictness as open(encoding="utf-8")
+    items = []
+    for number, line in _native_module().bench_item_lines(text):
+        try:
+            row = json.loads(line)
+        except ValueError as e:
+            raise BenchmarkError(f"{path} line {number} is not valid JSON ({e}).") from e
+        if not isinstance(row, dict) or "id" not in row or "prompt" not in row:
+            raise BenchmarkError(f"{path} line {number} is not an item with an id and a prompt.")
+        items.append(row)
+    if not items:
+        raise BenchmarkError(f"{path} holds no items.")
+    return items
+
+

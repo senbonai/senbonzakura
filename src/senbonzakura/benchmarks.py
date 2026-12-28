@@ -112,6 +112,9 @@ class SignInNeeded(BenchmarkError):  # noqa: N818
 # ── the catalogue ────────────────────────────────────────────────────────────────────────────
 
 def sha256_bytes(data):
+    from . import benchmarks_items  # lazy: the Rust path is opt-in
+    if benchmarks_items.use_rust():
+        return benchmarks_items.sha256_hex_rust(data)
     return hashlib.sha256(data).hexdigest()
 
 
@@ -425,6 +428,9 @@ def fetch_set(name, base=DEFAULT_CATALOGUE, cache=None, *, log=print, **kw):
 
 def read_items(path):
     """Every item in a set's items file. A row that is not an object is a loud error."""
+    from . import benchmarks_items  # lazy: the Rust path is opt-in
+    if benchmarks_items.use_rust():
+        return benchmarks_items.read_items_rust(path)
     items = []
     with open(path, encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):
