@@ -460,3 +460,77 @@ def test_an_end_to_end_split_of_real_files_ran_every_test_once(tmp_path):
         per_shard[index] = len(shard_tests.read_testcases(
             tmp_path / "work" / "junit" / f"junit-ubuntu-latest-shard-{index}" / "junit.xml"))
     assert sum(per_shard.values()) == 6
+
+
+# ── a module skipped as a whole on one operating system ──────────────────────────────────────────
+
+def _write_skipped_module_junit(path, module):
+    """The JUnit a module-level skip writes: one testcase with no classname and a skipped child."""
+    path.write_text(
+        f'<testsuites><testsuite><testcase name="{module}">'
+        '<skipped message="needs fcntl"/></testcase></testsuite></testsuites>',
+        encoding="utf-8")
+    return path
+
+
+def test_read_module_skips_reads_only_skipped_records_without_a_classname(tmp_path):
+    path = tmp_path / "junit.xml"
+    path.write_text(
+        '<testsuites><testsuite>'
+        '<testcase name="tests.test_gone"><skipped message="no fcntl"/></testcase>'
+        '<testcase classname="tests.test_ran" name="test_b"/>'
+        '<testcase name="tests.test_broke"/>'
+        '<testcase classname="tests.test_skip_inside" name="test_c"><skipped/></testcase>'
+        '</testsuite></testsuites>',
+        encoding="utf-8")
+    assert shard_tests.read_module_skips(path) == {"tests.test_gone"}
+
+
+def test_read_module_skips_refuses_a_missing_file(tmp_path):
+    with pytest.raises(shard_tests.CheckError, match="cannot read the JUnit XML"):
+        shard_tests.read_module_skips(tmp_path / "absent.xml")
+
+
+def test_compare_counts_a_whole_module_skip_as_its_collected_tests():
+    nodeids = _nodeids(["a.py", "b.py"], per_file=2)
+    actual = [("", "tests.a")] + [shard_tests.junit_key(n) for n in nodeids if "b.py" in n]
+    assert shard_tests.compare(nodeids, actual, frozenset({"tests.a"})) == []
+
+
+def test_compare_still_reports_a_module_that_was_not_collected_at_all():
+    """A skip record for a module that collection never found is a test nobody collected."""
+    nodeids = _nodeids(["a.py"], per_file=1)
+    actual = [shard_tests.junit_key(nodeids[0]), ("", "tests.ghost")]
+    problems = shard_tests.compare(nodeids, actual, frozenset({"tests.ghost"}))
+    assert "unexpected: ::tests.ghost was run but collection did not find it" in problems
+    assert "the shards ran 2 tests but collection found 1" in problems
+
+
+def test_compare_still_reports_a_collected_module_with_no_record(tmp_path):
+    """A module that was collected and ran nowhere, with no skip record, is still missing."""
+    nodeids = _nodeids(["a.py", "b.py"], per_file=1)
+    actual = [shard_tests.junit_key(nodeids[0])]
+    problems = shard_tests.compare(nodeids, actual, frozenset({"tests.other"}))
+    assert any(p.startswith("missing: tests.b::test_0") for p in problems)
+
+
+def test_check_accepts_a_module_skipped_on_one_system_and_still_reports_a_missing_shard(tmp_path):
+    nodeids = _nodeids(["a.py", "b.py"], per_file=2)
+    nodeids_path = _write_nodeids(tmp_path / "nodeids.txt", nodeids)
+    folder = tmp_path / "junit" / "junit-windows-latest-shard-0"
+    folder.mkdir(parents=True)
+    _write_skipped_module_junit(folder / "junit.xml", "tests.a")
+    cases = [shard_tests.junit_key(n) for n in nodeids if "b.py" in n]
+    _junit_folder(tmp_path / "junit", "windows-latest", 0, cases, name="b.xml")
+    problems, _ = shard_tests.check(nodeids_path, tmp_path / "junit", count=2)["windows-latest"]
+    assert problems == ["missing shard(s) [1], so their tests did not run"]
+
+
+def test_check_reports_a_module_skip_for_a_file_that_does_not_exist(tmp_path):
+    nodeids_path = _write_nodeids(tmp_path / "nodeids.txt", _nodeids(["a.py"], per_file=1))
+    folder = tmp_path / "junit" / "junit-windows-latest-shard-0"
+    folder.mkdir(parents=True)
+    _write_skipped_module_junit(folder / "junit.xml", "tests.vanished")
+    problems, _ = shard_tests.check(nodeids_path, tmp_path / "junit", count=1)["windows-latest"]
+    assert "unexpected: ::tests.vanished was run but collection did not find it" in problems
+    assert "missing: tests.a::test_0 was collected but no shard ran it" in problems

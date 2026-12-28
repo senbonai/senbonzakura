@@ -178,25 +178,59 @@ def junit_key(nodeid):
     return ".".join(names[:-1]), names[-1]
 
 
-def read_testcases(path):
-    """The (classname, name) of every testcase in one JUnit XML file."""
+def _testcase_elements(path):
+    """The testcase elements of one JUnit XML file, read from the file pytest wrote for this run."""
     try:
         # The file is what pytest wrote for this same run, not input from anyone else.
         root = ET.parse(path).getroot()  # noqa: S314
     except (OSError, ET.ParseError) as error:
         raise CheckError(f"cannot read the JUnit XML in {path}: {error}") from error
-    return [(case.get("classname", ""), case.get("name", "")) for case in root.iter("testcase")]
+    return list(root.iter("testcase"))
 
 
-def compare(expected_nodeids, actual_keys):
+def read_testcases(path):
+    """The (classname, name) of every testcase in one JUnit XML file."""
+    return [(case.get("classname", ""), case.get("name", "")) for case in _testcase_elements(path)]
+
+
+def read_module_skips(path):
+    """The names of the modules that were skipped as a whole in one JUnit XML file.
+
+    pytest writes a module skipped at import (`pytest.importorskip`, or `allow_module_level`) as one
+    testcase with no classname, named for the module, and a `skipped` child. That one record stands
+    for every test the module holds, so the check needs to know which records are whole-module skips.
+    """
+    return {case.get("name", "") for case in _testcase_elements(path)
+            if case.get("classname", "") == "" and case.find("skipped") is not None}
+
+
+def compare(expected_nodeids, actual_keys, module_skips=frozenset()):
     """Problems with a set of JUnit testcases against the collected nodeids. An empty list means
     every collected test ran exactly once, and nothing else ran.
+
+    A module named in `module_skips` whose tests were collected is covered by its one skip record:
+    the tests it holds count as run, and the record counts as the one run that stands for them. A
+    module that was not collected gets no such cover, so its record is reported as unexpected, and a
+    module with no record at all is still reported as missing.
     """
     want = collections.Counter(junit_key(nodeid) for nodeid in expected_nodeids)
     got = collections.Counter(actual_keys)
+    covered_tests = 0
+    records_used = 0
+    for module in sorted(module_skips):
+        if got[("", module)] == 0:
+            continue
+        covered = [key for key in want if key[0] == module]
+        if not covered:
+            continue
+        for key in covered:
+            covered_tests += want.pop(key)
+        got[("", module)] -= 1
+        records_used += 1
+    reported = len(actual_keys) - records_used + covered_tests
     problems = []
-    if len(actual_keys) != len(expected_nodeids):
-        problems.append(f"the shards ran {len(actual_keys)} tests but collection found {len(expected_nodeids)}")
+    if reported != len(expected_nodeids):
+        problems.append(f"the shards ran {reported} tests but collection found {len(expected_nodeids)}")
     problems.extend(f"missing: {key[0]}::{key[1]} was collected but no shard ran it"
                     for key in sorted((want - got).elements()))
     problems.extend(f"duplicated: {key[0]}::{key[1]} was run {got[key]} times"
@@ -238,12 +272,14 @@ def check(nodeids_path, junit_root, count=SHARD_COUNT):
         if absent:
             problems.append(f"missing shard(s) {absent}, so their tests did not run")
         actual = []
+        module_skips = set()
         for index in sorted(shards):
             if not shards[index]:
                 problems.append(f"shard {index} uploaded no XML file")
             for path in shards[index]:
                 actual.extend(read_testcases(path))
-        problems.extend(compare(expected, actual))
+                module_skips |= read_module_skips(path)
+        problems.extend(compare(expected, actual, frozenset(module_skips)))
         report[slug] = (problems, len(actual))
     return report
 
