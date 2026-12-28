@@ -21,7 +21,7 @@ mod candidates;
 mod dates;
 mod guard;
 mod holds;
-mod json;
+pub(crate) mod json;
 mod locks;
 mod plan;
 mod releases;
