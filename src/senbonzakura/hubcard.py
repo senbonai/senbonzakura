@@ -40,6 +40,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from . import argresolve, provenance
+from .modelmap import EXPERT_COUNT_KEYS
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
@@ -91,9 +92,6 @@ BRANDS = {
 
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
-
-#: Keys in `config.json` that count experts in a mixture of experts model.
-MOE_KEYS = ("num_experts", "num_local_experts", "n_routed_experts")
 
 #: Keys a public copy of a result file never keeps (Q-820): where a run ran, what it ran on, and who ran it.
 MACHINE_KEYS = frozenset(
@@ -1402,7 +1400,7 @@ def _drift(data, path):
 
 def _experts(config, path):
     total = 0
-    for key in MOE_KEYS:
+    for key in EXPERT_COUNT_KEYS:
         count = config.get(key) or 0
         if not _whole(count):
             raise CardRefused(f"{path} has {key} that is not a whole number")
