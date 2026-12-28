@@ -10,10 +10,19 @@ when it is chosen, and an item the Rust scans cannot take is marked by Python wi
 
 import pytest
 
+import unicodedata
+
 from senbonzakura import _native
 from senbonzakura.scorers import ifeval as m
 from senbonzakura.scorers import score_ifeval
 from senbonzakura.scorers._core import ScorerError
+
+
+@pytest.fixture
+def compiled_tables_match_this_python(monkeypatch):
+    # The engine switch is what these tests check. Whether the compiled tables match the interpreter is
+    # checked in test_ifeval_engine_unicode.py, so the switch is tested here on any Python version.
+    monkeypatch.setattr(_native, "bench_checks_unicode_version", lambda: unicodedata.unidata_version)
 
 
 def test_the_default_engine_is_python(monkeypatch):
@@ -27,7 +36,7 @@ def test_an_unknown_engine_is_refused_with_its_name(monkeypatch):
         score_ifeval("text", ["punctuation:no_comma"], [{}])
 
 
-def test_the_rust_engine_is_the_one_called_when_chosen(monkeypatch):
+def test_the_rust_engine_is_the_one_called_when_chosen(monkeypatch, compiled_tables_match_this_python):
     calls = []
     real = _native.bench_checks_score
 
@@ -78,7 +87,7 @@ def test_the_arguments_are_clamped_and_converted_for_rust():
     assert type(clamped["b"]) is bool
 
 
-def test_the_engine_reads_its_setting_from_the_environment_on_each_call(monkeypatch):
+def test_the_engine_reads_its_setting_from_the_environment_on_each_call(monkeypatch, compiled_tables_match_this_python):
     monkeypatch.setenv(m.ENGINE_ENV, "python")
     assert m._engine() == "python"
     monkeypatch.setenv(m.ENGINE_ENV, "rust")
