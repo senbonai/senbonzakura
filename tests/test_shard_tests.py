@@ -111,7 +111,7 @@ def test_parse_collection_accepts_the_plain_summary_line():
 
 
 def test_parse_collection_refuses_output_with_no_summary_line():
-    with pytest.raises(shard_tests.CollectError, match="no collection summary line.*log"):
+    with pytest.raises(shard_tests.CollectError, match=r"no collection summary line.*log"):
         shard_tests.parse_collection("tests/test_a.py::test_one\n", "log")
 
 
@@ -160,7 +160,7 @@ def test_collect_refuses_a_failed_pytest_run(tmp_path, monkeypatch):
     monkeypatch.setattr(
         shard_tests.subprocess, "run",
         lambda *a, **k: SimpleNamespace(returncode=2, stdout="", stderr="ImportError"))
-    with pytest.raises(shard_tests.CollectError, match="exited with 2.*nodeids.txt.log"):
+    with pytest.raises(shard_tests.CollectError, match=r"exited with 2.*nodeids.txt.log"):
         shard_tests.collect(tmp_path / "nodeids.txt")
 
 
@@ -169,7 +169,7 @@ def test_collect_refuses_a_hung_pytest_run_and_says_where_the_log_is(tmp_path, m
         raise subprocess.TimeoutExpired(cmd="pytest", timeout=kwargs["timeout"])
 
     monkeypatch.setattr(shard_tests.subprocess, "run", hang)
-    with pytest.raises(shard_tests.CollectError, match="timed out.*nodeids.txt.log"):
+    with pytest.raises(shard_tests.CollectError, match=r"timed out.*nodeids.txt.log"):
         shard_tests.collect(tmp_path / "nodeids.txt")
     assert "did not finish" in (tmp_path / "nodeids.txt.log").read_text(encoding="utf-8")
 
@@ -195,7 +195,8 @@ def test_junit_key_matches_the_name_pytest_writes(nodeid, expected):
 
 def test_junit_key_matches_real_pytest_output(tmp_path):
     """The mapping is the one thing that could silently pass every check, so it is verified against
-    the XML pytest actually writes for a file with a class, a dotted parameter and a `::` parameter."""
+    the XML pytest actually writes for a file with a class, a dotted parameter and a `::` parameter.
+    """
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "test_mapping.py").write_text(
@@ -253,7 +254,7 @@ def test_read_testcases_reads_the_classname_and_name(tmp_path):
     path = tmp_path / "junit.xml"
     path.write_text(
         '<testsuites><testsuite><testcase classname="tests.a" name="test_b"/>'
-        "<testcase name=\"bare\"/></testsuite></testsuites>",
+        '<testcase name="bare"/></testsuite></testsuites>',
         encoding="utf-8")
     assert shard_tests.read_testcases(path) == [("tests.a", "test_b"), ("", "bare")]
 

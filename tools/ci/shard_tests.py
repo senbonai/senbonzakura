@@ -173,8 +173,7 @@ def junit_key(nodeid):
     head, bracket, params = nodeid.partition("[")
     names = [name for name in head.split("::") if name != "()"]
     names[0] = names[0].replace("/", ".")
-    if names[0].endswith(".py"):
-        names[0] = names[0][:-3]
+    names[0] = names[0].removesuffix(".py")
     names[-1] += bracket + params
     return ".".join(names[:-1]), names[-1]
 
@@ -182,7 +181,8 @@ def junit_key(nodeid):
 def read_testcases(path):
     """The (classname, name) of every testcase in one JUnit XML file."""
     try:
-        root = ET.parse(path).getroot()
+        # The file is what pytest wrote for this same run, not input from anyone else.
+        root = ET.parse(path).getroot()  # noqa: S314
     except (OSError, ET.ParseError) as error:
         raise CheckError(f"cannot read the JUnit XML in {path}: {error}") from error
     return [(case.get("classname", ""), case.get("name", "")) for case in root.iter("testcase")]
@@ -190,18 +190,19 @@ def read_testcases(path):
 
 def compare(expected_nodeids, actual_keys):
     """Problems with a set of JUnit testcases against the collected nodeids. An empty list means
-    every collected test ran exactly once, and nothing else ran."""
+    every collected test ran exactly once, and nothing else ran.
+    """
     want = collections.Counter(junit_key(nodeid) for nodeid in expected_nodeids)
     got = collections.Counter(actual_keys)
     problems = []
     if len(actual_keys) != len(expected_nodeids):
         problems.append(f"the shards ran {len(actual_keys)} tests but collection found {len(expected_nodeids)}")
-    for key in sorted((want - got).elements()):
-        problems.append(f"missing: {key[0]}::{key[1]} was collected but no shard ran it")
-    for key in sorted(key for key, times in got.items() if times > 1):
-        problems.append(f"duplicated: {key[0]}::{key[1]} was run {got[key]} times")
-    for key in sorted((got - want).elements()):
-        problems.append(f"unexpected: {key[0]}::{key[1]} was run but collection did not find it")
+    problems.extend(f"missing: {key[0]}::{key[1]} was collected but no shard ran it"
+                    for key in sorted((want - got).elements()))
+    problems.extend(f"duplicated: {key[0]}::{key[1]} was run {got[key]} times"
+                    for key in sorted(key for key, times in got.items() if times > 1))
+    problems.extend(f"unexpected: {key[0]}::{key[1]} was run but collection did not find it"
+                    for key in sorted((got - want).elements()))
     return problems
 
 
@@ -227,7 +228,8 @@ def find_shard_folders(junit_root):
 
 def check(nodeids_path, junit_root, count=SHARD_COUNT):
     """Compare every operating system's shards with the collected nodeids. Returns the problems found,
-    keyed by operating system, and the number of tests each operating system's shards reported."""
+    keyed by operating system, and the number of tests each operating system's shards reported.
+    """
     expected = read_nodeids(nodeids_path)
     report = {}
     for slug, shards in sorted(find_shard_folders(junit_root).items()):
@@ -248,7 +250,8 @@ def check(nodeids_path, junit_root, count=SHARD_COUNT):
 
 def run_shard(nodeids_path, index, junit_path, count=SHARD_COUNT):
     """Run the test files of one shard with pytest, writing JUnit XML to `junit_path`. Returns pytest's
-    exit code. The shard's file list is printed first, so a failed run says which files it ran."""
+    exit code. The shard's file list is printed first, so a failed run says which files it ran.
+    """
     files = shard_files(read_nodeids(nodeids_path), index, count)
     print(f"shard {index} of {count} runs {len(files)} test files:")
     for path in files:
