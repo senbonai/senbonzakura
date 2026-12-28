@@ -97,7 +97,7 @@ An open engine that measures how often an open weight model refuses a request, a
   <li><a href="CHANGELOG.md">CHANGELOG.md</a>: what changed in each release</li>
 </ul>
 
-<p>Some recipes and methods have been removed from the open tool, and the changelog says so. Older commits in the history still contain them, so anyone checking an earlier figure can find the removed code there.</p>
+<p>Some recipes and methods have been removed from the open tool, and the changelog says so.</p>
 
 <p>The models we publish are at <a href="https://huggingface.co/senbonzakura-ai">huggingface.co/senbonzakura-ai</a>.</p>
 
