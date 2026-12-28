@@ -11,6 +11,7 @@ every reply at once, which is the shape the stop is for: a base model that would
 from __future__ import annotations
 
 import inspect
+import sys
 import types
 
 import pytest
@@ -84,9 +85,11 @@ def model(tok):
 @pytest.fixture
 def cuda_like(monkeypatch):
     """The card gate and the memory read say a CUDA card with room, so continuous batching runs on the CPU."""
-    # transformers' stop() empties the accelerator's cache, which is MPS on a Mac even for a model on the processor,
-    # and that call segfaults on virtualised Macs. The product never runs continuous batching without a CUDA card.
-    monkeypatch.setattr(torch.mps, "empty_cache", lambda: None)
+    # On a Mac, transformers takes its MPS paths (memory reading, cache release) even for a model on the processor,
+    # and on the virtualised macOS runners continuous batching then segfaults or hangs. The product never runs it
+    # there, since it needs a CUDA card, so Linux and Windows carry these tests.
+    if sys.platform == "darwin":
+        pytest.skip("continuous batching needs a CUDA card, and faked on a Mac it segfaults or hangs in transformers")
     monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
     monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
 
