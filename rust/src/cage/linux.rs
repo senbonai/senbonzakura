@@ -702,7 +702,7 @@ mod tests {
     /// The system mounts the wall needs on this machine, in the same order `backend.py` uses.
     fn system_mounts() -> Vec<Mount> {
         let mut mounts = Vec::new();
-        for root in ["/nix", "/usr", "/etc"] {
+        for root in ["/nix", "/usr", "/etc/ld.so.cache"] {
             if Path::new(root).exists() {
                 mounts.push(Mount {
                     kind: MountKind::RoBind,
@@ -1462,6 +1462,33 @@ mod tests {
             "a write outside scratch succeeded: {writes}"
         );
         assert!(scratch.0.join("inside.txt").exists());
+    }
+
+    #[test]
+    fn integration_the_hosts_own_etc_files_are_not_in_the_wall() {
+        for path in ["/etc/passwd", "/etc/hostname"] {
+            assert!(
+                fs::read(path).is_ok(),
+                "{path} is readable on the host, so its absence means something"
+            );
+        }
+        let model = TempTree::new("model-etc");
+        let scratch = TempTree::new("scratch-etc");
+        let mut child = launch_with_script(
+            &model,
+            &scratch,
+            "#!/bin/bash\nfor file in /etc/passwd /etc/hostname; do\n  [ -r \"$file\" ] && echo \"$file\"\ndone\necho done\n",
+        )
+        .expect("the wall starts");
+        let mut answer = String::new();
+        Read::read_to_string(child.stdout.get_mut().expect("unpoisoned"), &mut answer)
+            .expect("read the child's answer");
+        assert_eq!(
+            answer.trim(),
+            "done",
+            "a host file is readable inside the wall"
+        );
+        assert!(wait_status(&child).success());
     }
 
     #[test]

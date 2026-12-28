@@ -35,7 +35,7 @@
 //! * The child sees the real path of the model and scratch folders. Linux shows it `/model` and
 //!   `/scratch`; Windows has no mount namespace an unelevated app can use.
 //! * The child can read the places Windows lets every AppContainer read: the Windows folder and the
-//!   Program Files folders. Linux binds `/usr` and `/etc` read only, which is the same exposure.
+//!   Program Files folders. Linux binds `/usr` read only, which is the same exposure.
 //! * The app's own program files (its Python, its packages) are made readable to the wall by a named
 //!   capability, not by this run's AppContainer, so the entry stays on those folders after the run.
 //!   They are the app's own files, granted read and execute only, and nothing of the person's.
