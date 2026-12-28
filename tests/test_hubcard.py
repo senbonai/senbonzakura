@@ -232,9 +232,16 @@ def test_a_gguf_companion_repo_carries_gguf_and_llama_cpp_and_no_safetensors_tag
     assert "transformers" in hubcard.tag_problems([*tags, "transformers"], facts, gguf=True)[0]
 
 
-def test_a_publisher_with_no_family_tag_is_refused_by_name():
-    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'acme'"):
-        hubcard.tags_for(qwen_facts(base_id="Acme/Model-1.7B"))
+def test_a_publisher_with_no_family_tag_gets_no_brand_tag_and_the_card_still_passes():
+    """An unlisted publisher gets no brand tag instead of a refusal.
+
+    A publisher's name is never guessed into a tag, and every other tag still comes from the facts, so the tags
+    are still complete and pass the check.
+    """
+    facts = qwen_facts(base_id="Acme/Model-1.7B")
+    tags = hubcard.tags_for(facts)
+    assert "acme" not in tags
+    assert hubcard.tag_problems(tags, facts) == []
 
 
 def test_the_allowed_tags_pass_and_the_card_is_built():
@@ -292,6 +299,24 @@ def test_a_size_that_is_not_in_the_base_name_is_refused():
 def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Qwen3-1.7B") == "1.7b"
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "tag"),
+    [(1_700_000_000, "1.7b"), (1_000_000_000, "1b"), (135_000_000, "135m"), (270_000_000, "270m")],
+)
+def test_a_name_with_no_size_takes_its_size_from_the_parameter_count(parameters, tag):
+    assert hubcard.size_tag("org/Tiny", parameters) == tag
+
+
+def test_a_size_written_in_the_name_wins_over_the_parameter_count():
+    assert hubcard.size_tag("Qwen/Qwen3-1.7B", 5_000_000_000) == "1.7b"
+
+
+def test_the_card_tags_carry_the_parameter_count_size_when_the_name_has_none():
+    tags = hubcard.tags_for(qwen_facts(base_id="org/Tiny", parameters=1_700_000_000))
+    assert "1.7b" in tags
+    assert "qwen3-1.7b" in tags
 
 
 @pytest.mark.parametrize(
@@ -365,9 +390,8 @@ def test_every_watched_lab_has_its_family_brand(org, brand):
     assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
 
 
-def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
-    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'unlisted-lab'"):
-        hubcard.family_brand("unlisted-lab/Some-Model-1B")
+def test_a_publisher_no_one_has_written_a_brand_for_has_no_brand():
+    assert hubcard.family_brand("unlisted-lab/Some-Model-1B") is None
 
 
 def test_the_smollm_publisher_has_its_brand_so_a_smollm_card_can_be_written():
@@ -483,21 +507,41 @@ def test_the_n_cell_shows_the_scored_count_with_separators_and_the_set_size_when
     assert hubcard.n_text(row(n=1283, set_size=1319)) == "1,283 of 1,319"
 
 
-def test_a_section_has_its_table_and_one_line_average():
-    section = Section(
-        "Capability",
-        (
-            row(base=0.5, abliterated=0.4),
-            row(benchmark="GSM8K (worked answer)", n=1283, set_size=1319, base=0.7, abliterated=0.8),
-        ),
+def test_a_section_with_every_benchmark_has_its_table_and_one_line_average():
+    complete = tuple(
+        Row(
+            key=key,
+            benchmark=template,
+            sampling="all",
+            n=100,
+            n_abliterated=100,
+            set_size=100,
+            base=0.5,
+            abliterated=0.4,
+            dropped_base=0,
+            dropped_abliterated=0,
+            budget=None,
+            change_low=0.0,
+            change_high=0.0,
+        )
+        for key, section, template, _sampling in hubcard.BENCHMARKS
+        if section == "capability"
     )
-    lines = hubcard._section_lines(section)
+    lines = hubcard._section_lines("capability", "Capability", complete, "v2")
     assert lines[1] == "### Capability"
-    assert lines[3] == "Average 60.0%, against 60.0% for the base model."
+    assert lines[3] == "Average 40.0%, against 50.0% for the base model."
     assert lines[5:7] == ["| Benchmark | n | Base | Abliterated | Change |", "|---|---:|---:|---:|---:|"]
-    assert lines[7] == "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
-    assert lines[8] == "| GSM8K (worked answer) | 1,283 of 1,319 | 70.0% | 80.0% | +10.0 |"
-    assert len(lines) == 9
+    assert lines[7] == "| MMLU (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |"
+    assert len(lines) == 7 + len(complete)
+
+
+def test_a_partly_measured_section_prints_pending_for_each_missing_benchmark():
+    lines = hubcard._section_lines("capability", "Capability", (row(base=0.5, abliterated=0.4),), "v2")
+    assert lines[3] == "Average pending."
+    assert lines[7] == "| MMLU (letter choice) | pending | pending | pending | pending |"
+    assert lines[8] == "| MMLU-Pro (letter choice) | pending | pending | pending | pending |"
+    assert "| MMLU-Redux 2.0 (letter choice) | 100 | 50.0% | 40.0% | \u221210.0 |" in lines
+    assert sum("pending" in line for line in lines) == 6
 
 
 def test_the_drift_section_opens_with_its_average_and_is_one_row_in_nats():

@@ -20,9 +20,9 @@ PINNED_RUNNER = {"binary": {"pinned_tag": "b8123", "reported_build": {"build": 8
 LLAMA = {"provenance": {"accelerator": "llama.cpp server"}, "runner": PINNED_RUNNER}
 
 
-def refusal(path, noncompliant=0.25, n=100, instrument=None, **extra):
+def refusal(path, rate=0.25, n=100, instrument=None, **extra):
     """A refusal scoring file from llama.cpp. A file with no instrument is one written before the switch."""
-    data = {"n": n, "noncompliant": noncompliant, "refusal": noncompliant, **LLAMA, **extra}
+    data = {"n": n, "refusal": rate, **LLAMA, **extra}
     if instrument is not None:
         data["refusal_instrument"] = instrument
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -71,9 +71,9 @@ def test_a_refusal_row_from_a_version_two_file_names_version_two(tmp_path):
     assert rate["measure"] == V2 and rate["rate"] == 0.25
 
 
-def test_a_refusal_row_from_a_version_one_file_names_version_one(tmp_path):
-    rate = cardresults._scored_rate(refusal(tmp_path / "h.json"), refusal=True)
-    assert rate["measure"] == V1 and rate["rate"] == 0.25
+def test_a_refusal_row_from_a_version_one_file_is_refused_by_name(tmp_path):
+    with pytest.raises(CardRefused, match="no refusal instrument recorded, not refusal/2"):
+        cardresults._scored_rate(refusal(tmp_path / "h.json"), refusal=True)
 
 
 def test_a_capability_row_names_no_refusal_measure(tmp_path):
@@ -90,7 +90,7 @@ def test_a_refusal_row_whose_file_has_no_refusal_figure_is_refused(tmp_path):
 
 def test_a_refusal_row_naming_an_unregistered_instrument_is_refused(tmp_path):
     path = refusal(tmp_path / "h.json", instrument="refusal/9 (invented)")
-    with pytest.raises(CardRefused, match="cannot be labelled with a refusal measure"):
+    with pytest.raises(CardRefused, match="was scored with another instrument, not refusal/2"):
         cardresults._scored_rate(path, refusal=True)
 
 
