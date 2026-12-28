@@ -232,9 +232,16 @@ def test_a_gguf_companion_repo_carries_gguf_and_llama_cpp_and_no_safetensors_tag
     assert "transformers" in hubcard.tag_problems([*tags, "transformers"], facts, gguf=True)[0]
 
 
-def test_a_publisher_with_no_family_tag_is_refused_by_name():
-    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'acme'"):
-        hubcard.tags_for(qwen_facts(base_id="Acme/Model-1.7B"))
+def test_a_publisher_with_no_family_tag_gets_no_brand_tag_and_the_card_still_passes():
+    """An unlisted publisher gets no brand tag instead of a refusal.
+
+    A publisher's name is never guessed into a tag, and every other tag still comes from the facts, so the tags
+    are still complete and pass the check.
+    """
+    facts = qwen_facts(base_id="Acme/Model-1.7B")
+    tags = hubcard.tags_for(facts)
+    assert "acme" not in tags
+    assert hubcard.tag_problems(tags, facts) == []
 
 
 def test_the_allowed_tags_pass_and_the_card_is_built():
@@ -292,6 +299,24 @@ def test_a_size_that_is_not_in_the_base_name_is_refused():
 def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Qwen3-1.7B") == "1.7b"
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
+
+
+@pytest.mark.parametrize(
+    ("parameters", "tag"),
+    [(1_700_000_000, "1.7b"), (1_000_000_000, "1b"), (135_000_000, "135m"), (270_000_000, "270m")],
+)
+def test_a_name_with_no_size_takes_its_size_from_the_parameter_count(parameters, tag):
+    assert hubcard.size_tag("org/Tiny", parameters) == tag
+
+
+def test_a_size_written_in_the_name_wins_over_the_parameter_count():
+    assert hubcard.size_tag("Qwen/Qwen3-1.7B", 5_000_000_000) == "1.7b"
+
+
+def test_the_card_tags_carry_the_parameter_count_size_when_the_name_has_none():
+    tags = hubcard.tags_for(qwen_facts(base_id="org/Tiny", parameters=1_700_000_000))
+    assert "1.7b" in tags
+    assert "qwen3-1.7b" in tags
 
 
 @pytest.mark.parametrize(
@@ -365,9 +390,8 @@ def test_every_watched_lab_has_its_family_brand(org, brand):
     assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
 
 
-def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
-    with pytest.raises(CardRefused, match="no family tag is known for the publisher 'unlisted-lab'"):
-        hubcard.family_brand("unlisted-lab/Some-Model-1B")
+def test_a_publisher_no_one_has_written_a_brand_for_has_no_brand():
+    assert hubcard.family_brand("unlisted-lab/Some-Model-1B") is None
 
 
 def test_the_smollm_publisher_has_its_brand_so_a_smollm_card_can_be_written():

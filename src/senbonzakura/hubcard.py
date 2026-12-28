@@ -65,8 +65,8 @@ LICENCE_TITLES = {"apache-2.0": "Apache License 2.0"}
 #: The one tag this project never uses (Q-814). The card's disclaimer does that job.
 NOT_FOR_ALL = "not-for-all-audiences"
 
-#: Family tags for each base publisher, lowercase (tags.md section 3a). A base from any other publisher is refused
-#: until its family tag is written here, rather than guessed from the publisher's name.
+#: Family tags for each base publisher, lowercase (tags.md section 3a). A base from a publisher not listed here
+#: gets no family tag, because the publisher's name is never guessed into one.
 #
 # The brand is the publisher's own word, lowercase, without an AI or company suffix (`LiquidAI` gives `liquid`).
 # The keys are the organisations the release radar watches (its watched labs), lowercase as the Hub writes them
@@ -511,19 +511,24 @@ class QuantMethod:
     topic_gap: tuple = ()
 
 
-def size_tag(base_id):
+def size_tag(base_id, parameters=None):
     """The size tag, from the base model's own name, as the base's card rounds it: `Qwen3-1.7B` gives `1.7b`.
 
-    A million-parameter name is a size too: `SmolLM2-135M` gives `135m`. Before this, such a name was
-    refused, and the card was never written for it.
+    A million-parameter name is a size too: `SmolLM2-135M` gives `135m`. When the name writes no size, the
+    parameter count gives it (`1700000000` gives `1.7b`). With neither, the card is refused.
     """
     name = base_id.split("/")[-1]
     found = _SIZE.search(name)
-    if not found:
+    if found:
+        return found.group(1).lower()
+    if parameters is None:
         raise CardRefused(
-            f"the size is not written in the base model's name {name!r}, so the size tag cannot be derived from it"
+            f"the size is not written in the base model's name {name!r}, and no parameter count was given, "
+            "so the size tag cannot be derived"
         )
-    return found.group(1).lower()
+    if parameters >= 1_000_000_000:
+        return f"{round(parameters / 1e9, 1):g}b"
+    return f"{round(parameters / 1e6, 1):g}m"
 
 
 def size_value(size):
@@ -538,14 +543,8 @@ PRODUCT_FAMILIES = {"bailing": "ling"}
 
 
 def family_brand(base_id):
-    """The family tag for the base's publisher. A publisher with no entry in BRANDS is refused by name."""
-    org = base_id.split("/")[0].lower()
-    if org not in BRANDS:
-        raise CardRefused(
-            f"no family tag is known for the publisher {org!r} of {base_id}; add it to BRANDS in "
-            "hubcard.py before a card can be written for it"
-        )
-    return BRANDS[org]
+    """The family tag for the base's publisher, or None when the publisher has no entry in BRANDS."""
+    return BRANDS.get(base_id.split("/")[0].lower())
 
 
 def tags_for(facts, gguf=False):
@@ -557,7 +556,7 @@ def tags_for(facts, gguf=False):
     `auto_map`, `small` at or under SMALL_LIMIT_B, and `bf16` only when every weight is stored bf16. A GGUF
     companion repo (`gguf=True`) carries `gguf` and `llama-cpp` in place of the safetensors format tags.
     """
-    size = size_tag(facts.base_id)
+    size = size_tag(facts.base_id, facts.parameters)
     tags = ["abliterated", "uncensored", "senbonzakura", "text-generation"]
     if facts.chat_template:
         tags.append("conversational")
@@ -576,7 +575,9 @@ def tags_for(facts, gguf=False):
         tags.append("custom_code")
     family = _FAMILY.match(facts.model_type)
     product = PRODUCT_FAMILIES.get(family.group(0), family.group(0)) if family else None
-    tags.append(family_brand(facts.base_id))
+    brand = family_brand(facts.base_id)
+    if brand:
+        tags.append(brand)
     for extra in (product, f"{facts.model_type}-{size}"):
         if extra and extra not in tags:
             tags.append(extra)
