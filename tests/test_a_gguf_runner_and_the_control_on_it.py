@@ -88,7 +88,8 @@ def _serve(monkeypatch, answers, *, health=200):
             if isinstance(health, Exception):
                 raise health
             return _Response({"status": "ok"}, status=health)
-        answer = {"/tokenize": {"tokens": [1]}, **answers}[path]  # a prompt is counted on every reply; a count of one is within any room
+        # A prompt is counted on every reply; a count of one is within any room.
+        answer = {"/tokenize": {"tokens": [1]}, **answers}[path]
         if isinstance(answer, Exception):
             raise answer
         return _Response(answer)
