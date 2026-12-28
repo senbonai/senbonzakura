@@ -82,8 +82,12 @@ def main(argv=None):
         print(f"{OUT.name} matches the hook.")
         return 0
 
-    OUT.write_text(wanted, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} from {os.path.relpath(HOOK, ROOT)}")
+    # LF endings on every platform: this file is a bash script the pre-commit hook sources, and
+    # its paths are printed with forward slashes so the message is the same on Windows.
+    OUT.write_text(wanted, encoding="utf-8", newline="\n")
+    shown_out = OUT.relative_to(ROOT).as_posix()
+    shown_hook = pathlib.PurePath(os.path.relpath(HOOK, ROOT)).as_posix()
+    print(f"wrote {shown_out} from {shown_hook}")
     return 0
 
 
