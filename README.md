@@ -97,6 +97,8 @@ An open engine that measures how often an open weight model refuses a request, a
   <li><a href="CHANGELOG.md">CHANGELOG.md</a>: what changed in each release</li>
 </ul>
 
+<p>Some recipes and methods have been removed from the open tool, and the changelog says so. Older commits in the history still contain them, so anyone checking an earlier figure can find the removed code there.</p>
+
 <p>The models we publish are at <a href="https://huggingface.co/senbonzakura-ai">huggingface.co/senbonzakura-ai</a>.</p>
 
 <p>Questions go to <a href="https://github.com/senbonai/senbonzakura/discussions">Discussions</a>. Defects go to <a href="https://github.com/senbonai/senbonzakura/issues">Issues</a>. Licence: PolyForm Noncommercial 1.0.0, see <a href="LICENSE">LICENSE</a>.</p>
