@@ -625,6 +625,11 @@ notice-rgx = "(?i)Copyright \\(C\\) \\d{4}"
 # audit; the rule is describing a shape this code does not have.
 "src/senbonzakura/ggufrun.py" = ["S310"]
 
+# The LFM3 files under tests/fixtures/hubcard are Liquid AI's modelling code, copied in as a fixture beside
+# their own LICENSE. A Daniel Iwugo header would claim a licence those files do not carry, so the copyright
+# rule is off for this folder alone.
+"tests/fixtures/hubcard/**" = ["CPY001"]
+
 [tool.pytest.ini_options]
 # Coverage runs on a bare `pytest`, so the gate is something you meet while working
 # rather than something CI tells you about after you push.
