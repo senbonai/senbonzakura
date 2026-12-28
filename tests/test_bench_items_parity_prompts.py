@@ -3,10 +3,9 @@
 # Author:  Daniel Iwugo
 """Prompt text for each kind of item: the Rust path must match the Python one byte for byte."""
 import pytest
-
 from _bench_items_parity import _both
-from senbonzakura import benchmarks as B
 
+from senbonzakura import benchmarks as B
 
 LETTER_ITEMS = [
     {"id": "a", "prompt": "  Q?  ", "choices": ["x", "y"], "meta": {"subject": "high_school_math"}},
@@ -44,7 +43,8 @@ LIKELIHOOD_ITEMS = [
     {"id": "l2", "prompt": "Passage", "answer": 42},
     {"id": "l3", "prompt": 9, "answer": "x"},
     {"id": "l4", "prompt": "P"},
-    {"id": "w1", "prompt": "", "choices": ["red", "blue"], "meta": {"prefix": "The cat sat on the ", "suffix": " mat."}},
+    {"id": "w1", "prompt": "", "choices": ["red", "blue"],
+     "meta": {"prefix": "The cat sat on the ", "suffix": " mat."}},
     {"id": "w2", "prompt": "", "choices": ["red"], "meta": {"prefix": "a", "suffix": "b"}},
     {"id": "w3", "prompt": "", "choices": ["red"], "meta": {"prefix": "a"}},
     {"id": "w4", "prompt": "", "choices": [], "meta": {"prefix": "a", "suffix": "b"}},

@@ -157,7 +157,7 @@ def _likelihood_fields(name, item):
         prompt = item["prompt"]
         if not isinstance(prompt, str):
             return None
-        return ("options", item_id, prompt, "", None, options)
+        return ("options", item_id, prompt, "", None, options)  # noqa: TRY300 (an else block cannot hold one of many returns)
     except Exception:  # a shape the Python body must judge itself, including the error it raises first
         return None
 

@@ -11,7 +11,6 @@ import os
 from senbonzakura.benchmarks_items import ITEMS_ENV
 
 
-
 def _outcome(fn, *args, switch):
 
     old = os.environ.pop(ITEMS_ENV, None)

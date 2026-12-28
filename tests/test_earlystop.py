@@ -125,7 +125,8 @@ class _PathTok(_Tok):
 
 def _continuous_path(monkeypatch, replies_result):
     """Make `generate_with_path` take the continuous branch with a stubbed engine and reply loop. The keyword
-    arguments the loop is given are returned in a dict."""
+    arguments the loop is given are returned in a dict.
+    """
     from senbonzakura import greedy
 
     seen = {}

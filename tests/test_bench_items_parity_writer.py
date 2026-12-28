@@ -5,11 +5,10 @@
 import json
 
 import pytest
-
 from _bench_items_parity import _outcome
+
 from senbonzakura import benchmarks_items as BI
 from senbonzakura.benchmarks_items import ITEMS_ENV
-
 
 RESULTS = [
     {"benchmark": "mmlu", "revision": "abc", "n_items": 3, "seed": 0, "tells_you": None,
