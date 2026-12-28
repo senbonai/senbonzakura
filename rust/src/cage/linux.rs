@@ -181,8 +181,8 @@ impl Backend for LinuxBubblewrap {
         )
         .map_err(watchdog_refusal)?;
         Ok(CageChild {
-            stdin,
-            stdout,
+            stdin: std::sync::Mutex::new(stdin),
+            stdout: std::sync::Mutex::new(stdout),
             notice: launch.notice.clone(),
             available_bytes: launch.available_bytes,
             address_space_bytes: launch.memory_bytes,
@@ -1474,9 +1474,11 @@ mod tests {
             "#!/bin/bash\nread line\necho \"got:$line\"\n",
         )
         .expect("the wall starts");
-        Write::write_all(&mut child.stdin, b"hi\n").expect("write to the child");
+        Write::write_all(child.stdin.get_mut().expect("unpoisoned"), b"hi\n")
+            .expect("write to the child");
         let mut answer = String::new();
-        Read::read_to_string(&mut child.stdout, &mut answer).expect("read the child's answer");
+        Read::read_to_string(child.stdout.get_mut().expect("unpoisoned"), &mut answer)
+            .expect("read the child's answer");
         assert_eq!(answer.trim(), "got:hi");
         assert!(wait_status(&child).success());
     }

@@ -1272,8 +1272,8 @@ impl Backend for WindowsAppContainer {
             )
         })?;
         Ok(CageChild {
-            stdin: ChildStdin::from(stdin.into_owned()),
-            stdout: ChildStdout::from(stdout.into_owned()),
+            stdin: std::sync::Mutex::new(ChildStdin::from(stdin.into_owned())),
+            stdout: std::sync::Mutex::new(ChildStdout::from(stdout.into_owned())),
             notice: launch.notice.clone(),
             available_bytes: launch.available_bytes,
             address_space_bytes: launch.memory_bytes,

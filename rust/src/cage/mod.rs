@@ -616,6 +616,22 @@ pub fn spawn_with(
     )
 }
 
+/// Every check a launch makes of the spec itself, without starting anything: the shape, the `pythonpath` folders
+/// and, on Windows, the folders the wall would be granted. A readiness check calls it with the spec it means to
+/// launch, so a spec the launcher would refuse is found before a person is told research mode is ready.
+pub fn check_launch(spec: &CageSpec) -> Result<(), CageRefusal> {
+    let invalid = |detail| CageRefusal::new(REASON_SPEC_INVALID, detail);
+    spec.validate().map_err(invalid)?;
+    let resolved = with_resolved_pythonpath(spec).map_err(invalid)?;
+    if cfg!(windows) {
+        let profile = std::env::var("USERPROFILE")
+            .ok()
+            .map(|path| windows::plain_path(&path));
+        windows::check_spec(&resolved, profile.as_deref()).map_err(invalid)?;
+    }
+    Ok(())
+}
+
 /// The launcher for this platform, chosen at compile time.
 pub fn platform_backend() -> Box<dyn Backend> {
     #[cfg(target_os = "linux")]
@@ -647,8 +663,8 @@ pub fn spawn(spec: &CageSpec) -> Result<CageChild, CageRefusal> {
 /// rest is process control. The wall deadline is enforced by a watchdog that kills the whole session
 /// when it passes, and the child is killed if this handle is dropped while it still runs.
 pub struct CageChild {
-    pub stdin: std::process::ChildStdin,
-    pub stdout: std::process::ChildStdout,
+    pub stdin: std::sync::Mutex<std::process::ChildStdin>,
+    pub stdout: std::sync::Mutex<std::process::ChildStdout>,
     /// A plain sentence the caller may show, such as the graphics card fallback or fewer tasks than asked
     /// for. None when nothing needs saying.
     pub notice: Option<String>,

@@ -327,14 +327,21 @@ fn probes_until(
     let mut buf = [0u8; 4096];
     while Instant::now() < deadline {
         let readable = crate::cage::windows::wait_pipe_readable(
-            std::os::windows::io::AsRawHandle::as_raw_handle(&child.stdout),
+            std::os::windows::io::AsRawHandle::as_raw_handle(
+                child.stdout.get_mut().expect("unpoisoned"),
+            ),
             Duration::from_millis(100),
         )
         .expect("the output can be asked");
         if !readable {
             continue;
         }
-        let n = child.stdout.read(&mut buf).unwrap_or(0);
+        let n = child
+            .stdout
+            .get_mut()
+            .expect("unpoisoned")
+            .read(&mut buf)
+            .unwrap_or(0);
         if n == 0 {
             break;
         }
@@ -523,7 +530,12 @@ fn the_childs_environment_is_the_fixed_set_and_nothing_of_the_apps() {
 fn input_and_output_pipes_carry_bytes_and_the_error_output_is_kept() {
     let rig = Rig::new("pipes", "echo", "");
     let mut child = rig.start();
-    child.stdin.write_all(b"hello wall\n").expect("a write");
+    child
+        .stdin
+        .get_mut()
+        .expect("unpoisoned")
+        .write_all(b"hello wall\n")
+        .expect("a write");
     let said = probes(&mut child, Duration::from_secs(60));
     assert_eq!(
         said.get("echo").map(String::as_str),
