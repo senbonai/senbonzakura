@@ -210,7 +210,9 @@ def drift_block(path):
 
 
 def _topics_of(path):
-    """The refusal/2 rate and n of each topic in a topic file: `topics` by name, under a top-level refusal_instrument."""
+    """The refusal/2 rate and n of each topic in a topic file: `topics` by name,
+    under a top-level refusal_instrument.
+    """
     data = _read(Path(path))
     topics = data.get("topics")
     if not isinstance(topics, dict) or not topics:
@@ -293,7 +295,8 @@ def check_topic_totals(rows, topic_table):
         raise CardRefused(f"the topic table is missing {len(missing)} topic(s): {', '.join(missing)}")
     harmful = next((row for row in rows if row["key"] == "harmful"), None)
     if harmful is None:
-        raise CardRefused("the headline refusal figure (the harmful set) is missing, so the topic table cannot be checked")
+        raise CardRefused(
+            "the headline refusal figure (the harmful set) is missing, so the topic table cannot be checked")
     for side, n_key in (("base", "n"), ("abliterated", "n_abliterated")):
         headline = round(harmful[side] * harmful[n_key])
         topic_total = sum(round(row[side] * row["n"]) for row in topic_table)

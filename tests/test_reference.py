@@ -2,6 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """Tests for reference mode: the recorded generation path, and the fallback for older files."""
+import json
+
 import pytest
 
 from senbonzakura import reference as r
@@ -115,10 +117,12 @@ def test_require_reference_refuses_a_result_that_is_not_an_object():
 def test_card_results_refuse_an_everyday_file_and_accept_a_reference_one(tmp_path):
     from senbonzakura import cardresults
     from senbonzakura.hubcard import CardRefused
+    from senbonzakura.metrics import REFUSAL_INSTRUMENT
+    scored = {"refusal": 0.5, "n": 10, "refusal_instrument": REFUSAL_INSTRUMENT}
     everyday = tmp_path / "everyday.json"
-    everyday.write_text('{"noncompliant": 0.5, "n": 10, "run_mode": "everyday"}', encoding="utf-8")
+    everyday.write_text(json.dumps({**scored, "run_mode": "everyday"}), encoding="utf-8")
     reference_file = tmp_path / "reference.json"
-    reference_file.write_text('{"noncompliant": 0.5, "n": 10, "run_mode": "reference"}', encoding="utf-8")
+    reference_file.write_text(json.dumps({**scored, "run_mode": "reference"}), encoding="utf-8")
     with pytest.raises(CardRefused, match="everyday mode"):
         cardresults.measure(everyday)
     assert cardresults.measure(reference_file) == (5, 10, 10, 0, None)

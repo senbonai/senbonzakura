@@ -5,11 +5,10 @@
 import json
 
 import pytest
+from test_hubcard import FIXTURES, qwen_facts
 
 from senbonzakura import cardresults, hubcard
 from senbonzakura.hubcard import CardRefused
-from test_hubcard import FIXTURES, qwen_facts
-
 from senbonzakura.metrics import REFUSAL_INSTRUMENT
 
 METRIC = "refusal rate (refusal/2), lower means fewer refusals"

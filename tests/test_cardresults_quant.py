@@ -3,12 +3,11 @@
 """`senbonzakura card-quant`: the measured figures of the quantised file a GGUF card reads."""
 import json
 
-from senbonzakura.metrics import REFUSAL_INSTRUMENT as REFUSAL2
-
 import pytest
 
 from senbonzakura import cardresults, ggufroute
 from senbonzakura.hubcard import CardRefused
+from senbonzakura.metrics import REFUSAL_INSTRUMENT as REFUSAL2
 
 PINNED_RUNNER = {"binary": {"pinned_tag": "b8123", "reported_build": {"build": 8123, "commit": "abc"},
                             "pin_mismatch": False}}
@@ -79,7 +78,8 @@ def test_a_refusal_file_not_generated_through_llama_cpp_is_refused(tmp_path):
 
 def test_a_refusal_file_with_no_provenance_is_refused_rather_than_trusted(tmp_path):
     path = tmp_path / "h.json"
-    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "provenance": "not a dict"}), encoding="utf-8")
+    record = {"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "provenance": "not a dict"}
+    path.write_text(json.dumps(record), encoding="utf-8")
     with pytest.raises(CardRefused, match="its route is transformers"):
         cardresults._scored_rate(path, refusal=True)
 
@@ -111,7 +111,8 @@ def test_a_file_that_is_not_a_rate_file_is_refused_by_the_reader(tmp_path):
 
 def test_a_refusal_file_from_everyday_mode_is_refused_before_it_is_counted(tmp_path):
     path = tmp_path / "h.json"
-    path.write_text(json.dumps({"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "run_mode": "everyday", **LLAMA}), encoding="utf-8")
+    record = {"n": 10, "refusal": 0.1, "refusal_instrument": REFUSAL2, "run_mode": "everyday", **LLAMA}
+    path.write_text(json.dumps(record), encoding="utf-8")
     with pytest.raises(CardRefused, match="was produced in everyday mode"):
         cardresults._scored_rate(path, refusal=True)
 

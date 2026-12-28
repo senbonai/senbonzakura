@@ -6,11 +6,9 @@ import json
 
 import pytest
 
-from senbonzakura.metrics import REFUSAL_INSTRUMENT
-
 from senbonzakura import cardresults
 from senbonzakura.hubcard import CardRefused
-
+from senbonzakura.metrics import REFUSAL_INSTRUMENT
 
 REFUSAL2 = REFUSAL_INSTRUMENT
 
@@ -432,8 +430,8 @@ def topic_args(tmp_path):
     """The two topic inputs the command requires, as command line arguments."""
     base_counts = [164, 164, 163, 163, 163, 163, 163, 163, 163, 163]
     ablit_counts = [10] * 10
-    base_rates = {name: count / 300 for name, count in zip(TOPICS, base_counts)}
-    ablit_rates = {name: count / 300 for name, count in zip(TOPICS, ablit_counts)}
+    base_rates = {name: count / 300 for name, count in zip(TOPICS, base_counts, strict=True)}
+    ablit_rates = {name: count / 300 for name, count in zip(TOPICS, ablit_counts, strict=True)}
     return [
         "--topics-base",
         str(topic_file(tmp_path / "topics-base.json", base_rates)),
