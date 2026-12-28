@@ -425,7 +425,10 @@ def test_the_bound_does_not_move_when_the_tensor_gets_bigger():
         modeldiff._magnitude(a, b, "BF16")
         peaks.append(tracemalloc.get_traced_memory()[1])
         tracemalloc.stop()
-    assert peaks[1] < peaks[0] * 2, f"peak grew with the tensor: {peaks}"
+    # Read in place, the traced peak is a few kilobytes of interpreter objects, so a ratio of two such readings is
+    # noise (1656 against 4052 bytes on a macOS runner). Holding any copy of the three million extra elements costs
+    # at least 6 MB, so an absolute allowance still catches that.
+    assert peaks[1] - peaks[0] < 100_000, f"peak grew with the tensor: {peaks}"
 
 
 @pytest.mark.parametrize(("dtype", "pack"), [
