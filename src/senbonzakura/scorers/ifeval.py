@@ -41,6 +41,8 @@ import collections
 import json
 import os
 import re
+import unicodedata
+import warnings
 
 from . import ifeval_language as lang
 from ._core import (
@@ -487,7 +489,18 @@ def _engine():
     value = os.environ.get(ENGINE_ENV, "python")
     if value not in _ENGINES:
         raise ScorerError(f"{ENGINE_ENV} must be one of {_ENGINES}, got {value!r}.")
+    if value == "rust" and not _tables_match():
+        warnings.warn(f"{ENGINE_ENV}=rust is set, but the compiled checks were built for another Unicode version than "
+                      f"this Python ({unicodedata.unidata_version}), so the Python checks are used.", RuntimeWarning,
+                      stacklevel=3)
+        return "python"
     return value
+
+
+def _tables_match():
+    """Whether the compiled character tables describe the same Unicode version as this interpreter."""
+    from senbonzakura import _native
+    return _native.bench_checks_unicode_version() == unicodedata.unidata_version
 
 
 def _clamped(kwargs):

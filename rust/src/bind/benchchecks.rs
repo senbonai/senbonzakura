@@ -18,6 +18,7 @@ use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString, PyTuple};
 use sz_bench_checks::pyunicode::{
     self, ALNUM, ALPHA, BAD_LOWER, BAD_UPPER, DECIMAL, LOWER, SPACE, UPPER,
 };
+use sz_bench_checks::tables::UNICODE_VERSION;
 use sz_bench_checks::{lang, score, Arg, Refusal};
 
 /// One argument value, converted to the Rust kind it is. Bools are refused even though Python counts
@@ -139,11 +140,18 @@ fn bench_checks_flag_bits(py: Python<'_>) -> PyResult<Py<PyDict>> {
     Ok(d.unbind())
 }
 
+/// The Unicode version the character tables describe.
+#[pyfunction]
+fn bench_checks_unicode_version() -> &'static str {
+    UNICODE_VERSION
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bench_checks_score, m)?)?;
     m.add_function(wrap_pyfunction!(bench_checks_char_flags, m)?)?;
     m.add_function(wrap_pyfunction!(bench_checks_lower, m)?)?;
     m.add_function(wrap_pyfunction!(bench_checks_detect, m)?)?;
     m.add_function(wrap_pyfunction!(bench_checks_flag_bits, m)?)?;
+    m.add_function(wrap_pyfunction!(bench_checks_unicode_version, m)?)?;
     Ok(())
 }

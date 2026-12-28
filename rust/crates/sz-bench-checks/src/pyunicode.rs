@@ -316,8 +316,8 @@ mod tests {
     fn lower_case_follows_the_python_unicode_version_not_the_rust_one() {
         assert_eq!(
             char_lower('\u{1c89}'),
-            "\u{1c89}",
-            "CPython 3.12 leaves this character alone"
+            "\u{1c8a}",
+            "Unicode 16 gave this character a lower case form, which the tables hold"
         );
         assert_eq!(char_lower('A'), "a");
         assert_eq!(char_lower('1'), "1");

@@ -35,6 +35,12 @@ from senbonzakura.scorers import score_ifeval
 GOLDEN = json.loads((Path(__file__).parent / "golden" / "scorers" / "ifeval_golden.json").read_text("utf-8"))
 ENGINE_ENV = m.ENGINE_ENV
 
+# The compiled tables answer for one Unicode version. On any other the scorer stays on Python, so there is no
+# parity to prove; tests/test_ifeval_engine_unicode.py covers that route.
+pytestmark = pytest.mark.skipif(
+    _native.bench_checks_unicode_version() != unicodedata.unidata_version,
+    reason="the compiled character tables describe a different Unicode version from this interpreter")
+
 #: Characters that the instruments are sensitive to, and that a reply can carry by accident.
 HARD_CHARS = ["\u201c", "\u201d", "\u2018", "\u2019", "\u2014", "\u2013", "\u2011", "\u2212", "\u00a0", "\u202f",
               "\u200b", "\ufeff", "\u0301", "e\u0301", "\uff11\uff12", "\u0130", "\u03a3", "\u00df", "\u017f",
