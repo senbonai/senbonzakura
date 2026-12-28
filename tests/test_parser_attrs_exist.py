@@ -35,6 +35,8 @@ COMMANDS = ["capability", "score", "margin", "coherence", "drift", "convert", "q
 SET_ELSEWHERE = {
     "bankai": "set by entry.split_mode before the namespace reaches the run",
     "method": "may be absent on the forward-only paths, and is read with getattr and a default",
+    "row_ids": "set by score.main for the prompts it loaded, before the thinking path reads it",
+    "row_topics": "set by score.main beside row_ids, before the thinking path reads it",
 }
 
 
