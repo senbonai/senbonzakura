@@ -20,7 +20,11 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import re
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -337,3 +341,59 @@ def test_a_write_run_leaves_the_real_tiles_alone(badge, monkeypatch):
     assert mod.ROOT != ROOT
     assert mod.main(["--write"]) == 0
     assert [p.read_bytes() for p in REAL_TILES] == before
+
+
+#: What the local stand-in for the Hub listing says, so no unit test reaches the network.
+STAND_IN_MODELS = [{"id": "senbonzakura-ai/one"}, {"id": "senbonzakura-ai/two"}, {"id": "senbonzakura-ai/three"}]
+
+
+class _Listing(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps(STAND_IN_MODELS).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture(scope="module")
+def stand_in_url():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Listing)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/api/models"
+    server.shutdown()
+    server.server_close()
+    thread.join(timeout=10)
+
+
+@pytest.fixture(autouse=True)
+def _the_hub_is_local(request, monkeypatch):
+    """Send the checker's Hub request to the local server, and refuse any other address, unless the test is live."""
+    if request.node.get_closest_marker("live"):
+        return
+    url = request.getfixturevalue("stand_in_url")
+    listing = _module().HUB_LISTING
+    real_urlopen = urllib.request.urlopen
+
+    def local_only(target, timeout):
+        assert target == listing, f"a unit test asked for {target!r}"
+        return real_urlopen(url, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", local_only)
+
+
+def test_a_write_run_takes_its_model_count_from_the_listing(badge, tmp_path, monkeypatch):
+    mod, _readme = badge("100", "100", collected=100)
+    paths = _tiles(tmp_path, monkeypatch, mod)
+    assert mod.main(["--write"]) == 0
+    assert f">{len(STAND_IN_MODELS)}</text>" in paths[0].read_text(encoding="utf-8")
+
+
+@pytest.mark.live
+def test_the_live_hub_listing_can_be_counted():
+    """Opt in with `pytest -m live`: it needs the network."""
+    assert _module().hub_models() > 0
