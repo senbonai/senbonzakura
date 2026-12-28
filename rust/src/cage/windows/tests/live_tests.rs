@@ -19,6 +19,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::cage::{
@@ -243,25 +244,29 @@ fn python_dll_folder() -> PathBuf {
         .expect("python3.dll is on the PATH the tests run with")
 }
 
-/// Copies the test program, trying again for a moment when Windows is still scanning the new file.
-fn copy_program(from: &Path, to: &Path) {
-    let mut last = None;
-    for _ in 0..40 {
-        match fs::copy(from, to) {
-            Ok(_) => return,
-            Err(err) => last = Some(err),
+/// A second name for this test program, in a folder of its own beside it, so the wall's read entry lands
+/// on one small folder and not on the whole build folder. It is a link, never a copy: antivirus behaviour
+/// monitors end a program that copies itself into the temporary folder and runs the copy.
+fn probe_program() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        let exe = std::env::current_exe().expect("the test program has a path");
+        let folder = exe.parent().expect("a folder").join("winwall-probe");
+        fs::create_dir_all(&folder).expect("the program folder is made");
+        let link = folder.join("probe.exe");
+        match fs::remove_file(&link) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => panic!("the old link could not be removed: {err}"),
         }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    panic!("the program could not be copied: {last:?}");
+        fs::hard_link(&exe, &link).expect("the program is linked");
+        link
+    })
 }
 
 struct Rig {
     model: Folder,
     scratch: Folder,
-    /// A copy of this test program in a folder of its own, so the wall's read entry lands on one small
-    /// folder and not on the whole build folder.
-    program: Folder,
 }
 
 impl Rig {
@@ -269,17 +274,15 @@ impl Rig {
         let rig = Rig {
             model: Folder::new(&format!("{label}-model")),
             scratch: Folder::new(&format!("{label}-scratch")),
-            program: Folder::new(&format!("{label}-program")),
         };
-        let exe = std::env::current_exe().expect("the test program has a path");
-        copy_program(&exe, &rig.program.0.join("probe.exe"));
         fs::write(rig.model.0.join("mode.txt"), format!("{mode}\n{param}\n")).expect("mode.txt");
         fs::write(rig.model.0.join("weights.bin"), b"weights").expect("weights.bin");
         rig
     }
 
     fn spec(&self) -> CageSpec {
-        let exe = self.program.0.join("probe.exe");
+        let exe = probe_program();
+        let program = exe.parent().expect("a folder").to_path_buf();
         let mut spec = CageSpec::new(
             self.model.0.clone(),
             self.scratch.0.clone(),
@@ -293,7 +296,7 @@ impl Rig {
         );
         spec.device = Device::Cpu;
         spec.base_bytes = 1 << 20;
-        for folder in [self.program.0.clone(), python_dll_folder()] {
+        for folder in [program, python_dll_folder()] {
             spec.mounts.push(Mount {
                 kind: MountKind::RoBind,
                 src: folder.to_string_lossy().into_owned(),
