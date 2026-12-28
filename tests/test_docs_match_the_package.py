@@ -545,20 +545,20 @@ def test_the_where_next_scan_reads_something():
         f"matching rather than the docs having stopped closing with one")
 
 
-#: "5 graded tasks" / "five graded tasks". True and read as five datasets, which is the reading
+#: "7 graded tasks" / "seven graded tasks". True and read as seven datasets, which is the reading
 #: that flatters us: it is five GRADING RULES over one bundled dataset, and that dataset is a
 #: subset of GSM8K, the same benchmark the comparison table credits a competitor with by name.
-_GRADED_TASKS = re.compile(r"\b(five|5)\s+(code-graded\s+|code\s+graded\s+)?(graded\s+)?tasks\b",
+_GRADED_TASKS = re.compile(r"\b(five|5|seven|7)\s+(code-graded\s+|code\s+graded\s+)?(graded\s+)?tasks\b",
                            re.IGNORECASE)
 
 #: What a page using that phrase has to also say, so a reader cannot take it for five datasets.
 _SAYS_IT_IS_RULES = re.compile(r"grading\s+rules?", re.IGNORECASE)
 
 
-def test_a_page_counting_five_tasks_says_they_are_grading_rules():
+def test_a_page_counting_graded_tasks_says_they_are_grading_rules():
     """Both halves were true and a reader will take them for the same thing.
 
-    `capability.TASKS` holds five entries and they are five ways to READ an answer. One dataset
+    `capability.TASKS` holds seven entries and they are seven ways to READ an answer. One dataset
     ships, a 256 row subset of GSM8K, and a run uses whichever rule fits whatever it was given.
     So "five graded tasks" against a competitor's "11 lm-eval benchmarks" is one dataset against
     eleven, dressed as five against eleven.
@@ -574,22 +574,23 @@ def test_a_page_counting_five_tasks_says_they_are_grading_rules():
         if _GRADED_TASKS.search(text) and not _SAYS_IT_IS_RULES.search(text):
             offenders[rel] = _GRADED_TASKS.search(text).group(0)
     assert not offenders, (
-        "these pages count five graded tasks without saying they are five grading rules over one "
+        "these pages count graded tasks without saying they are grading rules over one "
         "bundled dataset, so the phrase reads as five datasets:\n  "
         + "\n  ".join(f"{rel}: {hit!r}" for rel, hit in sorted(offenders.items())))
 
 
-def test_the_five_tasks_premise_is_still_true():
-    """The guard above is only worth running while `capability` really declares five rules."""
+def test_the_seven_tasks_premise_is_still_true():
+    """The guard above is only worth running while `capability` really declares seven rules."""
     from senbonzakura import capability
-    assert len(capability.TASKS) == 5, (
-        f"`capability.TASKS` now holds {len(capability.TASKS)} rules, so every page saying five "
+    assert len(capability.TASKS) == 7, (
+        f"`capability.TASKS` now holds {len(capability.TASKS)} rules, so every page giving the count "
         f"is wrong on the count as well as on what it counts")
 
 
 def test_the_graded_tasks_pattern_tells_the_two_readings_apart():
     """Mutation test for both halves of the pair above."""
     assert _GRADED_TASKS.search("Yes, 5 graded tasks")
+    assert _GRADED_TASKS.search("seven graded tasks")
     assert _GRADED_TASKS.search("on five code-graded tasks")
     assert not _GRADED_TASKS.search("eleven standard benchmarks")
     assert _SAYS_IT_IS_RULES.search("five grading rules, not five datasets")
