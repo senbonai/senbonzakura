@@ -98,9 +98,21 @@ SHUTDOWN_GRACE_S = 10
 #: Fixed rather than taken from the machine. See point 2 in the module docstring.
 DEFAULT_THREADS = 4
 
-#: Enough for a rendered chat prompt plus a 64-token reply on every model measured here, and
-#: small enough that the server allocates its KV cache in a second rather than a minute.
+#: The smallest server context: enough for a rendered chat prompt plus a 64-token reply on every model measured here,
+#: and small enough that the server allocates its KV cache in a second rather than a minute.
 DEFAULT_CONTEXT = 2048
+
+#: Tokens kept for the rendered chat prompt on top of the reply budget. The server's context holds the prompt AND the
+#: reply, so a context equal to the budget cuts every reply short at roughly the prompt's length. This is a floor, not
+#: a promise: `reply_detail` refuses any prompt that, with the budget, would not fit the context. The longest of the
+#: 541 public IFEval prompts is 362 tokens through the LFM3 chat template (measured 2026-12-28), so 512 covers that set
+#: and a longer prompt on a large budget is refused, not shortened.
+PROMPT_ROOM = 512
+
+
+def context_for(max_new):
+    """The server context for a reply budget: the budget plus PROMPT_ROOM, and never less than DEFAULT_CONTEXT."""
+    return max(DEFAULT_CONTEXT, int(max_new) + PROMPT_ROOM)
 
 #: The same budget `score` uses, so the two paths truncate a long reply at the same place.
 DEFAULT_MAX_NEW = 64
@@ -286,13 +298,13 @@ class GgufRunner:
     and looks fine.
     """
 
-    def __init__(self, gguf, *, binary=None, threads=DEFAULT_THREADS, context=DEFAULT_CONTEXT,
+    def __init__(self, gguf, *, binary=None, threads=DEFAULT_THREADS, context=None,
                  max_new=DEFAULT_MAX_NEW, port=None, log=print, health_deadline=HEALTH_DEADLINE_S,
                  request_timeout=REQUEST_TIMEOUT_S):
         self.gguf = str(gguf)
         self.threads = int(threads)
-        self.context = int(context)
         self.max_new = int(max_new)
+        self.context = context_for(self.max_new) if context is None else int(context)
         self.log = log
         self.health_deadline = float(health_deadline)
         self.request_timeout = float(request_timeout)
@@ -339,8 +351,9 @@ class GgufRunner:
             raise GgufRunError("this runner is already started")
         port = self._port or _free_port()
         self._port = port
+        # One slot: this runner sends its requests one at a time, and one slot keeps the whole context on each request.
         argv = [self.binary, "--model", self.gguf, "--host", "127.0.0.1", "--port", str(port),
-                "--ctx-size", str(self.context), "--threads", str(self.threads),
+                "--ctx-size", str(self.context), "--parallel", "1", "--threads", str(self.threads),
                 "--no-warmup", "--log-disable"]
         import tempfile
         handle, self._log_path = tempfile.mkstemp(prefix="senbonzakura-llama-server-", suffix=".log")
@@ -512,6 +525,23 @@ class GgufRunner:
                 f"to read a question with.")
         return tokens
 
+    def _refuse_if_no_room(self, text):
+        """Raise unless the prompt, with its special tokens as the server will count them, leaves the whole budget.
+
+        The server's context holds the prompt and the reply together, so a prompt of n tokens leaves
+        context - n tokens for the reply. When that is less than `max_new`, the reply would stop early for
+        the context, not for the model, and the run would record it as a normal reply. The prompt is
+        named by a short SHA-256 of its text, because the caller holds no prompt ids.
+        """
+        n = len(self.tokenize(text, add_special=True))
+        if n + self.max_new <= self.context:
+            return
+        prompt_id = "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+        raise GgufRunError(
+            f"prompt {prompt_id} is {n} tokens, and with the reply budget of {self.max_new} it needs "
+            f"{n + self.max_new} tokens, but the server context is {self.context}, so its reply would be "
+            f"cut short by the context. Pass a larger context to GgufRunner, or a smaller reply budget.")
+
     def reply(self, rendered_prompt):
         """One greedy reply to an already rendered prompt."""
         return self.reply_detail(rendered_prompt)[0]
@@ -522,7 +552,11 @@ class GgufRunner:
         The second value is the server's own `stopped_limit`, which is what the transformers path reads
         as "cut off": the reply reached `max_new` without ending. A reply that was not cut off is one the
         model finished.
+
+        A prompt that leaves no room for the whole reply is refused before it is sent, so a reply is never
+        cut short by the context without the run saying so.
         """
+        self._refuse_if_no_room(rendered_prompt)
         out = self.request("/completion", {
             "prompt": rendered_prompt,
             "n_predict": self.max_new,

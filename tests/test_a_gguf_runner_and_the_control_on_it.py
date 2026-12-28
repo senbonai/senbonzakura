@@ -88,7 +88,7 @@ def _serve(monkeypatch, answers, *, health=200):
             if isinstance(health, Exception):
                 raise health
             return _Response({"status": "ok"}, status=health)
-        answer = answers[path]
+        answer = {"/tokenize": {"tokens": [1]}, **answers}[path]  # a prompt is counted on every reply; a count of one is within any room
         if isinstance(answer, Exception):
             raise answer
         return _Response(answer)
@@ -298,6 +298,8 @@ def test_the_sampler_chain_is_cut_to_greedy_on_every_request(runner, monkeypatch
     def urlopen(req, timeout=None):
         if isinstance(req, str) or req.full_url.endswith("/health"):
             return _Response({"ok": True})
+        if req.full_url.endswith("/tokenize"):
+            return _Response({"tokens": [1]})
         sent.append(json.loads(req.data))
         return _Response({"content": "x", "prompt": "x", "stopped_limit": False})
 
