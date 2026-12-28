@@ -56,7 +56,8 @@ MEMORY_CAP_BYTES = 2 * 2**30
 #: smaller pass fits. Smaller passes are slower, so the first that starts is kept for the model's later calls.
 BATCH_TOKEN_RUNGS = (None, 4096, 2048, 1024, 512, 256)
 #: What the library says when it can't fit a cache, as it comes back on a failed reply.
-SIZING_WORDS = ("Invalid values", "Memory footprint", "out of memory", "OutOfMemory", "not initialized")
+SIZING_WORDS = ("Invalid values", "Memory footprint", "out of memory", "OutOfMemory", "not initialized",
+                "No requests can be scheduled")
 #: Seconds with no finished reply before a generation is declared stuck and stopped.
 STALL_SECONDS = 600.0
 #: Seconds the generation thread is given to stop once the replies are in.
@@ -94,6 +95,7 @@ class Engine:
         self.kv_cache_bytes = None
         self.memory_fallbacks = 0
         self.rung = 0
+        self.requests = None
         self.cuda_graphs = False
         self.why_cuda_graphs = "no continuous run has started yet, so CUDA graphs have not been decided"
 
@@ -114,6 +116,8 @@ class Engine:
             record["padded_calls_for_memory"] = self.memory_fallbacks
         if self.rung:
             record["max_batch_tokens"] = BATCH_TOKEN_RUNGS[self.rung]
+        if self.requests is not None:
+            record["max_requests_per_batch"] = self.requests
         return record
 
     def fall_back(self, why, log):
@@ -297,6 +301,26 @@ def library_percent(budget):
     return min(MEMORY_SHARE, budget / max(total - max(allocated, reserved), 1))
 
 
+def request_limit(model, prompts, max_new_tokens, budget):
+    """How many replies to write at once so that half of a cache of `budget` bytes can hold them all at full length.
+
+    Each request needs a row of logits and a cache for its longest prompt and reply. At least one, and never more
+    than there are prompts or than the library's own ceiling of 1024, which is the answer for a model that
+    declares no head sizes to work from. The other half of the budget is left for
+    what each pass allocates.
+    """
+    config = _text_config(model)
+    most = max(1, min(len(prompts), 1024))
+    heads = getattr(config, "num_attention_heads", None)
+    if not heads:
+        return most
+    head = max(_head_sizes(model), default=None) or config.hidden_size // heads
+    key_value_heads = getattr(config, "num_key_value_heads", None) or heads
+    token = 2 * config.num_hidden_layers * key_value_heads * head * next(model.parameters()).element_size()
+    request = 4 * config.vocab_size + (max(len(p) for p in prompts) + int(max_new_tokens)) * token
+    return max(1, min(most, budget // 2 // request))
+
+
 #: Whether this transformers release runs CUDA graphs for continuous batching. It does not: with graphs on, runs fell
 #: back to padded batches, and the replies differed from the graphs-off replies. Set to True only with the byte identity
 #: check (tests/test_cuda_graph_parity.py) passing for both models.
@@ -328,12 +352,14 @@ def cuda_graph_decision(model):
                    "their passes, and CUDA graphs are off")
 
 
-def _batching_config(percent, batch_tokens=None, cuda_graphs=False):
+def _batching_config(percent, batch_tokens=None, cuda_graphs=False, requests=None):
     from transformers.generation.configuration_utils import ContinuousBatchingConfig
 
     # Async batching prepares the next batch while this one runs, which would hand the penalty the next batch's
     # replies for this batch's scores; it stays off.
     extra = {} if batch_tokens is None else {"max_batch_tokens": batch_tokens}
+    if requests is not None:
+        extra["max_requests_per_batch"] = requests
     return ContinuousBatchingConfig(max_memory_percent=percent, auto_switch_to_flash=False,
                                     use_cuda_graph=bool(cuda_graphs), use_async_batching=False, **extra)
 
@@ -424,13 +450,14 @@ class _TooBigError(Exception):
 
 def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic,
                stop_ids=()):
-    """`_continuous_once`, with smaller passes tried when the cache doesn't fit the card, from the last pass size
+    """`_continuous_once`, with smaller passes and fewer replies at once tried when the cache doesn't fit the card,
+    from the last pass size
     that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
     """
     last = None
     for rung in range(engine.rung, len(BATCH_TOKEN_RUNGS)):
         try:
-            result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung],
+            result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung], rung=rung,
                                       on_progress=on_progress, on_failure=on_failure, clock=clock,
                                       stop_ids=stop_ids)
         except _TooBigError as exc:
@@ -442,7 +469,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
                          f"({last})")
 
 
-def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock,
+def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock, rung=0,
                      stop_ids=()):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
@@ -464,7 +491,11 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
     try:
         _, budget = memory_percent(free_memory(next(model.parameters()).device))
         config, penalty = generation_config(model, max_new_tokens, stop_ids)
-        batching = _batching_config(library_percent(budget), batch_tokens, graphs)
+        # The library's own choice stands until it has failed to fit; after that the replies at once are sized to
+        # the budget, and halved again at each smaller pass size.
+        requests = None if rung == 0 else max(1, request_limit(model, prompts, max_new_tokens, budget) >> (rung - 1))
+        engine.requests = requests
+        batching = _batching_config(library_percent(budget), batch_tokens, graphs, requests)
         manager = model.init_continuous_batching(generation_config=config,
                                                  continuous_batching_config=batching,
                                                  workload_hints=_hints(prompts, max_new_tokens))
