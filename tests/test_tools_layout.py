@@ -47,6 +47,7 @@ GROUPS = {
     "fast-movers": "data only: the holds that keep a fast-moving dependency bump out of a release",
     "hooks": "the body of a git hook, wired in by a symlink under .githooks/",
     "research": "a diagnostic or experiment, usually needing a model and a GPU",
+    "vllm": "the vLLM worker and its pinned environment, run from a source checkout and kept out of the wheel",
     "xtask": "a std-only Rust crate of repository gates (action pins, image digests, download checks), run with cargo",
 }
 
