@@ -8,9 +8,10 @@
 
 ## Why this exists
 
-Senbonzakura's current code is licensed under the PolyForm Noncommercial License 1.0.0, and
-earlier versions under the GNU Affero General Public Licence, version 3 or later. Nothing
-here changes the licence you receive the code under.
+Senbonzakura's current code is licensed under the PolyForm Noncommercial License 1.0.0. Each
+earlier version stays under the licence it was published under. Nothing here changes the
+licence you receive the code under. The models this project publishes are on Hugging Face at
+https://huggingface.co/senbonzakura-ai.
 
 What it does is keep one future option open. If the project ever needs to offer the same
 code to an organisation under different terms, for example a company that needs a commercial
@@ -43,8 +44,8 @@ perform, sublicense and distribute your Contribution and any derivative works of
 
 That last clause is the whole point of this document, in plain terms: it
 allows the project to be offered under a different licence to someone who needs one. It
-does not allow anyone to take the AGPL version away from you or from anybody else. Every
-version already published under the AGPL stays published under the AGPL.
+does not allow anyone to take an earlier version away from you or from anybody else. Every
+version already published stays under the licence it was published under.
 
 **3. Patent licence.**
 You grant the Maintainer and everyone who receives the software a perpetual, worldwide,
