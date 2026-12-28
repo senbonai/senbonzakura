@@ -27,6 +27,24 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "ci" / "check_tests_badge.py"
+REAL_TILES = (ROOT / "assets/readme/stats-light.svg", ROOT / "assets/readme/stats-dark.svg")
+
+
+def _isolate_tiles(mod, tmp_path, monkeypatch):
+    """Point the checker's tile root at copies in a throwaway tree, so a write run cannot touch the real SVGs.
+
+    Tests that call `--write` used to rewrite `assets/readme/stats-*.svg` in the repository. Under
+    `pytest -n 2` two of them wrote the same two files at once, and a tile was left with the numerals
+    of the other test, which the suite then failed on. The copies are taken from the real files, so the
+    layout the checker expects is the real layout.
+    """
+    tree = tmp_path / "tile-tree"
+    for name in mod.TILE_FILES:
+        dest = tree / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes((ROOT / name).read_bytes())
+    monkeypatch.setattr(mod, "ROOT", tree)
+    return tree
 
 BADGE_LINE = ('  <a href="https://example.invalid"><img '
               'src="https://img.shields.io/badge/tests-{url}-0A9EDC?logo=pytest" '
@@ -44,6 +62,7 @@ def _module():
 def badge(tmp_path, monkeypatch):
     """The checker pointed at a throwaway README, with collection stubbed to a known count."""
     mod = _module()
+    _isolate_tiles(mod, tmp_path, monkeypatch)
     readme = tmp_path / "README.md"
 
     def make(url, alt, collected=100):
@@ -133,6 +152,7 @@ def _badge_markup(url_count, alt_count):
 
 def _run_write(tmp_path, monkeypatch, capsys, *, url, alt, real):
     from tools.ci import check_tests_badge as badge
+    _isolate_tiles(badge, tmp_path, monkeypatch)
     readme = tmp_path / "README.md"
     readme.write_text(_badge_markup(url, alt), encoding="utf-8")
     monkeypatch.setattr(badge, "README", readme)
@@ -307,3 +327,13 @@ def test_write_refreshes_the_tiles_even_when_the_badge_is_already_right(
     monkeypatch.setattr(mod, "hub_models", lambda: 9)
     assert mod.main(["--write"]) == 0
     assert ">9</text>" in paths[0].read_text(encoding="utf-8")
+
+
+def test_a_write_run_leaves_the_real_tiles_alone(badge, monkeypatch):
+    """The check that the isolation above holds: the real tiles are byte-identical after a write run."""
+    before = [p.read_bytes() for p in REAL_TILES]
+    mod, _readme = badge(url=100, alt=57, collected=212)
+    monkeypatch.setattr(mod, "hub_models", lambda: 9)
+    assert mod.ROOT != ROOT
+    assert mod.main(["--write"]) == 0
+    assert [p.read_bytes() for p in REAL_TILES] == before
