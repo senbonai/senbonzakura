@@ -32,3 +32,10 @@ src/senbonzakura/marker.py | {NAMESPACE}. | the metadata key prefix written into
 # only feeds the log, which the person never sees.
 ../workbench/src/senbonzakura_workbench/sandbox/mode.py | getattr(launcher, "cage_spawn", None) | an attribute name the native launcher module exports and the code reads back; a code identifier, never shown
 ../workbench/src/senbonzakura_workbench/sandbox/mode.py | ("cage_spawn", spawn) | the same attribute name, listed in a log message the person never sees; a code identifier
+
+# The container markers: the file paths the run checks for to tell whether it ran inside a container. They are
+# paths the code tests with os.path.exists, and no person is shown them.
+src/senbonzakura/quantise.py | CONTAINER_MARKERS = ("/.dockerenv", "/run/.containerenv") | two file paths the code tests with os.path.exists; never shown
+# The field name of the run record's environment block. The record checks and the tests read it back by name,
+# so it is a JSON key in a machine record, not copy.
+src/senbonzakura/quantise.py | return {"variables": found, "container": container_record()} | a JSON key in the machine run record that the record checks read back by name; never shown on screen
