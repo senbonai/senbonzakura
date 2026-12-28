@@ -4,8 +4,9 @@
 """The one link rule for model folders (`senbonzakura._native`), tested on real symlinks in `tmp_path`.
 
 Every escape target lives outside the model's folder and the shared blob folder, and the outside file's bytes
-are a sentinel. The seam (the third argument of `link_open_within`) records every path that gets past the check to the open step, so a
-refused read is shown never to reach the open. A refusal alone is not enough evidence that nothing was read.
+are a sentinel. The seam (the third argument of `link_open_within`)
+records every path that gets past the check to the open step, so a refused read is shown
+never to reach the open. A refusal alone is not enough evidence that nothing was read.
 
 The shared layout copies a real Hugging Face cache (checked on the GPU machine on 2026-12-13): a snapshot file links to
 `<model>/blobs/<name>`, which links to `<hub>/blobs/<xx>/<hash>`, and the blob has a `<hash>.refs` record beside it
@@ -19,7 +20,8 @@ through its flag. A real junction is not built by any test yet.
 
 The open itself moved into the binding (`rust/src/bind/openwithin.rs`), so two more tests went. The identity check
 was monkeypatched through `os.path.samestat`, which no longer runs; its cases are the unit tests of `confirm` and
-`same_file` in that file. The recorder that watched Python's `open` is replaced by the seam above. `test_cachepaths_parity.py` pins the answer for every
+`same_file` in that file. The recorder that watched Python's `open` is replaced by the seam above.
+`test_cachepaths_parity.py` pins the answer for every
 case on Linux and on Windows. The tests that expect a followed link are skipped on Windows, where the rule refuses
 every link.
 """
@@ -30,9 +32,9 @@ import os
 import sys
 
 import pytest
+from senbonzakura._native import LinkRefusedError
 
 from senbonzakura import _native
-from senbonzakura._native import LinkRefusedError
 
 SENTINEL = b"OUTSIDE-SENTINEL-BYTES"
 #: These tests expect a followed link. On Windows the rule refuses every link (the Windows answers are

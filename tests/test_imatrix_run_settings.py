@@ -9,8 +9,8 @@ read from what the binary printed, and a value it did not print stays unknown.
 import json
 from pathlib import Path
 
-from artefacts import needs_binary
 from _tokenised_fixture import tokenised_gguf
+from artefacts import needs_binary
 
 from senbonzakura import imatrix, quantise
 

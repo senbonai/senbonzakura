@@ -36,7 +36,7 @@ def ran(rc: int | None, output: str = "", error: str = "") -> vd.Run:
 
 # ── classify: one planted case per state, and every branch of the rule ────────────────────────────
 
-@pytest.mark.parametrize("st, run, want", [
+@pytest.mark.parametrize(("st", "run", "want"), [
     (step(), ran(0, "all good"), vd.PASS),
     (step(), ran(1, "assert failed"), vd.FAIL),
     (step(), ran(None, "", "could not start tool: missing"), vd.UNDECIDED),
@@ -125,7 +125,7 @@ def test_a_compile_only_step_that_fails_is_a_failure():
 
 # ── combine: failure outranks everything, an empty run verified nothing ───────────────────────────
 
-@pytest.mark.parametrize("states, want", [
+@pytest.mark.parametrize(("states", "want"), [
     ([], vd.INCONCLUSIVE),
     ([vd.PASS], vd.VERIFIED),
     ([vd.PASS, vd.UNDECIDED], vd.INCONCLUSIVE),
@@ -215,7 +215,7 @@ def test_a_minimal_plan_takes_the_defaults(tmp_path):
     assert loaded.compile_only is False and loaded.inconclusive_codes == frozenset()
 
 
-@pytest.mark.parametrize("doc, why", [
+@pytest.mark.parametrize(("doc", "why"), [
     ("not json", "not valid JSON"),
     ({"label": "x"}, "must be a non-empty JSON list"),
     ([], "must be a non-empty JSON list"),

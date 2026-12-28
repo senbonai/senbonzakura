@@ -4,7 +4,8 @@
 """The CLA gate, tested on the ways it could pass without checking anything.
 
 `CLA.md` clause 2 is the only reason this code could ever be offered under terms other than the
-PolyForm Noncommercial licence, and that permission comes from the person who wrote each contribution. A commit merged from
+PolyForm Noncommercial licence, and that permission comes from the person who wrote each contribution.
+A commit merged from
 an author who never agreed closes the option for the code it touched, permanently, because a
 contributor who has moved on cannot be asked.
 

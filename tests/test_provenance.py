@@ -28,8 +28,8 @@ def _sha256(data):
 
 
 def _blob(data):
-    """git's blob id for `data`, written out here from the definition so the module is checked against it."""
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    """Git's blob id for `data`, written out here from the definition so the module is checked against it."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()  # noqa: S324 - git blob ids are SHA-1
 
 
 def _base(tmp_path, files=None):
@@ -81,7 +81,7 @@ def test_a_dict_shaped_lfs_entry_is_read_the_same_as_an_object(tmp_path):
 
 
 def test_git_blob_ids_are_the_ones_git_hash_object_writes(tmp_path):
-    """`printf 'hello\\n' | git hash-object --stdin` is this known id, so the blob formula is not taken on trust."""
+    r"""`printf 'hello\\n' | git hash-object --stdin` is this known id, so the blob formula is not taken on trust."""
     folder = tmp_path / "f"
     folder.mkdir()
     (folder / "hello.txt").write_bytes(b"hello\n")
@@ -106,7 +106,9 @@ def test_a_small_file_that_differs_is_refused_by_its_git_blob_id(tmp_path):
 
 def test_a_file_the_hub_lists_that_the_folder_lacks_is_refused(tmp_path):
     base = _base(tmp_path, {"model.safetensors": WEIGHTS, "config.json": CONFIG})
-    with pytest.raises(provenance.ProvenanceRefused, match="tokenizer.json is listed by the Hub.*not in the base folder"):
+    with pytest.raises(
+        provenance.ProvenanceRefused, match=r"tokenizer.json is listed by the Hub.*not in the base folder"
+    ):
         provenance.verify_base(base, REPO, REV, info=_info(HUB_FILES))
 
 
@@ -116,8 +118,8 @@ def test_a_weight_the_hub_does_not_list_is_refused_but_an_unlisted_readme_is_onl
     (base / "NOTES.md").write_bytes(b"local notes")
     with pytest.raises(provenance.ProvenanceRefused) as refused:
         provenance.verify_base(base, REPO, REV, info=_info(HUB_FILES))
-    assert refused.value.reasons == ["extra.safetensors is a weight file the Hub does not list at "
-                                     f"{REV}, so the folder is not that checkpoint"]
+    assert refused.value.reasons == [("extra.safetensors is a weight file the Hub does not list at "
+                                     f"{REV}, so the folder is not that checkpoint")]
     (base / "extra.safetensors").unlink()
     summary = provenance.verify_base(base, REPO, REV, info=_info(HUB_FILES))
     assert summary["not_checked"] == ["NOTES.md"]
@@ -135,7 +137,7 @@ def test_a_hub_file_with_no_checksum_at_all_is_refused(tmp_path):
     base = _base(tmp_path)
     info = _info(HUB_FILES)
     info.siblings[1].blob_id = None
-    with pytest.raises(provenance.ProvenanceRefused, match="the Hub gives no checksum for config.json"):
+    with pytest.raises(provenance.ProvenanceRefused, match=r"the Hub gives no checksum for config.json"):
         provenance.verify_base(base, REPO, REV, info=info)
 
 
@@ -149,7 +151,7 @@ def test_a_branch_name_or_a_short_or_bad_commit_is_refused_before_the_hub_is_ask
 
 def test_a_hub_that_resolves_the_commit_to_another_is_refused(tmp_path):
     base = _base(tmp_path)
-    with pytest.raises(provenance.ProvenanceRefused, match="the Hub resolved .* to "):
+    with pytest.raises(provenance.ProvenanceRefused, match=r"the Hub resolved .* to "):
         provenance.verify_base(base, REPO, REV, info=_info(HUB_FILES, sha="f" * 40))
 
 
@@ -169,7 +171,9 @@ def test_a_hub_that_cannot_be_asked_refuses_with_its_reason(tmp_path, monkeypatc
         raise RuntimeError("the network is down")
 
     monkeypatch.setattr(provenance, "hub_info", unreachable)
-    with pytest.raises(provenance.ProvenanceRefused, match="the Hub could not list google/medgemma-2-E4B-it at .*RuntimeError"):
+    with pytest.raises(
+        provenance.ProvenanceRefused, match=r"the Hub could not list google/medgemma-2-E4B-it at .*RuntimeError"
+    ):
         provenance.verify_base(_base(tmp_path), REPO, REV)
 
 

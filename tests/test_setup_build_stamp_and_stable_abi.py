@@ -13,6 +13,8 @@ import pathlib
 import re
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -130,12 +132,8 @@ def test_a_stale_staged_binary_stops_the_build(monkeypatch, tmp_path):
     (staged / "llama-quantize").write_text("x", encoding="utf-8")
     monkeypatch.setattr(mod, "STAGED_BIN", tmp_path / "build" / "vendor" / "bin")
     wheel = _wheel_command(monkeypatch, mod)
-    try:
+    with pytest.raises(SystemExit, match="still holds binaries for linux-x86_64"):
         wheel.finalize_options()
-    except SystemExit as exc:
-        assert "still holds binaries for linux-x86_64" in str(exc)
-    else:
-        raise AssertionError("a stale staged binary did not stop the build")
 
 
 def test_two_vendored_platforms_stop_the_build(monkeypatch, tmp_path):
@@ -147,12 +145,8 @@ def test_two_vendored_platforms_stop_the_build(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "VENDOR_BIN", vendor)
     monkeypatch.setattr(mod, "STAGED_BIN", tmp_path / "build" / "vendor" / "bin")
     wheel = _wheel_command(monkeypatch, mod)
-    try:
+    with pytest.raises(SystemExit, match="binaries for 2 platforms are vendored"):
         wheel.finalize_options()
-    except SystemExit as exc:
-        assert "binaries for 2 platforms are vendored" in str(exc)
-    else:
-        raise AssertionError("two vendored platforms did not stop the build")
 
 
 def test_the_commit_comes_from_git_when_no_environment_variable_is_set(monkeypatch):

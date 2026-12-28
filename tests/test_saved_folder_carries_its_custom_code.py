@@ -53,13 +53,13 @@ def test_a_config_with_no_auto_map_carries_nothing(tmp_path, out):
 def test_a_named_file_the_source_lacks_is_refused_by_name(tmp_path, out):
     _config(out, AUTO_MAP)
     source = _source(tmp_path, ["configuration_lfm.py"])
-    with pytest.raises(unpackers.UnpackError, match="modeling_lfm.py"):
+    with pytest.raises(unpackers.UnpackError, match=r"modeling_lfm.py"):
         unpackers.carry_sidecar(str(source), str(out))
 
 
 def test_a_source_that_is_nowhere_to_be_found_is_refused_by_name(tmp_path, out):
     _config(out, AUTO_MAP)
-    with pytest.raises(unpackers.UnpackError, match="configuration_lfm.py"):
+    with pytest.raises(unpackers.UnpackError, match=r"configuration_lfm.py"):
         unpackers.carry_sidecar(str(tmp_path / "gone"), str(out))
 
 
@@ -81,5 +81,5 @@ def test_a_hub_id_is_read_from_its_cached_snapshot(tmp_path, out, monkeypatch):
 
 def test_a_remote_repository_reference_is_refused_because_its_code_is_not_in_the_source(tmp_path, out):
     _config(out, {"AutoModelForCausalLM": "org/other--modeling_lfm.Lfm3ForCausalLM"})
-    with pytest.raises(unpackers.UnpackError, match="modeling_lfm.py"):
+    with pytest.raises(unpackers.UnpackError, match=r"modeling_lfm.py"):
         unpackers.carry_sidecar(str(_source(tmp_path, [])), str(out))

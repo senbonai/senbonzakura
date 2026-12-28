@@ -95,7 +95,7 @@ def test_the_output_layer_is_computed_at_the_final_positions_not_the_whole_seque
     tok = WordTok()
     model = _Recording(_tiny_qwen3())
     B.letter_choices(model, tok, PROMPTS, COUNTS, "cpu", batch=len(PROMPTS))
-    ((batch_rows, kept, vocab),) = [shape for shape in model.shapes]
+    ((batch_rows, kept, vocab),) = list(model.shapes)
     width = max(len(B._encode_prompt(tok, p)) for p in PROMPTS)
     assert batch_rows == len(PROMPTS) and vocab == GEMMA_SCALE_VOCAB
     # One row per distinct final position, which is at most the batch, never the full width.

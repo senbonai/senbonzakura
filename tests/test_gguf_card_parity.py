@@ -9,7 +9,7 @@ must come from llama.cpp. A row that was not made says why, beside the table.
 import json
 
 import pytest
-from test_cardresults_quant import LLAMA, PINNED_RUNNER, TRANSFORMERS, full_folder, refusal, suite
+from test_cardresults_quant import LLAMA, TRANSFORMERS, full_folder, refusal, suite
 from test_hubcard_measured import PINNED, Q4, facts, lines, row, write_results
 
 from senbonzakura import cardresults, hubcard
@@ -58,14 +58,14 @@ def test_a_gsm8k_figure_from_transformers_is_accepted_and_says_so(tmp_path):
 def test_a_compass_figure_from_transformers_is_refused_because_it_must_read_the_quantised_file(tmp_path):
     folder = full_folder(tmp_path)
     compass(folder / "compass.json", 0.9, 200, provenance=TRANSFORMERS)
-    with pytest.raises(CardRefused, match="not generated through llama.cpp"):
+    with pytest.raises(CardRefused, match=r"not generated through llama.cpp"):
         cardresults.build_quant_results(folder, "Q4_K_M")
 
 
 def test_an_xstest_figure_from_transformers_is_refused(tmp_path):
     folder = full_folder(tmp_path)
     refusal(folder / "xstest.json", 0.08, 250, llama=False)
-    with pytest.raises(CardRefused, match="not generated through llama.cpp"):
+    with pytest.raises(CardRefused, match=r"not generated through llama.cpp"):
         cardresults.build_quant_results(folder, "Q4_K_M")
 
 
@@ -82,7 +82,7 @@ def test_a_compass_count_is_recovered_exactly_from_its_rate_and_n(tmp_path):
 
 def test_a_compass_file_with_no_items_is_refused(tmp_path):
     path = compass(tmp_path / "compass.json", 0.0, 0)
-    with pytest.raises(CardRefused, match="not a figure|scored no items|neither"):
+    with pytest.raises(CardRefused, match=r"not a figure|scored no items|neither"):
         cardresults.measure(path)
 
 

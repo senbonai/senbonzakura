@@ -12,7 +12,7 @@ from senbonzakura import editname, interactive, parser, quantise
 pytestmark = pytest.mark.usefixtures("a_machine_with_nothing_on_it")
 
 
-@pytest.mark.parametrize("base, expected", [
+@pytest.mark.parametrize(("base", "expected"), [
     ("Qwen3-1.7B", "Qwen3-1.7B-Senbonzakura-Abliterated"),
     ("Qwen/Qwen3-1.7B", "Qwen3-1.7B-Senbonzakura-Abliterated"),
     ("/home/someone/models/Qwen3-1.7B/", "Qwen3-1.7B-Senbonzakura-Abliterated"),

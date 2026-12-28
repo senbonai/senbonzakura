@@ -11,12 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_benchmarks_following import item
 
 from senbonzakura import benchmarks as B
 from senbonzakura import benchmarks_answers as A
 from senbonzakura import benchmarks_following as F
 from senbonzakura import ggufroute, ggufrun
-from test_benchmarks_following import item
 
 
 def bare_runner(monkeypatch, handler):
@@ -184,7 +184,7 @@ def test_a_constraint_set_on_the_gguf_is_marked_through_the_server(monkeypatch):
     assert result["task"] == "constraints"
 
 
-@pytest.mark.parametrize("over, why", [
+@pytest.mark.parametrize(("over", "why"), [
     ({"load_in_4bit": True}, "need transformers"),
     ({"agree_with": "/some/checkpoint"}, "not built"),
 ])

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Tests for the early stop: which replies have a refusal marker, the stopping criterion, and the padded path's use of it."""
+"""Tests for the early stop: which replies have a refusal marker, the stopping criterion,
+and the padded path's use of it.
+"""
 import pytest
 
 from senbonzakura import earlystop, score

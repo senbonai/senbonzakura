@@ -47,6 +47,6 @@ def test_an_unreadable_index_is_refused_not_treated_as_empty(tmp_path):
 def test_preflight_names_the_missing_shard_before_anything_else(tmp_path):
     d = _checkpoint(tmp_path / "partial", ["model-00001.safetensors", "model-00002.safetensors"],
                     ["model-00001.safetensors"])
-    with pytest.raises(convert.ConvertError, match="model-00002.safetensors") as stop:
+    with pytest.raises(convert.ConvertError, match=r"model-00002.safetensors") as stop:
         convert.preflight(d, tmp_path / "out.gguf", force=False, skip_arch_check=True)
     assert "tied" not in str(stop.value) and "incomplete" in str(stop.value)

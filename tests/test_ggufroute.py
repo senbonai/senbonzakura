@@ -728,7 +728,7 @@ def test_a_tail_bucketed_kl_is_never_negative_for_any_distributions():
         gguf = torch.log_softmax(torch.randn(size, generator=gen, dtype=torch.float64) * 3, dim=-1)
         k = int(torch.randint(1, size, (1,), generator=gen))
         top = torch.topk(gguf, k)
-        entries = [(int(i), float(v)) for v, i in zip(top.values, top.indices)]
+        entries = [(int(i), float(v)) for v, i in zip(top.values, top.indices, strict=False)]
         assert ggufroute._tail_bucketed_kl(base, entries) >= 0.0
 
 
@@ -757,7 +757,13 @@ def test_an_empty_position_says_where_it_was_and_what_the_reply_held_without_its
     class Empty(FakeRunner):
         def request(self, path, payload):
             if path == "/completion":
-                return {"completion_probabilities": [], "stop_type": "eos", "tokens_predicted": 0, "content": "", "stopped_limit": False}
+                return {
+                    "completion_probabilities": [],
+                    "stop_type": "eos",
+                    "tokens_predicted": 0,
+                    "content": "",
+                    "stopped_limit": False,
+                }
             return super().request(path, payload)
 
     with pytest.raises(ggufrun.GgufRunError) as caught:

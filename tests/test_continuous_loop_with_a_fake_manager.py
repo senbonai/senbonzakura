@@ -16,10 +16,10 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
+from test_base_model_stop import _llama, _tok  # noqa: E402
+
 from senbonzakura import generation_runtime as R  # noqa: E402
 from senbonzakura import greedy as G  # noqa: E402
-
-from test_base_model_stop import _llama, _tok  # noqa: E402
 
 
 class _Result:
@@ -83,7 +83,9 @@ def engine(model, monkeypatch):
 
 @pytest.fixture
 def card(monkeypatch):
-    """A card with room, the batching config stubbed out (the library's version is what changes), and no prepare step."""
+    """A card with room, the batching config stubbed out (the library's version is what changes),
+    and no prepare step.
+    """
     monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
     monkeypatch.setattr(G, "_batching_config", lambda *_a, **_k: None)
     monkeypatch.setattr(G, "_prepare", lambda _manager, _penalty: None)
@@ -201,7 +203,7 @@ def test_a_not_started_error_from_inside_the_start_is_passed_on_unchanged(monkey
 
     _use(monkeypatch, model, _FakeManager([]))
     monkeypatch.setattr(G, "_prepare", refuse)
-    with pytest.raises(G._NotStartedError, match="^the model's settings can't be applied per reply$"):
+    with pytest.raises(G._NotStartedError, match=r"^the model's settings can't be applied per reply$"):
         G._continuous_once(model, PROMPTS, 4, engine, None, on_progress=None, on_failure=None, clock=lambda: 0.0)
 
 

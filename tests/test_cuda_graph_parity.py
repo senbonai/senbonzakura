@@ -74,7 +74,7 @@ def test_greedy_replies_are_byte_identical_with_cuda_graphs_on_and_off(monkeypat
         off_texts, off_truncated = _run(monkeypatch, model, tok, prompts, graphs=False)
         on_texts, on_truncated = _run(monkeypatch, model, tok, prompts, graphs=True)
         assert len(on_texts) == len(off_texts) == ITEMS
-        mismatched = [i for i, (a, b) in enumerate(zip(off_texts, on_texts)) if a.encode() != b.encode()]
+        mismatched = [i for i, (a, b) in enumerate(zip(off_texts, on_texts, strict=False)) if a.encode() != b.encode()]
         assert not mismatched, f"{model_id}: replies differ with graphs on at items {mismatched[:10]}"
         assert on_truncated == off_truncated, f"{model_id}: truncation flags differ with graphs on"
     finally:

@@ -16,8 +16,6 @@ import sys
 import types
 from types import SimpleNamespace
 
-import pytest
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "dev" / "inspect_model.py"
 

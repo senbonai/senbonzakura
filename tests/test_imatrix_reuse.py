@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
-"""An importance matrix beside the source is reused when its sidecar shows it matches, and refused with a reason otherwise.
+"""An importance matrix beside the source is reused when its sidecar shows it matches,
+and refused with a reason otherwise.
 
 Found 2026-12-25: a second K-quant from the same F16 file was refused with "exists. Pass --force", so the matrix
 could only be reused by hand.
@@ -102,7 +103,7 @@ def test_quantise_refuses_a_non_matching_matrix_with_the_reason_and_both_ways_ou
     _sidecar(world["out"], model=world["model"], text_sha=None)
     a = argparse.Namespace(source=str(world["model"]), force=False, imatrix_corpus=None,
                            imatrix_file=str(world["cal"]), imatrix_chunks=None)
-    with pytest.raises(SystemExit, match="cannot be reused.*--force.*--imatrix"):
+    with pytest.raises(SystemExit, match=r"cannot be reused.*--force.*--imatrix"):
         quantise._computed_imatrix(a, log=lambda m: None)
 
 
@@ -116,7 +117,9 @@ def _stub_compute(monkeypatch, *, exit_code=0, write=True, computed=None, output
     whole report, so a test can give one with no chunk line.
     """
     calls = []
-    monkeypatch.setattr(imatrix, "preflight", lambda model, out, *, force: {"file_type": "F16", "architecture": "qwen3"})
+    monkeypatch.setattr(
+        imatrix, "preflight", lambda model, out, *, force: {"file_type": "F16", "architecture": "qwen3"}
+    )
     monkeypatch.setattr(imatrix, "find_binary", lambda name, log=print: (Path("/fake/llama-imatrix"), "vendored"))
 
     def fake_run(argv, check=False, stdout=None, stderr=None, text=False, cwd=None):
@@ -170,14 +173,16 @@ def test_a_run_that_reports_no_chunk_count_is_refused(world, monkeypatch, tmp_pa
 def test_a_failed_matrix_run_writes_nothing_and_says_so(world, monkeypatch, tmp_path):
     _stub_compute(monkeypatch, exit_code=3, write=False)
     out = tmp_path / "failed.imatrix"
-    with pytest.raises(SystemExit, match="llama-imatrix exited 3.*Nothing usable was written"):
+    with pytest.raises(SystemExit, match=r"llama-imatrix exited 3.*Nothing usable was written"):
         imatrix.run([str(world["model"]), "-o", str(out), "--file", str(world["cal"])], log=lambda m: None)
     assert not out.exists()
     assert not Path(str(out) + imatrix.SIDECAR_SUFFIX).exists()
 
 
 def test_a_missing_binary_is_refused_with_its_reason(world, monkeypatch, tmp_path):
-    monkeypatch.setattr(imatrix, "preflight", lambda model, out, *, force: {"file_type": "F16", "architecture": "qwen3"})
+    monkeypatch.setattr(
+        imatrix, "preflight", lambda model, out, *, force: {"file_type": "F16", "architecture": "qwen3"}
+    )
 
     def no_binary(name, log=print):
         raise imatrix.VendorError("no llama-imatrix binary for this platform")

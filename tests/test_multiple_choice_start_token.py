@@ -42,7 +42,7 @@ class FakeTok:
     def __call__(self, text, add_special_tokens=True):
         ids = [self._id(p) for p in self._pattern.findall(text)]
         if add_special_tokens and self._adds_start and self.bos_token_id is not None:
-            ids = [self.bos_token_id] + ids
+            ids = [self.bos_token_id, *ids]
         return {"input_ids": ids}
 
 

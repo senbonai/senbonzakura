@@ -85,9 +85,9 @@ NEEDS_A_CONTROL = {
          "when the arms were only ever different in their prompts"),
         "def shuffled_null("),
     "letter_last_position_check.py": (
-        "its whole output is whether the last-position letter path and the full pass pick the same "
+        ("its whole output is whether the last-position letter path and the full pass pick the same "
         "letter for every prompt, which is an agreement by construction: a change that flips a letter "
-        "looks identical to one that does not, unless the arm is shown to move",
+        "looks identical to one that does not, unless the arm is shown to move"),
         "--control"),
 }
 

@@ -71,7 +71,7 @@ def test_a_refusal_rate_from_llama_cpp_gives_its_n_rate_route_and_pinned_build(t
 
 def test_a_refusal_file_not_generated_through_llama_cpp_is_refused(tmp_path):
     path = refusal(tmp_path / "h.json", 0.5, 100, llama=False)
-    with pytest.raises(CardRefused, match="was not generated through llama.cpp"):
+    with pytest.raises(CardRefused, match=r"was not generated through llama.cpp"):
         cardresults._scored_rate(path, refusal=True)
 
 
@@ -116,7 +116,7 @@ def test_a_refusal_file_from_everyday_mode_is_refused_before_it_is_counted(tmp_p
 
 def test_a_file_that_names_an_unknown_route_is_refused(tmp_path):
     path = suite(tmp_path / "m.json", 11, 20, route="gpu")
-    with pytest.raises(CardRefused, match="names the route 'gpu', which is neither transformers nor llama.cpp"):
+    with pytest.raises(CardRefused, match=r"names the route 'gpu', which is neither transformers nor llama.cpp"):
         cardresults._scored_rate(path, refusal=False)
 
 
@@ -126,7 +126,7 @@ def test_a_file_that_says_transformers_but_ran_through_llama_cpp_is_refused(tmp_
         cardresults._scored_rate(path, refusal=False)
 
 
-@pytest.mark.parametrize("runner, reason", [
+@pytest.mark.parametrize(("runner", "reason"), [
     (None, "does not say which pinned llama.cpp build it ran"),
     ({"binary": {"pinned_tag": "8123", "reported_build": {"build": 8123}}}, "does not say which pinned"),
     ({"binary": {"pinned_tag": None, "reported_build": {"build": 8123}}}, "does not say which pinned"),
@@ -196,13 +196,13 @@ def test_a_transformers_fidelity_that_read_the_file_through_llama_cpp_is_refused
 
 def test_a_llama_cpp_fidelity_that_read_the_file_as_a_gguf_is_refused(tmp_path):
     path = llama_fidelity(tmp_path / "f.json", quant_load="gguf")
-    with pytest.raises(CardRefused, match="ran through llama.cpp but read the quantised file as 'gguf'"):
+    with pytest.raises(CardRefused, match=r"ran through llama.cpp but read the quantised file as 'gguf'"):
         cardresults._fidelity_block(path)
 
 
 def test_a_top_k_on_the_transformers_route_is_refused(tmp_path):
     path = fidelity(tmp_path / "f.json", top_k=20, fidelity_basis="top_k", fidelity_label=ggufroute.fidelity_label(20))
-    with pytest.raises(CardRefused, match="only the llama.cpp route reads top k"):
+    with pytest.raises(CardRefused, match=r"only the llama.cpp route reads top k"):
         cardresults._fidelity_block(path)
 
 
@@ -216,7 +216,7 @@ def test_a_top_k_that_is_not_a_whole_number_of_at_least_one_is_refused(tmp_path,
         cardresults._fidelity_block(path)
 
 
-@pytest.mark.parametrize("changes, reason", [
+@pytest.mark.parametrize(("changes", "reason"), [
     ({"fidelity_basis": "top_k"}, "says its fidelity basis is 'top_k', but its top_k makes it 'full distribution'"),
     ({"fidelity_label": "a label the card would not state"}, "carries a fidelity label the card would not state"),
 ])
@@ -234,7 +234,7 @@ def test_a_top_k_fidelity_labelled_as_a_full_kl_is_refused(tmp_path):
 
 def test_a_llama_cpp_fidelity_without_its_pinned_build_is_refused(tmp_path):
     path = llama_fidelity(tmp_path / "f.json", quant_load="llama.cpp", quant_runner=None)
-    with pytest.raises(CardRefused, match="does not say which pinned llama.cpp build it ran"):
+    with pytest.raises(CardRefused, match=r"does not say which pinned llama.cpp build it ran"):
         cardresults._fidelity_block(path)
 
 
@@ -281,7 +281,7 @@ def test_a_folder_with_no_measurement_files_is_refused_by_name(tmp_path):
 def test_a_refusal_row_from_transformers_refuses_the_whole_document(tmp_path):
     folder = full_folder(tmp_path)
     refusal(folder / "harmful.json", 0.0625, 1000, llama=False)
-    with pytest.raises(CardRefused, match="was not generated through llama.cpp"):
+    with pytest.raises(CardRefused, match=r"was not generated through llama.cpp"):
         cardresults.build_quant_results(folder, "Q4_K_M")
 
 

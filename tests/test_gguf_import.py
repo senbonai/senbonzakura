@@ -428,7 +428,7 @@ def test_a_gemma4_gguf_with_no_shared_layers_is_not_refused_as_sharing(tmp_path)
     assert "reuse another layer" not in str(refusal.value)
 
 
-@pytest.mark.parametrize("architecture, shared, sharing", [
+@pytest.mark.parametrize(("architecture", "shared", "sharing"), [
     ("gemma4", 18, True),
     ("gemma4", 1, True),
     ("gemma4", 0, False),

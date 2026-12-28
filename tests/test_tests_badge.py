@@ -18,6 +18,7 @@ whole suite to check a regex is a test nobody will keep.
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 from pathlib import Path
@@ -220,7 +221,7 @@ def _tiles(tmp_path, monkeypatch, mod, tests="15.4k", models="5"):
     return [tmp_path / name for name in mod.TILE_FILES]
 
 
-@pytest.mark.parametrize("count, figure", [(15414, "15.4k"), (9999, "9,999"), (10000, "10.0k"),
+@pytest.mark.parametrize(("count", "figure"), [(15414, "15.4k"), (9999, "9,999"), (10000, "10.0k"),
                                            (0, "0")])
 def test_the_tests_tile_shows_thousands_to_one_decimal(count, figure):
     assert _module().tests_figure(count) == figure
@@ -258,14 +259,14 @@ class _Reply:
         return False
 
 
-@pytest.mark.parametrize("body, link", [
+@pytest.mark.parametrize(("body", "link"), [
     (b'[{"id": "a"}, {"id": "b"}]', ""),
     (b"[]", ""),
 ])
 def test_the_hub_count_is_the_listing_length(monkeypatch, body, link):
     mod = _module()
     monkeypatch.setattr(mod.urllib.request, "urlopen", lambda url, timeout: _Reply(body, link))
-    assert mod.hub_models("https://example.invalid") == len(eval(body.decode()))
+    assert mod.hub_models("https://example.invalid") == len(ast.literal_eval(body.decode()))
 
 
 def test_a_listing_with_a_second_page_is_refused(monkeypatch):

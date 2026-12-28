@@ -225,7 +225,7 @@ def test_a_drift_file_gives_nats_their_interval_and_the_count(tmp_path):
         "nats": 0.056306, "interval": [0.046875, 0.068864], "n": 2825}
 
 
-@pytest.mark.parametrize("changes,reason", [
+@pytest.mark.parametrize(("changes", "reason"), [
     ({"kl": "x"}, "has no kl and kl_ci"),
     ({"kl_ci": [1]}, "has no kl and kl_ci"),
     ({"n_prompts": 0}, "has no n_prompts"),
