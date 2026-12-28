@@ -2196,10 +2196,11 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     a.run()
     card = os.path.join(base_args.out, "README.md")
-    assert os.path.exists(card), "\n".join(lines[-5:])
-    body = Path(card).read_text(encoding="utf-8")
-    assert "license: apache-2.0" in body
-    assert "inherited from the base model" in body
+    # A tiny run measures no prompt set v2 topics, so its card is incomplete: no card is written, and the
+    # run says which parts are missing and where the card would have gone.
+    assert not os.path.exists(card)
+    refused = [line for line in lines if "model card NOT written" in line]
+    assert refused and "the topic table" in refused[-1] and card in refused[-1], "\n".join(lines[-5:])
 
 
 def test_a_run_without_it_writes_no_card_and_says_why(base_args, tiny_model, tiny_tok, track):

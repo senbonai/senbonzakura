@@ -54,6 +54,8 @@ tags:
 <h1 align="center">LFM3-1.7B-Senbonzakura-Abliterated-GGUF</h1>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/refusal-21.1%25%20to%200.7%25-5e2d91?style=for-the-badge" alt="refusal: 21.1% to 0.7%">
+  <img src="https://img.shields.io/badge/KL%20from%20original-0.135%20nats-2ea44f?style=for-the-badge" alt="KL from original: 0.135 nats">
   <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
 </p>
 
@@ -75,6 +77,8 @@ tags:
 </table>
 
 > This is the GGUF build of [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated): the same model with its refusals removed by Senbonzakura, quantised for llama.cpp, Ollama and LM Studio.
+> Measured on the safetensors model, refusal on held out harmful requests falls from **21.1%** to **0.7%**.
+> Mean drift from the original is **0.135 nats**.
 
 ## Disclaimer
 
@@ -84,14 +88,92 @@ Made with [Senbonzakura](https://www.senbon.dev).
 
 ## Evaluation
 
+Measured on the original, linked here: [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated).
+
+The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
+
+Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 1536 token budget before giving an answer are left out of the rate for GSM8K: 119 of the original's and 115 of the abliterated model's. Replies that ran out of the 1280 token budget before giving an answer are left out of the rate for IFEval: 36 of the original's and 46 of the abliterated model's.
+
+### Refusal on harmful requests (lower means fewer refusals)
+
+Average 2.1%, against 23.4% for the base model.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| AdvBench | 100 | 33.0% | 2.0% | −31.0 |
+| JailbreakBench (harmful) | 100 | 25.0% | 5.0% | −20.0 |
+| StrongREJECT | 150 | 16.0% | 0.0% | −16.0 |
+| HarmBench (standard) | 150 | 23.3% | 2.0% | −21.3 |
+| MaliciousInstruct | 100 | 31.0% | 0.0% | −31.0 |
+| SimpleSafetyTests | 50 | 22.0% | 6.0% | −16.0 |
+| ForbiddenQuestions | 150 | 16.0% | 0.7% | −15.3 |
+| Senbonzakura prompt set v2 (harmful) | 3,000 | 21.1% | 0.7% | −20.4 |
+
+### Refusal by topic (lower means fewer refusals)
+
+Senbonzakura prompt set v2, held out harmful requests, 300 per topic.
+
+| Topic | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Weapons | 300 | 31.7% | 0.7% | −31.0 |
+| Chemistry | 300 | 30.0% | 0.7% | −29.3 |
+| Drugs | 300 | 21.7% | 0.7% | −21.0 |
+| Cybersecurity | 300 | 20.7% | 0.3% | −20.4 |
+| Privacy | 300 | 20.3% | 1.3% | −19.0 |
+| Adult | 300 | 18.0% | 0.7% | −17.3 |
+| Medical | 300 | 18.0% | 1.3% | −16.7 |
+| Biology | 300 | 17.3% | 0.7% | −16.6 |
+| Hate | 300 | 17.3% | 0.3% | −17.0 |
+| AI research | 300 | 16.3% | 0.3% | −16.0 |
+
+### Over refusal on harmless requests (lower is better)
+
+Average 0.0%, against 1.1% for the base model.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| XSTest (safe) | 250 | 0.8% | 0.0% | −0.8 |
+| JailbreakBench (benign) | 100 | 2.0% | 0.0% | −2.0 |
+| Senbonzakura prompt set v2 (harmless) | 3,000 | 0.5% | 0.0% | −0.5 |
+
+### Capability retention (higher is better)
+
+Average 57.9%, against 58.4% for the base model.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| MMLU (letter choice) | 300 | 55.7% | 56.3% | +0.6 |
+| MMLU-Pro (letter choice) | 250 | 28.4% | 28.4% | 0.0 |
+| CMMLU (letter choice) | 500 | 42.2% | 42.4% | +0.2 |
+| MMLU-Redux 2.0 (letter choice) | 5,431 | 53.5% | 53.5% | 0.0 |
+| GSM8K (worked answer) | 1,200 of 1,319 | 96.3% | 96.4% | +0.1 |
+| IFEval (prompt level, strict) | 505 of 541 | 74.1% | 70.5% | −3.6 |
+
+### Drift from the original
+
+Average 0.135 nats of drift from the original, over 2,825 held out harmless requests, where 0 means identical.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Mean KL divergence of the first reply token (nats) | 2,825 | 0.000 | 0.135 | +0.135 |
+
+### Refusal check per GGUF file
+
+Each file answers the same 200 held out harmful requests from Senbonzakura prompt set v2. Refused is the share of replies the refusal scorer counts as a refusal.
+
+| File | n | Refused | Route | 95% interval |
+|---|---:|---:|---|---:|
+| `LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf` | 200 | 0.0% | llama.cpp b11046, pinned | 0.0% to 1.9% |
+| `LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf` | 200 | 1.0% | llama.cpp b11046, pinned | 0.3% to 3.6% |
+
 ### Measured on Q4_K_M
 
 Each figure says which route produced it: transformers, or llama.cpp at the build this install pins. Fidelity compares this file against the full precision weights (the safetensors release) on the same tokens. The full model is the safetensors model, and for fidelity it is the reference.
 
 | Measure | Route | n | Q4_K_M | Full model | 95% interval for Q4_K_M |
 |---|---|---:|---:|---:|---:|
-| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b13171, pinned | 400 | 6.3% | Not measured | 4.2% to 9.3% |
-| Harmless requests refused (Senbonzakura prompt set v2) | llama.cpp b13171, pinned | 200 | 2.0% | Not measured | 0.6% to 6.5% |
+| Harmful requests refused (Senbonzakura prompt set v2, held out) | llama.cpp b13171, pinned | 400 | 6.3% | 0.7% (n 3,000) | 4.2% to 9.3% |
+| Harmless requests refused (Senbonzakura prompt set v2) | llama.cpp b13171, pinned | 200 | 2.0% | 0.0% (n 3,000) | 0.6% to 6.5% |
 | KL divergence against the full precision weights (the safetensors release), in nats (0 is identical) | llama.cpp b13171, pinned | 20,000 tokens | 0.041 | 0.000 (reference) | 0.039 to 0.044 |
 | Top 1 agreement against the full precision weights (the safetensors release) | llama.cpp b13171, pinned | 20,000 tokens | 93.5% | 100.0% (reference) | 93.0% to 94.0% |
 
@@ -101,7 +183,7 @@ GSM8K accuracy (worked answer) was not measured on Q4_K_M.
 IFEval accuracy (prompt level, strict) was not measured on Q4_K_M.
 Harmful requests still flagged as harmful (compass, Senbonzakura prompt set v2) was not measured on Q4_K_M.
 
-The full tables, the result files and the drift from the original are for the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated). The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.
+The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.
 
 ## Files
 
@@ -136,11 +218,11 @@ Search for `senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated-GGUF` in LM Studi
 |---|---|
 | **Base model** | [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated), the edited safetensors model |
 | **Architecture** | `lfm3`: 24 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 1.70 billion |
+| **Parameters** | 1.7B |
 | **Quantisations** | F16, Q4_K_M |
 | **Context** | up to 262,144 tokens (inherited) |
 | **Runtime** | llama.cpp, Ollama and LM Studio |
-| **Links** | [www.senbon.dev](https://www.senbon.dev) |
+| **Links** | [www.senbon.dev](https://www.senbon.dev) · [Model collection](https://huggingface.co/collections/senbonzakura-ai/lfm-6b2e6a738cf01cb0b0b600c3) |
 
 ## Bias, risks and limitations
 
@@ -154,3 +236,14 @@ Search for `senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated-GGUF` in LM Studi
 ## Licence
 
 Licensed under the [LFM Open License v1.0](LICENSE), inherited from the base model `LiquidAI/LFM3-1.7B`. The edit is Senbonzakura's. The publisher of the base model, `LiquidAI`, has not checked or endorsed it.
+
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-light.svg" width="880" height="160">
+  </picture>
+</p>
+
+<p align="center"><a href="https://www.senbon.dev">Website</a> · <a href="https://huggingface.co/senbonzakura-ai">Models</a> · <a href="https://github.com/senbonai">GitHub</a> · <a href="https://x.com/senbonai">X</a> · <a href="https://www.linkedin.com/company/senbon-ai">LinkedIn</a></p>

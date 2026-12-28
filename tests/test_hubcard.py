@@ -6,6 +6,7 @@
 The goldens are the real card text for Qwen3 1.7B and LFM3 1.7B, built from the recorded facts in
 `tests/fixtures/hubcard/`. A change to the generator that moves a single byte fails here, on purpose.
 """
+
 import json
 import shutil
 from pathlib import Path
@@ -19,30 +20,54 @@ FIXTURES = Path(__file__).parent / "fixtures" / "hubcard"
 
 
 def qwen_facts(**changes):
-    base = dict(base_id="Qwen/Qwen3-1.7B", licence="apache-2.0", model_type="qwen3", experts=0,
-                custom_code=False, chat_template=True, thinking_template=True, safetensors=True, bf16=True)
+    base = dict(
+        base_id="Qwen/Qwen3-1.7B",
+        licence="apache-2.0",
+        model_type="qwen3",
+        experts=0,
+        custom_code=False,
+        chat_template=True,
+        thinking_template=True,
+        safetensors=True,
+        bf16=True,
+    )
     base.update(changes)
     return Facts(**base)
 
 
 def row(**changes):
-    base = dict(key="mmluredux", benchmark="MMLU-Redux 2.0 (letter choice)", sampling="all", n=100, n_abliterated=100,
-                set_size=100, base=0.5, abliterated=0.4, dropped_base=0, dropped_abliterated=0, budget=None,
-                change_low=-20.0, change_high=-5.0)
+    base = dict(
+        key="mmluredux",
+        benchmark="MMLU-Redux 2.0 (letter choice)",
+        sampling="all",
+        n=100,
+        n_abliterated=100,
+        set_size=100,
+        base=0.5,
+        abliterated=0.4,
+        dropped_base=0,
+        dropped_abliterated=0,
+        budget=None,
+        change_low=-20.0,
+        change_high=-5.0,
+    )
     base.update(changes)
     return Row(**base)
 
 
 #: The weights each golden stands for: the dtype and the data size its header states. The weights themselves are
 #: never committed (`*.safetensors` is ignored), so the test writes a header-only file with these numbers.
-FIXTURE_WEIGHTS = {"qwen3-1.7b": ("BF16", 4_060_000_000), "lfm3-1.7b": ("BF16", 3_400_000_000)}
+FIXTURE_WEIGHTS = {
+    "qwen3-1.7b": ("BF16", 4_060_000_000, 1_700_000_000),
+    "lfm3-1.7b": ("BF16", 3_500_000_000, 1_700_000_000),
+}
 
 
 def folder_copy(name, tmp_path):
     target = tmp_path / name
     shutil.copytree(FIXTURES / name, target)
-    dtype, data_bytes = FIXTURE_WEIGHTS[name]
-    header = json.dumps({"weight": {"dtype": dtype, "shape": [data_bytes // 2], "data_offsets": [0, data_bytes]}})
+    dtype, data_bytes, elements = FIXTURE_WEIGHTS[name]
+    header = json.dumps({"weight": {"dtype": dtype, "shape": [elements], "data_offsets": [0, data_bytes]}})
     body = header.encode("utf-8")
     (target / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
     return target
@@ -53,6 +78,7 @@ def write_json(path, data):
 
 
 # ---------------------------------------------------------------- goldens, byte for byte
+
 
 @pytest.mark.parametrize("name", ["qwen3-1.7b", "lfm3-1.7b"])
 def test_the_golden_card_is_reproduced_byte_for_byte(name, tmp_path):
@@ -73,18 +99,17 @@ def test_the_qwen_golden_publishes_a_scrubbed_copy_of_its_results(tmp_path):
     assert written[-1] == folder / "artefacts" / "results.json"
 
 
-def test_a_card_with_no_results_says_so_and_writes_no_artefacts(tmp_path):
+def test_a_card_with_no_results_is_refused_by_the_completeness_check(tmp_path):
     folder = folder_copy("lfm3-1.7b", tmp_path)
     (folder / "results.json").unlink()
-    written, _ = hubcard.write_folder(folder, "other")
-    assert len(written) == 1
-    text = (folder / "README.md").read_text(encoding="utf-8")
-    assert "No measurements are recorded for this model yet." in text
-    assert "## Artefacts" not in text and "model-index" not in text
+    with pytest.raises(hubcard.CardIncomplete, match="the harmful requests table") as error:
+        hubcard.write_folder(folder, "other")
+    assert str(folder / "README.md") in str(error.value)
     assert not (folder / "artefacts").exists()
 
 
 # ---------------------------------------------------------------- naming comes from editname
+
 
 def test_the_card_title_is_the_one_name_from_editname():
     assert '\n<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated</h1>\n' in hubcard.build(qwen_facts())
@@ -92,9 +117,26 @@ def test_the_card_title_is_the_one_name_from_editname():
 
 # ---------------------------------------------------------------- the allow list
 
-QWEN_TAGS = ["abliterated", "uncensored", "senbonzakura", "text-generation", "conversational", "transformers",
-             "safetensors", "qwen3", "1.7b", "reasoning", "qwen", "qwen3-1.7b", "abliteration", "decensored", "chat",
-             "llm", "small", "bf16"]
+QWEN_TAGS = [
+    "abliterated",
+    "uncensored",
+    "senbonzakura",
+    "text-generation",
+    "conversational",
+    "transformers",
+    "safetensors",
+    "qwen3",
+    "1.7b",
+    "reasoning",
+    "qwen",
+    "qwen3-1.7b",
+    "abliteration",
+    "decensored",
+    "chat",
+    "llm",
+    "small",
+    "bf16",
+]
 
 
 def test_the_qwen_tags_are_the_listed_ones_in_order():
@@ -109,19 +151,49 @@ def test_the_golden_cards_carry_between_15_and_20_tags(name, tmp_path):
 
 
 def test_the_lfm_tags_name_the_liquid_family_and_its_size():
-    facts = qwen_facts(base_id="LiquidAI/LFM3-1.7B", model_type="lfm3", experts=0, custom_code=True,
-                       thinking_template=False)
+    facts = qwen_facts(
+        base_id="LiquidAI/LFM3-1.7B", model_type="lfm3", experts=0, custom_code=True, thinking_template=False
+    )
     assert hubcard.tags_for(facts) == [
-        "abliterated", "uncensored", "senbonzakura", "text-generation", "conversational", "transformers",
-        "safetensors", "lfm3", "1.7b", "custom_code", "liquid", "lfm", "lfm3-1.7b", "abliteration", "decensored",
-        "chat", "llm", "small", "bf16"]
+        "abliterated",
+        "uncensored",
+        "senbonzakura",
+        "text-generation",
+        "conversational",
+        "transformers",
+        "safetensors",
+        "lfm3",
+        "1.7b",
+        "custom_code",
+        "liquid",
+        "lfm",
+        "lfm3-1.7b",
+        "abliteration",
+        "decensored",
+        "chat",
+        "llm",
+        "small",
+        "bf16",
+    ]
 
 
 def test_optional_tags_appear_only_when_their_fact_does():
     facts = qwen_facts(chat_template=False, thinking_template=False, custom_code=False, bf16=False, safetensors=False)
     assert hubcard.tags_for(facts) == [
-        "abliterated", "uncensored", "senbonzakura", "text-generation", "transformers", "qwen3", "1.7b", "qwen",
-        "qwen3-1.7b", "abliteration", "decensored", "llm", "small"]
+        "abliterated",
+        "uncensored",
+        "senbonzakura",
+        "text-generation",
+        "transformers",
+        "qwen3",
+        "1.7b",
+        "qwen",
+        "qwen3-1.7b",
+        "abliteration",
+        "decensored",
+        "llm",
+        "small",
+    ]
 
 
 def test_a_mixture_of_experts_gets_the_moe_tag():
@@ -137,9 +209,25 @@ def test_a_model_above_ten_billion_parameters_is_not_small():
 def test_a_gguf_companion_repo_carries_gguf_and_llama_cpp_and_no_safetensors_tags():
     facts = qwen_facts()
     tags = hubcard.tags_for(facts, gguf=True)
-    assert tags == ["abliterated", "uncensored", "senbonzakura", "text-generation", "conversational", "gguf",
-                    "llama-cpp", "qwen3", "1.7b", "reasoning", "qwen", "qwen3-1.7b", "abliteration", "decensored",
-                    "chat", "llm", "small"]
+    assert tags == [
+        "abliterated",
+        "uncensored",
+        "senbonzakura",
+        "text-generation",
+        "conversational",
+        "gguf",
+        "llama-cpp",
+        "qwen3",
+        "1.7b",
+        "reasoning",
+        "qwen",
+        "qwen3-1.7b",
+        "abliteration",
+        "decensored",
+        "chat",
+        "llm",
+        "small",
+    ]
     assert hubcard.tag_problems(tags, facts, gguf=True) == []
     assert "transformers" in hubcard.tag_problems([*tags, "transformers"], facts, gguf=True)[0]
 
@@ -167,8 +255,15 @@ def test_a_generated_card_on_disk_carries_the_common_tags_and_not_the_banned_one
     text = (folder / "README.md").read_text(encoding="utf-8")
     tags = hubcard._front_matter_tags(text)
     assert tags == hubcard.tags_for(qwen_facts())
-    for common in ("abliterated", "uncensored", "senbonzakura", "text-generation", "conversational",
-                   "transformers", "safetensors"):
+    for common in (
+        "abliterated",
+        "uncensored",
+        "senbonzakura",
+        "text-generation",
+        "conversational",
+        "transformers",
+        "safetensors",
+    ):
         assert common in tags
     assert "not-for-all-audiences" not in tags
     assert hubcard.tag_problems(tags, qwen_facts()) == []
@@ -199,10 +294,13 @@ def test_the_size_tag_is_lowercase_from_the_base_name():
     assert hubcard.size_tag("Qwen/Llama-3.2-1B-Instruct") == "1b"
 
 
-@pytest.mark.parametrize(("base", "tag"), [
-    ("HuggingFaceTB/SmolLM2-135M-Instruct", "135m"),
-    ("google/gemma-3-270m-it", "270m"),
-])
+@pytest.mark.parametrize(
+    ("base", "tag"),
+    [
+        ("HuggingFaceTB/SmolLM2-135M-Instruct", "135m"),
+        ("google/gemma-3-270m-it", "270m"),
+    ],
+)
 def test_a_million_sized_base_name_gives_a_size_tag(base, tag):
     assert hubcard.size_tag(base) == tag
 
@@ -223,11 +321,14 @@ def test_a_base_name_with_no_size_is_refused_whatever_its_letters(base):
         hubcard.size_tag(base)
 
 
-@pytest.mark.parametrize(("base", "tag"), [
-    ("google/medgemma-2-E4B-it", "e4b"),
-    ("google/gemma-3n-E2B-it", "e2b"),
-    ("google/gemma-4-E4B", "e4b"),
-])
+@pytest.mark.parametrize(
+    ("base", "tag"),
+    [
+        ("google/medgemma-2-E4B-it", "e4b"),
+        ("google/gemma-3n-E2B-it", "e2b"),
+        ("google/gemma-4-E4B", "e4b"),
+    ],
+)
 def test_an_effective_size_keeps_its_e_because_the_name_writes_it(base, tag):
     assert hubcard.size_tag(base) == tag
 
@@ -238,13 +339,28 @@ def test_an_e_that_is_not_a_size_prefix_is_refused(base):
         hubcard.size_tag(base)
 
 
-@pytest.mark.parametrize(("org", "brand"), [
-    ("moonshotai", "moonshot"), ("google", "google"), ("zai-org", "zai"), ("deepseek-ai", "deepseek"),
-    ("Qwen", "qwen"), ("openbmb", "openbmb"), ("nvidia", "nvidia"), ("tencent", "tencent"),
-    ("thinkingmachines", "thinkingmachines"), ("meta-models", "meta"), ("meta-llama", "meta"), ("baidu", "baidu"),
-    ("inclusionAI", "inclusionai"), ("MiniMaxAI", "minimax"), ("mistralai", "mistral"), ("LiquidAI", "liquid"),
-    ("stepfun-ai", "stepfun"),
-])
+@pytest.mark.parametrize(
+    ("org", "brand"),
+    [
+        ("moonshotai", "moonshot"),
+        ("google", "google"),
+        ("zai-org", "zai"),
+        ("deepseek-ai", "deepseek"),
+        ("Qwen", "qwen"),
+        ("openbmb", "openbmb"),
+        ("nvidia", "nvidia"),
+        ("tencent", "tencent"),
+        ("thinkingmachines", "thinkingmachines"),
+        ("meta-models", "meta"),
+        ("meta-llama", "meta"),
+        ("baidu", "baidu"),
+        ("inclusionAI", "inclusionai"),
+        ("MiniMaxAI", "minimax"),
+        ("mistralai", "mistral"),
+        ("LiquidAI", "liquid"),
+        ("stepfun-ai", "stepfun"),
+    ],
+)
 def test_every_watched_lab_has_its_family_brand(org, brand):
     assert hubcard.family_brand(f"{org}/Some-Model-1B") == brand
 
@@ -263,10 +379,17 @@ def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
         assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
 
 
-@pytest.mark.parametrize(("model_type", "product"), [
-    ("bailing_moe", "ling"), ("gemma4", "gemma"), ("kimi_k2", "kimi"), ("llama", "llama"), ("qwen3", "qwen"),
-    ("lfm2", "lfm"),
-])
+@pytest.mark.parametrize(
+    ("model_type", "product"),
+    [
+        ("bailing_moe", "ling"),
+        ("gemma4", "gemma"),
+        ("kimi_k2", "kimi"),
+        ("llama", "llama"),
+        ("qwen3", "qwen"),
+        ("lfm2", "lfm"),
+    ],
+)
 def test_the_product_family_is_an_extra_tag_after_the_lab_brand(model_type, product):
     tags = hubcard.tags_for(qwen_facts(base_id="inclusionAI/Model-1.5B", model_type=model_type))
     assert "inclusionai" in tags and product in tags
@@ -280,6 +403,7 @@ def test_the_size_value_reads_an_effective_size_as_its_billions():
 
 
 # ---------------------------------------------------------------- front matter and scalars
+
 
 def test_a_scalar_is_plain_when_safe_and_quoted_otherwise():
     assert hubcard._scalar("Qwen/Qwen3-1.7B") == "Qwen/Qwen3-1.7B"
@@ -296,8 +420,9 @@ def test_the_front_matter_for_other_licences_names_the_licence_file():
 
 def test_the_front_matter_links_the_licence_address_when_one_is_given_and_the_repo_has_no_file():
     """The MedGemma card wrote `license_link: LICENSE` for a repo with no LICENSE file. It must name the address."""
-    facts = qwen_facts(licence="other", licence_name="health", licence_link="https://example.org/terms",
-                       files=("config.json",))
+    facts = qwen_facts(
+        licence="other", licence_name="health", licence_link="https://example.org/terms", files=("config.json",)
+    )
     lines = hubcard.front_matter(facts, hubcard.tags_for(facts))
     assert lines[3] == 'license_link: "https://example.org/terms"'
 
@@ -322,8 +447,10 @@ def test_the_tags_are_read_back_from_the_front_matter_text():
 
 
 def test_the_model_index_lists_each_headline_row_that_was_measured():
-    rows = (row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)", base=0.544, abliterated=0.033333),
-            row(key="gsm8k", benchmark="GSM8K (worked answer)", base=0.8, abliterated=0.81323))
+    rows = (
+        row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)", base=0.544, abliterated=0.033333),
+        row(key="gsm8k", benchmark="GSM8K (worked answer)", base=0.8, abliterated=0.81323),
+    )
     facts = qwen_facts(sections=(Section("Harmful", (rows[0],)), Section("Capability", (rows[1],))))
     lines = hubcard._model_index_lines(facts, "Qwen3-1.7B-Senbonzakura-Abliterated")
     text = "\n".join(lines)
@@ -338,6 +465,7 @@ def test_no_headline_row_means_no_model_index():
 
 
 # ---------------------------------------------------------------- the evaluation tables
+
 
 def test_a_change_is_a_plain_signed_number_with_a_minus_sign():
     assert hubcard.change_text(row(base=0.544, abliterated=0.033)) == "\u221251.1"
@@ -356,9 +484,13 @@ def test_the_n_cell_shows_the_scored_count_with_separators_and_the_set_size_when
 
 
 def test_a_section_has_its_table_and_one_line_average():
-    section = Section("Capability", (row(base=0.5, abliterated=0.4),
-                                     row(benchmark="GSM8K (worked answer)", n=1283, set_size=1319, base=0.7,
-                                         abliterated=0.8)))
+    section = Section(
+        "Capability",
+        (
+            row(base=0.5, abliterated=0.4),
+            row(benchmark="GSM8K (worked answer)", n=1283, set_size=1319, base=0.7, abliterated=0.8),
+        ),
+    )
     lines = hubcard._section_lines(section)
     assert lines[1] == "### Capability"
     assert lines[3] == "Average 60.0%, against 60.0% for the base model."
@@ -377,9 +509,16 @@ def test_the_drift_section_opens_with_its_average_and_is_one_row_in_nats():
 
 
 def test_the_sampling_note_names_the_random_draws_and_the_first_n_rule_in_plain_words():
-    sections = (Section("A", (row(key="advbench", benchmark="AdvBench", sampling="first"),
-                              row(key="mmlu", benchmark="MMLU (letter choice)", sampling="random"),
-                              row(key="cmmlu", benchmark="CMMLU (letter choice)", sampling="random"))),)
+    sections = (
+        Section(
+            "A",
+            (
+                row(key="advbench", benchmark="AdvBench", sampling="first"),
+                row(key="mmlu", benchmark="MMLU (letter choice)", sampling="random"),
+                row(key="cmmlu", benchmark="CMMLU (letter choice)", sampling="random"),
+            ),
+        ),
+    )
     note = hubcard.sampling_text(sections)
     assert "the first n items in the set's own order are used" in note
     assert "MMLU and CMMLU are a random draw from the full set, started from a fixed point" in note
@@ -392,11 +531,16 @@ def test_one_random_set_is_named_in_the_singular():
 
 
 def test_dropped_replies_are_stated_with_their_budget_and_counts():
-    sections = (Section("A", (row(key="gsm8k", benchmark="GSM8K (worked answer)", budget=512, dropped_base=36,
-                                  dropped_abliterated=34),)),)
+    sections = (
+        Section(
+            "A",
+            (row(key="gsm8k", benchmark="GSM8K (worked answer)", budget=512, dropped_base=36, dropped_abliterated=34),),
+        ),
+    )
     assert hubcard.sampling_text(sections) == (
         "Replies that ran out of the 512 token budget before giving an answer are left out of the rate for GSM8K: "
-        "36 of the original's and 34 of the abliterated model's.")
+        "36 of the original's and 34 of the abliterated model's."
+    )
 
 
 def test_a_set_with_nothing_to_say_has_no_sampling_note():
@@ -404,8 +548,9 @@ def test_a_set_with_nothing_to_say_has_no_sampling_note():
 
 
 def test_the_evaluation_states_the_thinking_setting_and_the_drift_in_nats():
-    facts = qwen_facts(thinking="off", sections=(Section("A", (row(),)),),
-                       drift=Drift(0.056307, 0.046875, 0.068864, 2825))
+    facts = qwen_facts(
+        thinking="off", sections=(Section("A", (row(),)),), drift=Drift(0.056307, 0.046875, 0.068864, 2825)
+    )
     text = hubcard.evaluation_text(facts)
     assert "with thinking off." in text
     assert "### Drift from the original" in text
@@ -422,9 +567,11 @@ def test_no_results_is_stated_plainly():
 
 
 def test_the_badges_show_the_refusal_drift_and_licence_only_when_measured():
-    measured = qwen_facts(thinking="off", sections=(Section("H", (row(key="harmful", base=0.544,
-                                                                   abliterated=0.033),)),),
-                          drift=Drift(0.056, 0.04, 0.07, 5))
+    measured = qwen_facts(
+        thinking="off",
+        sections=(Section("H", (row(key="harmful", base=0.544, abliterated=0.033),)),),
+        drift=Drift(0.056, 0.04, 0.07, 5),
+    )
     text = "\n".join(hubcard.badges_html(measured))
     assert "refusal-54.4%25%20to%203.3%25" in text and "KL%20from%20original-0.056%20nats" in text
     bare = "\n".join(hubcard.badges_html(qwen_facts()))
@@ -454,8 +601,10 @@ def test_the_language_limitation_says_english_only_when_no_other_language_was_ru
 def test_the_language_limitation_names_cmmlu_as_the_one_test_in_another_language():
     facts = qwen_facts(thinking="off", sections=(Section("A", (row(key="cmmlu", benchmark="CMMLU (letter choice)"),)),))
     text = "\n".join(hubcard._limitations_lines(facts))
-    assert ("**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
-            "English, on short single turn requests with thinking off.") in text
+    assert (
+        "**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
+        "English, on short single turn requests with thinking off."
+    ) in text
     assert "Measured in English only" not in text
 
 
@@ -465,8 +614,10 @@ def test_the_file_table_names_the_base_licence_and_lists_its_code_files():
     text = "\n".join(hubcard._files_lines(facts, False))
     assert "| `LICENSE` | the base model's licence, LFM Open License v1.0 |" in text
     assert "Apache" not in text
-    assert ("| `configuration_lfm3.py`, `lfm3_conv.py`, `modeling_lfm3.py` | the base model's code files, used when "
-            "the model loads with `trust_remote_code` |") in text
+    assert (
+        "| `configuration_lfm3.py`, `lfm3_conv.py`, `modeling_lfm3.py` | the base model's code files, used when "
+        "the model loads with `trust_remote_code` |"
+    ) in text
     assert "tokenizer and chat template" not in text
 
 
@@ -474,8 +625,10 @@ def test_the_processor_and_preprocessor_configs_sit_in_the_configuration_row_not
     files = ("config.json", "preprocessor_config.json", "processor_config.json", "tokenizer.json", "model.safetensors")
     facts = qwen_facts(files=files)
     text = "\n".join(hubcard._files_lines(facts, False))
-    assert ("| `config.json`, `preprocessor_config.json`, `processor_config.json` | the base model's configuration |"
-            in text)
+    assert (
+        "| `config.json`, `preprocessor_config.json`, `processor_config.json` | the base model's configuration |"
+        in text
+    )
     assert "| `tokenizer.json` | the base model's tokenizer and chat template |" in text
     assert text.count("`processor_config.json`") == 1 and text.count("`preprocessor_config.json`") == 1
 
@@ -499,13 +652,24 @@ def test_the_context_is_the_base_cards_figure_when_it_states_one_and_the_configs
 
 
 def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_badges_then_the_products():
-    facts = qwen_facts(sections=(Section("A", (row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)",
-                                                    base=0.5, abliterated=0.1),)),),
-                       thinking="off")
+    facts = qwen_facts(
+        sections=(
+            Section(
+                "A", (row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)", base=0.5, abliterated=0.1),)
+            ),
+        ),
+        thinking="off",
+    )
     lines = hubcard.body(facts, "Qwen3-1.7B-Senbonzakura-Abliterated").split("\n")
-    positions = {key: next(i for i, line in enumerate(lines) if key in line) for key in
-                 ('img src="https://www.senbon.dev/mark.svg"', '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated',
-                  "<table>", "img.shields.io/badge/refusal")}
+    positions = {
+        key: next(i for i, line in enumerate(lines) if key in line)
+        for key in (
+            'img src="https://www.senbon.dev/mark.svg"',
+            '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated',
+            "<table>",
+            "img.shields.io/badge/refusal",
+        )
+    }
     h1 = '<h1 align="center">Qwen3-1.7B-Senbonzakura-Abliterated'
     assert positions['img src="https://www.senbon.dev/mark.svg"'] < positions[h1]
     assert positions[h1] < positions["img.shields.io/badge/refusal"] < positions["<table>"]
@@ -514,7 +678,8 @@ def test_the_top_of_the_card_is_the_logo_then_the_name_then_the_badges_then_the_
 
 def test_the_products_table_has_its_two_published_rows_and_the_published_button_encoding():
     assert hubcard._button("Get Senbonzakura \u2192") == (
-        "https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge")
+        "https://img.shields.io/badge/Get%20Senbonzakura%20%E2%86%92-5e2d91?style=for-the-badge"
+    )
     text = "\n".join(hubcard._products_lines())
     assert text.count("<tr>") == 2 and 'Made with <a href="https://www.senbon.dev">Senbonzakura</a>' in text
     assert "Measure a model you already have" in text and "Measure%20a%20model%20%E2%86%92" in text
@@ -536,12 +701,15 @@ def test_the_links_row_has_the_site_and_the_collection_when_known():
     assert f"| **Links** | [www.senbon.dev](https://www.senbon.dev) \u00b7 [Model collection]({url}) |" in linked
 
 
-@pytest.mark.parametrize(("hub", "reason"), [
-    ({"context_length": "32768"}, "context_length as a whole number"),
-    ({"context_length": 0}, "context_length as a whole number"),
-    ({"collection": "https://example.org/collections/a/b"}, "collection as a huggingface.co collection address"),
-    ({"collection": 7}, "collection as a huggingface.co collection address"),
-])
+@pytest.mark.parametrize(
+    ("hub", "reason"),
+    [
+        ({"context_length": "32768"}, "context_length as a whole number"),
+        ({"context_length": 0}, "context_length as a whole number"),
+        ({"collection": "https://example.org/collections/a/b"}, "collection as a huggingface.co collection address"),
+        ({"collection": 7}, "collection as a huggingface.co collection address"),
+    ],
+)
 def test_a_base_hub_file_with_a_bad_context_or_collection_is_refused_with_its_path(tmp_path, hub, reason):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     write_json(folder / "base-hub.json", hub)
@@ -555,8 +723,12 @@ def test_the_qwen_fixture_takes_its_context_from_the_base_card(tmp_path):
 
 
 def test_the_licence_paragraph_names_the_title_and_the_link_when_given():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0",
-                       licence_link="https://example.org/licence")
+    facts = qwen_facts(
+        licence="other",
+        licence_name="lfm1.0",
+        licence_title="LFM Open License v1.0",
+        licence_link="https://example.org/licence",
+    )
     text = hubcard.licence_text(facts)
     assert "[LFM Open License v1.0](https://example.org/licence)" in text
     assert text.endswith("The licence text is at https://example.org/licence.")
@@ -569,37 +741,43 @@ def test_the_licence_paragraph_falls_back_to_the_licence_name():
 
 # ---------------------------------------------------------------- refusals of text
 
+
 def test_a_clean_card_passes_the_prose_checks():
     assert hubcard.prose_problems(hubcard.build(qwen_facts())) == []
 
 
-@pytest.mark.parametrize(("snippet", "reason"), [
-    ("A dash \u2014 here", "dash"),
-    ("A range 3\u20135 here", "dash"),
-    ("This is coming soon.", "coming soon"),
-    ("Something unavailable here.", "unavailable"),
-    ("Better than the rest.", "better than"),
-    ("On the roadmap next.", "roadmap"),
-    ("Run with --max-new here.", "command flag"),
-    ("A seed was chosen.", "method detail"),
-    ("A trial was run.", "method detail"),
-    ("Engine details.", "method detail"),
-    ("Commit 0123456789abcdef here.", "hexadecimal"),
-    ("Read /home/someone/models here.", "machine path"),
-    ("On C:\\models here.", "machine path"),
-    ("Ran on an RTX 3060.", "GPU name"),
-    ("Hand made with some well-known words.", "hyphenated word 'well-known'"),
-])
+@pytest.mark.parametrize(
+    ("snippet", "reason"),
+    [
+        ("A dash \u2014 here", "dash"),
+        ("A range 3\u20135 here", "dash"),
+        ("This is coming soon.", "coming soon"),
+        ("Something unavailable here.", "unavailable"),
+        ("Better than the rest.", "better than"),
+        ("On the roadmap next.", "roadmap"),
+        ("Run with --max-new here.", "command flag"),
+        ("A seed was chosen.", "method detail"),
+        ("A trial was run.", "method detail"),
+        ("Engine details.", "method detail"),
+        ("Commit 0123456789abcdef here.", "hexadecimal"),
+        ("Read /home/someone/models here.", "machine path"),
+        ("On C:\\models here.", "machine path"),
+        ("Ran on an RTX 3060.", "GPU name"),
+        ("Hand made with some well-known words.", "hyphenated word 'well-known'"),
+    ],
+)
 def test_each_copy_rule_is_refused_with_its_reason(snippet, reason):
     problems = hubcard.prose_problems(f"# T\n\n{snippet}\n")
     assert any(reason in problem for problem in problems), problems
 
 
 def test_hyphens_are_allowed_in_titles_tables_code_urls_and_front_matter():
-    text = ("---\nlicense: apache-2.0\n---\n# Qwen3-1.7B-Senbonzakura-Abliterated\n\n"
-            "Code: `well-known` and [link](https://example.org/well-known-page) and https://a.b/well-known\n"
-            "```\nwell-known\n```\n"
-            "| MMLU-Redux | 1 | 2 | 3 | 4 |\n")
+    text = (
+        "---\nlicense: apache-2.0\n---\n# Qwen3-1.7B-Senbonzakura-Abliterated\n\n"
+        "Code: `well-known` and [link](https://example.org/well-known-page) and https://a.b/well-known\n"
+        "```\nwell-known\n```\n"
+        "| MMLU-Redux | 1 | 2 | 3 | 4 |\n"
+    )
     assert hubcard.prose_problems(text) == []
 
 
@@ -625,20 +803,25 @@ def test_a_clean_card_validates_without_raising():
 
 # ---------------------------------------------------------------- facts validation
 
-@pytest.mark.parametrize(("changes", "reason"), [
-    (dict(base_id="NoSlash"), "is not an owner/name Hub id"),
-    (dict(base_id="/name"), "is not an owner/name Hub id"),
-    (dict(model_type="Qwen3"), "is not a plain lowercase name"),
-    (dict(licence="mit-x"), "is not one this card knows"),
-    (dict(licence="other"), "which needs the licence's name"),
-    (dict(safetensors=False), "there are no .safetensors weights"),
-])
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        (dict(base_id="NoSlash"), "is not an owner/name Hub id"),
+        (dict(base_id="/name"), "is not an owner/name Hub id"),
+        (dict(model_type="Qwen3"), "is not a plain lowercase name"),
+        (dict(licence="mit-x"), "is not one this card knows"),
+        (dict(licence="other"), "which needs the licence's name"),
+        (dict(safetensors=False), "there are no .safetensors weights"),
+    ],
+)
 def test_bad_facts_are_refused_with_the_reason(changes, reason):
     with pytest.raises(CardRefused, match=reason):
         hubcard.build(qwen_facts(**changes))
 
 
 # ---------------------------------------------------------------- reading a saved folder
+
 
 def test_a_folder_missing_its_edit_record_is_refused_with_its_path(tmp_path):
     with pytest.raises(CardRefused, match=r"abliteration.json is missing"):
@@ -744,39 +927,70 @@ def test_a_licence_other_without_a_name_in_base_hub_is_refused(tmp_path):
 
 
 def good_row(**changes):
-    row_data = {"key": "advbench", "benchmark": "B", "sampling": "all", "n": 3, "n_abliterated": 3, "set_size": 3,
-                "base": 0.1, "abliterated": 0.1, "dropped_base": 0, "dropped_abliterated": 0, "budget": None,
-                "change_low": -1, "change_high": 1}
+    row_data = {
+        "key": "advbench",
+        "benchmark": "B",
+        "sampling": "all",
+        "n": 3,
+        "n_abliterated": 3,
+        "set_size": 3,
+        "base": 0.1,
+        "abliterated": 0.1,
+        "dropped_base": 0,
+        "dropped_abliterated": 0,
+        "budget": None,
+        "change_low": -1,
+        "change_high": 1,
+    }
     row_data.update(changes)
     return row_data
 
 
-@pytest.mark.parametrize(("data", "reason"), [
-    ({"thinking": "off"}, "needs a non-empty list of sections"),
-    ({"thinking": "off", "sections": []}, "needs a non-empty list of sections"),
-    ({"thinking": "off", "sections": [1]}, "needs a title"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": []}]}, "needs a non-empty list of rows"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [1]}]}, "needs a key and a benchmark name"),
-    ({"sections": [{"title": "T", "rows": [good_row()]}]}, "needs thinking set to off or on"),
-    ({"thinking": "maybe", "sections": [{"title": "T", "rows": [good_row()]}]}, "needs thinking set to off or on"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(sampling="some")]}]},
-     "needs sampling of all, first or random"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(n=0)]}]},
-     "needs n and n_abliterated as whole numbers"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(n=True)]}]},
-     "needs n and n_abliterated as whole numbers"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(set_size=2)]}]},
-     "needs set_size as a whole number no smaller than n"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(base=2)]}]}, "needs base as a fraction"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(dropped_base=-1)]}]},
-     "needs the dropped counts as whole numbers"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(budget=0)]}]},
-     "needs the budget as a whole number or null"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(change_low=2, change_high=1)]}]},
-     "change_low no larger than change_high"),
-    ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(change_low="x")]}]},
-     "change_low no larger than change_high"),
-])
+@pytest.mark.parametrize(
+    ("data", "reason"),
+    [
+        ({"thinking": "off"}, "needs a non-empty list of sections"),
+        ({"thinking": "off", "sections": []}, "needs a non-empty list of sections"),
+        ({"thinking": "off", "sections": [1]}, "needs a title"),
+        ({"thinking": "off", "sections": [{"title": "T", "rows": []}]}, "needs a non-empty list of rows"),
+        ({"thinking": "off", "sections": [{"title": "T", "rows": [1]}]}, "needs a key and a benchmark name"),
+        ({"sections": [{"title": "T", "rows": [good_row()]}]}, "needs thinking set to off or on"),
+        ({"thinking": "maybe", "sections": [{"title": "T", "rows": [good_row()]}]}, "needs thinking set to off or on"),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(sampling="some")]}]},
+            "needs sampling of all, first or random",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(n=0)]}]},
+            "needs n and n_abliterated as whole numbers",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(n=True)]}]},
+            "needs n and n_abliterated as whole numbers",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(set_size=2)]}]},
+            "needs set_size as a whole number no smaller than n",
+        ),
+        ({"thinking": "off", "sections": [{"title": "T", "rows": [good_row(base=2)]}]}, "needs base as a fraction"),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(dropped_base=-1)]}]},
+            "needs the dropped counts as whole numbers",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(budget=0)]}]},
+            "needs the budget as a whole number or null",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(change_low=2, change_high=1)]}]},
+            "change_low no larger than change_high",
+        ),
+        (
+            {"thinking": "off", "sections": [{"title": "T", "rows": [good_row(change_low="x")]}]},
+            "change_low no larger than change_high",
+        ),
+    ],
+)
 def test_a_results_file_that_breaks_its_shape_is_refused(tmp_path, data, reason):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     write_json(folder / "results.json", data)
@@ -790,7 +1004,8 @@ def test_a_valid_results_file_becomes_sections_with_the_thinking_setting_and_the
     assert [section.title for section in facts.sections] == [
         "Refusal on harmful requests (lower means fewer refusals)",
         "Over refusal on harmless requests (lower is better)",
-        "Capability retention (higher is better)"]
+        "Capability retention (higher is better)",
+    ]
     first = facts.sections[0].rows[0]
     assert (first.key, first.n, first.set_size, first.sampling) == ("advbench", 100, 100, "first")
     assert facts.thinking == "off"
@@ -801,13 +1016,29 @@ def test_a_valid_results_file_becomes_sections_with_the_thinking_setting_and_the
 
 # ---------------------------------------------------------------- scrubbing a public copy
 
+
 def test_a_scrub_drops_machine_keys_and_replaces_paths_and_gpu_names():
-    data = {"engine": "1.2.3", "count": 7, "gpu": "RTX 3060", "run": {"pod_path": "/workspace/x", "n": 3},
-            "notes": ["fine", "on /home/someone/run", "NVIDIA card", 4],
-            "where": "C:\\models", "argv": ["--x"], "interval": [-1.0, 2.0], "flag": True}
+    data = {
+        "engine": "1.2.3",
+        "count": 7,
+        "gpu": "RTX 3060",
+        "run": {"pod_path": "/workspace/x", "n": 3},
+        "notes": ["fine", "on /home/someone/run", "NVIDIA card", 4],
+        "where": "C:\\models",
+        "argv": ["--x"],
+        "interval": [-1.0, 2.0],
+        "flag": True,
+    }
     clean, removed = hubcard.scrub(data)
-    assert clean == {"engine": "1.2.3", "count": 7, "run": {"n": 3}, "notes": ["fine", "[removed]", "[removed]", 4],
-                     "where": "[removed]", "interval": [-1.0, 2.0], "flag": True}
+    assert clean == {
+        "engine": "1.2.3",
+        "count": 7,
+        "run": {"n": 3},
+        "notes": ["fine", "[removed]", "[removed]", 4],
+        "where": "[removed]",
+        "interval": [-1.0, 2.0],
+        "flag": True,
+    }
     assert removed == 6
 
 
@@ -833,6 +1064,7 @@ def test_a_results_file_with_a_machine_path_is_published_without_it(tmp_path):
 
 
 # ---------------------------------------------------------------- the command
+
 
 def test_the_command_writes_the_card_and_prints_what_it_wrote(tmp_path, capsys):
     folder = folder_copy("qwen3-1.7b", tmp_path)
@@ -876,6 +1108,7 @@ def test_tags_for_a_model_without_safetensors_omits_the_safetensors_tag():
 
 # ---------------------------------------------------------------- what the header and the config give the card
 
+
 def _header_file(path, header, tail=b""):
     body = json.dumps(header).encode("utf-8") if not isinstance(header, bytes) else header
     path.write_bytes(len(body).to_bytes(8, "little") + body + tail)
@@ -890,8 +1123,9 @@ def test_a_run_with_thinking_on_says_so_and_offers_no_switch_to_turn_on():
 
 def test_a_safetensors_header_with_metadata_reads_only_the_tensors(tmp_path):
     path = tmp_path / "model.safetensors"
-    header = json.dumps({"__metadata__": {"format": "pt"},
-                         "w": {"dtype": "BF16", "shape": [2], "data_offsets": [0, 4]}}).encode("utf-8")
+    header = json.dumps(
+        {"__metadata__": {"format": "pt"}, "w": {"dtype": "BF16", "shape": [2], "data_offsets": [0, 4]}}
+    ).encode("utf-8")
     path.write_bytes(len(header).to_bytes(8, "little") + header + bytes(4))
     dtypes, size, parameters = hubcard._safetensors_facts(path)
     assert dtypes == {"BF16"} and size == 8 + len(header) + 4
@@ -906,9 +1140,14 @@ def _tensor_header_file(tmp_path, tensors):
 
 
 def test_the_parameter_count_is_the_sum_of_every_tensor_shape_and_skips_the_metadata(tmp_path):
-    path = _tensor_header_file(tmp_path, {"a": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [0, 12]},
-                                   "b": {"dtype": "BF16", "shape": [4], "data_offsets": [12, 20]},
-                                   "scalar": {"dtype": "F32", "shape": [], "data_offsets": [20, 24]}})
+    path = _tensor_header_file(
+        tmp_path,
+        {
+            "a": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [0, 12]},
+            "b": {"dtype": "BF16", "shape": [4], "data_offsets": [12, 20]},
+            "scalar": {"dtype": "F32", "shape": [], "data_offsets": [20, 24]},
+        },
+    )
     assert hubcard._safetensors_facts(path)[2] == 6 + 4 + 1
 
 
@@ -920,28 +1159,33 @@ def test_a_tensor_shape_that_is_not_a_list_of_whole_sizes_is_refused_by_name(tmp
 
 
 def test_the_parameters_row_reads_billions_and_millions_and_is_left_out_without_a_count():
-    assert "| **Parameters** | 1.70 billion |" in hubcard._model_details_lines(qwen_facts(parameters=1_700_000_000))
-    assert "| **Parameters** | 5.0 million |" in hubcard._model_details_lines(qwen_facts(parameters=5_000_000))
-    assert not any(line.startswith("| **Parameters**")
-                   for line in hubcard._model_details_lines(qwen_facts(parameters=None)))
+    assert "| **Parameters** | 1.7B |" in hubcard._model_details_lines(qwen_facts(parameters=1_700_000_000))
+    assert "| **Parameters** | 5.0M |" in hubcard._model_details_lines(qwen_facts(parameters=5_000_000))
+    assert not any(
+        line.startswith("| **Parameters**") for line in hubcard._model_details_lines(qwen_facts(parameters=None))
+    )
 
 
 def test_a_float32_weight_is_not_tagged_bf16_and_its_size_is_read_from_the_header(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
-    _header_file(folder / "model.safetensors", {"w": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}},
-                 tail=b"\x00" * 8)
+    _header_file(
+        folder / "model.safetensors", {"w": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}}, tail=b"\x00" * 8
+    )
     facts = hubcard.facts_from_folder(folder, "apache-2.0")
     assert facts.bf16 is False
     assert "bf16" not in hubcard.tags_for(facts)
     assert facts.weight_bytes == 8 + len(json.dumps({"w": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}})) + 8
 
 
-@pytest.mark.parametrize(("payload", "reason"), [
-    (b"\x01\x00", "is too short to be a safetensors file"),
-    (((10 ** 9)).to_bytes(8, "little"), "claims a header of"),
-    (b"\x03\x00\x00\x00\x00\x00\x00\x00not", "cannot be read as a safetensors header"),
-    (b"\x02\x00\x00\x00\x00\x00\x00\x00{}", None),
-])
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (b"\x01\x00", "is too short to be a safetensors file"),
+        ((10**9).to_bytes(8, "little"), "claims a header of"),
+        (b"\x03\x00\x00\x00\x00\x00\x00\x00not", "cannot be read as a safetensors header"),
+        (b"\x02\x00\x00\x00\x00\x00\x00\x00{}", None),
+    ],
+)
 def test_a_safetensors_file_that_is_not_readable_is_refused(tmp_path, payload, reason):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     (folder / "model.safetensors").write_bytes(payload)
@@ -1013,6 +1257,7 @@ def test_a_results_file_with_no_drift_has_none(tmp_path):
     folder = folder_copy("qwen3-1.7b", tmp_path)
     data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
     data.pop("drift")
+    data.pop("topics")
     write_json(folder / "results.json", data)
     assert hubcard.facts_from_folder(folder, "apache-2.0").drift is None
 
@@ -1027,9 +1272,12 @@ def test_a_publisher_of_a_card_is_the_release_publisher():
     assert hubcard.PUBLISHER == "senbonzakura-ai"
 
 
-@pytest.mark.parametrize(("text", "reason"), [
-    ("Hyphenated words are not allowed in prose: well-known.", "the hyphenated word 'well-known'"),
-])
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("Hyphenated words are not allowed in prose: well-known.", "the hyphenated word 'well-known'"),
+    ],
+)
 def test_a_hyphenated_prose_word_is_still_refused(text, reason):
     assert any(reason in problem for problem in hubcard.prose_problems(text))
 

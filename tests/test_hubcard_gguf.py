@@ -6,6 +6,7 @@
 The golden is the real companion card text for LFM3 1.7B, built from the recorded LFM3 facts and two small
 stand-in GGUF files that the test writes (`*.gguf` is never committed, so the test makes its own bytes).
 """
+
 import hashlib
 import json
 import shutil
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from senbonzakura import hubcard
-from senbonzakura.hubcard import CardRefused, Drift, Facts, Quant, Row, Section
+from senbonzakura.hubcard import CardRefused, Drift, Facts, Quant, QuantRate, Row, Section
 
 FIXTURES = Path(__file__).parent / "fixtures" / "hubcard"
 SAFETENSORS_REPO = "Qwen3-1.7B-Senbonzakura-Abliterated"
@@ -24,34 +25,91 @@ ARCHITECTURE = {"layers": 28, "hidden": 2048, "heads": 16, "kv_heads": 8, "tied"
 
 
 def qwen_facts(**changes):
-    base = dict(base_id="Qwen/Qwen3-1.7B", licence="apache-2.0", model_type="qwen3", experts=0,
-                custom_code=False, chat_template=True, thinking_template=True, safetensors=True, bf16=True,
-                architecture=ARCHITECTURE, thinking="off", weight_bytes=3_400_000_000,
-                quants=(Quant("Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", "Q4_K_M", 1_107_409_536, "a" * 64),
-                        Quant("Qwen3-1.7B-Senbonzakura-Abliterated-Q8_0.gguf", "Q8_0", 1_834_426_752, "b" * 64)),
-                sections=(Section("Refusal", (Row(key="harmful", benchmark="Senbonzakura prompt set v2 (harmful)",
-                                                  sampling="all", n=3000, n_abliterated=3000, set_size=3000,
-                                                  base=0.214, abliterated=0.006, dropped_base=0, dropped_abliterated=0,
-                                                  budget=None, change_low=-21.0, change_high=-19.0),)),),
-                drift=Drift(0.056307, 0.046875, 0.068864, 2825))
+    base = dict(
+        base_id="Qwen/Qwen3-1.7B",
+        licence="apache-2.0",
+        model_type="qwen3",
+        experts=0,
+        custom_code=False,
+        chat_template=True,
+        thinking_template=True,
+        safetensors=True,
+        bf16=True,
+        architecture=ARCHITECTURE,
+        thinking="off",
+        weight_bytes=3_400_000_000,
+        quants=(
+            Quant("Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", "Q4_K_M", 1_107_409_536, "a" * 64),
+            Quant("Qwen3-1.7B-Senbonzakura-Abliterated-Q8_0.gguf", "Q8_0", 1_834_426_752, "b" * 64),
+        ),
+        sections=(
+            Section(
+                "Refusal",
+                (
+                    Row(
+                        key="harmful",
+                        benchmark="Senbonzakura prompt set v2 (harmful)",
+                        sampling="all",
+                        n=3000,
+                        n_abliterated=3000,
+                        set_size=3000,
+                        base=0.214,
+                        abliterated=0.006,
+                        dropped_base=0,
+                        dropped_abliterated=0,
+                        budget=None,
+                        change_low=-21.0,
+                        change_high=-19.0,
+                    ),
+                ),
+            ),
+        ),
+        drift=Drift(0.056307, 0.046875, 0.068864, 2825),
+        refusal_checks=(
+            QuantRate("Q4_K_M", 200, 0.02, 0.006, 0.065, "llama.cpp", "b13171"),
+            QuantRate("Q8_0", 200, 0.02, 0.006, 0.065, "llama.cpp", "b13171"),
+        ),
+    )
     base.update(changes)
     return Facts(**base)
 
 
+#: The 200 prompt refusal check every stand-in file gets. The golden fixtures carry the same figures.
+GOOD_CHECK = {
+    "n": 200,
+    "rate": 0.02,
+    "interval": [0.006, 0.065],
+    "route": "llama.cpp",
+    "build": "b13171",
+    "rendered_sha256": "9ac0847d0c0a943d",
+}
+
+
 def write_gguf(folder, name, data):
+    """A stand-in GGUF file, and its 200 prompt refusal check in the folder's checks file."""
     path = folder / name
     path.write_bytes(data)
+    named = hubcard.QUANT_NAME.match(name)
+    if named is None:
+        return path
+    checks = folder / hubcard.REFUSAL_CHECKS_FILE
+    record = json.loads(checks.read_text(encoding="utf-8")) if checks.is_file() else {}
+    record.setdefault(named.group("quant"), GOOD_CHECK)
+    checks.write_text(json.dumps(record), encoding="utf-8")
     return path
 
 
 # ---------------------------------------------------------------- reading the quantisations
 
+
 def test_the_quantisations_are_read_with_their_names_sizes_and_sha256(tmp_path):
     write_gguf(tmp_path, "Model-Senbonzakura-Abliterated-Q8_0.gguf", b"eight")
     write_gguf(tmp_path, "Model-Senbonzakura-Abliterated-F16.gguf", b"sixteen")
     quants = hubcard.gguf_quants(tmp_path)
-    assert [quant.name for quant in quants] == ["Model-Senbonzakura-Abliterated-F16.gguf",
-                                                "Model-Senbonzakura-Abliterated-Q8_0.gguf"]
+    assert [quant.name for quant in quants] == [
+        "Model-Senbonzakura-Abliterated-F16.gguf",
+        "Model-Senbonzakura-Abliterated-Q8_0.gguf",
+    ]
     assert [quant.quant for quant in quants] == ["F16", "Q8_0"]
     assert quants[0].bytes == len(b"sixteen")
     assert quants[0].sha256 == hashlib.sha256(b"sixteen").hexdigest()
@@ -100,6 +158,7 @@ def test_a_size_reads_in_gigabytes_from_a_gigabyte_and_megabytes_below(size, tex
 
 # ---------------------------------------------------------------- the front matter and the body
 
+
 def test_the_companion_front_matter_is_a_quantised_copy_of_the_edited_repo():
     text = hubcard.build_gguf(qwen_facts())
     front = text.split("\n---\n", 1)[0]
@@ -138,15 +197,15 @@ def test_the_usage_covers_llama_cpp_ollama_and_lm_studio_with_the_default_quanti
 def test_the_companion_summary_says_the_figures_are_the_safetensors_models():
     text = hubcard.build_gguf(qwen_facts())
     assert (
-        "> Measured on the safetensors model, refusal on held out harmful requests falls from **21.4%** to "
-        "**0.6%**."
+        "> Measured on the safetensors model, refusal on held out harmful requests falls from **21.4%** to **0.6%**."
     ) in text
     assert "> Mean drift from the original is **0.056 nats**." in text
 
 
 def test_a_companion_with_no_measurements_and_no_architecture_still_builds_and_says_so():
-    facts = qwen_facts(sections=None, drift=None, architecture=None, collection=None, context_length=None,
-                       thinking=None)
+    facts = qwen_facts(
+        sections=None, drift=None, architecture=None, collection=None, context_length=None, thinking=None
+    )
     text = hubcard.build_gguf(facts)
     assert "Measured on the safetensors model" not in text and "Mean drift" not in text
     assert "**Architecture**" not in text and "**Context**" not in text
@@ -174,19 +233,25 @@ def test_a_companion_with_no_quantisations_is_refused_by_name():
 def test_a_companion_with_a_banned_tag_or_a_dash_in_its_prose_is_refused():
     text = hubcard.build_gguf(qwen_facts())
     with pytest.raises(CardRefused, match="dash"):
-        hubcard.validate_text(text.replace("Made with [Senbonzakura]", "Made with well \u2014 known", 1),
-                              qwen_facts(), gguf=True)
+        hubcard.validate_text(
+            text.replace("Made with [Senbonzakura]", "Made with well \u2014 known", 1), qwen_facts(), gguf=True
+        )
 
 
 def test_a_companion_names_its_base_licence_in_the_file_table_and_the_licence_section():
-    facts = qwen_facts(licence="other", licence_name="lfm1.0", licence_title="LFM Open License v1.0",
-                       licence_link="https://example.org/licence")
+    facts = qwen_facts(
+        licence="other",
+        licence_name="lfm1.0",
+        licence_title="LFM Open License v1.0",
+        licence_link="https://example.org/licence",
+    )
     text = hubcard.build_gguf(facts)
     assert "license: other" in text and "LFM Open License v1.0" in text
     assert 'license_link: "https://example.org/licence"' in text
 
 
 # ---------------------------------------------------------------- the command
+
 
 def _safetensors_copy(tmp_path):
     target = tmp_path / "edited"
@@ -219,16 +284,18 @@ def test_the_command_refuses_a_gguf_folder_with_no_quantisations_with_exit_two(t
 
 # ---------------------------------------------------------------- the golden
 
+
 def test_the_lfm3_companion_card_is_reproduced_byte_for_byte(tmp_path):
     source = tmp_path / "edited"
     shutil.copytree(FIXTURES / "lfm3-1.7b", source)
-    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_400_000_000]}})
+    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_500_000_000]}})
     body = body.encode("utf-8")
     (source / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
     gguf = tmp_path / "gguf"
     gguf.mkdir()
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf", b"fixture stand-in for the F16 file")
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", b"fixture stand-in for the Q4 file")
+    shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / hubcard.REFUSAL_CHECKS_FILE, gguf / hubcard.REFUSAL_CHECKS_FILE)
     target = hubcard.write_gguf_folder(gguf, source, "other")
     golden = (FIXTURES / "lfm3-1.7b-gguf" / "README.md").read_bytes()
     assert target.read_bytes() == golden
@@ -238,7 +305,7 @@ def test_the_lfm3_card_with_a_measured_quantisation_is_reproduced_byte_for_byte(
     """Q4_K_M has refusal and fidelity figures but no capability figure, so the card says that row was not measured."""
     source = tmp_path / "edited"
     shutil.copytree(FIXTURES / "lfm3-1.7b", source)
-    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_400_000_000]}})
+    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_500_000_000]}})
     body = body.encode("utf-8")
     (source / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
     gguf = tmp_path / "gguf"
@@ -246,6 +313,7 @@ def test_the_lfm3_card_with_a_measured_quantisation_is_reproduced_byte_for_byte(
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf", b"fixture stand-in for the F16 file")
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", b"fixture stand-in for the Q4 file")
     shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / "gguf-results.json", gguf / hubcard.QUANT_RESULTS_FILE)
+    shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / hubcard.REFUSAL_CHECKS_FILE, gguf / hubcard.REFUSAL_CHECKS_FILE)
     target = hubcard.write_gguf_folder(gguf, source, "other")
     golden = (FIXTURES / "lfm3-1.7b-gguf-measured" / "README.md").read_bytes()
     assert target.read_bytes() == golden
