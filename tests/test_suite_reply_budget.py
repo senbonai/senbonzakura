@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """`suite run` gives each generated set a reply budget its own cut off guard can pass, and names the IFEval headline.
 
 Found 2026-12-25: the 512 token default failed the guard on IFEval and GSM8K, and the IFEval headline

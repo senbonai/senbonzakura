@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """The card's effective size and use note, both given at the command line and both held to the card's rules.
 
 The effective size is for a base sold at a size its weight count doesn't show (Gemma's E4B); the use note is for a

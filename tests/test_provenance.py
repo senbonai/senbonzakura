@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Setting a record's provenance after the fact: the local base is verified against the Hub, or nothing is written.
 
 The Hub is a fake: its file list is built here from the bytes this test writes, so every match and every

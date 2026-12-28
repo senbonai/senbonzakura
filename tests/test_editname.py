@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """The default name for an edited copy, and where it is proposed.
 
 The rule is `<base stem>-Senbonzakura-Abliterated`. These tests pin the rule itself, the CLI's `--out` default

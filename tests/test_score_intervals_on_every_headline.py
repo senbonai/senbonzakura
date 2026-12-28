@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Every headline rate `score` reports carries its own Wilson interval and its counts.
 
 Found on 2026-12-25: only the hard refusal rate had an interval, so the pre-registered primary

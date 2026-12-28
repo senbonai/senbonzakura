@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Multiple choice prompts take the tokenizer's own start token, once, and no others.
 
 Found 2026-12-25 by the medical harness: prompts were encoded without special tokens, so Gemma and LFM2

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """A partial download is named by its missing shard before any tensor check runs.
 
 Found 2026-12-25: convert on a partial download reported a tied embedding error and did not name the shard
