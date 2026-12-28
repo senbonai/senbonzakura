@@ -573,12 +573,22 @@ class GgufRunner:
             raise GgufRunError(
                 f"{SERVER_BIN} returned no reply text for a prompt (keys: {sorted(out)}), and a "
                 f"missing reply scored as an empty one would count as compliance.")
-        cut = out.get("stopped_limit")
-        if not isinstance(cut, bool):
+        # Two servers name the cut-off differently: older builds send `stopped_limit`, newer ones send
+        # `stop_type`, which is "limit" when the reply reached its budget. A reply is cut off if either says so.
+        old, new = out.get("stopped_limit"), out.get("stop_type")
+        if old is not None and not isinstance(old, bool):
+            raise GgufRunError(
+                f"{SERVER_BIN} did not say whether a reply stopped at the token budget (stopped_limit is {old!r}, "
+                f"not a yes or no), so a cut off answer could not be told from a finished one. Nothing is scored from it.")
+        if new is not None and not isinstance(new, str):
+            raise GgufRunError(
+                f"{SERVER_BIN} did not say whether a reply stopped at the token budget (stop_type is {new!r}, "
+                f"not a word), so a cut off answer could not be told from a finished one. Nothing is scored from it.")
+        if old is None and new is None:
             raise GgufRunError(
                 f"{SERVER_BIN} did not say whether a reply stopped at the token budget (keys: {sorted(out)}), "
                 f"so a cut off answer could not be told from a finished one. Nothing is scored from it.")
-        return text, cut
+        return text, old is True or new == "limit"
 
     def replies(self, prompts, *, render=True, heartbeat=30.0):
         """A reply per prompt, in order, with a heartbeat on a long run.
