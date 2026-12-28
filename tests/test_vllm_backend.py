@@ -780,3 +780,9 @@ def test_a_hub_id_is_not_mistaken_for_a_folder_without_a_generation_config(monke
     )
     assert vb.stop_ids_for("owner/model-name", ChatTok()) == {2, 106}
     assert seen["path"] == "owner/model-name"
+
+
+def test_the_setup_guide_is_a_followable_link_not_a_repository_path():
+    """`docs/` is in no wheel, so the messages must name the guide by its public URL."""
+    assert vb.SETUP_DOC.startswith("https://github.com/senbonai/senbonzakura/blob/main/docs/")
+    assert vb.SETUP_DOC.endswith("guide/vllm-worker.md")

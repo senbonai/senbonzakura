@@ -38,11 +38,14 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from ._prog import doc_url
+
 #: The environment variable that names the Python of the vLLM environment.
 ENV_PYTHON = "SBZ_VLLM_PYTHON"
 
-#: The setup guide the errors point at, relative to the source checkout.
-SETUP_DOC = "docs/guide/vllm-worker.md"
+#: The setup guide the errors point at. A followable link, because `docs/` is not in the wheel and an
+#: installed user cannot open a repository path.
+SETUP_DOC = doc_url("guide/vllm-worker")
 
 #: The worker script, from a source checkout. Not shipped in the wheel: vLLM runs from a checkout.
 WORKER_SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "vllm" / "worker.py"
