@@ -153,9 +153,9 @@ pub fn sweep(folder: &Path, is_alive: impl Fn(Launcher) -> bool) -> io::Result<S
     for name in names {
         let stem = name.trim_end_matches(SCOPE_SUFFIX);
         let Some(launcher) = parse_unit(stem) else {
-            outcome
-                .failed
-                .push(format!("{name}: the name does not carry a launcher pid and start time"));
+            outcome.failed.push(format!(
+                "{name}: the name does not carry a launcher pid and start time"
+            ));
             continue;
         };
         if is_alive(launcher) {
@@ -218,10 +218,8 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            let path = std::env::temp_dir().join(format!(
-                "sbz-scopes-{name}-{}-{nanos}",
-                std::process::id()
-            ));
+            let path = std::env::temp_dir()
+                .join(format!("sbz-scopes-{name}-{}-{nanos}", std::process::id()));
             fs::create_dir_all(&path).expect("the test folder is created");
             Self(path)
         }
@@ -252,7 +250,10 @@ mod tests {
 
     #[test]
     fn a_unit_name_round_trips_to_its_launcher() {
-        let launcher = Launcher { pid: 4242, start: 98765 };
+        let launcher = Launcher {
+            pid: 4242,
+            start: 98765,
+        };
         let name = unit_name(launcher, 3);
         assert_eq!(name, "sbz-cage-4242-98765-3");
         assert_eq!(parse_unit(&name), Some(launcher));
@@ -278,9 +279,15 @@ mod tests {
     #[test]
     fn a_launcher_with_another_start_time_or_no_process_is_not_alive() {
         let me = this_launcher().expect("this process's start time is read");
-        let reused = Launcher { pid: me.pid, start: me.start + 1 };
+        let reused = Launcher {
+            pid: me.pid,
+            start: me.start + 1,
+        };
         assert!(!launcher_is_alive(reused));
-        let missing = Launcher { pid: u32::MAX, start: 1 };
+        let missing = Launcher {
+            pid: u32::MAX,
+            start: 1,
+        };
         assert!(!launcher_is_alive(missing));
     }
 
@@ -322,7 +329,13 @@ mod tests {
         let folder = Folder::new("sweep");
         let me = this_launcher().expect("this process's start time is read");
         let live = unit_name(me, 0);
-        let dead = unit_name(Launcher { pid: me.pid, start: me.start + 1 }, 0);
+        let dead = unit_name(
+            Launcher {
+                pid: me.pid,
+                start: me.start + 1,
+            },
+            0,
+        );
         let broken = "sbz-cage-nope-1-2";
         for name in [&live, &dead, broken] {
             let scope = folder.0.join(format!("{name}.scope"));
@@ -334,8 +347,14 @@ mod tests {
         assert_eq!(outcome.killed, vec![format!("{dead}.scope")]);
         assert_eq!(outcome.failed.len(), 1);
         assert!(outcome.failed[0].starts_with(broken));
-        assert_eq!(fs::read(folder.0.join(format!("{live}.scope")).join("cgroup.kill")).expect("read"), b"");
-        assert_eq!(fs::read(folder.0.join(format!("{dead}.scope")).join("cgroup.kill")).expect("read"), b"1");
+        assert_eq!(
+            fs::read(folder.0.join(format!("{live}.scope")).join("cgroup.kill")).expect("read"),
+            b""
+        );
+        assert_eq!(
+            fs::read(folder.0.join(format!("{dead}.scope")).join("cgroup.kill")).expect("read"),
+            b"1"
+        );
     }
 
     #[test]

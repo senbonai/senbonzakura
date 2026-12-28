@@ -1220,7 +1220,10 @@ mod tests {
             return found;
         };
         for entry in entries.flatten() {
-            let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok())
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<u32>().ok())
             else {
                 continue;
             };
@@ -1253,7 +1256,11 @@ mod tests {
     fn run_kill_victim(token: &str) {
         let model = TempTree::new("model-victim");
         let scratch = TempTree::new("scratch-victim");
-        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nwhile :; do :; done\n").expect("write");
+        fs::write(
+            model.0.join("probe.sh"),
+            "#!/bin/bash\nwhile :; do :; done\n",
+        )
+        .expect("write");
         let mut spec = small_spec(
             &model.0,
             &scratch.0,
@@ -1285,7 +1292,11 @@ mod tests {
         let name = full.split_once("::").map_or(full, |(_, rest)| rest);
         let exe = std::env::current_exe().expect("the test binary path is known");
         let mut victim = std::process::Command::new(exe)
-            .args(["--exact", &format!("{name}::integration_killing_the_launcher_takes_the_child_tree_down"), "--nocapture"])
+            .args([
+                "--exact",
+                &format!("{name}::integration_killing_the_launcher_takes_the_child_tree_down"),
+                "--nocapture",
+            ])
             .env("SBZ_CAGE_VICTIM_TOKEN", &token)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -1832,15 +1843,24 @@ mod tests {
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/\xff"));
         let err = path_text(bad, "launcher").expect_err("a non-UTF-8 path is refused");
         assert_eq!(err.reason, REASON_MISSING_TOOL);
-        assert!(err.detail.contains("the launcher path is not valid UTF-8"), "{err}");
-        assert_eq!(path_text(Path::new("/usr/bin/x"), "launcher").ok(), Some("/usr/bin/x"));
+        assert!(
+            err.detail.contains("the launcher path is not valid UTF-8"),
+            "{err}"
+        );
+        assert_eq!(
+            path_text(Path::new("/usr/bin/x"), "launcher").ok(),
+            Some("/usr/bin/x")
+        );
     }
 
     #[test]
     fn a_missing_bwrap_is_a_refusal_with_the_tool_sentence_and_a_found_one_passes() {
         let err = bwrap_or_refuse(None).expect_err("no bwrap is refused");
         assert_eq!(err.reason, REASON_MISSING_TOOL);
-        assert!(err.detail.contains("no bwrap executable was found"), "{err}");
+        assert!(
+            err.detail.contains("no bwrap executable was found"),
+            "{err}"
+        );
         assert_eq!(
             bwrap_or_refuse(Some(PathBuf::from("/usr/bin/bwrap"))).ok(),
             Some(PathBuf::from("/usr/bin/bwrap"))
@@ -1858,8 +1878,12 @@ mod tests {
     fn the_restricted_switch_reads_one_as_restricted_and_a_missing_one_as_not() {
         assert!(restricted_from(Ok("1\n".into())));
         assert!(!restricted_from(Ok("0\n".into())));
-        assert!(!restricted_from(Err(io::Error::from(io::ErrorKind::NotFound))));
-        assert!(restricted_from(Err(io::Error::from(io::ErrorKind::PermissionDenied))));
+        assert!(!restricted_from(Err(io::Error::from(
+            io::ErrorKind::NotFound
+        ))));
+        assert!(restricted_from(Err(io::Error::from(
+            io::ErrorKind::PermissionDenied
+        ))));
     }
 
     #[cfg(unix)]
@@ -1872,7 +1896,8 @@ mod tests {
         fs::write(inner.join("bwrap"), b"x").expect("the file is written");
         fs::set_permissions(&inner, fs::Permissions::from_mode(0o400)).expect("the mode is set");
         let result = resolve_bwrap(&inner.join("bwrap"), std::ffi::OsStr::new(""), true);
-        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).expect("the mode is restored");
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700))
+            .expect("the mode is restored");
         let err = result.expect_err("a bundled copy that cannot be checked is refused");
         assert!(err.detail.contains("could not be checked"), "{err}");
     }
@@ -1900,7 +1925,10 @@ mod tests {
         let err = run_probe(Command::new("sleep").arg("60"), Duration::ZERO)
             .expect_err("a probe past its timeout is refused");
         assert_eq!(err.reason, REASON_NAMESPACES_OFF);
-        assert!(err.detail.contains("did not finish within 0 seconds"), "{err}");
+        assert!(
+            err.detail.contains("did not finish within 0 seconds"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -1935,15 +1963,30 @@ mod tests {
     #[test]
     fn a_probe_that_cannot_be_read_or_times_out_is_killed() {
         use std::os::unix::process::ExitStatusExt;
-        let mut child = Command::new("sleep").arg("60").spawn().expect("sleep starts");
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("sleep starts");
         let err = unreadable_probe(&mut child, &io::Error::other("poll"));
         assert!(err.detail.contains("could not be read: poll"), "{err}");
-        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+        assert_eq!(
+            child.try_wait().expect("polls").and_then(|s| s.signal()),
+            Some(9)
+        );
 
-        let mut child = Command::new("sleep").arg("60").spawn().expect("sleep starts");
+        let mut child = Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("sleep starts");
         let err = kill_probe(&mut child, Duration::from_secs(20));
-        assert!(err.detail.contains("did not finish within 20 seconds"), "{err}");
-        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+        assert!(
+            err.detail.contains("did not finish within 20 seconds"),
+            "{err}"
+        );
+        assert_eq!(
+            child.try_wait().expect("polls").and_then(|s| s.signal()),
+            Some(9)
+        );
     }
 
     #[cfg(unix)]
@@ -1955,11 +1998,17 @@ mod tests {
             .process_group(0)
             .spawn()
             .expect("sleep starts");
-        let refusal = CageRefusal::new(REASON_START_FAILED, "the child's input pipe was not created");
+        let refusal = CageRefusal::new(
+            REASON_START_FAILED,
+            "the child's input pipe was not created",
+        );
         let kept = stop_unsupervised(&mut child, refusal);
         assert_eq!(kept.reason, REASON_START_FAILED);
         assert_eq!(kept.detail, "the child's input pipe was not created");
-        assert_eq!(child.try_wait().expect("polls").and_then(|s| s.signal()), Some(9));
+        assert_eq!(
+            child.try_wait().expect("polls").and_then(|s| s.signal()),
+            Some(9)
+        );
     }
 
     #[cfg(unix)]
@@ -1976,7 +2025,9 @@ mod tests {
         assert!(err.detail.contains("input pipe"), "{err}");
 
         let mut first = piped();
-        let err = take_pipes(first.stdin.take(), None).err().expect("no output is refused");
+        let err = take_pipes(first.stdin.take(), None)
+            .err()
+            .expect("no output is refused");
         assert!(err.detail.contains("output pipe"), "{err}");
         first.wait().expect("cat exits when its input closes");
 
@@ -2023,7 +2074,10 @@ mod tests {
     fn the_child_setup_refuses_an_invalid_signal_and_a_closed_descriptor() {
         // 1000 is not a signal number, so the kernel refuses it and this process keeps its own setting.
         assert!(set_parent_death_signal(1000).is_err());
-        assert!(route_filter(-1).is_err(), "a descriptor that is not open cannot be copied");
+        assert!(
+            route_filter(-1).is_err(),
+            "a descriptor that is not open cannot be copied"
+        );
         assert!(clear_close_on_exec(-1).is_err());
     }
 
@@ -2040,14 +2094,20 @@ mod tests {
         while !child.stderr_tail().contains("END") && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(50));
         }
-        assert!(child.stderr_tail().contains("END"), "the last error line reached the tail");
+        assert!(
+            child.stderr_tail().contains("END"),
+            "the last error line reached the tail"
+        );
         assert!(
             child.stderr_dropped() >= crate::cage::supervise::STDERR_TAIL_BYTES as u64,
             "the older error bytes were dropped and counted"
         );
         assert!(child.pid() > 0, "the wall has a process id");
         child.kill().expect("the kill is sent");
-        assert!(!wait_status(&child).success(), "a killed child does not exit cleanly");
+        assert!(
+            !wait_status(&child).success(),
+            "a killed child does not exit cleanly"
+        );
     }
 
     #[test]
@@ -2074,7 +2134,10 @@ mod tests {
         let stat = scope_cpu_stat_path(child.pid());
         child.kill().expect("the kill is sent");
         wait_status(&child);
-        assert!(stat.is_some(), "the launch's scope has a cpu.stat file the watchdog can read");
+        assert!(
+            stat.is_some(),
+            "the launch's scope has a cpu.stat file the watchdog can read"
+        );
     }
 
     /// How long the tree may take to be gone after a kill before a test calls it a survivor. A Windows test machine
@@ -2094,8 +2157,16 @@ mod tests {
 
     /// Starts a busy child whose command carries `token`, so every process of its tree can be found by
     /// the token. Waits until the child is running before it returns.
-    fn spawn_busy_tree(model: &TempTree, scratch: &TempTree, token: &str) -> crate::cage::CageChild {
-        fs::write(model.0.join("probe.sh"), "#!/bin/bash\nwhile :; do :; done\n").expect("write");
+    fn spawn_busy_tree(
+        model: &TempTree,
+        scratch: &TempTree,
+        token: &str,
+    ) -> crate::cage::CageChild {
+        fs::write(
+            model.0.join("probe.sh"),
+            "#!/bin/bash\nwhile :; do :; done\n",
+        )
+        .expect("write");
         let mut spec = small_spec(
             &model.0,
             &scratch.0,
@@ -2127,9 +2198,14 @@ mod tests {
         drop(child);
         let survivors = wait_for_no_survivors(&token, TEARDOWN_BOUND);
         for pid in &survivors {
-            let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status();
         }
-        assert!(survivors.is_empty(), "the handle's tree outlived it: {survivors:?}");
+        assert!(
+            survivors.is_empty(),
+            "the handle's tree outlived it: {survivors:?}"
+        );
     }
 
     /// Killing through the supervisor takes the whole tree down at once. The bound is the time a
@@ -2143,9 +2219,14 @@ mod tests {
         child.kill().expect("the kill is sent");
         let survivors = wait_for_no_survivors(&token, TEARDOWN_BOUND);
         for pid in &survivors {
-            let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status();
         }
-        assert!(survivors.is_empty(), "the supervisor's kill left {survivors:?} running");
+        assert!(
+            survivors.is_empty(),
+            "the supervisor's kill left {survivors:?} running"
+        );
         wait_status(&child);
     }
 }

@@ -476,7 +476,10 @@ mod tests {
         ];
         for (text, reason) in cases {
             let err = parse(text).expect_err(text);
-            assert!(err.contains(reason), "{text:?} gave {err:?}, wanted {reason:?}");
+            assert!(
+                err.contains(reason),
+                "{text:?} gave {err:?}, wanted {reason:?}"
+            );
         }
     }
 
@@ -484,7 +487,10 @@ mod tests {
     fn an_object_over_the_key_limit_is_refused() {
         let keys: Vec<String> = (0..=MAX_ITEMS).map(|i| format!("\"k{i}\":0")).collect();
         let text = format!("{{{}}}", keys.join(","));
-        assert!(text.len() < MAX_INPUT_BYTES, "the fixture must fit the byte cap");
+        assert!(
+            text.len() < MAX_INPUT_BYTES,
+            "the fixture must fit the byte cap"
+        );
         let err = parse(&text).expect_err("too many keys");
         assert!(err.contains("too many keys"), "{err}");
     }
@@ -520,7 +526,10 @@ mod tests {
             ),
             (format!("{{{base},\"device\":1}}"), "the device must be"),
             (format!("{{{base},\"mounts\":1}}"), "mounts must be a list"),
-            (format!("{{{base},\"mounts\":[1]}}"), "every mount must be an object"),
+            (
+                format!("{{{base},\"mounts\":[1]}}"),
+                "every mount must be an object",
+            ),
             (
                 format!("{{{base},\"mounts\":[{{\"src\":\"a\",\"dst\":\"b\"}}]}}"),
                 "every mount needs a string kind",
@@ -529,15 +538,27 @@ mod tests {
                 format!("{{{base},\"mounts\":[{{\"kind\":\"ro-bind\",\"dst\":\"b\"}}]}}"),
                 "the spec has no src",
             ),
-            (format!("{{{base},\"pythonpath\":1}}"), "pythonpath must be a list of strings"),
-            (format!("{{{base},\"wall_seconds\":-1}}"), "wall_seconds must be a whole number"),
-            (format!("{{{base},\"memory_bytes\":\"x\"}}"), "memory_bytes must be a whole number"),
+            (
+                format!("{{{base},\"pythonpath\":1}}"),
+                "pythonpath must be a list of strings",
+            ),
+            (
+                format!("{{{base},\"wall_seconds\":-1}}"),
+                "wall_seconds must be a whole number",
+            ),
+            (
+                format!("{{{base},\"memory_bytes\":\"x\"}}"),
+                "memory_bytes must be a whole number",
+            ),
         ];
         for (text, reason) in &cases {
             let Err(err) = spec_from_json(text) else {
                 panic!("{text} was accepted");
             };
-            assert!(err.contains(reason), "{text} gave {err:?}, wanted {reason:?}");
+            assert!(
+                err.contains(reason),
+                "{text} gave {err:?}, wanted {reason:?}"
+            );
         }
     }
 

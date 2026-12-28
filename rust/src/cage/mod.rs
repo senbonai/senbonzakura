@@ -751,14 +751,20 @@ mod tests {
     fn the_default_processor_backstop_follows_the_wall_and_is_not_a_day() {
         let spec = CageSpec::new("/m", "/s", vec!["/bin/true".into()]);
         assert_eq!(spec.wall_seconds, DEFAULT_WALL_SECONDS);
-        assert_eq!(spec.cpu_seconds, cpu_backstop_for_wall(DEFAULT_WALL_SECONDS));
+        assert_eq!(
+            spec.cpu_seconds,
+            cpu_backstop_for_wall(DEFAULT_WALL_SECONDS)
+        );
         assert!(spec.cpu_seconds >= DEFAULT_WALL_SECONDS + CPU_BACKSTOP_MARGIN_SECONDS);
     }
 
     #[test]
     fn the_backstop_scales_by_cores_and_adds_the_margin() {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-        assert_eq!(cpu_backstop_for_wall(100), 100 * cores + CPU_BACKSTOP_MARGIN_SECONDS);
+        assert_eq!(
+            cpu_backstop_for_wall(100),
+            100 * cores + CPU_BACKSTOP_MARGIN_SECONDS
+        );
         assert_eq!(cpu_backstop_for_wall(u64::MAX), u64::MAX);
     }
 
@@ -1174,9 +1180,15 @@ mod tests {
             (|s| s.cpu_seconds = 0, "cpu_seconds must be at least 1"),
             (|s| s.wall_seconds = 0, "wall_seconds must be between 1 and"),
             (|s| s.nproc = 0, "nproc must be between 1 and"),
-            (|s| s.scratch_cap_bytes = 0, "scratch_cap_bytes must be between 1 and"),
+            (
+                |s| s.scratch_cap_bytes = 0,
+                "scratch_cap_bytes must be between 1 and",
+            ),
             (|s| s.nofile = 0, "nofile must be between 1 and"),
-            (|s| s.memory_bytes = Some(0), "memory_bytes must be at least 1"),
+            (
+                |s| s.memory_bytes = Some(0),
+                "memory_bytes must be at least 1",
+            ),
             (|s| s.base_bytes = 0, "base_bytes must be at least 1"),
             (
                 |s| {

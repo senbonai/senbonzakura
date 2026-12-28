@@ -74,10 +74,15 @@ fn is_allowed_gpu_node(node: &str) -> bool {
 
 /// Runs one operation behind `catch_unwind`, so a bug in a parser becomes a plain refusal and never
 /// unwinds into the interpreter. Kept free of Python types so the refusal can be tested without one.
-fn guarded_text(what: &str, operation: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+fn guarded_text(
+    what: &str,
+    operation: impl FnOnce() -> Result<String, String>,
+) -> Result<String, String> {
     match catch_unwind(AssertUnwindSafe(operation)) {
         Ok(outcome) => outcome,
-        Err(_) => Err(format!("the wall could not finish {what}, so it is refused")),
+        Err(_) => Err(format!(
+            "the wall could not finish {what}, so it is refused"
+        )),
     }
 }
 
@@ -169,9 +174,14 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn a_gpu_node_outside_the_device_folder_is_refused() {
-        for node in ["/etc/passwd", "/dev/sda", "/dev/nvidia/../../etc/shadow", "nvidia0"] {
-            let err = argv_text(&spec(""), None, &[node.to_string()])
-                .expect_err("the node is refused");
+        for node in [
+            "/etc/passwd",
+            "/dev/sda",
+            "/dev/nvidia/../../etc/shadow",
+            "nvidia0",
+        ] {
+            let err =
+                argv_text(&spec(""), None, &[node.to_string()]).expect_err("the node is refused");
             assert!(err.contains("not one the wall may pass"), "{node}: {err}");
         }
     }

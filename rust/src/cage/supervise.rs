@@ -510,7 +510,12 @@ impl Supervised {
                 .name("cage-stderr".into())
                 .spawn(move || drain_stderr(pipe, &tail));
             if let Err(err) = drain {
-                return Err(stop_after_failed_start(&child, &exit, scope.as_deref(), err));
+                return Err(stop_after_failed_start(
+                    &child,
+                    &exit,
+                    scope.as_deref(),
+                    err,
+                ));
             }
         }
         {
@@ -528,7 +533,12 @@ impl Supervised {
                 .name("cage-watchdog".into())
                 .spawn(move || watch_child(&watch, &stop_rx, wall, &scratch));
             if let Err(err) = watchdog {
-                return Err(stop_after_failed_start(&child, &exit, scope.as_deref(), err));
+                return Err(stop_after_failed_start(
+                    &child,
+                    &exit,
+                    scope.as_deref(),
+                    err,
+                ));
             }
         }
         Ok(Supervised {
@@ -666,7 +676,8 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
         let remaining = wall.saturating_sub(started.elapsed());
         match stop_rx.recv_timeout(remaining.min(CPU_SAMPLE_TICK)) {
             Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                if let Err(err) = kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref()) {
+                if let Err(err) = kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref())
+                {
                     record(
                         &watch.kill_error,
                         format!("the kill on release failed: {err}"),
@@ -699,7 +710,9 @@ fn watch_child(watch: &Watch, stop_rx: &Receiver<()>, wall: Duration, scratch: &
                 last_scratch_check = Instant::now();
                 if let Some(cause) = scratch_cause(scratch) {
                     set_once(&watch.stop, cause);
-                    if let Err(err) = kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref()) {
+                    if let Err(err) =
+                        kill_if_running(&watch.child, &watch.exit, watch.scope.as_deref())
+                    {
                         record(
                             &watch.kill_error,
                             format!("the scratch space kill failed: {err}"),
@@ -1037,10 +1050,7 @@ mod tests {
         let stat = dir.0.join("cpu.stat");
         fs::write(&stat, "user_usec 5\nsystem_usec 7\n").expect("the test file is written");
         let err = read_usage(&stat).expect_err("a file with no usage line is refused");
-        assert!(
-            err.to_string().contains("has no usage_usec line"),
-            "{err}"
-        );
+        assert!(err.to_string().contains("has no usage_usec line"), "{err}");
     }
 
     #[cfg(unix)]
@@ -1054,7 +1064,8 @@ mod tests {
         // Readable but not searchable: the names list, and no entry can be looked up.
         fs::set_permissions(&inner, fs::Permissions::from_mode(0o400)).expect("the mode is set");
         let result = check_scratch_bounded(&dir.0, 100, 10, 4);
-        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700)).expect("the mode is restored");
+        fs::set_permissions(&inner, fs::Permissions::from_mode(0o700))
+            .expect("the mode is restored");
         assert!(
             matches!(result, ScratchCheck::Unreadable(_)),
             "an entry that cannot be looked up must be unreadable, not within"
@@ -1090,7 +1101,11 @@ mod tests {
         assert_eq!(err.to_string(), "no thread for the reader");
         // SIGKILL cannot be ignored, so this blocking wait returns at once; try_wait could race it.
         let status = lock(&child).wait().expect("the child is reaped");
-        assert_eq!(status.signal(), Some(9), "the child was killed, not left running");
+        assert_eq!(
+            status.signal(),
+            Some(9),
+            "the child was killed, not left running"
+        );
     }
 
     #[test]
