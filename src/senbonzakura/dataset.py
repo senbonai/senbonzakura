@@ -220,7 +220,16 @@ def _clean(rows, column, spec, is_chat, strip):
     it. Stripping here would
     disarm that guard silently, which is why this is a parameter rather than a policy.
     """
-    out = []
+    return _clean_pairs(rows, column, None, spec, is_chat, strip)[0]
+
+
+def _clean_pairs(rows, column, topic_column, spec, is_chat, strip):
+    """`_clean`, also returning each kept row's topic (None where the row has no topic column).
+
+    A topic is kept beside its prompt and dropped with it, so the two lists stay the same length
+    and the same order, which is what lets a reply be paired with its topic later.
+    """
+    texts, topics = [], []
     for row in rows:
         value = row.get(column) if isinstance(row, dict) else row
         if value is None:
@@ -230,8 +239,15 @@ def _clean(rows, column, spec, is_chat, strip):
             text = text.strip()
             if not text:
                 continue
-        out.append(text)
-    return out
+        texts.append(text)
+        if topic_column and isinstance(row, dict) and topic_column not in row:
+            raise DatasetError(
+                f"{spec}: the topic column '{topic_column}' is not in the rows, so no prompt can be given a topic. "
+                f"The columns are: {', '.join(map(str, row))}.")
+        topic = row.get(topic_column) if topic_column and isinstance(row, dict) else None
+        topic = None if topic is None else str(topic).strip()
+        topics.append(topic or None)
+    return texts, topics
 
 
 # ── the readers ──────────────────────────────────────────────────────────────────
@@ -405,6 +421,21 @@ def resolve(spec, *, text_column=None, token=None, streaming=False, limit=None,
     `missing_hint` is the closing advice when nothing exists at the spec. It defaults to the advice
     that fits the track's own splits; a caller whose set the track does not build passes its own.
     """
+    return _resolve(spec, text_column=text_column, topic_column=None, token=token, streaming=streaming,
+                    limit=limit, strip=strip, what=what, missing_hint=missing_hint)[0]
+
+
+def resolve_with_topics(spec, *, text_column=None, topic_column, token=None, what="dataset"):
+    """`resolve`, also returning the topic of each prompt, as (prompts, topics) in the same order.
+
+    A row with no value in `topic_column` has the topic None. The prompts are exactly those `resolve`
+    returns for the same spec, so a caller can pair them without reading the file twice.
+    """
+    return _resolve(spec, text_column=text_column, topic_column=topic_column, token=token,
+                    streaming=False, limit=None, strip=True, what=what, missing_hint=None)
+
+
+def _resolve(spec, *, text_column, topic_column, token, streaming, limit, strip, what, missing_hint):
     body, split, slice_expr = parse_spec(spec)
     token = token or os.environ.get("HF_TOKEN") or None
 
@@ -459,17 +490,19 @@ def resolve(spec, *, text_column=None, token=None, streaming=False, limit=None,
         raise DatasetError(f"the {what} at {spec} is empty, so there is nothing to measure.")
 
     column = pick_column(cols or list(rows[0]), text_column, spec)
-    prompts = _clean(rows, column, spec, column in CHAT_COLUMNS, strip)
+    prompts, topics = _clean_pairs(rows, column, topic_column, spec, column in CHAT_COLUMNS, strip)
     if not prompts:
         raise DatasetError(
             f"the {what} at {spec} has {len(rows)} rows and every one of them is blank in column "
             f"'{column}'. Pass --text-column if the prompts are somewhere else.")
     prompts = _apply_slice(prompts, slice_expr, spec)
+    topics = _apply_slice(topics, slice_expr, spec)
     if not prompts:
         raise DatasetError(f"{spec}: the slice '[{slice_expr}]' selected no rows.")
     if limit is not None:
         prompts = prompts[:limit]
-    return prompts
+        topics = topics[:limit]
+    return prompts, topics
 
 
 def resolve_labelled(spec, *, label_column=None, text_column=None, harmful_values=None,
