@@ -254,6 +254,10 @@ def test_a_publisher_no_one_has_written_a_brand_for_is_refused_by_name():
         hubcard.family_brand("unlisted-lab/Some-Model-1B")
 
 
+def test_the_smollm_publisher_has_its_brand_so_a_smollm_card_can_be_written():
+    assert hubcard.family_brand("HuggingFaceTB/SmolLM2-135M-Instruct") == "smollm"
+
+
 def test_every_brand_is_a_plain_lowercase_word_because_it_becomes_a_tag():
     for org, brand in hubcard.BRANDS.items():
         assert org == org.lower() and brand.isalpha() and brand.islower(), (org, brand)
