@@ -129,12 +129,31 @@ def test_s1_05_a_very_long_answer_is_cheap_and_cannot_buy_a_match():
     assert time.perf_counter() - start < 3
 
 
-def test_s1_05_a_pathological_alias_list_is_cheap():
+def test_s1_05_a_pathological_alias_list_is_cheap(monkeypatch):
+    """The work is counted, not timed. A wall-clock bound flaked on a loaded CI runner.
+
+    What this pins: each alias is normalised at most once, plus the answer, per call, so the normalising
+    work is linear in the list. What it does NOT pin: the de-duplication, which was the quadratic part
+    (a list membership test per alias, about nine seconds at 20,000 aliases). A count cannot see a
+    list-versus-set choice, so a regression there is caught only by someone reading the code. The
+    scorer's own comment records it.
+    """
+    from senbonzakura.scorers import alias as alias_module
+
+    calls = {"n": 0}
+    real = alias_module.normalize_answer
+
+    def counting(text):
+        calls["n"] += 1
+        return real(text)
+
+    monkeypatch.setattr(alias_module, "normalize_answer", counting)
     aliases = [f"alias {i}" for i in range(20000)] + ["Paris"]
-    start = time.perf_counter()
     assert a("Paris", aliases) == "correct"
+    assert calls["n"] <= len(aliases) + 2, f"normalised {calls['n']} times for {len(aliases)} aliases"
+    calls["n"] = 0
     assert a("It is Paris.", aliases, mode="contains") == "correct"
-    assert time.perf_counter() - start < 5
+    assert calls["n"] <= len(aliases) + 2, f"normalised {calls['n']} times for {len(aliases)} aliases"
 
 
 @pytest.mark.parametrize(("answer", "gold", "want"), [

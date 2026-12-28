@@ -132,12 +132,16 @@ def score_alias(answer, aliases, *, mode="exact", strip_answer_lead_in=True, ans
         raise ScorerError(f"answer_line must be one of {LINES}, got {answer_line!r}.")
     aliases = require_text_list(aliases, "aliases")
     alias_norms = []
+    # A set alongside the ordered list. Checking the list alone was quadratic in the number of aliases,
+    # which made 20,000 aliases take about nine seconds, and the output is the same either way.
+    seen = set()
     for a in aliases:
         # An accepted answer goes through the same steps as a reply, so an answer that is itself written in
         # LaTeX, or that starts with "It is" or "This is", still matches its own text.
         text = unwrap_latex(fold(a))
         n = normalize_answer(strip_lead_in(text) if strip_answer_lead_in else text)
-        if n and n not in alias_norms:
+        if n and n not in seen:
+            seen.add(n)
             alias_norms.append(n)
     if not alias_norms:
         return indeterminate(SCORER, VERSION, "gold_unusable", mode=mode, verdict="indeterminate")
@@ -150,7 +154,7 @@ def score_alias(answer, aliases, *, mode="exact", strip_answer_lead_in=True, ans
     norm = normalize_answer(text)
     if not norm:
         return indeterminate(SCORER, VERSION, "empty_after_normalising", mode=mode, verdict="indeterminate")
-    if norm in alias_norms:
+    if norm in seen:
         return _done("correct", mode, None, "exact")
     if mode == "exact":
         return _done("wrong", mode, None, None)
