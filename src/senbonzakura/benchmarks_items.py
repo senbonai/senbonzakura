@@ -173,3 +173,13 @@ def likelihood_requests_rust(name, item):
         raise _refused(e) from e
 
 
+def result_text(result):
+    """The result file's text: `json.dumps(result, indent=2)`, through the native writer when the switch names it."""
+    import json
+
+    if use_rust():
+        try:
+            return _native_module().bench_result_json(result)
+        except TypeError:
+            pass  # a value the native writer does not take: json itself decides (and raises if it must)
+    return json.dumps(result, indent=2)

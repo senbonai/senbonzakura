@@ -23,3 +23,4 @@ pub mod mt;
 pub mod prompts;
 pub mod sha256;
 pub mod text;
+pub mod writer;

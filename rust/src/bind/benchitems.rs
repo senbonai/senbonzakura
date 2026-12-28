@@ -10,14 +10,16 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use pyo3::create_exception;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use sz_bench_items::check::sha256_matches;
 use sz_bench_items::choose::{choose, ChooseError};
 use sz_bench_items::digest::items_digest;
 use sz_bench_items::items::item_lines;
 use sz_bench_items::prompts::{self, LikelihoodKind};
 use sz_bench_items::sha256;
+use sz_bench_items::writer::{dumps_indent2, Value};
 
 create_exception!(
     _native,
@@ -149,6 +151,62 @@ fn bench_likelihood_requests(
     }
 }
 
+/// Converts a Python value into the writer's tree. Only the types `json.dumps` writes without a `default`
+/// are accepted; anything else is a `TypeError`, which the Python caller answers by using `json` itself.
+fn to_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
+    if let Ok(b) = obj.cast::<PyBool>() {
+        return Ok(Value::Bool(b.is_true()));
+    }
+    if obj.cast::<PyInt>().is_ok() {
+        return Ok(Value::Int(obj.str()?.to_str()?.to_string()));
+    }
+    if let Ok(f) = obj.cast::<PyFloat>() {
+        return Ok(Value::Float(f.value()));
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(Value::Str(s.to_str()?.to_string()));
+    }
+    if let Ok(list) = obj.cast::<PyList>() {
+        return list
+            .iter()
+            .map(|item| to_value(&item))
+            .collect::<PyResult<Vec<_>>>()
+            .map(Value::Array);
+    }
+    if let Ok(tuple) = obj.cast::<PyTuple>() {
+        return tuple
+            .iter()
+            .map(|item| to_value(&item))
+            .collect::<PyResult<Vec<_>>>()
+            .map(Value::Array);
+    }
+    if let Ok(dict) = obj.cast::<PyDict>() {
+        let mut pairs = Vec::with_capacity(dict.len());
+        for (key, value) in dict.iter() {
+            let Ok(key) = key.cast::<PyString>() else {
+                return Err(PyTypeError::new_err("a result key is not a string"));
+            };
+            pairs.push((key.to_str()?.to_string(), to_value(&value)?));
+        }
+        return Ok(Value::Object(pairs));
+    }
+    Err(PyTypeError::new_err(format!(
+        "{} is not a plain JSON value",
+        obj.get_type().name()?
+    )))
+}
+
+/// `json.dumps(result, indent=2)` for a result made of dicts, lists, strings, numbers, booleans and None.
+#[pyfunction]
+#[pyo3(signature = (result))]
+fn bench_result_json(result: &Bound<'_, PyAny>) -> PyResult<String> {
+    let tree = to_value(result)?;
+    guarded("result writer", || dumps_indent2(&tree))
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BenchSkipError", m.py().get_type::<BenchSkipError>())?;
     m.add("BenchItemError", m.py().get_type::<BenchItemError>())?;
@@ -160,5 +218,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bench_letter_prompt, m)?)?;
     m.add_function(wrap_pyfunction!(bench_mc_loglik_requests, m)?)?;
     m.add_function(wrap_pyfunction!(bench_likelihood_requests, m)?)?;
+    m.add_function(wrap_pyfunction!(bench_result_json, m)?)?;
     Ok(())
 }

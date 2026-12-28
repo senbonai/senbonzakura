@@ -1310,8 +1310,9 @@ def main(argv=None):
     _print_route(result)
     from .crashsafe import atomic_write, provenance
     result["provenance"] = provenance(device=a.device)
+    from . import benchmarks_items  # lazy: the Rust writer is opt-in
     with atomic_write(a.out) as fh:
-        json.dump(result, fh, indent=2)
+        fh.write(benchmarks_items.result_text(result))
     print(f"written to {a.out}")
     if result.get("not_quotable"):
         print(f"  NOT QUOTABLE: {result['not_quotable']}")
