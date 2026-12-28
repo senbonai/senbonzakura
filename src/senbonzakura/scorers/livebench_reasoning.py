@@ -7,7 +7,7 @@ Ports four rule files at LiveBench commit 964ac160 (pinned, with SHA-256, in the
 
 * `reasoning/house_traversal/utils.py`: the answer is the names of the people in order, in bold;
 * `reasoning/logic_with_navigation/utils.py`: the final `(x, y)` position in `<solution>` tags;
-* `reasoning/theory_of_mind/utils.py`: the container or object named in `<solution>` tags, or in the
+* `reasoning/theory_of_mind/utils.py`: the item named in `<solution>` tags, or in the
   reply's last line;
 * `reasoning/spatial/utils.py`: a short word or number in bold, in the last three bold runs, or a
   complete `\boxed{...}`.
@@ -18,7 +18,7 @@ Each scores 1 or 0. Upstream behaviour kept on purpose:
   (LiveBench does `name in match`, and a match is a pair). It passes only when a run is exactly one
   name. The second pass, names found in order inside the last bold run, is the one that does the work.
 * Theory of mind accepts the gold as a substring of the reply's answer, so `blue` also matches
-  `blue container`.
+  `blue box`.
 * Spatial accepts `two` for `2`, and `triangle` inside a longer word of up to 2 x 8 + 5 characters
   when the gold is `triangle` (the same for `tetrahedron`, `tetrahedra` and `square`).
 
