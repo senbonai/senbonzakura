@@ -37,6 +37,24 @@ MIN_TORCH = (2, 7)
 SAVE_HEADROOM_FRAC = 0.05
 
 
+class ReplaceFailed(OSError, RuntimeError):
+    """The final rename of an atomic write was refused, with the reason written out.
+
+    It is an OSError, so the commands that report a failed write (`card results not written`
+    and the like) catch it and name the path, where a bare RuntimeError escaped them as a
+    traceback. It stays a RuntimeError too, because callers and tests already catch it as one.
+    """
+
+    def __init__(self, message, filename):
+        super().__init__(message)
+        self.filename = str(filename)
+
+    def __str__(self):
+        # OSError would otherwise print "[Errno None] None: '<path>'" once a filename is set, and
+        # the diagnosis is the text that matters here.
+        return str(self.args[0])
+
+
 def replace_failure_reason(path, tmp, exc):
     """Why the final `os.replace` failed, decided by looking at the disk rather than by assuming.
 
@@ -129,7 +147,7 @@ def atomic_write(path, encoding="utf-8", binary=False):
             # because these two errors carry three different faults and the remedies do not
             # overlap. Asserting the race for all of them sent an operator whose destination had
             # been unmounted off to give two writers separate output paths.
-            raise RuntimeError(replace_failure_reason(path, tmp, e)) from e
+            raise ReplaceFailed(replace_failure_reason(path, tmp, e), path) from e
     except BaseException:
         # BaseException, not Exception: a KeyboardInterrupt mid-write must not leave the
         # partial file behind either, and that is the likeliest way this is interrupted.
