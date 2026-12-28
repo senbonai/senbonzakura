@@ -382,6 +382,20 @@ def main(argv=None):
          "--base-licence", "apache-2.0"],
         expect_marker="DONE")
 
+    # The weights and the config must be on disk, and non-empty, before a card can describe them. This
+    # is checked, not assumed: the failure text used to say the weights had saved fine without looking.
+    def _present(path):
+        return path.is_file() and path.stat().st_size > 0
+
+    single, index = model_dir / "model.safetensors", model_dir / "model.safetensors.index.json"
+    if not (_present(single) or _present(index)):
+        raise SmokeError(
+            f"the save wrote no weights: neither {single.name} nor {index.name} is a non-empty file in "
+            f"{model_dir}. Files there: {sorted(p.name for p in model_dir.iterdir())}. The save path is at fault "
+            f"if its output is empty, so read the abliterate stage output above.")
+    if not _present(model_dir / "config.json"):
+        raise SmokeError(f"the save wrote no config.json into {model_dir}, so the saved weights cannot be loaded")
+
     # The card a human reads, written by the RUN rather than by a second command nobody
     # remembers. Checked for content and not merely for existence: an empty README beside a set
     # of weights is worse than none, because it looks like provenance.
@@ -398,10 +412,10 @@ def main(argv=None):
         raise SmokeError(
             f"--base-licence was given and no model card was written to {saved_card}. The CLI said:\n"
             f"  {why}\n"
-            f"The weights "
-            f"saved fine, so this is the card path, not the save path.")
+            f"The weights and config were checked above, so the fault is in the card step.")
     body = saved_card.read_text(encoding="utf-8")
-    for want in ("license: apache-2.0", "base model's licence"):
+    # The licence line the card generator writes for the base model: "inherited from the base model".
+    for want in ("license: apache-2.0", "inherited from the base model"):
         if want not in body:
             raise SmokeError(f"the card beside the weights does not contain {want!r}")
     print(f"  and a model card beside the weights ({len(body)} bytes)")

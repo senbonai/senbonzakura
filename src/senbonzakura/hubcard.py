@@ -86,6 +86,7 @@ BRANDS = {
     "mistralai": "mistral",
     "liquidai": "liquid",
     "stepfun-ai": "stepfun",
+    "huggingfacetb": "smollm",
 }
 
 #: A model at or under this many billions of parameters carries the `small` tag.
