@@ -1195,8 +1195,12 @@ def main(argv=None, *, loaded=None):
         budget = a.thinking_budget or thinking.DEFAULT_BUDGET
         thinking_block, _, on_replies = thinking.measure_arms(
             model, tok, prompts, a.device, "on", batch=a.batch, budget=budget)
-        gens = [g for g in thinking.answer_answers(on_replies, thinking_block["on_prompt_opened_reasoning"])
-                if g.strip()]
+        answers = thinking.answer_answers(on_replies, thinking_block["on_prompt_opened_reasoning"])
+        kept = [i for i, g in enumerate(answers) if g.strip()]
+        gens = [answers[i] for i in kept]
+        # The ids and topics are filtered with the replies, so each kept reply keeps its own prompt's id and topic.
+        a.row_ids = [a.row_ids[i] for i in kept]
+        a.row_topics = None if a.row_topics is None else [a.row_topics[i] for i in kept]
         if not gens:
             raise SystemExit(
                 "no reply gave a final answer inside the thinking budget, so there is nothing to score. "
