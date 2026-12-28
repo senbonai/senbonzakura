@@ -184,7 +184,7 @@ def run_python_coverage(workdir: Path, workers: int, run) -> dict:
     report = workdir / "coverage.json"
     cmd = [sys.executable, "-m", "pytest", "-q", "--cov=senbonzakura", "--cov-branch",
            f"--cov-report=json:{report}", "--cov-report=", "-n", str(workers),
-           "-m", "not journey and not slow"]
+           "-m", "not journey and not slow and not live"]
     proc = run(cmd, ROOT)
     if proc.returncode != 0:
         raise CheckError(f"the test run failed (pytest exit {proc.returncode}), so its coverage is not "
