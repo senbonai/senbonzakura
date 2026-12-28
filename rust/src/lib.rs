@@ -62,7 +62,7 @@ fn dtype_named(name: &str) -> PyResult<modeldiff::Dtype> {
 ///
 /// Refused unless the buffer is C-contiguous: a strided view has no single run of bytes to hand
 /// the kernel, and reading it as one would fold the wrong bytes into the sums.
-fn buffer_bytes<'a>(buf: &'a PyBuffer<u8>) -> PyResult<&'a [u8]> {
+fn buffer_bytes(buf: &PyBuffer<u8>) -> PyResult<&[u8]> {
     if !buf.is_c_contiguous() {
         return Err(PyValueError::new_err(
             "the buffer is not C-contiguous, so its bytes cannot be read in place; pass a contiguous view",
@@ -91,8 +91,13 @@ fn diff_accumulate(
         base: state.1,
         peak: state.2,
     };
-    let s = modeldiff::accumulate(buffer_bytes(&candidate)?, buffer_bytes(&base)?, dtype, start)
-        .map_err(diff_error)?;
+    let s = modeldiff::accumulate(
+        buffer_bytes(&candidate)?,
+        buffer_bytes(&base)?,
+        dtype,
+        start,
+    )
+    .map_err(diff_error)?;
     Ok((s.num, s.base, s.peak))
 }
 

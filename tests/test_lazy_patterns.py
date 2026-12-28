@@ -68,7 +68,7 @@ def test_a_bad_pattern_fails_at_first_use_not_at_construction():
 
 
 def test_repr_names_the_source_and_flags():
-    assert repr(LazyPattern("ab", re.I)) == f"LazyPattern('ab', flags={re.I!r})"
+    assert repr(LazyPattern("ab", re.IGNORECASE)) == f"LazyPattern('ab', flags={re.IGNORECASE!r})"
 
 
 @pytest.mark.parametrize("name", CONVERTED)
