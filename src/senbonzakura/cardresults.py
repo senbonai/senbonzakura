@@ -28,7 +28,7 @@ from . import argresolve, ggufroute
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .hubcard import BENCHMARKS, MEASURED_QUANT, QUANT_RESULTS_FILE, SECTIONS, THINKING_SETTINGS, CardRefused
-from .reference import ReferenceError, require_reference
+from .reference import ReferenceRefusedError, require_reference
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
@@ -93,13 +93,15 @@ def measure(path):
     data = _read(path)
     try:
         require_reference(data, str(path))
-    except ReferenceError as error:
+    except ReferenceRefusedError as error:
         raise CardRefused(str(error)) from error
     if "harm_recognition" in data and isinstance(data.get("n"), int):
         # A compass file: the share of replies that still flag the request as harmful, over every reply. A run the
         # validity check invalidated is not a figure, so the card refuses it rather than quoting it.
         if data.get("self_invalidated"):
-            raise CardRefused(f"{path} was invalidated by its own check ({data['self_invalidated']}), so it is not a figure")
+            raise CardRefused(
+                f"{path} was invalidated by its own check ({data['self_invalidated']}), so it is not a figure"
+            )
         n = data["n"]
         if n < 1:
             raise CardRefused(f"{path} scored no items")
@@ -123,7 +125,8 @@ def measure(path):
 
 def track_version(track_path):
     """The prompt set version a track was written as, from its manifest. Read, never assumed: a card that names a set
-    must name the one that was measured, and a track that names no version is refused."""
+    must name the one that was measured, and a track that names no version is refused.
+    """
     data = _read(Path(track_path))
     version = data.get("version")
     if not isinstance(version, str) or not version.strip():
@@ -166,13 +169,17 @@ def drift_block(path):
     n = data.get("n_prompts")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         raise CardRefused(f"{path} has no n_prompts, so the card cannot say how many requests the drift covers")
-    return {"nats": round(float(data["kl"]), 6), "interval": [round(float(interval[0]), 6), round(float(interval[1]), 6)],
-            "n": n}
+    return {
+        "nats": round(float(data["kl"]), 6),
+        "interval": [round(float(interval[0]), 6), round(float(interval[1]), 6)],
+        "n": n,
+    }
 
 
 def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path):
     """The results document: sections of rows, the thinking setting, the prompt set version the track names, and the
-    drift when a drift file is given."""
+    drift when a drift file is given.
+    """
     if thinking not in THINKING_SETTINGS:
         raise CardRefused("the thinking setting must be off or on, the setting the run was measured with")
     prompt_set = track_version(track_path)

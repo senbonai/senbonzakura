@@ -1182,7 +1182,7 @@ def holding_models():
     get the model the first one loaded, so the weights are read once. Outside it, every call loads afresh,
     which is what a reference run does. Nested blocks share the outer one.
     """
-    global _HELD
+    global _HELD  # noqa: PLW0603 - the block's cache is module state that nested calls share
     if _HELD is not None:
         yield
         return

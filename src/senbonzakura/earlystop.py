@@ -28,7 +28,7 @@ def refusal_stopping_criterion(tok, start, markers=REFUSAL):
     from transformers import StoppingCriteria
 
     class _RefusalStop(StoppingCriteria):
-        def __call__(self, input_ids, scores, **kwargs):
+        def __call__(self, input_ids, _scores, **_kwargs):
             import torch
 
             new = input_ids[:, start:]

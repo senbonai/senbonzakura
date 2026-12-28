@@ -294,8 +294,8 @@ def converter_identity(script):
     The versions are read from the packages, not from the converter's imports, and `transformers` and
     `torch` are reported only when they were loaded, which is the honest reading of "if loaded".
     """
-    import importlib.metadata as metadata
     import platform
+    from importlib import metadata
 
     def version(name):
         try:
@@ -312,7 +312,7 @@ def converter_identity(script):
 
 def checkpoint_files(model_dir):
     """The bytes the conversion read: the config and every weight file, each hashed by name."""
-    files = [Path(model_dir) / "config.json"] + weight_files(model_dir)
+    files = [Path(model_dir) / "config.json", *weight_files(model_dir)]
     return [{"name": p.name, "bytes": p.stat().st_size,
              "sha256": digest_for_the_record(p, what=f"checkpoint file {p.name}")}
             for p in files if p.is_file()]
@@ -482,7 +482,9 @@ def size_ratio(cfg, outtype):
 
 
 def missing_shards(model_dir):
-    """The shards the weight index names that are not in the folder, in name order. Empty when the index is absent or complete.
+    """The shards the weight index names that are not in the folder, in name order.
+
+    Empty when the index is absent or complete.
 
     Found 2026-12-25: a partial download reached the tied embedding check, which reported the embedding as absent
     and never said a shard was missing. The index is the only record of what the checkpoint is made of, so an

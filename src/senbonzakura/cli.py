@@ -4740,9 +4740,7 @@ class Abliterator:
 
     def _edited_list_experts(self, weights):
         """The expert indices of one per expert list whose weights differ from the pristine copies."""
-        pristine = []
-        for W in weights:
-            pristine.append(self._pristine_of(W))
+        pristine = [self._pristine_of(W) for W in weights]
         return moeguard.edited_experts(
             torch.stack(pristine), torch.stack([W.detach().to("cpu") for W in weights]))
 
@@ -5410,7 +5408,12 @@ from .entry import dispatch as _delegate  # noqa: E402  (dispatch by name, to br
 # RE-EXPORTED, and the noqa is load-bearing. `loader_parser` is not called in this module, so
 # ruff's autofix removes it as unused, and `coherence`, `drift`, `score` and `margin` all do
 # `from .cli import loader_parser`. Removing it breaks four commands at import time.
-from .parser import build_parser, loader_parser, resolve_out, split_mode  # noqa: E402, F401  (late import and re-export, see above)
+from .parser import (  # noqa: E402, F401  (late import and re-export, see above)
+    build_parser,
+    loader_parser,
+    resolve_out,
+    split_mode,
+)
 
 
 def main(argv=None, *, emit_banner=True):

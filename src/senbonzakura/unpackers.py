@@ -251,7 +251,10 @@ def carry_custom_code(source, out):
 
 
 def _custom_code_names(auto_map):
-    """The module file each `auto_map` value names: `module.Class` is `module.py`, and a repository reference keeps only its module."""
+    """The module file each `auto_map` value names.
+
+    `module.Class` is `module.py`, and a repository reference keeps only its module.
+    """
     names = set()
     for ref in auto_map.values():
         for value in (ref if isinstance(ref, list) else [ref]):
@@ -261,7 +264,10 @@ def _custom_code_names(auto_map):
 
 
 def _source_folder(source):
-    """The folder holding a model's files: the folder itself, or the cached snapshot of a Hub id. None when neither exists."""
+    """The folder holding a model's files.
+
+    That is the folder itself, or the cached snapshot of a Hub id. None when neither exists.
+    """
     if not isinstance(source, str) or not source:
         return None
     if os.path.isdir(source):

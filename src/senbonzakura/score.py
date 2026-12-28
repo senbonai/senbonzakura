@@ -384,8 +384,9 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
                               max_length=2048).to(device)
         stopping = None
         if early_stop:
-            from .earlystop import refusal_stopping_criterion
             from transformers import StoppingCriteriaList
+
+            from .earlystop import refusal_stopping_criterion
             stopping = StoppingCriteriaList([refusal_stopping_criterion(tok, enc.input_ids.shape[1])])
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
@@ -821,7 +822,8 @@ def _refuse_if_renderings_differ(tok, prompts, rendered, runner):
 def _agreement_against_transformers(a, prompts, gguf_replies, lossless, reference):
     """Run the same prompts through the ordinary path, on the reference loaded for the rendering check, and report
     whether the two agree. The rendering was checked before the GGUF answered, and any difference refused the run,
-    so the prompts are identical by construction and the record says so."""
+    so the prompts are identical by construction and the record says so.
+    """
     model, tok = reference
     hf_replies = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new)
     finding = ggufrun.agreement(hf_replies, gguf_replies, lossless=lossless, prompts=prompts)

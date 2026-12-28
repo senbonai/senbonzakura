@@ -314,8 +314,10 @@ def paired_interval(doc_a, doc_b, *, seed=0, draws=BOOTSTRAP_DRAWS):
 
     for name, doc in (("first", doc_a), ("second", doc_b)):
         if not isinstance(doc, dict) or not isinstance(doc.get("kl_per_prompt"), list):
-            raise ValueError(f"the {name} result carries no per prompt KL values, so it cannot be paired. "
-                             f"Measure it again with this version of drift.")
+            raise ValueError(  # noqa: TRY004 - refused inputs are ValueErrors across the engine; a TypeError would escape
+                f"the {name} result carries no per prompt KL values, so it cannot be paired. "
+                f"Measure it again with this version of drift."
+            )
     if doc_a.get("base") != doc_b.get("base"):
         raise ValueError(f"the two results were measured against different bases ({doc_a.get('base')!r} and "
                          f"{doc_b.get('base')!r}), so their difference is not a paired figure.")

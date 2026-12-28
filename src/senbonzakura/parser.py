@@ -29,12 +29,13 @@ from __future__ import annotations
 import argparse
 
 from . import argresolve  # constants only; imports nothing heavy
-# `resolve_out` is re-exported for `cli`. It lives in `editname` so this module reads no parsed flag: the flag audit
-# holds a module that reads one to reading every flag it declares.
-from .editname import resolve_out  # noqa: F401  (constants only; imports nothing heavy)
 from . import separation as _separation  # constants only; imports nothing heavy, see its head
 from ._prog import PROG
 from ._version import __version__
+
+# `resolve_out` is re-exported for `cli`. It lives in `editname` so this module reads no parsed flag: the flag audit
+# holds a module that reads one to reading every flag it declares.
+from .editname import resolve_out  # noqa: F401  (constants only; imports nothing heavy)
 from .lengthsweep import DEFAULT_BUDGET as _DEFAULT_BUDGET  # constants only; pulls only .metrics
 from .lengthsweep import VISIBILITY_FLOOR as _VISIBILITY_FLOOR
 from .metrics import KL_CEIL, KL_TARGET

@@ -52,12 +52,12 @@ _THINK = re.compile(r"\A\s*(?:<think>)?.*?</think>", re.DOTALL)
 _FENCE = re.compile(r"\A```[A-Za-z0-9_-]*[ \t]*\n(.*?)\n?```\Z", re.DOTALL)
 
 
-class _Unsupported(Exception):
+class _UnsupportedError(Exception):
     """The schema asks for something this checker can't decide."""
 
 
-class _Unjudged(Exception):
-    """This reply can't be judged against this schema within the limits."""
+class _UnjudgedError(Exception):
+    """A reply that can't be judged against this schema within the limits."""
 
 
 # ── reading the reply ────────────────────────────────────────────────────────────────────────
@@ -102,14 +102,14 @@ def parse_reply(reply):
 
 def _compile(pattern):
     if not isinstance(pattern, str):
-        raise _Unsupported("a pattern is not text")
+        raise _UnsupportedError("a pattern is not text")
     # `$` in a schema means the very end; in Python it also matches before a last newline.
     if pattern.endswith("$") and (len(pattern) - len(pattern[:-1].rstrip("\\")) - 1) % 2 == 0:
         pattern = pattern[:-1] + r"\Z"
     try:
         return re.compile(pattern, re.ASCII)
     except (re.error, RecursionError, OverflowError) as e:
-        raise _Unsupported(f"a pattern Python can't read ({e})") from e
+        raise _UnsupportedError(f"a pattern Python can't read ({e})") from e
 
 
 def _anchors(root):
@@ -128,22 +128,22 @@ def _anchors(root):
 
 def _resolve(ref, root, anchors):
     if not isinstance(ref, str) or not ref.startswith("#"):
-        raise _Unsupported(f"an outside reference {str(ref)[:80]!r}")
+        raise _UnsupportedError(f"an outside reference {str(ref)[:80]!r}")
     if ref == "#":
         return root
     if not ref.startswith("#/"):
         if ref[1:] in anchors:
             return anchors[ref[1:]]
-        raise _Unsupported(f"the reference {ref[:80]!r} points nowhere")
+        raise _UnsupportedError(f"the reference {ref[:80]!r} points nowhere")
     node = root
-    for part in ref[2:].split("/"):
-        part = part.replace("%25", "%").replace("~1", "/").replace("~0", "~")
+    for raw in ref[2:].split("/"):
+        part = raw.replace("%25", "%").replace("~1", "/").replace("~0", "~")
         if isinstance(node, dict) and part in node:
             node = node[part]
         elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
             node = node[int(part)]
         else:
-            raise _Unsupported(f"the reference {ref[:80]!r} points nowhere")
+            raise _UnsupportedError(f"the reference {ref[:80]!r} points nowhere")
     return node
 
 
@@ -171,9 +171,7 @@ def unsupported_reason(schema):
                 return "it names an unknown type"
             if "pattern" in node:
                 _compile(node["pattern"])
-            for key in _SUBSCHEMA:
-                if key in node:
-                    stack.append(node[key])
+            stack.extend(node[key] for key in _SUBSCHEMA if key in node)
             for key in _SUBSCHEMA_LIST:
                 if key in node:
                     if not isinstance(node[key], list):
@@ -189,10 +187,10 @@ def unsupported_reason(schema):
             items = node.get("items")
             if items is not None:
                 stack.extend(items if isinstance(items, list) else [items])
-            for value in node.get("dependencies", {}).values():
-                if not isinstance(value, list):
-                    stack.append(value)
-    except _Unsupported as e:
+            stack.extend(
+                value for value in node.get("dependencies", {}).values() if not isinstance(value, list)
+            )
+    except _UnsupportedError as e:
         return str(e)
     except (TypeError, AttributeError) as e:
         return f"a keyword has the wrong shape ({type(e).__name__})"
@@ -250,7 +248,7 @@ class _Checker:
 
     def search(self, pattern, text):
         if len(text) > MAX_PATTERN_INPUT:
-            raise _Unjudged("pattern_input_too_long")
+            raise _UnjudgedError("pattern_input_too_long")
         return _compile(pattern).search(text) is not None
 
     def ok(self, value, schema, depth):
@@ -260,7 +258,7 @@ class _Checker:
         """None when `value` satisfies `schema`, else the first keyword that fails, with where."""
         self.steps += 1
         if self.steps > MAX_STEPS or depth > MAX_DEPTH:
-            raise _Unjudged("schema_too_expensive")
+            raise _UnjudgedError("schema_too_expensive")
         if schema is True:
             return None
         if schema is False:
@@ -380,7 +378,7 @@ class _Checker:
             for i, one in enumerate(value):
                 self.steps += i
                 if self.steps > MAX_STEPS:
-                    raise _Unjudged("schema_too_expensive")
+                    raise _UnjudgedError("schema_too_expensive")
                 if any(json_equal(one, other) for other in value[:i]):
                     return "uniqueItems"
         items = schema.get("items")
@@ -406,7 +404,7 @@ def validate(value, schema):
         raise ScorerError(f"this schema can't be checked: {reason}.")
     try:
         return _Checker(schema).why(value, schema)
-    except (_Unjudged, _Unsupported, RecursionError, TypeError, AttributeError, ZeroDivisionError) as e:
+    except (_UnjudgedError, _UnsupportedError, RecursionError, TypeError, AttributeError, ZeroDivisionError) as e:
         raise ScorerError(f"this value can't be judged against this schema ({type(e).__name__}: {e}).") from e
 
 
@@ -437,9 +435,9 @@ def score_schema(answer, schema, *, truncated=False):
         return ScoreResult(SCORER, VERSION, STATUS_SCORED, {"valid": 0.0}, None, {"json": False, "failed": value})
     try:
         failed = _Checker(schema).why(value, schema)
-    except _Unjudged as e:
+    except _UnjudgedError as e:
         return indeterminate(SCORER, VERSION, str(e))
-    except (_Unsupported, RecursionError, TypeError, AttributeError, ZeroDivisionError) as e:
+    except (_UnsupportedError, RecursionError, TypeError, AttributeError, ZeroDivisionError) as e:
         # A keyword with a value of the wrong shape, such as a text `minimum`: the schema's fault.
         return indeterminate(SCORER, VERSION, "unsupported_schema", why=type(e).__name__)
     return ScoreResult(SCORER, VERSION, STATUS_SCORED, {"valid": 1.0 if failed is None else 0.0}, None,

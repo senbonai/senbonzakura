@@ -22,7 +22,7 @@ REFERENCE = "reference"
 MODES = (EVERYDAY, REFERENCE)
 
 
-class ReferenceError(ValueError):
+class ReferenceRefusedError(ValueError):
     """A mode, a path or a recorded field is not one the engine knows, so the run refuses with the reason.
 
     A `ValueError`, so a caller written against a plain one keeps catching it.
@@ -31,7 +31,7 @@ class ReferenceError(ValueError):
 
 def _checked_path(path, where):
     if path not in greedy.ENGINES:
-        raise ReferenceError(
+        raise ReferenceRefusedError(
             f"{where} names the generation path {path!r}, which is not one of {list(greedy.ENGINES)}. "
             f"Re-run it with --generation continuous or --generation padded, or delete the field to fall back "
             f"to today's selection rule.")
@@ -49,7 +49,7 @@ def resolve(*, requested, mode, recorded, today_rule):
     nothing is recorded.
     """
     if mode not in MODES:
-        raise ReferenceError(f"the run mode is {mode!r}, which is not one of {list(MODES)}")
+        raise ReferenceRefusedError(f"the run mode is {mode!r}, which is not one of {list(MODES)}")
     requested = _checked_path(requested, "the requested generation path")
     if mode == EVERYDAY:
         return requested
@@ -61,7 +61,9 @@ def resolve(*, requested, mode, recorded, today_rule):
 def recorded_path(result):
     """The path a loaded result file records, or None for a file written before the field existed."""
     if not isinstance(result, dict):
-        raise ReferenceError(f"a result must be a JSON object to hold a {PATH_FIELD}, not {type(result).__name__}")
+        raise ReferenceRefusedError(
+            f"a result must be a JSON object to hold a {PATH_FIELD}, not {type(result).__name__}"
+        )
     if PATH_FIELD not in result:
         return None
     return _checked_path(result[PATH_FIELD], f"the result's {PATH_FIELD}")
@@ -70,7 +72,7 @@ def recorded_path(result):
 def stamp(result, path):
     """Return `result` with the generation path it was produced by written into it."""
     if not isinstance(result, dict):
-        raise ReferenceError(f"a result must be a JSON object before its {PATH_FIELD} can be written")
+        raise ReferenceRefusedError(f"a result must be a JSON object before its {PATH_FIELD} can be written")
     return {**result, PATH_FIELD: _checked_path(path, "the path being written")}
 
 
@@ -84,8 +86,8 @@ def require_reference(result, where):
     A result with no mode field was written by today's engine, which is reference mode, so it is accepted.
     """
     if not isinstance(result, dict):
-        raise ReferenceError(f"{where} is not a JSON object, so its run mode cannot be read")
+        raise ReferenceRefusedError(f"{where} is not a JSON object, so its run mode cannot be read")
     if result.get(RUN_MODE_FIELD) == EVERYDAY:
-        raise ReferenceError(
+        raise ReferenceRefusedError(
             f"{where} was produced in everyday mode, and a card publishes only reference numbers. "
             f"Re-run it with --reference, then build the card again.")

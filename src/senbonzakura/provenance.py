@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Set a saved model's base provenance after the fact, verified against the Hub before anything is written.
+r"""Set a saved model's base provenance after the fact, verified against the Hub before anything is written.
 
 A run that loads its base from a downloaded folder records the folder, not the Hub repo and commit it came from
 (see `stamps.model_identity`). Re-running the whole abliteration to record that costs GPU hours, so this module
@@ -33,7 +33,7 @@ CHUNK = 1 << 20
 _HEX40 = frozenset("0123456789abcdef")
 
 
-class ProvenanceRefused(Exception):
+class ProvenanceRefused(Exception):  # noqa: N818 - public name that callers catch; renaming it is a separate decision
     """The provenance was not set, and the reason is plain. `reasons` holds one line per problem."""
 
     def __init__(self, reasons):
@@ -66,7 +66,10 @@ def hub_files(info):
 
 
 def local_files(base_folder):
-    """Every file under `base_folder` as {relative path with forward slashes: path}, skipping the download's bookkeeping."""
+    """Every file under `base_folder` as {relative path with forward slashes: path}.
+
+    The download's own bookkeeping is skipped.
+    """
     root = Path(base_folder)
     found = {}
     for path in sorted(root.rglob("*")):
@@ -82,7 +85,7 @@ def local_files(base_folder):
 def _digests(path, size):
     """(sha256, git blob id) of one file, read once, in chunks."""
     sha256 = hashlib.sha256()
-    blob = hashlib.sha1(b"blob " + str(size).encode("ascii") + b"\0")
+    blob = hashlib.sha1(b"blob " + str(size).encode("ascii") + b"\0")  # noqa: S324 - git blob ids are SHA-1 by definition
     with open(path, "rb") as f:
         while chunk := f.read(CHUNK):
             sha256.update(chunk)
@@ -108,8 +111,8 @@ def verify_base(base_folder, repo, revision, info=None):
     """
     reasons = []
     if not isinstance(revision, str) or len(revision) != 40 or not set(revision) <= _HEX40:
-        raise ProvenanceRefused([f"the revision {revision!r} is not a full 40 character commit hash, so it cannot be "
-                                 "checked against the Hub's file list. Give the commit, not a branch name"])
+        raise ProvenanceRefused([(f"the revision {revision!r} is not a full 40 character commit hash, so it cannot be "
+                                 "checked against the Hub's file list. Give the commit, not a branch name")])
     if not isinstance(repo, str) or repo.count("/") != 1 or not all(repo.split("/")):
         raise ProvenanceRefused([f"the base {repo!r} is not a Hub id as owner/name"])
     if not Path(base_folder).is_dir():
@@ -118,8 +121,9 @@ def verify_base(base_folder, repo, revision, info=None):
         try:
             info = hub_info(repo, revision)
         except Exception as error:  # re-raised with the reason; nothing is written on this path
-            raise ProvenanceRefused([f"the Hub could not list {repo} at {revision} ({type(error).__name__}: {error})"]) \
-                from error
+            raise ProvenanceRefused(
+                [f"the Hub could not list {repo} at {revision} ({type(error).__name__}: {error})"]
+            ) from error
     if info.sha != revision:
         reasons.append(f"the Hub resolved {revision} to {info.sha}, so the commit given is not the one listed")
     remote = hub_files(info)
@@ -140,8 +144,10 @@ def verify_base(base_folder, repo, revision, info=None):
         elif want["sha256"] is None and want["blob"] is None:
             reasons.append(f"the Hub gives no checksum for {name}, so it cannot be verified")
     unlisted_weights = sorted(n for n in local if n not in remote and n.endswith(WEIGHT_SUFFIXES))
-    for name in unlisted_weights:
-        reasons.append(f"{name} is a weight file the Hub does not list at {revision}, so the folder is not that checkpoint")
+    reasons.extend(
+        f"{name} is a weight file the Hub does not list at {revision}, so the folder is not that checkpoint"
+        for name in unlisted_weights
+    )
     if reasons:
         raise ProvenanceRefused(reasons)
     unchecked = sorted(n for n in local if n not in remote)
@@ -160,7 +166,9 @@ def set_after_the_fact(model_folder, base_folder, repo, revision, *, info=None, 
     try:
         record = json.loads(record_path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
-        raise ProvenanceRefused([f"{record_path} is missing, so there is no record to set the provenance in"]) from error
+        raise ProvenanceRefused(
+            [f"{record_path} is missing, so there is no record to set the provenance in"]
+        ) from error
     except (OSError, json.JSONDecodeError) as error:
         raise ProvenanceRefused([f"{record_path} cannot be read as JSON ({type(error).__name__}: {error})"]) from error
     if not isinstance(record, dict):
