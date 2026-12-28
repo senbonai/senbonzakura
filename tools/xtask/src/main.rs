@@ -51,7 +51,11 @@ mod tests {
         let routed = |words: &[&str]| {
             dispatch(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>()).is_some()
         };
-        assert!(routed(&["check-run-records", "--root", "/nonexistent-xtask-root"]));
+        assert!(routed(&[
+            "check-run-records",
+            "--root",
+            "/nonexistent-xtask-root"
+        ]));
         assert!(routed(&["check-figures"]));
         assert!(dispatch(&["no-such-task".to_string()]).is_none());
         assert!(dispatch(&[]).is_none());
