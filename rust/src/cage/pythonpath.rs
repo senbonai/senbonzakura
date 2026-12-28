@@ -24,8 +24,16 @@ use std::path::{Component, Path, PathBuf};
 pub const MAX_PYTHONPATH_ENTRIES: usize = 16;
 /// The longest entry in bytes, the usual system limit for one path.
 pub const MAX_PYTHONPATH_ENTRY_BYTES: usize = 4096;
-/// PYTHONPATH splits its value on this byte, so an entry containing it would become two folders.
-const SEPARATOR: u8 = b':';
+/// Why an entry can't go into PYTHONPATH: Python splits the value on `;` on Windows and on `:` elsewhere, so an
+/// entry holding that byte would become two folders. A Windows path keeps its drive colon.
+fn separator_fault(entry: &[u8], windows: bool) -> Option<&'static str> {
+    let (separator, fault) = if windows {
+        (b';', "a semicolon")
+    } else {
+        (b':', "a colon")
+    };
+    entry.contains(&separator).then_some(fault)
+}
 
 /// The text rules for each entry, checked before anything touches the disk.
 pub fn check_entries(entries: &[PathBuf]) -> Result<(), String> {
@@ -51,9 +59,9 @@ pub fn check_entries(entries: &[PathBuf]) -> Result<(), String> {
         if bytes.contains(&0) {
             return Err("a pythonpath entry contains a NUL byte".into());
         }
-        if bytes.contains(&SEPARATOR) {
+        if let Some(fault) = separator_fault(bytes, cfg!(windows)) {
             return Err(format!(
-                "the pythonpath entry {:?} contains a colon, which PYTHONPATH reads as a separator",
+                "the pythonpath entry {:?} contains {fault}, which PYTHONPATH reads as a separator",
                 entry.display().to_string()
             ));
         }
@@ -89,9 +97,9 @@ pub fn resolve(
         let text = real
             .to_str()
             .ok_or_else(|| format!("the pythonpath entry {shown:?} is not valid UTF-8"))?;
-        if text.as_bytes().contains(&SEPARATOR) {
+        if let Some(fault) = separator_fault(text.as_bytes(), cfg!(windows)) {
             return Err(format!(
-                "the pythonpath entry {shown:?} contains a colon, which PYTHONPATH reads as a separator"
+                "the pythonpath entry {shown:?} contains {fault}, which PYTHONPATH reads as a separator"
             ));
         }
         if real.starts_with(&model) {
@@ -141,7 +149,7 @@ fn describe_missing(entry: &Path, err: &io::Error) -> String {
     }
 }
 
-// These tests build links and byte-exact names, which only Unix has; the Windows wall does not use a pythonpath.
+// These tests build links and byte-exact names, which only Unix has.
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -434,5 +442,36 @@ mod tests {
         symlink(&odd, &alias).expect("the alias is made");
         let detail = refusal(resolve(&[alias], &model, &scratch));
         assert!(detail.contains("contains a colon"), "{detail}");
+    }
+}
+
+#[cfg(test)]
+mod separator_tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_drive_path_is_not_split_on_windows() {
+        let entry = br"C:\Users\person\app\src";
+        assert_eq!(separator_fault(entry, true), None);
+        assert_eq!(separator_fault(entry, false), Some("a colon"));
+        assert_eq!(separator_fault(br"C:\a;C:\b", true), Some("a semicolon"));
+        assert_eq!(separator_fault(b"/usr/lib/a;b", false), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_real_windows_folder_passes_the_text_and_disk_rules() {
+        let base = std::env::temp_dir().join(format!("sbz-pythonpath-{}", std::process::id()));
+        let folders = ["packages", "model", "scratch"].map(|name| base.join(name));
+        for folder in &folders {
+            fs::create_dir_all(folder).expect("the test folder is made");
+        }
+        let [packages, model, scratch] = folders;
+        let entries = vec![packages];
+        let text = check_entries(&entries);
+        let disk = resolve(&entries, &model, &scratch);
+        fs::remove_dir_all(&base).expect("the test folder is removed");
+        assert_eq!(text, Ok(()));
+        assert_eq!(disk.map(|found| found.len()), Ok(1));
     }
 }
