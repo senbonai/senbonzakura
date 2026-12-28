@@ -44,11 +44,36 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import torch
-from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
 from . import argresolve, checkpoint, hubmessage, legacyremote, loadreport, safeweights, unpackers
 from ._prog import PROG
 from .chattemplate import ensure_chat_template
+
+#: The transformers classes this module loads. They are read lazily: importing transformers costs
+#: 0.4 to 0.8 s, and a command that imports this module without loading a checkpoint should not pay it.
+_TRANSFORMERS_NAMES = ("AutoConfig", "AutoModelForCausalLM", "AutoTokenizer")
+
+
+def _auto_class(name):
+    """The transformers class `name`, or the module-level override when one is set.
+
+    Tests and callers replace a class by assigning the module attribute, so the override is read
+    from this module's globals first. Only when nothing has been assigned is transformers imported.
+    """
+    override = globals().get(name)
+    if override is not None:
+        return override
+    import transformers
+
+    return getattr(transformers, name)
+
+
+def __getattr__(name):
+    """Keeps `modelload.AutoTokenizer` and its siblings readable without importing transformers first."""
+    if name in _TRANSFORMERS_NAMES:
+        return _auto_class(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 #: Packages each format needs, as (import name, distribution name), and the extra that brings them.
 BACKENDS = {
@@ -851,6 +876,7 @@ def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template
     # The tokenizer loads FIRST, so this is where a bad model reference actually surfaces, and
     # wrapping only the weight load left the traceback exactly as it was. Same treatment, same
     # reason: transformers' sentence is good, the frames around it are not.
+    AutoTokenizer = _auto_class("AutoTokenizer")
     try:
         tok = safeweights.load_pretrained_tokenizer(AutoTokenizer, model_id, trust_remote_code=trust_remote_code,
                                                     **({"revision": revision} if revision else {}),
@@ -1343,6 +1369,7 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
         # this could say, so the correction degrades to the host-only one.
         cfg = None
         try:
+            AutoConfig = _auto_class("AutoConfig")
             cfg = safeweights.load_pretrained_config(AutoConfig, source, trust_remote_code=trust_remote_code,
                                                      **({"revision": revision} if revision else {}),
                                                      **({"gguf_file": chosen.gguf_file} if chosen.gguf_file else {}))
@@ -1377,6 +1404,8 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
     # or on any other failure, the usual refusals below apply.
     kernels = kernel_choices(chosen, device) or (None,)
     load_step("weights")
+    AutoModelForCausalLM = _auto_class("AutoModelForCausalLM")
+
     for position, kernel in enumerate(kernels):
         # The fallbacks registered below receive this same dict, so safetensors is asked for on
         # every path a weights file can take, not only the causal one.
