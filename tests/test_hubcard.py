@@ -200,6 +200,30 @@ def test_the_size_tag_is_lowercase_from_the_base_name():
 
 
 @pytest.mark.parametrize(("base", "tag"), [
+    ("HuggingFaceTB/SmolLM2-135M-Instruct", "135m"),
+    ("google/gemma-3-270m-it", "270m"),
+])
+def test_a_million_sized_base_name_gives_a_size_tag(base, tag):
+    assert hubcard.size_tag(base) == tag
+
+
+def test_a_million_sized_tag_reads_as_a_fraction_of_a_billion():
+    assert hubcard.size_value("135m") == pytest.approx(0.135)
+    assert hubcard.size_value("1.7b") == 1.7
+
+
+def test_a_million_sized_base_is_small_for_the_card_rules():
+    tag = hubcard.size_tag("HuggingFaceTB/SmolLM2-135M-Instruct")
+    assert hubcard.size_value(tag) <= hubcard.SMALL_LIMIT_B
+
+
+@pytest.mark.parametrize("base", ["HuggingFaceTB/SmolLM2-Instruct", "org/Model-Max-it"])
+def test_a_base_name_with_no_size_is_refused_whatever_its_letters(base):
+    with pytest.raises(CardRefused, match="the size is not written in the base model's name"):
+        hubcard.size_tag(base)
+
+
+@pytest.mark.parametrize(("base", "tag"), [
     ("google/medgemma-2-E4B-it", "e4b"),
     ("google/gemma-3n-E2B-it", "e2b"),
     ("google/gemma-4-E4B", "e4b"),

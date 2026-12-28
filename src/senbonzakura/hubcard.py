@@ -191,7 +191,7 @@ PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
 # The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
 # models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
-_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[Bb])(?![A-Za-z0-9])")
+_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[BbMm])(?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
@@ -392,7 +392,11 @@ class QuantMethod:
 
 
 def size_tag(base_id):
-    """The size tag, from the base model's own name, as the base's card rounds it: `Qwen3-1.7B` gives `1.7b`."""
+    """The size tag, from the base model's own name, as the base's card rounds it: `Qwen3-1.7B` gives `1.7b`.
+
+    A million-parameter name is a size too: `SmolLM2-135M` gives `135m`. Before this, such a name was
+    refused, and the card was never written for it.
+    """
     name = base_id.split("/")[-1]
     found = _SIZE.search(name)
     if not found:
@@ -402,8 +406,9 @@ def size_tag(base_id):
 
 
 def size_value(size):
-    """The number of billions in a size tag: `1.7b` gives 1.7, and an effective `e4b` gives 4."""
-    return float(size[:-1].lstrip("e"))
+    """The number of billions in a size tag: `1.7b` gives 1.7, an effective `e4b` gives 4, and `135m` gives 0.135."""
+    value = float(size[:-1].lstrip("e"))
+    return value / 1000 if size.endswith("m") else value
 
 
 #: The product family an extra tag names, where the model type's own prefix is not the product's name. Everything
