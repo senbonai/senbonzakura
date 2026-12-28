@@ -8,9 +8,9 @@ itself: the default is Python, an unknown value is refused loudly, the Rust engi
 when it is chosen, and an item the Rust scans cannot take is marked by Python with the same record.
 """
 
-import pytest
-
 import unicodedata
+
+import pytest
 
 from senbonzakura import _native
 from senbonzakura.scorers import ifeval as m
