@@ -114,8 +114,11 @@ def atomic_write(path, encoding="utf-8", binary=False):
         # `binary` is for artefacts that are not text: the drift pass caches a tensor of the
         # base model's distributions, and it wants the same never-half-written guarantee as
         # every JSON result here rather than a hand-rolled temp-and-rename beside it.
+        # Text is written with LF line endings on every platform. Without `newline="\n"` Windows
+        # turns each \n into \r\n, so a card or result written on Windows is not the same bytes as
+        # the one written on Linux, and the goldens that pin those bytes fail there alone.
         with open(tmp, "wb" if binary else "w",
-                  **({} if binary else {"encoding": encoding})) as f:
+                  **({} if binary else {"encoding": encoding, "newline": "\n"})) as f:
             yield f
             f.flush()
             os.fsync(f.fileno())
