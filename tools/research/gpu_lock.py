@@ -67,12 +67,10 @@ import subprocess
 import sys
 import time
 
-#: Where the lock lives. Not in `/tmp` on a machine whose `/tmp` is a tmpfs, and not in the repo,
-#: because a lock is machine state rather than project state. `XDG_RUNTIME_DIR` is the correct home
-#: and is cleaned on logout, which is exactly the lifetime a lock should have.
-DEFAULT_LOCK = os.path.join(
-    os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache"),
-    "senbonzakura-gpu.lock")
+#: Where the lock lives: the one GPU lock on a machine, `~/.gpu.lock`, which the shell helpers take with
+#: `flock` as well. Every local GPU launcher takes this same file, so two of them cannot share the card.
+#: The file is machine state, not project state, so it stays out of the repo.
+DEFAULT_LOCK = os.path.expanduser(os.path.join("~", ".gpu.lock"))
 
 #: Seconds to wait for the card by default. Zero would make this a check rather than a lock, and an
 #: unbounded wait is the deadlock baseline section 2 forbids: every lock acquisition has a deadline.
