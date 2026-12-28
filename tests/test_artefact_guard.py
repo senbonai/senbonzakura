@@ -8,6 +8,7 @@ files in a temporary folder: a real track folder, a real executable for the bina
 The one stand-in is the corpora loader in the complete case, because a real six-corpus pack would
 carry harmful prompts into a test that only needs to know the loader accepted the blob.
 """
+import json
 import os
 import shutil
 from importlib.metadata import PackageNotFoundError
@@ -144,6 +145,32 @@ def test_an_interrupted_corpora_write_is_partial(corpora_root):
 def test_a_corpora_path_that_is_a_folder_is_partial(corpora_root):
     (corpora_root / corpora.CORPORA_BLOB).mkdir()
     assert artefacts.probe("corpora")[0] == artefacts.PARTIAL
+
+
+def _write_pack(root, counts):
+    pack = {"corpora": {key: ["prompt"] * n for key, n in counts.items()}}
+    (root / corpora.CORPORA_BLOB).write_text(json.dumps(pack), encoding="utf-8")
+
+
+def test_a_pack_built_before_a_registry_entry_is_complete(corpora_root):
+    held = sorted(corpora.CORPORA)[1:]
+    _write_pack(corpora_root, {key: corpora.CORPORA[key].rows for key in held})
+    assert artefacts.probe("corpora") == (artefacts.COMPLETE, ())
+
+
+def test_a_held_corpus_with_the_wrong_count_is_partial(corpora_root):
+    key = min(corpora.CORPORA)
+    _write_pack(corpora_root, {key: corpora.CORPORA[key].rows - 1})
+    state, problems = artefacts.probe("corpora")
+    assert state == artefacts.PARTIAL
+    assert problems[0].startswith(key)
+
+
+def test_a_pack_holding_none_of_the_corpora_is_partial(corpora_root):
+    _write_pack(corpora_root, {})
+    state, problems = artefacts.probe("corpora")
+    assert state == artefacts.PARTIAL
+    assert "holds none of the corpora" in problems[0]
 
 
 # ── the vendored binary ──────────────────────────────────────────────────────────

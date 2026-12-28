@@ -142,10 +142,18 @@ def _probe_corpora():
         return ABSENT, []
     if not target.is_file():
         return PARTIAL, [f"{target} exists but is not a file"]
-    # The real loader, once per corpus, because it is what the tests use. `CorpusError` is the
+    # The real loader, once per corpus the pack holds, because it is what the tests use. A pack built before
+    # a registry entry has no row for it, which `doctor` does not fail either. `CorpusError` is the
     # loader's own report of a bad pack; anything else is not caught here and fails the test.
+    try:
+        packed = corpora.packed_keys(root=root)
+    except corpora.CorpusError:
+        packed = None
+    keys = [key for key in sorted(corpora.CORPORA) if packed is None or key in packed]
+    if not keys:
+        return PARTIAL, [f"{target} holds none of the corpora this build knows"]
     problems = []
-    for key in sorted(corpora.CORPORA):
+    for key in keys:
         try:
             corpora.load(key, root=root, log=lambda _line: None, attribute=False)
         except corpora.CorpusError as e:
