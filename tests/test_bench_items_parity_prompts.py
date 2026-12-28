@@ -67,6 +67,14 @@ def test_likelihood_requests_match_python_for_every_set_kind(name, item):
     assert python == rust
 
 
+@pytest.mark.parametrize("item", [["id", "x"], "not an item", 7, None])
+def test_prompts_match_python_for_values_that_are_not_objects(item):
+    python, rust = _both(B.letter_prompt, item)
+    assert python == rust
+    python, rust = _both(B.likelihood_requests, "hellaswag", item)
+    assert python == rust
+
+
 def test_the_blank_rule_refuses_with_the_python_sentence_on_both_paths():
     item = {"id": "w9", "prompt": "", "choices": ["x"], "meta": {"prefix": "a"}}
     python, rust = _both(B.likelihood_requests, "winogrande", item)
