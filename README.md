@@ -74,10 +74,7 @@ An open engine that measures how often an open weight model refuses a request, a
 
 <h2>Install and first run</h2>
 
-<p>The engine runs from a source checkout. Clone the repository, then set up the locked environment with <a href="REPRODUCING.md">REPRODUCING.md</a>. The locked set needs Python 3.12 or newer and <a href="https://docs.astral.sh/uv/">uv</a>:</p>
-
-<pre><code>uv sync --frozen --extra cpu
-</code></pre>
+<p>The app is the way to use Senbonzakura, and it isn't released yet. Join the <a href="https://www.senbon.dev/#waitlist">waiting list</a> at <a href="https://www.senbon.dev">www.senbon.dev</a> and you'll hear when it is. To run the engine from a source checkout, see <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>.</p>
 
 <p>For a first read, start with <a href="docs/guide/what-it-is.md">What it is</a>, then <a href="docs/guide/what-we-know.md">what is and is not established</a>.</p>
 
