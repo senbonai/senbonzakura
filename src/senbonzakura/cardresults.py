@@ -38,6 +38,7 @@ from .hubcard import (
     CardRefused,
 )
 from .reference import ReferenceRefusedError, require_reference
+from .refusal_instruments import estimator_for_doc
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
@@ -403,11 +404,30 @@ def _pinned_build(data, path):
     return tag
 
 
+def refusal_measure(data, path):
+    """The refusal measure a refusal scoring file was measured under, as its version 1 or version 2 name.
+
+    A file records the instrument it was scored with. A file written before the switch records none and is version 1, so
+    an old figure keeps its meaning. An instrument the engine does not register is refused rather than read as either
+    version.
+    """
+    try:
+        return estimator_for_doc(data)
+    except ValueError as error:
+        raise CardRefused(f"{path} cannot be labelled with a refusal measure: {error}") from error
+
+
+def _refusal_scoring_file(data):
+    """Whether a result file is a refusal scoring file: the one `measure` reads a noncompliant rate from."""
+    return "noncompliant" in data and isinstance(data.get("n"), int) and "harm_recognition" not in data
+
+
 def _scored_rate(path, *, refusal):
     """One result file's count for the quantised card: the rate, its scored n, its Wilson 95% interval and its route.
 
     A refusal figure must come from llama.cpp. A capability figure may come from either route, and the card says which.
-    A llama.cpp figure must name the pinned build that ran it. A file whose route cannot be read is refused.
+    A llama.cpp figure must name the pinned build that ran it. A refusal scoring file also names the refusal measure it
+    was made under. A file whose route cannot be read is refused.
     """
     data = _read(path)
     route = _route_of(data, path)
@@ -419,13 +439,16 @@ def _scored_rate(path, *, refusal):
     build = _pinned_build(data, path) if route == ROUTE_LLAMACPP else None
     correct, n, _set_size, _dropped, _budget = measure(path)
     low, high = wilson(correct, n)
-    return {
+    row = {
         "n": n,
         "rate": round(correct / n, 6),
         "interval": [round(low, 6), round(high, 6)],
         "route": route,
         "build": build,
     }
+    if _refusal_scoring_file(data):
+        row["measure"] = refusal_measure(data, path)
+    return row
 
 
 def _fidelity_block(path):

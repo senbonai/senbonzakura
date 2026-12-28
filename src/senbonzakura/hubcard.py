@@ -44,6 +44,7 @@ from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
 from .modelmap import EXPERT_COUNT_KEYS
+from .refusal_instruments import ESTIMATOR_V1, ESTIMATOR_V2
 
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
@@ -449,6 +450,9 @@ class QuantRate:
     build: str | None
     #: The rendered chat template hash the run recorded (refusal checks only), else None.
     rendered_sha256: str | None = None
+    #: The refusal measure a refusal row was measured under (version 1 or version 2 of the ruler), or None for a row
+    #: that is not a refusal figure. The card names the version beside a refusal figure, so a version 1 rate is labelled.
+    measure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1996,7 +2000,40 @@ def _quant_rate(item, key, path):
     if not _ordered(interval, lambda x: _number(x) and 0 <= x <= 1):
         raise CardRefused(f"{path} needs {key} interval as two fractions, low then high")
     route, build = _route_fields(item, key, path)
-    return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build)
+    measure = _measure_field(item, key, path)
+    return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build, measure=measure)
+
+
+#: The quantised rows that are refusal figures: a refusal scoring file's count of refusals, which the card labels with
+#: the refusal measure it was made under. The compass row is a recognition figure, not a refusal one, so it is not here.
+REFUSAL_ROWS = ("harmful", "harmless", "xstest")
+#: The measures a refusal row may name, in the words a results file records them under.
+REFUSAL_MEASURES = (ESTIMATOR_V1, ESTIMATOR_V2)
+
+
+def _measure_field(item, key, path):
+    """The refusal measure a row was measured under, or None for a row that is not a refusal figure.
+
+    A refusal row written before the measure label existed predates the switch, so it is version 1. A label that names no
+    registered measure is refused rather than read as either version, and a row that is not a refusal figure may not
+    carry one.
+    """
+    if key not in REFUSAL_ROWS:
+        if item.get("measure") is not None:
+            raise CardRefused(f"{path} gives {key} a refusal measure, but {key} is not a refusal figure")
+        return None
+    measure = item.get("measure", ESTIMATOR_V1)
+    if measure not in REFUSAL_MEASURES:
+        raise CardRefused(f"{path} needs {key} measure as {ESTIMATOR_V1!r} or {ESTIMATOR_V2!r}, not {measure!r}")
+    return measure
+
+
+def _measure_note(measure):
+    """The refusal rule version a refusal row was measured under, written beside its route, or nothing for a row that
+    is not a refusal figure."""
+    if measure is None:
+        return ""
+    return ", refusal rule version 2" if measure == ESTIMATOR_V2 else ", refusal rule version 1"
 
 
 #: The routes a quantised figure can come from, as the card names them.
@@ -2234,7 +2271,8 @@ def _route_cell(route, build):
 def _quant_rate_line(title, rate, full, *, full_missing="Not measured"):
     full_cell = f"{_pct_text(full.abliterated)} (n {full.n_abliterated:,})" if full is not None else full_missing
     return (
-        f"| {title} | {_route_cell(rate.route, rate.build)} | {rate.n:,} | {_pct_text(rate.rate)} | {full_cell} | "
+        f"| {title} | {_route_cell(rate.route, rate.build)}{_measure_note(rate.measure)} | {rate.n:,} | "
+        f"{_pct_text(rate.rate)} | {full_cell} | "
         f"{_pct_text(rate.low)} to {_pct_text(rate.high)} |"
     )
 
