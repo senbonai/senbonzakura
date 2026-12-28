@@ -140,16 +140,18 @@ def check_absent(prefixes):
     return tuple(prefixes)
 
 
-#: The working memory one slice of an unpack takes beside its tensor: a slice of rows at 32 bit and the unpacker's
-#: own temporaries, with room to spare.
+#: The most working memory one slice of an unpack takes beside its tensor: a slice of rows at 32 bit and the
+#: unpacker's own temporaries, with room to spare. A slice is never larger than the tensor it belongs to, so a
+#: small tensor is charged its own 32 bit size rather than this whole reserve.
 SLICE_BYTES = 1536 * 1024**2
 
 
 def requirements(found):
     """`(disk_bytes, memory_bytes)` the unpack needs: the bf16 copy with a margin, and the largest step (the largest
-    tensor at bf16, twice over for a reorder, and one slice being unpacked into it).
+    tensor at bf16, twice over for a reorder, and one slice being unpacked into it, capped at that tensor's 32 bit size).
     """
-    return int(found.weights * 2 * DISK_MARGIN), int(found.largest * 2 * 2 + SLICE_BYTES)
+    slice_bytes = min(SLICE_BYTES, int(found.largest) * 4)
+    return int(found.weights * 2 * DISK_MARGIN), int(found.largest * 2 * 2 + slice_bytes)
 
 
 def check_room(found, folder, *, memory=None, free=None):
