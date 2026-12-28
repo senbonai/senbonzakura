@@ -517,6 +517,7 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     # section 2.1: validate at the boundary, where untrusted data enters.
     try:
         checkpoint.refuse_unsafe_index(d)
+        checkpoint.refuse_unlinked_escapes(d)
     except checkpoint.UnsafeCheckpointError as e:
         raise ConvertError(str(e)) from e
 

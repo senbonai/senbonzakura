@@ -43,6 +43,7 @@ to proceed exactly as it would have. The check answers one question, and answers
 can: does this checkpoint's index ask a loader to open something outside the checkpoint.
 """
 import json
+import os
 import posixpath
 from pathlib import Path
 
@@ -136,6 +137,64 @@ def refuse_unsafe_index(model_dir):
         bad = unsafe_entries(index)
         if bad:
             raise UnsafeCheckpointError(_refusal(str(index), bad))
+
+
+def _cache_folder(d):
+    """The Hugging Face cache folder a snapshot sits in (`models--org--name`), or None.
+
+    Walks up from the folder itself, so `models--org--name/snapshots/<rev>` finds `models--org--name`.
+    A folder outside any cache has no cache folder, and so no link in it has anywhere it may point.
+    """
+    for p in (d, *d.parents):
+        if p.name.startswith("models--"):
+            return p
+    return None
+
+
+def link_refusals(model_dir):
+    """Every symlink directly in the folder that the loader may not follow, as sentences. Empty means clean.
+
+    THE RULE (operator ruling, 2026-12-28): a link is followed only when its fully resolved target lies
+    inside the same model's Hugging Face cache folder, the `models--org--name` folder that holds the
+    snapshot and its blobs. Resolution is full, so a chain that escapes on its second hop is judged by
+    where it finally lands. A link into another model's blobs is outside this model's cache folder. A
+    link that does not resolve (dangling, or a loop) is refused, because there is nothing to read and
+    nothing that proves what it was meant to be.
+
+    Only top-level entries are judged, because a loader opens the files named in its own folder.
+    """
+    d = Path(model_dir)
+    cache = _cache_folder(d)
+    cache_real = cache.resolve() if cache else None
+    out = []
+    for link in sorted(d.iterdir()):
+        if not link.is_symlink():
+            continue
+        raw = os.readlink(link)
+        try:
+            target = link.resolve(strict=True)
+        except (OSError, RuntimeError):
+            out.append(f"  {link.name} -> {raw}: the link is dangling or loops, so there is nothing to read")
+            continue
+        if cache_real is None:
+            out.append(f"  {link.name} -> {target}: {d} is not inside a Hugging Face cache folder, "
+                       f"so a link in it may not be followed")
+        elif not target.is_relative_to(cache_real):
+            out.append(f"  {link.name} -> {target}: outside this model's cache folder {cache_real}")
+    return out
+
+
+def refuse_unlinked_escapes(model_dir):
+    """Raise when a checkpoint folder holds a link the loader may not follow. Silent when it holds none."""
+    bad = link_refusals(model_dir)
+    if bad:
+        raise UnsafeCheckpointError(
+            f"{model_dir} holds symlinks that convert will not follow, so it is refused:\n"
+            + "\n".join(bad[:10])
+            + (f"\n  ... and {len(bad) - 10} more" if len(bad) > 10 else "")
+            + "\nA link is followed only when it lands inside its own model's Hugging Face cache folder. "
+              "This is refused rather than followed, because a link that leaves that folder reads a file "
+              "the download did not put there.")
 
 
 def _fetch_index(repo_id, index_name, revision, token):
