@@ -101,8 +101,11 @@ class _Broken:
 
 
 def _runnable(path):
-    """Whether the OS will run this file. Windows has no execute bit, so there a file runs when its
-    extension is one the shell runs (PATHEXT), and os.access would call every file executable."""
+    """Whether the OS will run this file.
+
+    Windows has no execute bit, so there a file runs when its extension is one the shell runs (PATHEXT), and
+    os.access would call every file executable.
+    """
     if os.name == "nt":
         extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";")
         return path.suffix.lower() in extensions

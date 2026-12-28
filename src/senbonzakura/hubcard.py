@@ -40,10 +40,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from . import argresolve, provenance
-from .modelmap import EXPERT_COUNT_KEYS
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
+from .modelmap import EXPERT_COUNT_KEYS
 
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
