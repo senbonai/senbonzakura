@@ -555,9 +555,13 @@ def _older_shapes(doc) -> dict:
 
     n = doc.get("n")
     if isinstance(doc.get("refusal"), (int, float)):
-        out["refusal_rate.senbonzakura-ruler"] = {
+        # The measure name is read from the file's own instrument record. A file written before the switch has
+        # none and is version 1, so an old figure keeps its old name and its old meaning.
+        from senbonzakura import refusal_instruments
+        estimator = refusal_instruments.estimator_for_doc(doc)
+        out[f"refusal_rate.{estimator}"] = {
             "metric": "refusal_rate", "value": doc["refusal"],
-            "estimator": "senbonzakura-ruler", "units": "proportion",
+            "estimator": estimator, "units": "proportion",
             "n": n, "higher_is_better": False, "interval": None,
         }
     if isinstance(doc.get("heretic"), (int, float)):

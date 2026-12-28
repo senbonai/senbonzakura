@@ -105,3 +105,15 @@ Each result here also carries a random-direction floor beside it, and a null pan
 controls are how a figure is read against chance.
 
 If you know of prior work reporting matched-refusal cost comparisons, please open an issue. We would rather cite it than claim it.
+
+## Benchmark answer rules
+
+The scorers for the LiveBench tasks follow the answer rules of [LiveBench](https://github.com/LiveBench/LiveBench) at commit
+`964ac160`. They read a reply's answer from its `<solution>` tags, its boxed answer or its last line, and mark it against the
+gold answer. No model judges the answer. The code lives in `src/senbonzakura/scorers/`, one module per task family, and each
+module names the upstream file it follows.
+
+The rules are ported as written. Where a port differs, its module says so: the table readers use plain Python where LiveBench
+uses pandas, the instruction following items use the engine's own IFEval checks, and IFBench items (ids outside IFEval's 25)
+are reported as not ported rather than guessed. The boxed answer helper and the instruction following runner files are pinned
+with the rules, so their behaviour is LiveBench's.

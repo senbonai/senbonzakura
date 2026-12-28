@@ -195,7 +195,7 @@ def test_no_stop_can_be_read_without_a_tokenizer():
         B.answer_line_stop_ids(None)
 
 
-@pytest.mark.parametrize("text, kept", [
+@pytest.mark.parametrize(("text", "kept"), [
     ("B", "B"),
     (" B\n\nUser: next question", " B"),
     ("\n\nC\nD", "\n\nC"),
@@ -323,7 +323,7 @@ def test_the_continuous_config_is_unchanged_without_extra_stop_tokens(model):
     assert list(config.eos_token_id) == list(model.generation_config.eos_token_id)
 
 
-@pytest.mark.parametrize("own, expected", [(2, {2, 9}), (None, {9}), ([3, 4], {3, 4, 9}), ("x", {9})])
+@pytest.mark.parametrize(("own", "expected"), [(2, {2, 9}), (None, {9}), ([3, 4], {3, 4, 9}), ("x", {9})])
 def test_the_model_end_token_shapes_are_all_read(own, expected, model):
     model.generation_config.eos_token_id = own
     config, _ = G.generation_config(model, 8, (9,))

@@ -37,6 +37,24 @@ MIN_TORCH = (2, 7)
 SAVE_HEADROOM_FRAC = 0.05
 
 
+class ReplaceFailedError(OSError, RuntimeError):
+    """The final rename of an atomic write was refused, with the reason written out.
+
+    It is an OSError, so the commands that report a failed write (`card results not written`
+    and the like) catch it and name the path, where a bare RuntimeError escaped them as a
+    traceback. It stays a RuntimeError too, because callers and tests already catch it as one.
+    """
+
+    def __init__(self, message, filename):
+        super().__init__(message)
+        self.filename = str(filename)
+
+    def __str__(self):
+        # OSError would otherwise print "[Errno None] None: '<path>'" once a filename is set, and
+        # the diagnosis is the text that matters here.
+        return str(self.args[0])
+
+
 def replace_failure_reason(path, tmp, exc):
     """Why the final `os.replace` failed, decided by looking at the disk rather than by assuming.
 
@@ -114,8 +132,11 @@ def atomic_write(path, encoding="utf-8", binary=False):
         # `binary` is for artefacts that are not text: the drift pass caches a tensor of the
         # base model's distributions, and it wants the same never-half-written guarantee as
         # every JSON result here rather than a hand-rolled temp-and-rename beside it.
+        # Text is written with LF line endings on every platform. Without `newline="\n"` Windows
+        # turns each \n into \r\n, so a card or result written on Windows is not the same bytes as
+        # the one written on Linux, and the goldens that pin those bytes fail there alone.
         with open(tmp, "wb" if binary else "w",
-                  **({} if binary else {"encoding": encoding})) as f:
+                  **({} if binary else {"encoding": encoding, "newline": "\n"})) as f:
             yield f
             f.flush()
             os.fsync(f.fileno())
@@ -126,7 +147,7 @@ def atomic_write(path, encoding="utf-8", binary=False):
             # because these two errors carry three different faults and the remedies do not
             # overlap. Asserting the race for all of them sent an operator whose destination had
             # been unmounted off to give two writers separate output paths.
-            raise RuntimeError(replace_failure_reason(path, tmp, e)) from e
+            raise ReplaceFailedError(replace_failure_reason(path, tmp, e), path) from e
     except BaseException:
         # BaseException, not Exception: a KeyboardInterrupt mid-write must not leave the
         # partial file behind either, and that is the likeliest way this is interrupted.

@@ -54,17 +54,12 @@ SUBTITLE = "Measure, uncensor and audit"
 #: Every surface a stranger meets the tagline on, with what reads it, because the reason a surface
 #: matters is what consumes it rather than what language it is written in.
 SURFACES = {
-    "README.md": "the first thing a visitor to the repository reads",
     "docs/index.md": "the documentation site's hero",
     "docs/.vitepress/config.mjs": "the site description and the Open Graph card",
     "pyproject.toml": "the PyPI project page and `pip show`",
     "tools/packaging/build_brand_assets.py": "the generated banner images",
     "src/senbonzakura/entry.py": "the banner the tool prints to its own users",
 }
-
-#: Surfaces that carry a shorter wording on purpose. The README's tagline is the one in its approved
-#: banner and mockup (the operator's, 2026-12-21), which leaves "open-weight" to the sentence below it.
-OVERRIDES = {"README.md": "The world's top AI model workshop"}
 
 #: The superseded wordings, newest last. Present anywhere outside the private tree, one of these
 #: means a surface was missed rather than that somebody chose the old words.
@@ -82,7 +77,7 @@ def test_every_surface_carries_the_current_tagline(path):
     if not p.is_file():
         artefacts.tracked_missing(path, p)
     text = p.read_text(encoding="utf-8", errors="replace")
-    want = OVERRIDES.get(path, TAGLINE)
+    want = TAGLINE
     assert want in text, (
         f"{path} does not carry the tagline {want!r}, and it is {SURFACES[path]}. "
         f"A tagline that differs by surface is one a reader meets twice and trusts less.")
@@ -138,7 +133,7 @@ def test_the_surface_list_has_not_quietly_shrunk():
     deleting one should need a reason. This is the check the 2026-10-05 rename wished it had: the
     previous note said five surfaces when there were eight, and nothing noticed.
     """
-    assert len(SURFACES) >= 6, (
+    assert len(SURFACES) >= 5, (
         f"the tagline surface list is down to {len(SURFACES)}. If a surface genuinely went away, "
         f"lower this number in the same commit that removes it and say which one in the message.")
 

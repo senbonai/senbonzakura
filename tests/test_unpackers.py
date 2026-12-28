@@ -139,7 +139,18 @@ def test_the_room_needed_is_the_bf16_copy_with_a_margin_and_the_largest_step_twi
     over (a reorder's copy) plus one slice being unpacked, because large tensors are unpacked a slice at a time.
     """
     found = _plan(weights=1000, largest=10)
-    assert U.requirements(found) == (2100, 40 + U.SLICE_BYTES)
+    assert U.requirements(found) == (2100, 40 + 40)
+
+
+def test_a_large_tensor_is_charged_the_whole_slice_reserve():
+    found = _plan(weights=1000, largest=10**9)
+    assert U.requirements(found) == (2100, 4 * 10**9 + U.SLICE_BYTES)
+
+
+def test_a_small_model_is_not_charged_the_slice_reserve():
+    """A tiny model needs a few kilobytes, not the 1.5 GiB reserve; charging the reserve refused it on a 770 MB host."""
+    _disk, peak = U.requirements(_plan(weights=1000, largest=10))
+    assert peak < 1024 * 1024
 
 
 def test_too_little_disk_is_refused_before_any_work(tmp_path):
@@ -156,7 +167,7 @@ def test_too_little_memory_for_the_largest_step_is_refused(tmp_path):
 
 def test_enough_disk_and_memory_passes_and_returns_both_figures(tmp_path):
     found = _plan(weights=1000, largest=10)
-    assert U.check_room(found, str(tmp_path / "out"), memory=10**10, free=10**9) == (2100, 40 + U.SLICE_BYTES)
+    assert U.check_room(found, str(tmp_path / "out"), memory=10**10, free=10**9) == (2100, 40 + 40)
 
 
 def test_an_unmeasured_memory_budget_skips_the_memory_check_rather_than_failing(tmp_path, monkeypatch):

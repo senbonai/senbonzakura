@@ -54,7 +54,7 @@ def test_on_scores_the_final_answers_and_stamps_the_format(monkeypatch, tiny_mod
     assert saved["refusal"] == 0.0 and saved["n"] == 3
     assert saved["thinking"]["mode"] == "on" and "off" not in saved["thinking"]
     assert saved["thinking"]["budget_tokens"] == 1024
-    assert saved["metrics"]["refusal_rate.senbonzakura-ruler"]["prompt_format"].endswith("+thinking")
+    assert saved["metrics"]["refusal_rate.senbonzakura-ruler-v2"]["prompt_format"].endswith("+thinking")
 
 
 def test_on_with_replies_that_never_close_scores_nothing_and_says_why(monkeypatch, tiny_model, tmp_path):

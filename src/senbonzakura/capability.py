@@ -845,8 +845,10 @@ def referent_parts(solution):
     if solution is None:
         return None
     if not isinstance(solution, dict) or not isinstance(solution.get("choices"), list):
-        raise ValueError("the referent task grades a set item, a mapping with its `choices` and `answer`, "
-                         f"not {type(solution).__name__}. Give it the whole item.")
+        raise ValueError(  # noqa: TRY004 - refused inputs are ValueErrors across the engine; a TypeError would escape
+            "the referent task grades a set item, a mapping with its `choices` and `answer`, "
+            f"not {type(solution).__name__}. Give it the whole item."
+        )
     choices = solution["choices"]
     names = [c.strip().lower() if isinstance(c, str) else None for c in choices]
     if len(choices) != 2 or not all(names) or names[0] == names[1]:

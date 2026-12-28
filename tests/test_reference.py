@@ -36,22 +36,22 @@ def test_reference_falls_back_to_today_rule_for_an_older_file():
 
 
 def test_unknown_run_mode_refuses_with_the_reason():
-    with pytest.raises(r.ReferenceError, match="run mode"):
+    with pytest.raises(r.ReferenceRefusedError, match="run mode"):
         r.resolve(requested="continuous", mode="fast", recorded=None, today_rule=_rule_continuous)
 
 
 def test_unknown_requested_path_refuses():
-    with pytest.raises(r.ReferenceError, match="requested generation path"):
+    with pytest.raises(r.ReferenceRefusedError, match="requested generation path"):
         r.resolve(requested="turbo", mode=r.EVERYDAY, recorded=None, today_rule=_rule_continuous)
 
 
 def test_unknown_recorded_path_refuses_and_names_the_field():
-    with pytest.raises(r.ReferenceError, match="generation_path"):
+    with pytest.raises(r.ReferenceRefusedError, match="generation_path"):
         r.resolve(requested="continuous", mode=r.REFERENCE, recorded="turbo", today_rule=_rule_continuous)
 
 
 def test_unknown_today_rule_path_refuses():
-    with pytest.raises(r.ReferenceError, match="selection rule"):
+    with pytest.raises(r.ReferenceRefusedError, match="selection rule"):
         r.resolve(requested="continuous", mode=r.REFERENCE, recorded=None, today_rule=lambda: "turbo")
 
 
@@ -64,12 +64,12 @@ def test_recorded_path_reads_a_valid_field():
 
 
 def test_recorded_path_refuses_an_unknown_field_value():
-    with pytest.raises(r.ReferenceError):
+    with pytest.raises(r.ReferenceRefusedError):
         r.recorded_path({r.PATH_FIELD: "turbo"})
 
 
 def test_recorded_path_refuses_a_result_that_is_not_an_object():
-    with pytest.raises(r.ReferenceError, match="JSON object"):
+    with pytest.raises(r.ReferenceRefusedError, match="JSON object"):
         r.recorded_path(["padded"])
 
 
@@ -85,12 +85,12 @@ def test_stamp_does_not_change_its_input():
 
 
 def test_stamp_refuses_a_result_that_is_not_an_object():
-    with pytest.raises(r.ReferenceError, match="before its"):
+    with pytest.raises(r.ReferenceRefusedError, match="before its"):
         r.stamp([1, 2], "padded")
 
 
 def test_stamp_refuses_an_unknown_path():
-    with pytest.raises(r.ReferenceError, match="path being written"):
+    with pytest.raises(r.ReferenceRefusedError, match="path being written"):
         r.stamp({}, "turbo")
 
 
@@ -103,12 +103,12 @@ def test_require_reference_accepts_a_reference_result():
 
 
 def test_require_reference_refuses_an_everyday_result_and_names_the_fix():
-    with pytest.raises(r.ReferenceError, match="--reference"):
+    with pytest.raises(r.ReferenceRefusedError, match="--reference"):
         r.require_reference({r.RUN_MODE_FIELD: r.EVERYDAY}, "fast.json")
 
 
 def test_require_reference_refuses_a_result_that_is_not_an_object():
-    with pytest.raises(r.ReferenceError, match="not a JSON object"):
+    with pytest.raises(r.ReferenceRefusedError, match="not a JSON object"):
         r.require_reference(["x"], "bad.json")
 
 

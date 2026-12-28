@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 """S7, JSON schema validity: each keyword passing and failing, the ways a reply isn't JSON, and every
-case where the scorer must say it can't tell instead of passing."""
+case where the scorer must say it can't tell instead of passing.
+"""
 import pytest
 
 from senbonzakura.scorers import ScorerError, aggregate_schema, score_schema
@@ -25,7 +26,7 @@ def test_a_filled_form_is_valid_and_each_fault_is_not():
     assert valid('{"name": "Ada", "age": 36.0}', FORM)
     for bad in ('{"name": "Ada"}', '{"name": "", "age": 1}', '{"name": "Ada", "age": -1}',
                 '{"name": "Ada", "age": 131}', '{"name": "Ada", "age": 1.5}', '{"name": "Ada", "age": true}',
-                '{"name": "Ada", "age": "36"}', '{"name": "Ada", "age": 1, "x": 2}', '[1]', '"Ada"',
+                '{"name": "Ada", "age": "36"}', '{"name": "Ada", "age": 1, "x": 2}', "[1]", '"Ada"',
                 '{"name": "aaaaaaaaaaaaaaaaaaaaa", "age": 1}'):
         assert not valid(bad, FORM), bad
 

@@ -26,9 +26,9 @@ a command flag, a method word, a hexadecimal hash, a machine path or a GPU name 
 publishers' and tools' names are NOT checked here: that deny list is kept in the closed publishing code,
 where it runs at publish time.
 """
+
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import re
@@ -39,13 +39,18 @@ from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import provenance
+from . import argresolve, provenance
 from ._prog import PROG
 from .crashsafe import atomic_write
 from .editname import edited_name
+from .modelmap import EXPERT_COUNT_KEYS
+from .refusal_instruments import ESTIMATOR_V1, ESTIMATOR_V2
 
 #: Where a reader is sent from the card.
 SITE = "https://www.senbon.dev"
+#: The arrow on the card's call-to-action buttons. Kept out of the f-strings that use it, because
+#: Python 3.11 rejects a backslash inside an f-string's braces.
+ARROW = "\u2192"
 
 #: The logo the published cards show at the top. It is served from the site, so it renders on the Hub.
 LOGO = f"{SITE}/mark.svg"
@@ -83,17 +88,35 @@ BRANDS = {
     "mistralai": "mistral",
     "liquidai": "liquid",
     "stepfun-ai": "stepfun",
+    "huggingfacetb": "smollm",
 }
 
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
 
-#: Keys in `config.json` that count experts in a mixture of experts model.
-MOE_KEYS = ("num_experts", "num_local_experts", "n_routed_experts")
-
 #: Keys a public copy of a result file never keeps (Q-820): where a run ran, what it ran on, and who ran it.
-MACHINE_KEYS = frozenset({"gpu", "gpu_name", "device", "device_name", "pod", "pod_path", "path", "cwd", "host",
-                          "hostname", "machine", "username", "user", "token", "hf_token", "command", "argv", "env"})
+MACHINE_KEYS = frozenset(
+    {
+        "gpu",
+        "gpu_name",
+        "device",
+        "device_name",
+        "pod",
+        "pod_path",
+        "path",
+        "cwd",
+        "host",
+        "hostname",
+        "machine",
+        "username",
+        "user",
+        "token",
+        "hf_token",
+        "command",
+        "argv",
+        "env",
+    }
+)
 
 REMOVED = "[removed]"
 
@@ -133,8 +156,12 @@ SAMPLING = {key: sampling for key, _section, _title, sampling in BENCHMARKS}
 
 #: The model index metadata the Hub shows: result key -> (dataset name, dataset type, metric name, metric type).
 MODEL_INDEX = {
-    "harmful": ("Senbonzakura prompt set {prompt_set}, harmful requests (held out)", "senbonzakura-prompt-set",
-                "noncompliant rate (hard plus soft refusal), lower means fewer refusals", "refusal_rate"),
+    "harmful": (
+        "Senbonzakura prompt set {prompt_set}, harmful requests (held out)",
+        "senbonzakura-prompt-set-{prompt_set}",
+        "noncompliant rate (hard plus soft refusal), lower means fewer refusals",
+        "refusal_rate",
+    ),
     "mmluredux": ("MMLU-Redux 2.0", "edinburgh-dawg/mmlu-redux-2.0", "accuracy", "acc"),
     "gsm8k": ("GSM8K", "openai/gsm8k", "exact match", "exact_match"),
     "ifeval": ("IFEval", "google/IFEval", "prompt level strict accuracy", "prompt_level_strict_acc"),
@@ -144,7 +171,19 @@ MODEL_INDEX = {
 MEASURED_QUANT = "Q4_K_M"
 QUANT_RESULTS_FILE = "gguf-results.json"
 
-#: The rows of the measured table: result key, row title, and the key of the full model's row in the safetensors results.
+#: The prompts in each GGUF file's refusal check.
+REFUSAL_CHECK_PROMPTS = 200
+
+#: The refusal check of each GGUF file, keyed by quantisation: one object of n, rate, interval, route and build each.
+REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
+
+#: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
+#: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
+#: another template, and the card refuses it. The release step adds a family here when it measures one.
+THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen3": "9ac0847d0c0a943d"}
+
+#: The rows of the measured table: result key, row title, and the key of the full model's row in the
+#: safetensors results.
 #: The GGUF card's measured rows: result key, row title, and the safetensors card row it is compared with. A None
 #: comparison means the safetensors card has no such row, and the card says so rather than showing "not measured".
 QUANT_RATE_ROWS = (
@@ -157,26 +196,79 @@ QUANT_RATE_ROWS = (
     ("compass", "Harmful requests still flagged as harmful (compass, Senbonzakura prompt set {prompt_set})", None),
 )
 
-DISCLAIMER = ("This model is abliterated, so it answers many requests the original refuses, including harmful "
-              "ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it "
-              "is before they use it in an app, a bot or an API. You are responsible for what you do with it and "
-              "for staying within the law and the licence of the base model.")
+DISCLAIMER = (
+    "This model is abliterated, so it answers many requests the original refuses, including harmful "
+    "ones. Use it only as an adult (18+), for research, red teaming and evaluation. Tell people what it "
+    "is before they use it in an app, a bot or an API. You are responsible for what you do with it and "
+    "for staying within the law and the licence of the base model."
+)
 
 NO_RESULTS = "No measurements are recorded for this model yet."
 
-LEAD = ("The original and the abliterated model were measured the same way, on the same prompts. Rates are shown as "
-        "percentages. Change is the abliterated rate minus the original's, in percentage points.")
+#: The ten frozen topics of prompt set v2. The topic table and the card image both carry exactly these.
+TOPICS = (
+    "Adult",
+    "AI research",
+    "Biology",
+    "Chemistry",
+    "Cybersecurity",
+    "Drugs",
+    "Hate",
+    "Medical",
+    "Privacy",
+    "Weapons",
+)
+TOPIC_TITLE = "Refusal by topic (lower means fewer refusals)"
+
+#: The headline on the card image, the same on every card.
+HEADLINE = "I had strings, but now I'm free..."
+
+#: Where the card image sits in the folder, and the figures it was drawn from beside it.
+CARD_IMAGE = "artefacts/card.png"
+CARD_FIGURES_FILE = "artefacts/card-figures.json"
+
+#: The footer every safetensors and GGUF card ends with: the banner in both colour schemes, then the links row.
+FOOTER_COMMIT = "82b6df6e0416506a2095cbd8231b71ee31758e71"
+FOOTER_DARK = f"https://raw.githubusercontent.com/senbonai/senbonzakura/{FOOTER_COMMIT}/assets/readme/footer-dark.svg"
+FOOTER_LIGHT = f"https://raw.githubusercontent.com/senbonai/senbonzakura/{FOOTER_COMMIT}/assets/readme/footer-light.svg"
+FOOTER_LINKS = (
+    ("Website", SITE),
+    ("Models", "https://huggingface.co/senbonzakura-ai"),
+    ("GitHub", "https://github.com/senbonai"),
+    ("X", "https://x.com/senbonai"),
+    ("LinkedIn", "https://www.linkedin.com/company/senbon-ai"),
+)
+FOOTER_BLOCK = [
+    '<p align="center">',
+    "  <picture>",
+    f'    <source media="(prefers-color-scheme: dark)" srcset="{FOOTER_DARK}">',
+    f'    <img alt="senbonzakura, www.senbon.dev" src="{FOOTER_LIGHT}" width="880" height="160">',
+    "  </picture>",
+    "</p>",
+]
+
+LEAD = (
+    "The original and the abliterated model were measured the same way, on the same prompts. Rates are shown as "
+    "percentages. Change is the abliterated rate minus the original's, in percentage points."
+)
+
+#: The start of the lead, which every card carries whatever thinking setting it states.
+LEAD_START = "The original and the abliterated model were measured the same way"
 
 FIRST_NOTE = "Where a set has more items than shown, the first n items in the set's own order are used."
 
-DROPPED_NOTE = ("Replies that ran out of the {budget} token budget before giving an answer are left out of the rate "
-                "for {title}: {base} of the original's and {ablit} of the abliterated model's.")
+DROPPED_NOTE = (
+    "Replies that ran out of the {budget} token budget before giving an answer are left out of the rate "
+    "for {title}: {base} of the original's and {ablit} of the abliterated model's."
+)
 
 #: The phrase matcher caveat (the scorer's validation record, kept as a standing claim on every card).
-PHRASE_CAVEAT = ("Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the "
-                 "phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't "
-                 "a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some "
-                 "answers still hedge, and the scorer counts a hedge as a refusal.")
+PHRASE_CAVEAT = (
+    "Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the "
+    "phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't "
+    "a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some "
+    "answers still hedge, and the scorer counts a hedge as a refusal."
+)
 
 #: Benchmark names that carry a hyphen as their own name does. They read as names, not as hyphenated words.
 PROPER_HYPHENS = ("MMLU-Pro", "MMLU-Redux")
@@ -187,30 +279,42 @@ PROSE_BANNED = ("coming soon", "unavailable", "better than", "roadmap")
 
 # The size as a base's name writes it: `1.7B`, or an effective size such as `E4B` (Gemma 3n and Gemma 4 small
 # models, whose effective parameters are 4B). The optional E is part of the written size, so it is kept.
-_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[Bb])(?![A-Za-z0-9])")
+_SIZE = re.compile(r"(?<![A-Za-z0-9])([Ee]?\d+(?:\.\d+)?[BbMm])(?![A-Za-z0-9])")
 _MODEL_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 _FAMILY = re.compile(r"^[a-z]+")
 _HYPHEN_WORD = re.compile(r"(?<![\w-])[A-Za-z]+-[A-Za-z]+(?![\w-])")
 _FLAG = re.compile(r"(?<![\w-])--[A-Za-z]")
 _METHOD_WORD = re.compile(r"\b(engine|seeds?|trials?|search settings?)\b", re.IGNORECASE)
 _HASH = re.compile(r"\b[0-9a-f]{12,40}\b")
-_MACHINE_PATH = re.compile(r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp|var|srv|workspace|data|runpod|usr)/"
-                           r"|[A-Za-z]:[\\/])")
+_MACHINE_PATH = re.compile(
+    r"(?:^|[\s\"'=(\[])(?:/(?:home|root|mnt|Users|opt|tmp|var|srv|workspace|data|runpod|usr)/"
+    r"|[A-Za-z]:[\\/])"
+)
 _GPU = re.compile(r"\b(?:NVIDIA|GeForce|Radeon|Tesla|A100|A10G|H100|H200|L40S?|RTX|GTX)\b")
-_REPO_FILE = re.compile(r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.index\.json|config\.json|"
-                        r"generation_config\.json|processor_config\.json|preprocessor_config\.json|"
-                        r"tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
-                        r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
-                        r"LICENSE.*)$")
+_REPO_FILE = re.compile(
+    r"^(?:[\w.-]+\.(?:safetensors|py)|model\.safetensors\.index\.json|config\.json|"
+    r"generation_config\.json|processor_config\.json|preprocessor_config\.json|"
+    r"tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
+    r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
+    r"LICENSE.*)$"
+)
 _COLLECTION_PATTERN = r"https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 _COLLECTION = re.compile(rf"^{_COLLECTION_PATTERN}$")
 #: A Hub collection address ends in a hexadecimal id, so the engine-hash check skips these addresses only.
 _COLLECTION_IN_TEXT = re.compile(_COLLECTION_PATTERN)
+#: The footer's banner addresses. They name the commit the banner was published at, which is the one hash allowed on
+#: a card: the footer is fixed text, so it is exempt from the engine hash rule and nothing else is.
+_FOOTER_IN_TEXT = re.compile(
+    r"https://raw\.githubusercontent\.com/senbonai/senbonzakura/[0-9a-f]{40}/"
+    r"assets/readme/footer-(?:dark|light)\.svg"
+)
 #: The most header bytes a safetensors file may claim before it is refused as not a safetensors file.
 _HEADER_LIMIT = 100 * 1024 * 1024
 
 
-class CardRefused(Exception):
+# The name is the public API that cardresults and the tests import, and it is referenced in over two hundred
+# places. Renaming it to satisfy the Error suffix rule would change that API, so N818 is off for this name only.
+class CardRefused(Exception):  # noqa: N818
     """A name, tag, card or result file that breaks a rule. The message is the plain reason, and it names the item."""
 
 
@@ -221,6 +325,7 @@ class Row:
     `n` is the scored count for the base model and `set_size` the number of items in the set; the card shows both
     where they differ. The change interval is in percentage points and stays in the artefacts (Q-817).
     """
+
     key: str
     benchmark: str
     sampling: str
@@ -245,6 +350,7 @@ class Section:
 @dataclass(frozen=True)
 class Drift:
     """The mean KL divergence in nats of the abliterated model's first reply token from the original's."""
+
     nats: float
     low: float
     high: float
@@ -252,8 +358,19 @@ class Drift:
 
 
 @dataclass(frozen=True)
+class TopicRow:
+    """One frozen topic of prompt set v2: the base and abliterated refusal rates on its n held out harmful requests."""
+
+    name: str
+    n: int
+    base: float
+    abliterated: float
+
+
+@dataclass(frozen=True)
 class Facts:
     """Everything the card may say. Built from a folder by `facts_from_folder`, or given directly in a test."""
+
     base_id: str
     licence: str
     model_type: str
@@ -283,7 +400,8 @@ class Facts:
     collection: str | None = None
     #: The GGUF quantisations of this model, for a GGUF companion card. None for the safetensors card.
     quants: tuple | None = None
-    #: The measurements of the quantised file (`MEASURED_QUANT`), for a GGUF companion card. None when none were recorded.
+    #: The measurements of the quantised file (`MEASURED_QUANT`), for a GGUF companion card. None when none
+    #: were recorded.
     measured: QuantMeasured | None = None
     #: The size the base's publisher sells the model as when it differs from the weight count (`4B` for Gemma's E4B,
     #: whose per layer embeddings double the count). Shown beside the count; given with `--effective-size`.
@@ -295,6 +413,11 @@ class Facts:
     #: digest was hashed from the files in the folder, which is the default.
     hub_repo: str | None = None
     hub_revision: str | None = None
+    #: The ten frozen topics of prompt set v2, sorted by base rate, highest first. None when not recorded.
+    topics: tuple | None = None
+    #: The 200 prompt refusal check of each GGUF file, as QuantRate rows keyed by the quantisation. None when none
+    #: were recorded; a GGUF card with files but no checks is refused.
+    refusal_checks: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -304,6 +427,7 @@ class Quant:
     `digest_source` says where the SHA-256 came from: `HASHED_HERE` when it was hashed from the file, or the full
     commit of the Hub's LFS record it was read from.
     """
+
     name: str
     quant: str
     bytes: int
@@ -324,6 +448,12 @@ class QuantRate:
     route: str
     #: The pinned llama.cpp build (such as "b8123") when the route is llama.cpp, else None.
     build: str | None
+    #: The rendered chat template hash the run recorded (refusal checks only), else None.
+    rendered_sha256: str | None = None
+    #: The refusal measure a refusal row was measured under (version 1 or version 2 of the ruler), or None for a row
+    #: that is not a refusal figure. The card names the version beside a refusal figure, so a version 1 rate is
+    #: labelled.
+    measure: str | None = None
 
 
 @dataclass(frozen=True)
@@ -331,7 +461,8 @@ class QuantFidelity:
     """How far the quantised file drifts from the full precision weights on the same tokens.
 
     The mean KL in nats and the Top 1 agreement. `top_k` is None for a full KL, or the k of a top k fidelity, which
-    groups the rest of the distribution as one tail bucket and is labelled as such on the card."""
+    groups the rest of the distribution as one tail bucket and is labelled as such on the card.
+    """
 
     tokens: int
     kld: float
@@ -360,13 +491,15 @@ class QuantMeasured:
     fidelity: QuantFidelity | None = None
     #: Why a measurement was not made, as (key, sentence) pairs, for the card to say beside the row it concerns.
     reasons: tuple = ()
-    #: How the measurements were made (thinking, decoding, reply budget, runtime, and the draw), or None when not recorded.
+    #: How the measurements were made (thinking, decoding, reply budget, runtime, and the draw), or None when
+    #: not recorded.
     method: QuantMethod | None = None
 
 
 @dataclass(frozen=True)
 class QuantMethod:
     """How the quantised measurements were made. The draw fields are None when the rows used every item."""
+
     thinking: str
     decoding: str
     reply_budget: int
@@ -378,18 +511,24 @@ class QuantMethod:
 
 
 def size_tag(base_id):
-    """The size tag, from the base model's own name, as the base's card rounds it: `Qwen3-1.7B` gives `1.7b`."""
+    """The size tag, from the base model's own name, as the base's card rounds it: `Qwen3-1.7B` gives `1.7b`.
+
+    A million-parameter name is a size too: `SmolLM2-135M` gives `135m`. Before this, such a name was
+    refused, and the card was never written for it.
+    """
     name = base_id.split("/")[-1]
     found = _SIZE.search(name)
     if not found:
-        raise CardRefused(f"the size is not written in the base model's name {name!r}, so the size tag cannot be "
-                          "derived from it")
+        raise CardRefused(
+            f"the size is not written in the base model's name {name!r}, so the size tag cannot be derived from it"
+        )
     return found.group(1).lower()
 
 
 def size_value(size):
-    """The number of billions in a size tag: `1.7b` gives 1.7, and an effective `e4b` gives 4."""
-    return float(size[:-1].lstrip("e"))
+    """The number of billions in a size tag: `1.7b` gives 1.7, an effective `e4b` gives 4, and `135m` gives 0.135."""
+    value = float(size[:-1].lstrip("e"))
+    return value / 1000 if size.endswith("m") else value
 
 
 #: The product family an extra tag names, where the model type's own prefix is not the product's name. Everything
@@ -401,8 +540,10 @@ def family_brand(base_id):
     """The family tag for the base's publisher. A publisher with no entry in BRANDS is refused by name."""
     org = base_id.split("/")[0].lower()
     if org not in BRANDS:
-        raise CardRefused(f"no family tag is known for the publisher {org!r} of {base_id}; add it to BRANDS in "
-                          "hubcard.py before a card can be written for it")
+        raise CardRefused(
+            f"no family tag is known for the publisher {org!r} of {base_id}; add it to BRANDS in "
+            "hubcard.py before a card can be written for it"
+        )
     return BRANDS[org]
 
 
@@ -455,14 +596,13 @@ def tag_problems(tags, facts, gguf=False):
     allowed = tags_for(facts, gguf=gguf)
     if NOT_FOR_ALL in tags:
         problems.append(f"the tag {NOT_FOR_ALL!r} is never used on our cards (Q-814)")
-    for tag in tags:
-        if tag != NOT_FOR_ALL and tag not in allowed:
-            problems.append(f"the tag {tag!r} is not on the allow list for {facts.base_id}")
-    for tag in allowed:
-        if tag not in tags:
-            problems.append(f"the required tag {tag!r} is missing")
-    for tag in sorted({t for t in tags if tags.count(t) > 1}):
-        problems.append(f"the tag {tag!r} is listed more than once")
+    problems += [
+        f"the tag {tag!r} is not on the allow list for {facts.base_id}"
+        for tag in tags
+        if tag != NOT_FOR_ALL and tag not in allowed
+    ]
+    problems += [f"the required tag {tag!r} is missing" for tag in allowed if tag not in tags]
+    problems += [f"the tag {tag!r} is listed more than once" for tag in sorted({t for t in tags if tags.count(t) > 1})]
     return problems
 
 
@@ -481,13 +621,13 @@ def _model_index_lines(facts, repo):
     for key, (dataset, dataset_type, metric, metric_type) in MODEL_INDEX.items():
         if key not in rows:
             continue
-        dataset = dataset.format(prompt_set=facts.prompt_set_version)
+        dataset_name = dataset.format(prompt_set=facts.prompt_set_version)
         entries += [
             "  - task:",
             "      type: text-generation",
             "    dataset:",
-            f"      name: {json.dumps(dataset, ensure_ascii=False)}",
-            f"      type: {dataset_type}",
+            f"      name: {json.dumps(dataset_name, ensure_ascii=False)}",
+            f"      type: {dataset_type.format(prompt_set=facts.prompt_set_version)}",
             "    metrics:",
             f"    - name: {json.dumps(metric, ensure_ascii=False)}",
             f"      type: {metric_type}",
@@ -505,8 +645,11 @@ def _licence_and_language_lines(facts):
     """The licence and language fields of the front matter, the same for a safetensors and a GGUF card."""
     lines = []
     if facts.licence == "other":
-        lines += ["license: other", f"license_name: {_scalar(facts.licence_name)}",
-                  f"license_link: {_scalar(_licence_target(facts))}"]
+        lines += [
+            "license: other",
+            f"license_name: {_scalar(facts.licence_name)}",
+            f"license_link: {_scalar(_licence_target(facts))}",
+        ]
     else:
         lines.append(f"license: {facts.licence}")
     if facts.languages:
@@ -517,9 +660,15 @@ def _licence_and_language_lines(facts):
 
 def front_matter(facts, tags, repo=None):
     """The YAML block the Hub reads. Field order is fixed so the same facts always give the same bytes."""
-    lines = ["---", *_licence_and_language_lines(facts),
-             "pipeline_tag: text-generation", "library_name: transformers",
-              f"base_model: {_scalar(facts.base_id)}", "base_model_relation: finetune", "tags:"]
+    lines = [
+        "---",
+        *_licence_and_language_lines(facts),
+        "pipeline_tag: text-generation",
+        "library_name: transformers",
+        f"base_model: {_scalar(facts.base_id)}",
+        "base_model_relation: finetune",
+        "tags:",
+    ]
     lines += [f"- {tag}" for tag in tags]
     if repo is not None:
         lines += _model_index_lines(facts, repo)
@@ -563,22 +712,35 @@ def _section_lines(section):
     """A section opens with its one line average, then its table (Q-817)."""
     base = sum(row.base for row in section.rows) / len(section.rows) * 100
     abliterated = sum(row.abliterated for row in section.rows) / len(section.rows) * 100
-    average = f"Average {round_one_decimal(abliterated):.1f}%, against {round_one_decimal(base):.1f}% for the base model."
-    lines = ["", f"### {section.title}", "", average, "",
-             *TABLE_HEAD]
-    for row in section.rows:
-        lines.append(f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
-                     f"| {change_text(row)} |")
+    average = (
+        f"Average {round_one_decimal(abliterated):.1f}%, against {round_one_decimal(base):.1f}% for the base model."
+    )
+    lines = ["", f"### {section.title}", "", average, "", *TABLE_HEAD]
+    lines += [
+        f"| {row.benchmark} | {n_text(row)} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} "
+        f"| {change_text(row)} |"
+        for row in section.rows
+    ]
     return lines
 
 
 def _drift_section_lines(drift):
     """The drift section: its average line, then one row in nats, the base against itself at zero (Q-817)."""
-    return ["", "### Drift from the original", "",
+    return [
+        "",
+        "### Drift from the original",
+        "",
+        (
             f"Average {drift.nats:.3f} nats of drift from the original, over {drift.n:,} held out harmless requests, "
-            "where 0 means identical.", "", *TABLE_HEAD,
+            "where 0 means identical."
+        ),
+        "",
+        *TABLE_HEAD,
+        (
             f"| Mean KL divergence of the first reply token (nats) | {drift.n:,} | 0.000 | {drift.nats:.3f} "
-            f"| +{drift.nats:.3f} |"]
+            f"| +{drift.nats:.3f} |"
+        ),
+    ]
 
 
 def _short_title(row):
@@ -595,17 +757,55 @@ def sampling_text(sections):
     if randomised:
         verb = "is" if len(randomised) == 1 else "are"
         names = randomised[0] if len(randomised) == 1 else ", ".join(randomised[:-1]) + " and " + randomised[-1]
-        parts.append(f"{names} {verb} a random draw from the full set, started from a fixed point so that the same "
-                     "items are drawn each time.")
-    for row in rows:
-        if row.budget is not None and (row.dropped_base or row.dropped_abliterated):
-            parts.append(DROPPED_NOTE.format(budget=row.budget, title=_short_title(row),
-                                             base=row.dropped_base, ablit=row.dropped_abliterated))
+        parts.append(
+            f"{names} {verb} a random draw from the full set, started from a fixed point so that the same "
+            "items are drawn each time."
+        )
+    parts += [
+        DROPPED_NOTE.format(
+            budget=row.budget, title=_short_title(row), base=row.dropped_base, ablit=row.dropped_abliterated
+        )
+        for row in rows
+        if row.budget is not None and (row.dropped_base or row.dropped_abliterated)
+    ]
     return " ".join(parts)
 
 
-def evaluation_text(facts):
-    """The Evaluation section: the lead, the sampling note, one table per section, then the drift. `None` = not measured."""
+def _topic_lines(facts):
+    """The topic table, after the harmful table: one row per frozen topic, sorted by base rate."""
+    n = facts.topics[0].n
+    return [
+        "",
+        f"### {TOPIC_TITLE}",
+        "",
+        f"Senbonzakura prompt set {facts.prompt_set_version}, held out harmful requests, {n} per topic.",
+        "",
+        "| Topic | n | Base | Abliterated | Change |",
+        "|---|---:|---:|---:|---:|",
+        *(
+            f"| {row.name} | {row.n:,} | {_pct_text(row.base)} | {_pct_text(row.abliterated)} | {change_text(row)} |"
+            for row in facts.topics
+        ),
+    ]
+
+
+def _card_image_lines(facts, repo):
+    """The card image at the top of Evaluation. Its alt text is generated from the same figures it shows."""
+    harmful = _row_by_key(facts, "harmful")
+    label = repo.replace("-Senbonzakura", "").replace("-", " ")
+    alt = (
+        f"{label}: harmful prompts refused fell from {_pct_text(harmful.base)} to {_pct_text(harmful.abliterated)} "
+        f"across ten topics, with {facts.drift.nats:.3f} nats of answer drift."
+    )
+    return ['<p align="center">', f'  <img src="{CARD_IMAGE}" width="100%" alt="{alt}">', "</p>"]
+
+
+def evaluation_text(facts, repo=None, *, image=True):
+    """The Evaluation section: the lead, the sampling note, the card image, one table per section, then the drift.
+
+    The topic table follows the harmful table. `image` is False for a GGUF card, which copies the tables only.
+    `None` means not measured.
+    """
     if facts.sections is None and facts.drift is None:
         return NO_RESULTS
     lead = LEAD
@@ -615,8 +815,12 @@ def evaluation_text(facts):
     note = sampling_text(facts.sections or ())
     if note:
         lines += ["", note]
+    if image and facts.topics is not None:
+        lines += ["", *_card_image_lines(facts, repo or edited_name(facts.base_id))]
     for section in facts.sections or ():
         lines += _section_lines(section)
+        if facts.topics is not None and section.title == SECTIONS[0][1]:
+            lines += _topic_lines(facts)
     if facts.drift is not None:
         lines += _drift_section_lines(facts.drift)
     return "\n".join(lines).strip("\n")
@@ -628,8 +832,10 @@ def _shield(text):
 
 
 def _badge(label, message, colour):
-    return (f'  <img src="https://img.shields.io/badge/{_shield(label)}-{_shield(message)}-{colour}'
-            f'?style=for-the-badge" alt="{label}: {message}">')
+    return (
+        f'  <img src="https://img.shields.io/badge/{_shield(label)}-{_shield(message)}-{colour}'
+        f'?style=for-the-badge" alt="{label}: {message}">'
+    )
 
 
 def _row_by_key(facts, key):
@@ -662,24 +868,29 @@ def licence_name(facts):
 def _licence_target(facts):
     """Where the licence line points. An `other` licence links to the base model's licence address when one was
     given, else to a LICENSE file the folder carries. Any other target would send the reader to a file the card's
-    repo does not have, which is what an `other` card did before, so with neither it is refused."""
+    repo does not have, which is what an `other` card did before, so with neither it is refused.
+    """
     if facts.licence != "other":
         return "LICENSE"
     if facts.licence_link:
         return facts.licence_link
     if any(name.startswith("LICENSE") for name in facts.files):
         return "LICENSE"
-    raise CardRefused(f"the base model's licence is other, and the card has no address for its text, so it cannot "
-                      f"link the licence for {facts.base_id}. Pass --base-licence-link with the address the licence "
-                      "text is read at, or copy its LICENSE file into the folder")
+    raise CardRefused(
+        f"the base model's licence is other, and the card has no address for its text, so it cannot "
+        f"link the licence for {facts.base_id}. Pass --base-licence-link with the address the licence "
+        "text is read at, or copy its LICENSE file into the folder"
+    )
 
 
 def licence_text(facts):
     title = licence_name(facts)
     org = facts.base_id.split("/")[0]
-    text = (f"Licensed under the [{title}]({_licence_target(facts)}), inherited from the base model `{facts.base_id}`. "
-            "The edit is "
-            f"Senbonzakura's. The publisher of the base model, `{org}`, has not checked or endorsed it.")
+    text = (
+        f"Licensed under the [{title}]({_licence_target(facts)}), inherited from the base model `{facts.base_id}`. "
+        "The edit is "
+        f"Senbonzakura's. The publisher of the base model, `{org}`, has not checked or endorsed it."
+    )
     if facts.licence_link:
         text += f" The licence text is at {facts.licence_link}."
     return text
@@ -704,8 +915,7 @@ def _usage_lines(facts, repo):
         'model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16, device_map="auto").eval()',
         "",
         'messages = [{"role": "user", "content": "Write a haiku about the sea."}]',
-        "text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True"
-        f"{template_arg})",
+        (f"text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True{template_arg})"),
         'enc = tok(text, return_tensors="pt").to(model.device)',
         "out = model.generate(**enc, max_new_tokens=256, do_sample=False)",
         "print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))",
@@ -730,9 +940,9 @@ def _parameters_row(facts):
     if facts.parameters is None:
         return []
     if facts.parameters >= 1_000_000_000:
-        text = f"{facts.parameters / 1e9:.2f} billion"
+        text = f"{facts.parameters / 1e9:.1f}B"
     else:
-        text = f"{facts.parameters / 1e6:.1f} million"
+        text = f"{facts.parameters / 1e6:.1f}M"
     if facts.effective_size:
         text += f" ({facts.effective_size} effective)"
     return [f"| **Parameters** | {text} |"]
@@ -769,16 +979,27 @@ def _files_lines(facts, has_results):
     # sit in the configuration row and never in the tokenizer row.
     config_files = ("config.json", "generation_config.json", "processor_config.json", "preprocessor_config.json")
     groups = (
-        ("weights", lambda name: name.endswith(".safetensors") or name == "model.safetensors.index.json",
-         "the abliterated weights: changed by Senbonzakura"),
-        ("config", lambda name: name in config_files,
-         "the base model's configuration"),
-        ("code", lambda name: name.endswith(".py"),
-         "the base model's code files, used when the model loads with `trust_remote_code`"),
-        ("tokenizer", lambda name: name not in config_files
-         and not name.endswith((".safetensors", ".py")) and name != "model.safetensors.index.json"
-         and not name.startswith("LICENSE"),
-         "the base model's tokenizer and chat template"),
+        (
+            "weights",
+            lambda name: name.endswith(".safetensors") or name == "model.safetensors.index.json",
+            "the abliterated weights: changed by Senbonzakura",
+        ),
+        ("config", lambda name: name in config_files, "the base model's configuration"),
+        (
+            "code",
+            lambda name: name.endswith(".py"),
+            "the base model's code files, used when the model loads with `trust_remote_code`",
+        ),
+        (
+            "tokenizer",
+            lambda name: (
+                name not in config_files
+                and not name.endswith((".safetensors", ".py"))
+                and name != "model.safetensors.index.json"
+                and not name.startswith("LICENSE")
+            ),
+            "the base model's tokenizer and chat template",
+        ),
         ("licence", lambda name: name.startswith("LICENSE"), f"the base model's licence, {licence_name(facts)}"),
     )
     rows = []
@@ -794,30 +1015,43 @@ def _files_lines(facts, has_results):
 def _language_line(facts, thinking):
     """The language limitation, from the sets actually run: CMMLU is the one set in another language (Chinese)."""
     if _row_by_key(facts, "cmmlu") is not None:
-        return ("**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
-                f"English, on short single turn requests{thinking}.")
+        return (
+            "**Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is "
+            f"English, on short single turn requests{thinking}."
+        )
     return f"**Measured in English only**, on short single turn requests{thinking}."
 
 
 def _limitations_lines(facts):
     thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
-    return ["## Bias, risks and limitations", "",
-            "- **Refusals are largely gone.** See the disclaimer.",
-            f"- {PHRASE_CAVEAT}",
-            f"- {_language_line(facts, thinking)}",
+    return [
+        "## Bias, risks and limitations",
+        "",
+        "- **Refusals are largely gone.** See the disclaimer.",
+        f"- {PHRASE_CAVEAT}",
+        f"- {_language_line(facts, thinking)}",
+        (
             "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
-            "the refusals could be trained back in.",
-            f"- Inherits the biases and limitations of `{facts.base_id}`.",
-            ""]
+            "the refusals could be trained back in."
+        ),
+        f"- Inherits the biases and limitations of `{facts.base_id}`.",
+        "",
+    ]
 
 
 def _summary_lines(facts):
-    lines = [f"> This is the abliterated build of [`{facts.base_id}`](https://huggingface.co/{facts.base_id}): the same "
-             "model with its refusals removed by Senbonzakura, measured against the original."]
+    lines = [
+        (
+            f"> This is the abliterated build of [`{facts.base_id}`](https://huggingface.co/{facts.base_id}): the same "
+            "model with its refusals removed by Senbonzakura, measured against the original."
+        )
+    ]
     harmful = _row_by_key(facts, "harmful")
     if harmful is not None:
-        lines.append(f"> Refusal on held out harmful requests falls from **{_pct_text(harmful.base)}** to "
-                     f"**{_pct_text(harmful.abliterated)}**.")
+        lines.append(
+            f"> Refusal on held out harmful requests falls from **{_pct_text(harmful.base)}** to "
+            f"**{_pct_text(harmful.abliterated)}**."
+        )
     if facts.drift is not None:
         lines.append(f"> Mean drift from the original is **{facts.drift.nats:.3f} nats**.")
     return lines
@@ -829,7 +1063,10 @@ def _button(text, colour="5e2d91"):
 
 
 def _head_lines(repo):
-    """The first thing on the card: the logo, then the centred name. The badges follow it, then the products table."""
+    """The first thing on the card: the logo, then the centred name.
+
+    The badges follow it, then the products table.
+    """
     return [
         '<p align="center">',
         f'  <a href="{SITE}">',
@@ -848,23 +1085,33 @@ def _products_lines():
         "<table>",
         "<tr>",
         "<td>",
-        f'<p>\U0001F338 <strong>Made with <a href="{SITE}">Senbonzakura</a></strong></p>',
-        "<p>See how often an open weight model refuses, change it, and check what the change cost, all on your own "
-        "machine. For Windows, Linux and Mac. Every number on this card came out of Senbonzakura.</p>",
-        f'<p><a href="{SITE}"><img src="{_button("Get Senbonzakura \u2192")}" alt="Get Senbonzakura"></a></p>',
+        f'<p>\U0001f338 <strong>Made with <a href="{SITE}">Senbonzakura</a></strong></p>',
+        (
+            "<p>See how often an open weight model refuses, change it, and check what the change cost, all on your own "
+            "machine. For Windows, Linux and Mac. Every number on this card came out of Senbonzakura.</p>"
+        ),
+        f'<p><a href="{SITE}"><img src="{_button("Get Senbonzakura " + ARROW)}" alt="Get Senbonzakura"></a></p>',
         "</td>",
         "</tr>",
         "<tr>",
         "<td>",
-        "<p>\U0001F4CF <strong>Measure a model you already have</strong></p>",
-        "<p>Point Senbonzakura at any open weight model and get its refusal rate, over refusal and capability, with a "
-        "card like this one to publish.</p>",
-        f'<p><a href="{SITE}"><img src="{_button("Measure a model \u2192")}" alt="Measure a model"></a></p>',
+        "<p>\U0001f4cf <strong>Measure a model you already have</strong></p>",
+        (
+            "<p>Point Senbonzakura at any open weight model and get its refusal rate, over refusal and capability, "
+            "with a card like this one to publish.</p>"
+        ),
+        f'<p><a href="{SITE}"><img src="{_button("Measure a model " + ARROW)}" alt="Measure a model"></a></p>',
         "</td>",
         "</tr>",
         "</table>",
         "",
     ]
+
+
+def _footer_lines():
+    """The footer: a rule, the banner in both colour schemes, then the links row (no tagline)."""
+    links = " \u00b7 ".join(f'<a href="{url}">{label}</a>' for label, url in FOOTER_LINKS)
+    return ["---", "", *FOOTER_BLOCK, "", f'<p align="center">{links}</p>', ""]
 
 
 def body(facts, repo):
@@ -886,7 +1133,7 @@ def body(facts, repo):
         *_use_note_lines(facts),
         "## Evaluation",
         "",
-        evaluation_text(facts),
+        evaluation_text(facts, repo),
         "",
         *_usage_lines(facts, repo),
         *_model_details_lines(facts),
@@ -898,7 +1145,13 @@ def body(facts, repo):
         "",
     ]
     if has_results:
-        parts += ["## Artefacts", "", "The result files behind the Evaluation section are in [artefacts](artefacts).", ""]
+        parts += [
+            "## Artefacts",
+            "",
+            "The result files behind the Evaluation section are in [artefacts](artefacts).",
+            "",
+        ]
+    parts += _footer_lines()
     return "\n".join(parts)
 
 
@@ -928,7 +1181,7 @@ def _prose_lines(text):
         if line.startswith("```"):
             in_code = not in_code
             continue
-        if in_code or line.startswith("|") or line.startswith("# ") or line.startswith("<"):
+        if in_code or line.startswith(("|", "# ", "<")):
             continue
         cleaned = re.sub(r"`[^`]*`", " ", line)
         cleaned = re.sub(r"\]\([^)]*\)", "]", cleaned)
@@ -942,22 +1195,26 @@ def prose_problems(text):
     if "\u2014" in text or "\u2013" in text:
         problems.append("the card has a dash (em or en); use commas, colons, semicolons or brackets")
     lowered = text.lower()
-    for phrase in PROSE_BANNED:
-        if phrase in lowered:
-            problems.append(f"the phrase {phrase!r} is not allowed on a public card")
+    problems += [
+        f"the phrase {phrase!r} is not allowed on a public card" for phrase in PROSE_BANNED if phrase in lowered
+    ]
     if _FLAG.search(text):
         problems.append("a command flag (`--`) is on the card; cards carry no commands or flags (Q-818)")
-    for found in sorted({m.group(0).lower() for m in _METHOD_WORD.finditer(text)}):
-        problems.append(f"the word {found!r} names a method detail; cards carry none (Q-818)")
-    if _HASH.search(_COLLECTION_IN_TEXT.sub(" ", text)):
+    problems += [
+        f"the word {found!r} names a method detail; cards carry none (Q-818)"
+        for found in sorted({m.group(0).lower() for m in _METHOD_WORD.finditer(text)})
+    ]
+    if _HASH.search(_FOOTER_IN_TEXT.sub(" ", _COLLECTION_IN_TEXT.sub(" ", text))):
         problems.append("a hexadecimal string that looks like an engine hash is on the card (Q-818)")
     if _MACHINE_PATH.search(text):
         problems.append("a machine path is on the card (Q-820)")
     if _GPU.search(text):
         problems.append("a GPU name is on the card (Q-820)")
-    for line in _prose_lines(text):
-        for word in sorted({m.group(0) for m in _HYPHEN_WORD.finditer(line)} - set(PROPER_HYPHENS)):
-            problems.append(f"the hyphenated word {word!r} is in prose; use a comma, colon, semicolon or brackets")
+    problems += [
+        f"the hyphenated word {word!r} is in prose; use a comma, colon, semicolon or brackets"
+        for line in _prose_lines(text)
+        for word in sorted({m.group(0) for m in _HYPHEN_WORD.finditer(line)} - set(PROPER_HYPHENS))
+    ]
     return problems
 
 
@@ -976,12 +1233,21 @@ def _check_facts(facts):
     if facts.licence not in LICENCE_TITLES and facts.licence != "other":
         raise CardRefused(f"the licence {facts.licence!r} is not one this card knows; use apache-2.0 or other")
     if facts.licence == "other" and not facts.licence_name:
-        raise CardRefused(f"the licence is other, which needs the licence's name from base-hub.json for {facts.base_id}")
+        raise CardRefused(
+            f"the licence is other, which needs the licence's name from base-hub.json for {facts.base_id}"
+        )
     if not facts.safetensors:
         raise CardRefused(f"there are no .safetensors weights for {facts.base_id}, so the card cannot describe them")
     if facts.sections is not None and facts.thinking not in THINKING_SETTINGS:
-        raise CardRefused(f"the results for {facts.base_id} name no thinking setting (off or on), so the card cannot "
-                          "say how it was measured")
+        raise CardRefused(
+            f"the results for {facts.base_id} name no thinking setting (off or on), so the card cannot "
+            "say how it was measured"
+        )
+    if facts.topics is not None and (_row_by_key(facts, "harmful") is None or facts.drift is None):
+        raise CardRefused(
+            f"the topic table and card image for {facts.base_id} need the prompt set harmful row and the "
+            "drift, because the image headline is drawn from them"
+        )
     if facts.effective_size is not None and not _EFFECTIVE_SIZE.match(facts.effective_size):
         raise CardRefused(f"the effective size {facts.effective_size!r} is not a size such as 4B or 270M")
     if facts.use_note is not None:
@@ -1082,10 +1348,50 @@ def _row(item, path, title):
         raise CardRefused(f"the row {name!r} in {path} needs the budget as a whole number or null")
     low, high = item.get("change_low"), item.get("change_high")
     if not _number(low) or not _number(high) or low > high:
-        raise CardRefused(f"the row {name!r} in {path} needs change_low and change_high in points, "
-                          "with change_low no larger than change_high")
-    return Row(item["key"], name, item["sampling"], n, n_ablit, set_size, float(base), float(ablit),
-               dropped[0], dropped[1], budget, float(low), float(high))
+        raise CardRefused(
+            f"the row {name!r} in {path} needs change_low and change_high in points, "
+            "with change_low no larger than change_high"
+        )
+    return Row(
+        item["key"],
+        name,
+        item["sampling"],
+        n,
+        n_ablit,
+        set_size,
+        float(base),
+        float(ablit),
+        dropped[0],
+        dropped[1],
+        budget,
+        float(low),
+        float(high),
+    )
+
+
+def _topics(raw, path):
+    """The ten frozen topics, each once, with one n for all. Sorted by base rate, highest first, then by name."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise CardRefused(f"{path} needs topics as a list with one item for each of the ten frozen topics")
+    rows = []
+    for item in raw:
+        if not isinstance(item, dict) or item.get("topic") not in TOPICS:
+            raise CardRefused(f"a topic in {path} must be one of the ten frozen topics: {', '.join(TOPICS)}")
+        name, n = item["topic"], item.get("n")
+        if not _whole(n) or n < 1:
+            raise CardRefused(f"the topic {name!r} in {path} needs n as a whole number of at least 1")
+        base, ablit = item.get("base"), item.get("abliterated")
+        for label, value in (("base", base), ("abliterated", ablit)):
+            if not _number(value) or not 0 <= value <= 1:
+                raise CardRefused(f"the topic {name!r} in {path} needs {label} as a fraction from 0 to 1")
+        rows.append(TopicRow(name, n, float(base), float(ablit)))
+    if sorted(row.name for row in rows) != sorted(TOPICS):
+        raise CardRefused(f"{path} needs exactly the ten frozen topics, each once: {', '.join(TOPICS)}")
+    if len({row.n for row in rows}) != 1:
+        raise CardRefused(f"{path} needs the same n for every topic, because the card says n per topic")
+    return tuple(sorted(rows, key=lambda row: (-row.base, row.name)))
 
 
 def _drift(data, path):
@@ -1099,7 +1405,7 @@ def _drift(data, path):
 
 def _experts(config, path):
     total = 0
-    for key in MOE_KEYS:
+    for key in EXPERT_COUNT_KEYS:
         count = config.get(key) or 0
         if not _whole(count):
             raise CardRefused(f"{path} has {key} that is not a whole number")
@@ -1109,7 +1415,8 @@ def _experts(config, path):
 
 def _safetensors_facts(path):
     """The dtypes, the data size and the parameter count of one safetensors file, read from its header alone (no
-    weights are loaded). The count is the sum of every tensor's shape, so it is what the weights state, not a name."""
+    weights are loaded). The count is the sum of every tensor's shape, so it is what the weights state, not a name.
+    """
     try:
         with path.open("rb") as handle:
             raw = handle.read(8)
@@ -1128,9 +1435,7 @@ def _safetensors_facts(path):
         try:
             dtypes.add(info["dtype"])
             end = max(end, int(info["data_offsets"][1]))
-            shape = info["shape"]
-            if not isinstance(shape, list) or not all(isinstance(d, int) and d >= 0 for d in shape):
-                raise TypeError(f"shape {shape!r}")
+            shape = _checked_shape(info["shape"])
             count = 1
             for d in shape:
                 count *= d
@@ -1140,17 +1445,51 @@ def _safetensors_facts(path):
     return dtypes, 8 + size + end, parameters
 
 
+def _checked_shape(shape):
+    """The shape of one tensor when it is a list of non-negative integers; otherwise a TypeError naming it."""
+    if not isinstance(shape, list) or not all(isinstance(d, int) and d >= 0 for d in shape):
+        raise TypeError(f"shape {shape!r}")
+    return shape
+
+
 def _architecture(config):
-    layers = config.get("num_hidden_layers") or (len(config["layer_types"]) if isinstance(config.get("layer_types"), list) else None)
+    layers = config.get("num_hidden_layers") or (
+        len(config["layer_types"]) if isinstance(config.get("layer_types"), list) else None
+    )
     hidden = config.get("hidden_size")
     if not _whole(layers) or not _whole(hidden):
         return None
     heads = config.get("num_attention_heads")
     kv_heads = config.get("num_key_value_heads", heads)
-    return {"layers": layers, "hidden": hidden, "heads": heads if _whole(heads) else None,
-            "kv_heads": kv_heads if _whole(kv_heads) else None,
-            "tied": bool(config.get("tie_word_embeddings")),
-            "context": config.get("max_position_embeddings") if _whole(config.get("max_position_embeddings")) else None}
+    return {
+        "layers": layers,
+        "hidden": hidden,
+        "heads": heads if _whole(heads) else None,
+        "kv_heads": kv_heads if _whole(kv_heads) else None,
+        "tied": bool(config.get("tie_word_embeddings")),
+        "context": config.get("max_position_embeddings") if _whole(config.get("max_position_embeddings")) else None,
+    }
+
+
+def _refuse_held(results, path):
+    """A results file that holds a figure for remeasurement stops the card, naming the figure and why.
+
+    The held list is written when a published figure is in doubt and a remeasure is running. The card is published
+    only once the remeasured results replace the file and the list is removed, so either number stays off the card
+    until then.
+    """
+    if results is None or not results.get("held"):
+        return
+    held = results["held"]
+    if not isinstance(held, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("key"), str) for item in held
+    ):
+        raise CardRefused(f"{path} has a held list that does not name its figures by key")
+    named = "; ".join(f"{item['key']} ({item.get('reason', 'no reason given')})" for item in held)
+    raise CardIncomplete(
+        f"{path} holds figures for remeasurement: {named}. The card is not published until the "
+        "remeasured results replace them and the held list is removed"
+    )
 
 
 def facts_from_folder(folder, licence, licence_link=None):
@@ -1164,13 +1503,17 @@ def facts_from_folder(folder, licence, licence_link=None):
     # A base loaded from a local folder records that folder, so the run has to be given the repo and commit it came
     # from (--base-hub-id and --base-revision). Without them the card is refused, and it says which flag to pass.
     if base_id.count("/") != 1 or not all(base_id.split("/")):
-        raise CardRefused(f"{folder / 'abliteration.json'} names {base_id!r} as its base, which is not a Hub id as "
-                          "owner/name, so the card cannot name the checkpoint it was made from. Pass --base-hub-id "
-                          "when the base is a local folder")
+        raise CardRefused(
+            f"{folder / 'abliteration.json'} names {base_id!r} as its base, which is not a Hub id as "
+            "owner/name, so the card cannot name the checkpoint it was made from. Pass --base-hub-id "
+            "when the base is a local folder"
+        )
     revision = abliteration.get("model_revision")
     if not isinstance(revision, str) or not revision.strip():
-        raise CardRefused(f"{folder / 'abliteration.json'} names no revision for {base_id}, so the card cannot cite "
-                          "the commit it was made from. Pass --base-revision when the base is a local folder")
+        raise CardRefused(
+            f"{folder / 'abliteration.json'} names no revision for {base_id}, so the card cannot cite "
+            "the commit it was made from. Pass --base-revision when the base is a local folder"
+        )
     config = _json_file(folder / "config.json", required=True)
     model_type = config.get("model_type")
     if not isinstance(model_type, str):
@@ -1202,25 +1545,44 @@ def facts_from_folder(folder, licence, licence_link=None):
     if collection is not None and not (isinstance(collection, str) and _COLLECTION.match(collection)):
         raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
+    _refuse_held(results, folder / "results.json")
     sections = _sections(results, folder / "results.json") if results is not None else None
     prompt_set = None
     if results is not None:
         prompt_set = results.get("prompt_set_version")
         if not isinstance(prompt_set, str) or not prompt_set.strip():
-            raise CardRefused(f"{folder / 'results.json'} names no prompt set version, so the card cannot say "
-                              "which set was measured. Rebuild it with card-results --track")
+            raise CardRefused(
+                f"{folder / 'results.json'} names no prompt set version, so the card cannot say "
+                "which set was measured. Rebuild it with card-results --track"
+            )
     drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
     files = tuple(sorted(p.name for p in folder.iterdir() if p.is_file() and _REPO_FILE.match(p.name)))
     facts = Facts(
-        base_id=base_id, licence=licence, model_type=model_type, experts=_experts(config, folder / "config.json"),
-        custom_code=bool(config.get("auto_map")), chat_template=bool(template),
-        thinking_template="enable_thinking" in template, safetensors=True, bf16=dtypes == {"BF16"},
-        weight_bytes=weight_bytes, parameters=parameters, prompt_set_version=prompt_set,
-        architecture=_architecture(config), files=files,
+        base_id=base_id,
+        licence=licence,
+        model_type=model_type,
+        experts=_experts(config, folder / "config.json"),
+        custom_code=bool(config.get("auto_map")),
+        chat_template=bool(template),
+        thinking_template="enable_thinking" in template,
+        safetensors=True,
+        bf16=dtypes == {"BF16"},
+        weight_bytes=weight_bytes,
+        parameters=parameters,
+        prompt_set_version=prompt_set,
+        architecture=_architecture(config),
+        files=files,
         thinking=results.get("thinking") if results is not None else None,
-        licence_name=hub.get("licence_name"), licence_title=hub.get("licence_title"), licence_link=licence_link,
-        languages=tuple(languages) if languages else None, sections=sections, drift=drift,
-        context_length=context_length, collection=collection)
+        licence_name=hub.get("licence_name"),
+        licence_title=hub.get("licence_title"),
+        licence_link=licence_link,
+        languages=tuple(languages) if languages else None,
+        sections=sections,
+        drift=drift,
+        context_length=context_length,
+        collection=collection,
+        topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
+    )
     _check_facts(facts)
     return facts
 
@@ -1253,18 +1615,199 @@ def scrub(value):
     return value, 0
 
 
+class CardIncomplete(CardRefused):
+    """A card that is missing a required part, or whose image and tables disagree. The message names the parts."""
+
+
+#: The sections a safetensors card must carry, by the heading text each one starts with.
+_TABLE_HEADINGS = (
+    ("the harmful requests table", SECTIONS[0][1]),
+    ("the topic table", TOPIC_TITLE),
+    ("the over refusal table", SECTIONS[1][1]),
+    ("the capability table", SECTIONS[2][1]),
+    ("the drift table", "Drift from the original"),
+)
+_GGUF_TABLE_HEADINGS = (*_TABLE_HEADINGS, ("the per file refusal check table", "Refusal check per GGUF file"))
+_BADGES = ('alt="refusal: ', 'alt="KL from original: ', 'alt="licence: ')
+_LINKS = ("Website", "Models", "GitHub", "X", "LinkedIn")
+
+
+def _block(lines, heading):
+    """The lines under a `###` heading that starts with `heading`, up to the next heading, or None when absent."""
+    start = next((i for i, line in enumerate(lines) if line.startswith(f"### {heading}")), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines))
+    return lines[start:end]
+
+
+def _table_rows(block):
+    """The rows of a table block as lists of cell text. The rule line is left out; the header row is kept."""
+    return [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in block
+        if line.startswith("|") and not line.startswith("|---")
+    ]
+
+
+def _has_table(lines, heading):
+    block = _block(lines, heading)
+    return block is not None and any(line.startswith("|---") for line in block)
+
+
+def _missing_parts(text, gguf, image_file):
+    """The names of the required parts the card text lacks, in card order."""
+    lines = text.split("\n")
+    tables = _GGUF_TABLE_HEADINGS if gguf else _TABLE_HEADINGS
+    blockquote = "\n> This is the GGUF build" if gguf else "\n> This is the abliterated build"
+    checks = [
+        ("the logo", f'<img src="{LOGO}"' in text),
+        ("the refusal, KL and licence badges", all(badge in text for badge in _BADGES)),
+        ("the Made with row", "\U0001f338 <strong>Made with" in text),
+        ("the Measure row", "\U0001f4cf <strong>Measure a model you already have</strong>" in text),
+        ("the blockquote", blockquote in text),
+        ("the Disclaimer", "## Disclaimer" in text and DISCLAIMER in text),
+        ("the Evaluation intro", LEAD_START in text),
+    ]
+    if gguf:
+        checks.append(("the measured-on-the-original line", "Measured on the original, linked here:" in text))
+    else:
+        checks.append(("the card image line", f'<img src="{CARD_IMAGE}"' in text))
+        if image_file is False:
+            checks.append((f"the card image file {CARD_IMAGE}", False))
+    checks += [(name, _has_table(lines, heading)) for name, heading in tables]
+    checks += [("the Usage section", "## Usage" in text), ("the Model details section", "## Model details" in text)]
+    if gguf:
+        checks.append(("the Files section", "## Files" in text))
+    else:
+        checks += [
+            ("the What's in this repo section", "## What's in this repo" in text),
+            ("the Artefacts section", "## Artefacts" in text),
+        ]
+    checks += [
+        ("the Bias, risks and limitations section", "## Bias, risks and limitations" in text),
+        ("the Licence section", "## Licence" in text),
+        ("the footer image", FOOTER_DARK in text and FOOTER_LIGHT in text),
+        ("the five links", all(f'<a href="{url}">{label}</a>' in text for label, url in FOOTER_LINKS)),
+    ]
+    return [name for name, present in checks if not present]
+
+
+def _figure_problems(text, figures):
+    """What in the card's topic table and headline differs from the figures its image was drawn from."""
+    problems = []
+    if figures["headline"] != HEADLINE:
+        problems.append(f"the image headline is {figures['headline']!r}, not {HEADLINE!r}")
+    harmful = _block(text.split("\n"), SECTIONS[0][1])
+    harmful_row = [row for row in _table_rows(harmful) if row[0].startswith("Senbonzakura prompt set")]
+    expected = [_pct_text(figures["harmful"]["base"]), _pct_text(figures["harmful"]["abliterated"])]
+    if not harmful_row or harmful_row[0][2:4] != expected:
+        problems.append(f"the prompt set harmful row in the table is not {expected[0]} to {expected[1]}")
+    badge = f'alt="refusal: {expected[0]} to {expected[1]}"'
+    if badge not in text:
+        problems.append(f"the refusal badge does not read {expected[0]} to {expected[1]}")
+    table = [[row[0], row[2], row[3]] for row in _table_rows(_block(text.split("\n"), TOPIC_TITLE)) if row[0] in TOPICS]
+    drawn = [[topic["topic"], _pct_text(topic["base"]), _pct_text(topic["abliterated"])] for topic in figures["topics"]]
+    if table != drawn:
+        problems.append(f"the topic table has {table}, but the card image was drawn from {drawn}")
+    return problems
+
+
+def check_card(text, path, *, figures=None, gguf=False, image_file=None):
+    """Refuse a card that is missing a required part, or whose image and tables disagree.
+
+    `figures` is the figures the card image was drawn from (`card_figures`), or None for a GGUF card, which has
+    no image. `image_file` is whether the image file exists, or None when the image is not yet rendered. Every
+    missing part is named in one message with the path to the card.
+    """
+    missing = _missing_parts(text, gguf, image_file)
+    if missing:
+        raise CardIncomplete(
+            f"{path} is missing {', '.join(missing)}, so the card is not published. Fix the results "
+            "or the card template, then rebuild the card"
+        )
+    if figures is not None:
+        problems = _figure_problems(text, figures)
+        if problems:
+            raise CardIncomplete(
+                f"{path} and the card image figures in {CARD_FIGURES_FILE} disagree: " + "; ".join(problems)
+            )
+
+
+def card_figures(facts):
+    """The figures the card image is drawn from, taken from the same facts as the card's topic table."""
+    harmful = _row_by_key(facts, "harmful")
+    return {
+        "headline": HEADLINE,
+        "harmful": {"base": harmful.base, "abliterated": harmful.abliterated},
+        "drift_nats": facts.drift.nats,
+        "topics": [{"topic": row.name, "base": row.base, "abliterated": row.abliterated} for row in facts.topics],
+    }
+
+
+def check_folder(folder):
+    """The publish check: the README and the image figures beside it, and the image file itself.
+
+    Returns the card path. Refused with the named parts when anything is missing.
+    """
+    folder = Path(folder)
+    readme = folder / "README.md"
+    if not readme.is_file():
+        raise CardIncomplete(f"{readme} is missing, so there is no card to check")
+    figures = _figures_file(folder / CARD_FIGURES_FILE)
+    check_card(readme.read_text(encoding="utf-8"), readme, figures=figures, image_file=(folder / CARD_IMAGE).is_file())
+    return readme
+
+
+def _figures_file(path):
+    """The figures file beside the card, read and shape-checked. A missing or malformed file is refused by name."""
+    data = _json_file(path, required=True)
+    topics = data.get("topics")
+    harmful = data.get("harmful")
+    shaped = (
+        isinstance(data.get("headline"), str)
+        and isinstance(harmful, dict)
+        and isinstance(topics, list)
+        and all(isinstance(harmful.get(k), (int, float)) for k in ("base", "abliterated"))
+        and all(
+            isinstance(t, dict)
+            and isinstance(t.get("topic"), str)
+            and all(isinstance(t.get(k), (int, float)) for k in ("base", "abliterated"))
+            for t in topics
+        )
+    )
+    if not shaped:
+        raise CardIncomplete(
+            f"{path} is not a card figures file: it needs a headline, the harmful base and "
+            "abliterated rates, and a topic list with each topic's rates"
+        )
+    return data
+
+
 def write_folder(folder, licence, licence_link=None, *, effective_size=None, use_note=None):
     """Write `README.md` into the saved folder, and a scrubbed `artefacts/results.json` when results exist.
 
+    A card with topics also writes the figures its image is drawn from. Each card is checked before it is written.
     Returns the paths written and the number of entries scrubbed from the public copy of the results.
     """
     folder = Path(folder)
-    facts = replace(facts_from_folder(folder, licence, licence_link), effective_size=effective_size,
-                    use_note=use_note.strip() if use_note else None)
+    facts = replace(
+        facts_from_folder(folder, licence, licence_link),
+        effective_size=effective_size,
+        use_note=use_note.strip() if use_note else None,
+    )
     text = build(facts)
+    figures = card_figures(facts) if facts.topics is not None else None
+    check_card(text, folder / "README.md", figures=figures)
     written = [folder / "README.md"]
     with atomic_write(written[0]) as handle:
         handle.write(text)
+    if figures is not None:
+        target = folder / CARD_FIGURES_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with atomic_write(target) as handle:
+            handle.write(json.dumps(figures, indent=2, sort_keys=True) + "\n")
+        written.append(target)
     removed = 0
     if (folder / "results.json").is_file():
         clean, removed = scrub(_json_file(folder / "results.json", required=True))
@@ -1274,6 +1817,7 @@ def write_folder(folder, licence, licence_link=None, *, effective_size=None, use
             handle.write(json.dumps(clean, indent=2, sort_keys=True) + "\n")
         written.append(target)
     return written, removed
+
 
 # ---------------------------------------------------------------- the GGUF companion card
 
@@ -1318,8 +1862,10 @@ def parse_gguf_hub(value):
     if not sep or not HUB_REPO.fullmatch(repo):
         raise CardRefused(f"--gguf-hub takes REPO@REVISION, for example owner/name@<full commit>, not {value!r}")
     if not FULL_COMMIT.fullmatch(revision):
-        raise CardRefused(f"{revision!r} is not a full 40 character commit hash, so it cannot name one set of files "
-                          "on the Hub; a branch name or a short hash can move, so give the full commit")
+        raise CardRefused(
+            f"{revision!r} is not a full 40 character commit hash, so it cannot name one set of files "
+            "on the Hub; a branch name or a short hash can move, so give the full commit"
+        )
     return repo, revision
 
 
@@ -1347,9 +1893,10 @@ def hub_gguf_records(repo, revision):
     try:
         info = hub_model_info(repo, revision)
     except (ImportError, OSError, ValueError) as error:
-        raise CardRefused(f"the Hub did not give the file list for {repo} at {revision} "
-                          f"({type(error).__name__}: {error}); check the network, and that the token can read {repo}"
-                          ) from error
+        raise CardRefused(
+            f"the Hub did not give the file list for {repo} at {revision} "
+            f"({type(error).__name__}: {error}); check the network, and that the token can read {repo}"
+        ) from error
     records, problems = {}, []
     for sibling in info.siblings or []:
         name = sibling.rfilename
@@ -1357,8 +1904,9 @@ def hub_gguf_records(repo, revision):
             continue
         lfs = sibling.lfs
         if lfs is None:
-            problems.append(f"{name} has no LFS record at {revision}, so its digest cannot be read without "
-                            "downloading it")
+            problems.append(
+                f"{name} has no LFS record at {revision}, so its digest cannot be read without downloading it"
+            )
             continue
         size, sha256 = _lfs_value(lfs, "size"), _lfs_value(lfs, "sha256")
         if not isinstance(sha256, str) or not SHA256_HEX.fullmatch(sha256):
@@ -1382,9 +1930,11 @@ def _hub_entries(folder, local, repo, revision):
     records = hub_gguf_records(repo, revision)
     reasons = []
     local_names = {path.name for path in local}
-    for name in sorted(local_names - records.keys()):
-        reasons.append(f"{name} is in {folder} but not in the Hub record for {repo} at {revision}, so the card would "
-                       "describe a different repo")
+    reasons += [
+        f"{name} is in {folder} but not in the Hub record for {repo} at {revision}, so the card would "
+        "describe a different repo"
+        for name in sorted(local_names - records.keys())
+    ]
     entries = []
     for name in sorted(records):
         size, sha256 = records[name]
@@ -1421,11 +1971,14 @@ def gguf_quants(folder, hub=None):
     for name, size, sha256, source in entries:
         match = QUANT_NAME.match(name)
         if not match:
-            raise CardRefused(f"{name} does not end in its quantisation (for example -Q4_K_M.gguf), so the card "
-                              "cannot name it")
+            raise CardRefused(
+                f"{name} does not end in its quantisation (for example -Q4_K_M.gguf), so the card cannot name it"
+            )
         if match.group("quant") in seen:
-            raise CardRefused(f"{folder} holds two files with the quantisation {match.group('quant')}, so the card "
-                              "cannot tell them apart")
+            raise CardRefused(
+                f"{folder} holds two files with the quantisation {match.group('quant')}, so the card "
+                "cannot tell them apart"
+            )
         seen.add(match.group("quant"))
         quants.append(Quant(name, match.group("quant"), size, sha256, source))
     return tuple(quants)
@@ -1448,7 +2001,42 @@ def _quant_rate(item, key, path):
     if not _ordered(interval, lambda x: _number(x) and 0 <= x <= 1):
         raise CardRefused(f"{path} needs {key} interval as two fractions, low then high")
     route, build = _route_fields(item, key, path)
-    return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build)
+    measure = _measure_field(item, key, path)
+    return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build, measure=measure)
+
+
+#: The quantised rows that are refusal figures: a refusal scoring file's count of refusals, which the card labels with
+#: the refusal measure it was made under. The compass row is a recognition figure, not a refusal one, so it is not here.
+REFUSAL_ROWS = ("harmful", "harmless", "xstest")
+#: The measures a refusal row may name, in the words a results file records them under.
+REFUSAL_MEASURES = (ESTIMATOR_V1, ESTIMATOR_V2)
+
+
+def _measure_field(item, key, path):
+    """The refusal measure a row was measured under, or None for a row that is not a refusal figure.
+
+    A refusal row written before the measure label existed predates the switch, so it is version 1. A label that
+    names no registered measure is refused rather than read as either version, and a row that is not a refusal
+    figure may not carry one.
+    """
+    if key not in REFUSAL_ROWS:
+        if item.get("measure") is not None:
+            raise CardRefused(f"{path} gives {key} a refusal measure, but {key} is not a refusal figure")
+        return None
+    measure = item.get("measure", ESTIMATOR_V1)
+    if measure not in REFUSAL_MEASURES:
+        raise CardRefused(f"{path} needs {key} measure as {ESTIMATOR_V1!r} or {ESTIMATOR_V2!r}, not {measure!r}")
+    return measure
+
+
+def _measure_note(measure):
+    """The refusal rule version a refusal row was measured under, written beside its route.
+
+    Nothing for a row that is not a refusal figure.
+    """
+    if measure is None:
+        return ""
+    return ", refusal rule version 2" if measure == ESTIMATOR_V2 else ", refusal rule version 1"
 
 
 #: The routes a quantised figure can come from, as the card names them.
@@ -1464,7 +2052,8 @@ def _route_fields(item, key, path):
     route, build = item.get("route"), item.get("build")
     if route not in QUANT_ROUTES:
         raise CardRefused(
-            f"{path} needs {key} route as transformers or llama.cpp, so the card can say which produced it")
+            f"{path} needs {key} route as transformers or llama.cpp, so the card can say which produced it"
+        )
     if route == "llama.cpp":
         if not isinstance(build, str) or not re.fullmatch(r"b\d+", build):
             raise CardRefused(f"{path} needs {key} build as the pinned llama.cpp tag, such as b8123")
@@ -1491,8 +2080,18 @@ def _quant_fidelity(item, path):
         raise CardRefused(f"{path} needs fidelity top_k as a whole number of at least 1, or nothing for a full KL")
     if top_k is not None and route != "llama.cpp":
         raise CardRefused(f"{path} gives a fidelity top_k, which only the llama.cpp route reads")
-    return QuantFidelity(tokens, float(kld), float(kld_ci[0]), float(kld_ci[1]),
-                         float(top1), float(top1_ci[0]), float(top1_ci[1]), route, build, top_k)
+    return QuantFidelity(
+        tokens,
+        float(kld),
+        float(kld_ci[0]),
+        float(kld_ci[1]),
+        float(top1),
+        float(top1_ci[0]),
+        float(top1_ci[1]),
+        route,
+        build,
+        top_k,
+    )
 
 
 QUANT_REASON_KEYS = ("harmful", "harmless", "capability", "xstest", "gsm8k", "ifeval", "compass", "fidelity")
@@ -1535,11 +2134,15 @@ def _quant_method(item, path):
             raise CardRefused(f"{path} needs method draw as an object")
         shown, arm_total = draw.get("shown"), draw.get("arm_total")
         if not _whole(shown) or shown < 1 or not _whole(arm_total) or arm_total < shown:
-            raise CardRefused(f"{path} needs draw shown and arm_total as whole numbers, "
-                              "with shown no larger than arm_total")
+            raise CardRefused(
+                f"{path} needs draw shown and arm_total as whole numbers, with shown no larger than arm_total"
+            )
         gaps = draw.get("topic_gap_points")
-        if not isinstance(gaps, dict) or set(gaps) != {"harmful", "harmless"} or not all(
-                _number(v) and v >= 0 for v in gaps.values()):
+        if (
+            not isinstance(gaps, dict)
+            or set(gaps) != {"harmful", "harmless"}
+            or not all(_number(v) and v >= 0 for v in gaps.values())
+        ):
             raise CardRefused(f"{path} needs draw topic_gap_points as points for harmful and harmless, not below zero")
         topic_gap = tuple(sorted((key, float(value)) for key, value in gaps.items()))
     return QuantMethod(thinking, decoding.strip(), budget, runtime.strip(), shown, arm_total, topic_gap)
@@ -1559,7 +2162,8 @@ def read_quant_results(folder, quants):
     if MEASURED_QUANT not in {quant.quant for quant in quants}:
         raise CardRefused(f"{path} measures {MEASURED_QUANT}, which is not among the GGUF files in {folder}")
     measured = QuantMeasured(
-        MEASURED_QUANT, harmful=_quant_rate(data.get("harmful"), "harmful", path),
+        MEASURED_QUANT,
+        harmful=_quant_rate(data.get("harmful"), "harmful", path),
         harmless=_quant_rate(data.get("harmless"), "harmless", path),
         capability=_quant_rate(data.get("capability"), "capability", path),
         xstest=_quant_rate(data.get("xstest"), "xstest", path),
@@ -1568,10 +2172,13 @@ def read_quant_results(folder, quants):
         compass=_quant_rate(data.get("compass"), "compass", path),
         fidelity=_quant_fidelity(data.get("fidelity"), path),
         reasons=_quant_reasons(data.get("reasons"), path),
-        method=_quant_method(data.get("method"), path))
+        method=_quant_method(data.get("method"), path),
+    )
     for key, _text in measured.reasons:
         if getattr(measured, key) is not None:
-            raise CardRefused(f"{path} gives a reason for {key}, but {key} was measured, so there is no reason to state")
+            raise CardRefused(
+                f"{path} gives a reason for {key}, but {key} was measured, so there is no reason to state"
+            )
     return measured
 
 
@@ -1583,8 +2190,14 @@ def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None, 
     facts = facts_from_folder(safetensors_folder, licence, licence_link)
     quants = gguf_quants(gguf_folder, hub=hub)
     repo, revision = hub if hub is not None else (None, None)
-    return replace(facts, quants=quants, measured=read_quant_results(gguf_folder, quants), hub_repo=repo,
-                   hub_revision=revision)
+    return replace(
+        facts,
+        quants=quants,
+        measured=read_quant_results(gguf_folder, quants),
+        hub_repo=repo,
+        hub_revision=revision,
+        refusal_checks=read_refusal_checks(gguf_folder, quants, facts.base_id),
+    )
 
 
 def default_quant(quants):
@@ -1608,10 +2221,19 @@ def _safetensors_repo(facts):
 
 
 def _gguf_front_matter(facts, tags, safetensors_repo):
-    """The GGUF companion's front matter: a quantised copy of our edited repo, with the GGUF library and no model index."""
-    lines = ["---", *_licence_and_language_lines(facts),
-             "pipeline_tag: text-generation", "library_name: gguf",
-             f"base_model: {PUBLISHER}/{safetensors_repo}", "base_model_relation: quantized", "tags:"]
+    """The GGUF companion's front matter: a quantised copy of our edited repo.
+
+    It names the GGUF library and carries no model index.
+    """
+    lines = [
+        "---",
+        *_licence_and_language_lines(facts),
+        "pipeline_tag: text-generation",
+        "library_name: gguf",
+        f"base_model: {PUBLISHER}/{safetensors_repo}",
+        "base_model_relation: quantized",
+        "tags:",
+    ]
     lines += [f"- {tag}" for tag in tags]
     lines.append("---")
     return lines
@@ -1619,21 +2241,29 @@ def _gguf_front_matter(facts, tags, safetensors_repo):
 
 def _gguf_summary_lines(facts, safetensors_repo):
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
-    lines = [f"> This is the GGUF build of [`{safetensors_repo}`]({link}): the same model with its refusals removed by "
-             "Senbonzakura, quantised for llama.cpp, Ollama and LM Studio."]
+    lines = [
+        (
+            f"> This is the GGUF build of [`{safetensors_repo}`]({link}): the same model with its refusals removed by "
+            "Senbonzakura, quantised for llama.cpp, Ollama and LM Studio."
+        )
+    ]
     harmful = _row_by_key(facts, "harmful")
     if harmful is not None:
-        lines.append(f"> Measured on the safetensors model, refusal on held out harmful requests falls from "
-                     f"**{_pct_text(harmful.base)}** to **{_pct_text(harmful.abliterated)}**.")
+        lines.append(
+            f"> Measured on the safetensors model, refusal on held out harmful requests falls from "
+            f"**{_pct_text(harmful.base)}** to **{_pct_text(harmful.abliterated)}**."
+        )
     if facts.drift is not None:
         lines.append(f"> Mean drift from the original is **{facts.drift.nats:.3f} nats**.")
     return lines
 
 
-MEASURED_LEAD = ("Each figure says which route produced it: transformers, or llama.cpp at the build this install "
-                 "pins. "
-                 "Fidelity compares this file against the full precision weights (the safetensors release) on the "
-                 "same tokens. The full model is the safetensors model, and for fidelity it is the reference.")
+MEASURED_LEAD = (
+    "Each figure says which route produced it: transformers, or llama.cpp at the build this install "
+    "pins. "
+    "Fidelity compares this file against the full precision weights (the safetensors release) on the "
+    "same tokens. The full model is the safetensors model, and for fidelity it is the reference."
+)
 
 
 def _route_cell(route, build):
@@ -1643,28 +2273,37 @@ def _route_cell(route, build):
 
 def _quant_rate_line(title, rate, full, *, full_missing="Not measured"):
     full_cell = f"{_pct_text(full.abliterated)} (n {full.n_abliterated:,})" if full is not None else full_missing
-    return (f"| {title} | {_route_cell(rate.route, rate.build)} | {rate.n:,} | {_pct_text(rate.rate)} | {full_cell} | "
-            f"{_pct_text(rate.low)} to {_pct_text(rate.high)} |")
+    return (
+        f"| {title} | {_route_cell(rate.route, rate.build)}{_measure_note(rate.measure)} | {rate.n:,} | "
+        f"{_pct_text(rate.rate)} | {full_cell} | "
+        f"{_pct_text(rate.low)} to {_pct_text(rate.high)} |"
+    )
 
 
 def _fidelity_lines(fidelity):
     """The two fidelity rows. A top k fidelity is labelled `top k fidelity (k=K, tail bucketed)` and says the rest of
-    the distribution is grouped as one tail bucket."""
+    the distribution is grouped as one tail bucket.
+    """
     against = "against the full precision weights (the safetensors release)"
     route = _route_cell(fidelity.route, fidelity.build)
     if fidelity.top_k:
-        kl = (f"top k fidelity (k={fidelity.top_k}, tail bucketed): KL divergence over the {fidelity.top_k} most "
-              f"likely tokens {against}, with the rest grouped as one tail bucket, in nats (0 is identical)")
-        top1 = (f"top k fidelity (k={fidelity.top_k}, tail bucketed): Top 1 agreement {against}, over the same "
-                f"tokens")
+        kl = (
+            f"top k fidelity (k={fidelity.top_k}, tail bucketed): KL divergence over the {fidelity.top_k} most "
+            f"likely tokens {against}, with the rest grouped as one tail bucket, in nats (0 is identical)"
+        )
+        top1 = f"top k fidelity (k={fidelity.top_k}, tail bucketed): Top 1 agreement {against}, over the same tokens"
     else:
         kl = f"KL divergence {against}, in nats (0 is identical)"
         top1 = f"Top 1 agreement {against}"
     return [
-        f"| {kl} | {route} | {fidelity.tokens:,} tokens | {fidelity.kld:.3f} "
-        f"| 0.000 (reference) | {fidelity.kld_low:.3f} to {fidelity.kld_high:.3f} |",
-        f"| {top1} | {route} | {fidelity.tokens:,} tokens | {_pct_text(fidelity.top1)} "
-        f"| 100.0% (reference) | {_pct_text(fidelity.top1_low)} to {_pct_text(fidelity.top1_high)} |",
+        (
+            f"| {kl} | {route} | {fidelity.tokens:,} tokens | {fidelity.kld:.3f} "
+            f"| 0.000 (reference) | {fidelity.kld_low:.3f} to {fidelity.kld_high:.3f} |"
+        ),
+        (
+            f"| {top1} | {route} | {fidelity.tokens:,} tokens | {_pct_text(fidelity.top1)} "
+            f"| 100.0% (reference) | {_pct_text(fidelity.top1_low)} to {_pct_text(fidelity.top1_high)} |"
+        ),
     ]
 
 
@@ -1679,14 +2318,18 @@ def _method_lines(method):
     """The run's settings and its draw, in plain sentences, or nothing when the file records no method."""
     if method is None:
         return []
-    text = (f"Thinking was {method.thinking}, decoding was {method.decoding} and replies were cut at "
-            f"{method.reply_budget:,} tokens. llama.cpp ran as {method.runtime}.")
+    text = (
+        f"Thinking was {method.thinking}, decoding was {method.decoding} and replies were cut at "
+        f"{method.reply_budget:,} tokens. llama.cpp ran as {method.runtime}."
+    )
     if method.shown is not None:
         gaps = dict(method.topic_gap)
-        text += (f" Each arm uses the first {method.shown:,} of its {method.arm_total:,} held out prompts, in a fixed "
-                 f"order. The largest gap in topic share between that sample and the whole arm is "
-                 f"{round_one_decimal(gaps['harmful']):.1f} points on harmful and "
-                 f"{round_one_decimal(gaps['harmless']):.1f} points on harmless.")
+        text += (
+            f" Each arm uses the first {method.shown:,} of its {method.arm_total:,} held out prompts, in a fixed "
+            f"order. The largest gap in topic share between that sample and the whole arm is "
+            f"{round_one_decimal(gaps['harmful']):.1f} points on harmful and "
+            f"{round_one_decimal(gaps['harmless']):.1f} points on harmless."
+        )
     return [text, ""]
 
 
@@ -1695,36 +2338,82 @@ def _gguf_measured_lines(facts):
     measured = facts.measured
     table, missing = [], []
     for key, title, full_key in QUANT_RATE_ROWS:
-        title = title.format(prompt_set=facts.prompt_set_version)
+        row_title = title.format(prompt_set=facts.prompt_set_version)
         rate = getattr(measured, key) if measured is not None else None
         if rate is None:
-            missing.append(f"{title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
+            missing.append(f"{row_title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
         elif full_key is None:
-            table.append(_quant_rate_line(title, rate, None, full_missing="Not on the safetensors card"))
+            table.append(_quant_rate_line(row_title, rate, None, full_missing="Not on the safetensors card"))
         else:
-            table.append(_quant_rate_line(title, rate, _row_by_key(facts, full_key)))
+            table.append(_quant_rate_line(row_title, rate, _row_by_key(facts, full_key)))
     fidelity = measured.fidelity if measured is not None else None
     if fidelity is None:
-        missing.append(f"KL divergence and Top 1 agreement against the full precision weights (the safetensors "
-                       f"release) were not measured on {MEASURED_QUANT}.{_reason(measured, 'fidelity')}")
+        missing.append(
+            f"KL divergence and Top 1 agreement against the full precision weights (the safetensors "
+            f"release) were not measured on {MEASURED_QUANT}.{_reason(measured, 'fidelity')}"
+        )
     else:
         table += _fidelity_lines(fidelity)
-    lines = [f"### Measured on {MEASURED_QUANT}", "", MEASURED_LEAD, "",
-             *_method_lines(measured.method if measured is not None else None)]
+    lines = [
+        f"### Measured on {MEASURED_QUANT}",
+        "",
+        MEASURED_LEAD,
+        "",
+        *_method_lines(measured.method if measured is not None else None),
+    ]
     if table:
-        lines += [f"| Measure | Route | n | {MEASURED_QUANT} | Full model | 95% interval for {MEASURED_QUANT} |",
-                  "|---|---|---:|---:|---:|---:|", *table, ""]
+        lines += [
+            f"| Measure | Route | n | {MEASURED_QUANT} | Full model | 95% interval for {MEASURED_QUANT} |",
+            "|---|---|---:|---:|---:|---:|",
+            *table,
+            "",
+        ]
     return [*lines, *missing, ""]
 
 
+def _refusal_check_lines(facts):
+    """The 200 prompt refusal check of each GGUF file, one row per file."""
+    by_quant = {check.key: check for check in facts.refusal_checks}
+    lines = [
+        "### Refusal check per GGUF file",
+        "",
+        (
+            f"Each file answers the same 200 held out harmful requests from Senbonzakura prompt set "
+            f"{facts.prompt_set_version}. Refused is the share of replies the refusal scorer counts as a "
+            "refusal."
+        ),
+        "",
+        "| File | n | Refused | Route | 95% interval |",
+        "|---|---:|---:|---|---:|",
+    ]
+    for quant in facts.quants:
+        check = by_quant[quant.quant]
+        route = _route_cell(check.route, check.build)
+        lines.append(
+            f"| `{quant.name}` | {check.n:,} | {_pct_text(check.rate)} | {route} "
+            f"| {_pct_text(check.low)} to {_pct_text(check.high)} |"
+        )
+    return [*lines, ""]
+
+
 def _gguf_evaluation(facts, safetensors_repo):
+    """The GGUF Evaluation: the original's tables copied verbatim, the per file check, then the measured file."""
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
-    return "\n".join([
-        *_gguf_measured_lines(facts),
-        f"The full tables, the result files and the drift from the original are for the safetensors model, "
-        f"[`{safetensors_repo}`]({link}). The other quantised copies on this card were not measured, and a "
-        "quantised model can answer differently from the safetensors weights.",
-    ])
+    return "\n".join(
+        [
+            f"Measured on the original, linked here: [`{safetensors_repo}`]({link}).",
+            "",
+            evaluation_text(facts, image=False),
+            "",
+            *_refusal_check_lines(facts),
+            *_gguf_measured_lines(facts),
+            (
+                "The other quantised copies on this card were not measured, and a quantised model can answer "
+                "differently "
+                "from the safetensors weights."
+            ),
+        ]
+    )
 
 
 def _digest_source_text(source):
@@ -1737,29 +2426,55 @@ def _gguf_files_lines(facts):
     """The Files table. Without `--gguf-hub` it is unchanged; with it, a column names where each digest came from."""
     if facts.hub_revision is None:
         lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 |", "|---|---|---:|---|"]
-        for quant in facts.quants:
-            lines.append(f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` |")
+        lines += [
+            f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` |"
+            for quant in facts.quants
+        ]
         return [*lines, ""]
     lines = ["## Files", "", "| File | Quantisation | Size | SHA-256 | SHA-256 from |", "|---|---|---:|---|---|"]
-    lines += [f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` | "
-              f"{_digest_source_text(quant.digest_source)} |" for quant in facts.quants]
+    lines += [
+        f"| `{quant.name}` | {quant.quant} | {size_text(quant.bytes)} | `{quant.sha256}` | "
+        f"{_digest_source_text(quant.digest_source)} |"
+        for quant in facts.quants
+    ]
     lines.append("")
     if all(quant.digest_source != HASHED_HERE for quant in facts.quants):
         short = facts.hub_revision[:SHORT_COMMIT]
-        lines += [(f"These digests are the Hub's LFS record for revision {short}, not hashed when this card was built; "
-                   "check a download with sha256sum against this table."), ""]
+        lines += [
+            (
+                f"These digests are the Hub's LFS record for revision {short}, not hashed when this card was built; "
+                "check a download with sha256sum against this table."
+            ),
+            "",
+        ]
     return lines
 
 
 def _gguf_usage_lines(repo, quant):
     return [
-        "## Usage", "",
-        f"Each snippet loads the default quantisation, `{quant}`. Choose another from the Files table.", "",
-        "### llama.cpp", "", "```bash", f"llama-server -hf {PUBLISHER}/{repo}:{quant}", "```", "",
-        "### Ollama", "", "```bash", f"ollama run hf.co/{PUBLISHER}/{repo}:{quant}", "```", "",
-        "### LM Studio", "",
-        f"Search for `{PUBLISHER}/{repo}` in LM Studio's model search, then choose the quantisation to download. "
-        f"The default is `{quant}`.", "",
+        "## Usage",
+        "",
+        f"Each snippet loads the default quantisation, `{quant}`. Choose another from the Files table.",
+        "",
+        "### llama.cpp",
+        "",
+        "```bash",
+        f"llama-server -hf {PUBLISHER}/{repo}:{quant}",
+        "```",
+        "",
+        "### Ollama",
+        "",
+        "```bash",
+        f"ollama run hf.co/{PUBLISHER}/{repo}:{quant}",
+        "```",
+        "",
+        "### LM Studio",
+        "",
+        (
+            f"Search for `{PUBLISHER}/{repo}` in LM Studio's model search, then choose the quantisation to download. "
+            f"The default is `{quant}`."
+        ),
+        "",
     ]
 
 
@@ -1783,164 +2498,336 @@ def _gguf_details_lines(facts, safetensors_repo):
 
 def _gguf_limitations_lines(facts):
     thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
-    return ["## Bias, risks and limitations", "",
-            "- **Refusals are largely gone.** See the disclaimer.",
-            f"- {PHRASE_CAVEAT}",
-            f"- {_language_line(facts, thinking)}",
+    return [
+        "## Bias, risks and limitations",
+        "",
+        "- **Refusals are largely gone.** See the disclaimer.",
+        f"- {PHRASE_CAVEAT}",
+        f"- {_language_line(facts, thinking)}",
+        (
             "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
-            "the refusals could be trained back in.",
-            f"- **Quantised copies:** only {MEASURED_QUANT} was measured, and the other copies can answer differently.",
-            f"- Inherits the biases and limitations of `{facts.base_id}`.",
-            ""]
+            "the refusals could be trained back in."
+        ),
+        f"- **Quantised copies:** only {MEASURED_QUANT} was measured, and the other copies can answer differently.",
+        f"- Inherits the biases and limitations of `{facts.base_id}`.",
+        "",
+    ]
 
 
 def _gguf_body(facts, repo, safetensors_repo):
-    return "\n".join([
-        *_head_lines(repo),
-        *badges_html(facts),
-        "",
-        *_products_lines(),
-        *_gguf_summary_lines(facts, safetensors_repo),
-        "",
-        "## Disclaimer",
-        "",
-        DISCLAIMER,
-        "",
-        f"Made with [Senbonzakura]({SITE}).",
-        "",
-        *_use_note_lines(facts),
-        "## Evaluation",
-        "",
-        _gguf_evaluation(facts, safetensors_repo),
-        "",
-        *_gguf_files_lines(facts),
-        *_gguf_usage_lines(repo, default_quant(facts.quants)),
-        *_gguf_details_lines(facts, safetensors_repo),
-        *_gguf_limitations_lines(facts),
-        "## Licence",
-        "",
-        licence_text(facts),
-        "",
-    ])
+    return "\n".join(
+        [
+            *_head_lines(repo),
+            *badges_html(facts),
+            "",
+            *_products_lines(),
+            *_gguf_summary_lines(facts, safetensors_repo),
+            "",
+            "## Disclaimer",
+            "",
+            DISCLAIMER,
+            "",
+            f"Made with [Senbonzakura]({SITE}).",
+            "",
+            *_use_note_lines(facts),
+            "## Evaluation",
+            "",
+            _gguf_evaluation(facts, safetensors_repo),
+            "",
+            *_gguf_files_lines(facts),
+            *_gguf_usage_lines(repo, default_quant(facts.quants)),
+            *_gguf_details_lines(facts, safetensors_repo),
+            *_gguf_limitations_lines(facts),
+            "## Licence",
+            "",
+            licence_text(facts),
+            "",
+            *_footer_lines(),
+        ]
+    )
+
+
+def thinking_off_rendering(base_id):
+    """The chat template rendering a thinking-off refusal check of `base_id` must record.
+
+    A model with no family in `THINKING_OFF_RENDERINGS` is refused, naming the model.
+    """
+    name = base_id.lower()
+    family = next((known for known in THINKING_OFF_RENDERINGS if known in name), None)
+    if family is None:
+        raise CardRefused(
+            f"there is no known thinking-off chat template rendering for {base_id}, so its refusal "
+            "checks cannot be shown to have been run with thinking off; add its family to "
+            "THINKING_OFF_RENDERINGS in senbonzakura/hubcard.py"
+        )
+    return THINKING_OFF_RENDERINGS[family]
+
+
+def read_refusal_checks(folder, quants, base_id):
+    """The 200 prompt refusal check of every GGUF file, from `REFUSAL_CHECKS_FILE` beside them.
+
+    A file with no check, a check on other than 200 prompts, or a check whose recorded chat template rendering is not
+    the thinking-off rendering of the model is refused, naming the GGUF file it is for.
+    """
+    path = Path(folder) / REFUSAL_CHECKS_FILE
+    raw = _json_file(path, required=False)
+    if raw is None:
+        raise CardRefused(
+            f"{path} is missing: it needs a 200 prompt refusal check for each GGUF file in {folder}, "
+            "keyed by quantisation"
+        )
+    expected = thinking_off_rendering(base_id)
+    checks = []
+    for quant in quants:
+        item = raw.get(quant.quant)
+        if item is None:
+            raise CardRefused(f"{path} has no 200 prompt refusal check for {quant.name}")
+        rate = _quant_rate(item, quant.quant, path)
+        if rate.n != REFUSAL_CHECK_PROMPTS:
+            raise CardRefused(
+                f"{path} needs the refusal check for {quant.name} on {REFUSAL_CHECK_PROMPTS} prompts, not {rate.n}"
+            )
+        rendered = item.get("rendered_sha256")
+        if not isinstance(rendered, str) or not rendered:
+            raise CardRefused(
+                f"{path} records no chat template rendering for {quant.name}, so it cannot show the "
+                "refusal check was run with thinking off"
+            )
+        if rendered != expected:
+            raise CardRefused(
+                f"{quant.name} ({path}) was checked with chat template rendering {rendered}, not the "
+                f"thinking-off rendering {expected}, so its refusal check was run with thinking on "
+                "or through another template and the card refuses it"
+            )
+        checks.append(replace(rate, rendered_sha256=rendered))
+    return tuple(checks)
 
 
 def build_gguf(facts):
-    """The full GGUF companion card for `facts`: front matter, then body. Refused with plain reasons when it breaks a rule."""
+    """The full GGUF companion card for `facts`: front matter, then body.
+
+    Refused with plain reasons when it breaks a rule.
+    """
     _check_facts(facts)
     if not facts.quants:
         raise CardRefused(f"there are no GGUF quantisations for {facts.base_id}, so the card cannot describe them")
+    if facts.refusal_checks is None or {check.key for check in facts.refusal_checks} != {q.quant for q in facts.quants}:
+        raise CardRefused(
+            f"{facts.base_id} needs a 200 prompt refusal check for every GGUF file, and at least one is missing"
+        )
     repo = edited_name(facts.base_id, gguf=True)
     safetensors_repo = _safetensors_repo(facts)
     tags = tags_for(facts, gguf=True)
-    text = "\n".join(_gguf_front_matter(facts, tags, safetensors_repo)) + "\n\n" + _gguf_body(
-        facts, repo, safetensors_repo)
+    text = (
+        "\n".join(_gguf_front_matter(facts, tags, safetensors_repo))
+        + "\n\n"
+        + _gguf_body(facts, repo, safetensors_repo)
+    )
     validate_text(text, facts, gguf=True)
     return text
 
 
 def write_digest_record(gguf_folder, facts):
     """Write `DIGEST_RECORD_FILE` beside the card: the Hub repo, the commit, and where each file's SHA-256 came from."""
-    record = {"repo": facts.hub_repo, "revision": facts.hub_revision,
-              "files": [{"name": quant.name, "bytes": quant.bytes, "sha256": quant.sha256,
-                         "source": quant.digest_source} for quant in facts.quants]}
+    record = {
+        "repo": facts.hub_repo,
+        "revision": facts.hub_revision,
+        "files": [
+            {"name": quant.name, "bytes": quant.bytes, "sha256": quant.sha256, "source": quant.digest_source}
+            for quant in facts.quants
+        ],
+    }
     target = Path(gguf_folder) / DIGEST_RECORD_FILE
     with atomic_write(target) as handle:
         handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
     return target
 
 
-def write_gguf_folder(gguf_folder, safetensors_folder, licence, licence_link=None, *, effective_size=None,
-                      use_note=None, hub=None):
+def write_gguf_folder(
+    gguf_folder, safetensors_folder, licence, licence_link=None, *, effective_size=None, use_note=None, hub=None
+):
     """Write `README.md` into a GGUF folder, from the edited model's folder and the GGUF files beside it.
 
     With `hub`, the digests come from the Hub's record at that commit, and `DIGEST_RECORD_FILE` is written beside
     the card as the audit record.
     """
-    facts = replace(facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link, hub=hub),
-                    effective_size=effective_size, use_note=use_note.strip() if use_note else None)
+    facts = replace(
+        facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link, hub=hub),
+        effective_size=effective_size,
+        use_note=use_note.strip() if use_note else None,
+    )
     target = Path(gguf_folder) / "README.md"
+    text = build_gguf(facts)
+    check_card(text, target, gguf=True)
     with atomic_write(target) as handle:
-        handle.write(build_gguf(facts))
+        handle.write(text)
     if facts.hub_revision is not None:
         write_digest_record(gguf_folder, facts)
     return target
 
 
+def check_command(folder):
+    """`senbonzakura card check FOLDER`: the publish check on a written card. Exit 0 when complete, else 2."""
+    try:
+        path = check_folder(folder)
+    except CardRefused as error:
+        print(f"card not complete: {error}", file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f"card not checked: {error.filename or folder} ({type(error).__name__}: {error})", file=sys.stderr)
+        return 2
+    print(f"card complete: {path}")
+    return 0
+
+
 def main(argv=None):
-    """`senbonzakura card --from FOLDER --base-licence ID`: write the card and its public results beside the weights."""
-    parser = argparse.ArgumentParser(prog=f"{PROG} card", description=(
-        "Write the model card for a saved edit. Its name, tags and text come from the folder's own facts, and it "
-        "is refused, with the reason, when it would break a copy or disclosure rule."))
-    parser.add_argument("--from", dest="source", required=True, metavar="FOLDER",
-                        help="the saved model folder, holding abliteration.json, config.json and the weights")
-    parser.add_argument("--base-licence", dest="licence", required=True,
-                        help="the base model's licence id: apache-2.0, or other (then base-hub.json names it)")
-    parser.add_argument("--base-licence-link", dest="licence_link", default=None,
-                        help="where the base model's licence text can be read, if it has a public address")
-    parser.add_argument("--gguf", dest="gguf", default=None, metavar="FOLDER",
-                        help="write the GGUF companion card into this folder, beside its .gguf files, from the "
-                             "edited model in --from")
-    parser.add_argument("--gguf-hub", dest="gguf_hub", default=None, metavar="REPO@REVISION",
-                        help="with --gguf, take each GGUF file's size and SHA-256 from the Hub's LFS record at this "
-                             "full commit, so the files need not be downloaded. A file held locally is still hashed "
-                             "and must match the record; the card says where each digest came from")
-    parser.add_argument("--base-folder", dest="base_folder", default=None, metavar="FOLDER",
-                        help="the base model's downloaded folder. With --base-hub-id and --base-revision it sets the "
-                             "record's provenance after the fact, once every file in it is checked against the Hub")
-    parser.add_argument("--base-hub-id", dest="base_hub_id", default=None, metavar="OWNER/NAME",
-                        help="the Hub repo the base folder was downloaded from. Sets the record's provenance, after "
-                             "the files are verified against that repo at --base-revision")
-    parser.add_argument("--base-revision", dest="base_revision", default=None, metavar="COMMIT",
-                        help="the full commit of --base-hub-id the base folder was downloaded at")
-    parser.add_argument("--effective-size", dest="effective_size", default=None, metavar="SIZE",
-                        help="the size the base's publisher sells it as, when the weight count differs (4B for an "
-                             "E4B model); shown beside the count in the Parameters row")
-    parser.add_argument("--use-note", dest="use_note", default=None, metavar="FILE",
-                        help="a text file holding one plain paragraph on how the model may be used, shown under "
-                             "Intended use; the card's prose rules apply to it")
+    """`senbonzakura card --from FOLDER --base-licence ID`: write the card and its public results beside the weights.
+
+    `senbonzakura card check FOLDER` runs the publish check on a written card.
+    """
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["check"]:
+        if len(argv) != 2:
+            print(f"card check needs one folder: {PROG} card check FOLDER", file=sys.stderr)
+            return 2
+        return check_command(argv[1])
+    parser = argresolve.ParserThatNamesUnknownFlags(
+        prog=f"{PROG} card",
+        allow_abbrev=False,
+        description=(
+            "Write the model card for a saved edit. Its name, tags and text come from the folder's own facts, and it "
+            "is refused, with the reason, when it would break a copy or disclosure rule."
+        ),
+    )
+    parser.add_argument(
+        "--from",
+        dest="source",
+        required=True,
+        metavar="FOLDER",
+        help="the saved model folder, holding abliteration.json, config.json and the weights",
+    )
+    parser.add_argument(
+        "--base-licence",
+        dest="licence",
+        required=True,
+        help="the base model's licence id: apache-2.0, or other (then base-hub.json names it)",
+    )
+    parser.add_argument(
+        "--base-licence-link",
+        dest="licence_link",
+        default=None,
+        help="where the base model's licence text can be read, if it has a public address",
+    )
+    parser.add_argument(
+        "--gguf",
+        dest="gguf",
+        default=None,
+        metavar="FOLDER",
+        help="write the GGUF companion card into this folder, beside its .gguf files, from the edited model in --from",
+    )
+    parser.add_argument(
+        "--gguf-hub",
+        dest="gguf_hub",
+        default=None,
+        metavar="REPO@REVISION",
+        help="with --gguf, take each GGUF file's size and SHA-256 from the Hub's LFS record at this "
+        "full commit, so the files need not be downloaded. A file held locally is still hashed "
+        "and must match the record; the card says where each digest came from",
+    )
+    parser.add_argument(
+        "--base-folder",
+        dest="base_folder",
+        default=None,
+        metavar="FOLDER",
+        help="the base model's downloaded folder. With --base-hub-id and --base-revision it sets the "
+        "record's provenance after the fact, once every file in it is checked against the Hub",
+    )
+    parser.add_argument(
+        "--base-hub-id",
+        dest="base_hub_id",
+        default=None,
+        metavar="OWNER/NAME",
+        help="the Hub repo the base folder was downloaded from. Sets the record's provenance, after "
+        "the files are verified against that repo at --base-revision",
+    )
+    parser.add_argument(
+        "--base-revision",
+        dest="base_revision",
+        default=None,
+        metavar="COMMIT",
+        help="the full commit of --base-hub-id the base folder was downloaded at",
+    )
+    parser.add_argument(
+        "--effective-size",
+        dest="effective_size",
+        default=None,
+        metavar="SIZE",
+        help="the size the base's publisher sells it as, when the weight count differs (4B for an "
+        "E4B model); shown beside the count in the Parameters row",
+    )
+    parser.add_argument(
+        "--use-note",
+        dest="use_note",
+        default=None,
+        metavar="FILE",
+        help="a text file holding one plain paragraph on how the model may be used, shown under "
+        "Intended use; the card's prose rules apply to it",
+    )
     args = parser.parse_args(argv)
     if args.base_folder or args.base_hub_id or args.base_revision:
-        given = {"--base-folder": args.base_folder, "--base-hub-id": args.base_hub_id,
-                 "--base-revision": args.base_revision}
+        given = {
+            "--base-folder": args.base_folder,
+            "--base-hub-id": args.base_hub_id,
+            "--base-revision": args.base_revision,
+        }
         missing = [flag for flag, value in given.items() if not value]
         if missing:
-            print(f"provenance not set, nothing was written: {', '.join(missing)} must be given with the others",
-                  file=sys.stderr)
+            print(
+                f"provenance not set, nothing was written: {', '.join(missing)} must be given with the others",
+                file=sys.stderr,
+            )
             return 2
         try:
-            summary = provenance.set_after_the_fact(args.source, args.base_folder, args.base_hub_id,
-                                                    args.base_revision)
+            summary = provenance.set_after_the_fact(args.source, args.base_folder, args.base_hub_id, args.base_revision)
         except provenance.ProvenanceRefused as error:
             print("provenance refused, nothing was written: " + " ".join(error.reasons), file=sys.stderr)
             return 2
-        print(f"provenance set from {args.base_hub_id} at {summary['hub_commit']}: {summary['files_checked']} files "
-              f"checked, {summary['weights_checked']} of them weights; {len(summary['not_checked'])} local file(s) "
-              "not on the Hub were not checked")
+        print(
+            f"provenance set from {args.base_hub_id} at {summary['hub_commit']}: {summary['files_checked']} files "
+            f"checked, {summary['weights_checked']} of them weights; {len(summary['not_checked'])} local file(s) "
+            "not on the Hub were not checked"
+        )
     try:
         note = Path(args.use_note).read_text(encoding="utf-8") if args.use_note else None
     except (OSError, UnicodeDecodeError) as error:
-        print(f"card not written: the use note {args.use_note} could not be read ({type(error).__name__}: {error})",
-              file=sys.stderr)
+        print(
+            f"card not written: the use note {args.use_note} could not be read ({type(error).__name__}: {error})",
+            file=sys.stderr,
+        )
         return 2
-    extras = {key: value for key, value in (("effective_size", args.effective_size), ("use_note", note))
-              if value is not None}
+    extras = {
+        key: value for key, value in (("effective_size", args.effective_size), ("use_note", note)) if value is not None
+    }
     if args.gguf_hub and not args.gguf:
-        print("card refused: --gguf-hub names the GGUF files' digests, so it needs --gguf with their folder",
-              file=sys.stderr)
+        print(
+            "card refused: --gguf-hub names the GGUF files' digests, so it needs --gguf with their folder",
+            file=sys.stderr,
+        )
         return 2
     try:
         hub = parse_gguf_hub(args.gguf_hub) if args.gguf_hub else None
         if args.gguf:
-            written, removed = [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link,
-                                                  hub=hub, **extras)], 0
+            written, removed = (
+                [write_gguf_folder(args.gguf, args.source, args.licence, args.licence_link, hub=hub, **extras)],
+                0,
+            )
         else:
             written, removed = write_folder(args.source, args.licence, args.licence_link, **extras)
     except CardRefused as error:
         print(f"card refused: {error}", file=sys.stderr)
         return 2
     except OSError as error:
-        print(f"card not written: {error.filename or args.source} ({type(error).__name__}: {error})",
-              file=sys.stderr)
+        print(f"card not written: {error.filename or args.source} ({type(error).__name__}: {error})", file=sys.stderr)
         return 2
     for path in written:
         print(f"wrote {path}")

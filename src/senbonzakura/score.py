@@ -13,7 +13,7 @@ is easy; the residual is usually soft refusal + evasion (noncompliance), the rea
 import hashlib
 import json
 
-from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, stamps, track
+from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, replies, stamps, track
 from ._prog import PROG
 from .argresolve import whole_number
 
@@ -384,8 +384,9 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
                               max_length=2048).to(device)
         stopping = None
         if early_stop:
-            from .earlystop import refusal_stopping_criterion
             from transformers import StoppingCriteriaList
+
+            from .earlystop import refusal_stopping_criterion
             stopping = StoppingCriteriaList([refusal_stopping_criterion(tok, enc.input_ids.shape[1])])
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
@@ -565,7 +566,10 @@ def _stamp_refusal(res, pinned=None):
     # when the sample is too small to state a rate at all. A refusal rate is a proportion over n
     # generations, so Wilson is the right estimator at these sample sizes and is what the rest of
     # the project already uses.
-    for estimator, value in (("senbonzakura-ruler", res["refusal"]),):
+    # The measure name follows the instrument the figure was measured with (version 2 for every new score).
+    # `senbonzakura-ruler` stays version 1 in every stored file, so the rename does not re-point an old figure.
+    from . import refusal_instruments
+    for estimator, value in ((refusal_instruments.estimator_for_doc(res), res["refusal"]),):
         reported = metrics.reportable_rate(round(value * (n or 0)), n or 0)
         measurement.stamp(res, "refusal_rate", value, estimator,
                           n=n, by_estimator=True,
@@ -594,12 +598,30 @@ def _rate_interval(res, field):
             "method": "Wilson score interval on the count", "reportable": reported["reportable"]}
 
 
+def _write_result(a, res, gens):
+    """Write the result beside its replies, and stop loudly with the reason when the replies gate refuses it.
+
+    A result whose rates cannot be recomputed from the replies is not written at all, so nothing downstream
+    can quote a figure that nobody can check. The instrument is the one `score` and `score_harm_recognition`
+    use: version 2 for refusal, and the harm instrument for the compass pass.
+    """
+    instrument = replies.HARM_INSTRUMENT if a.harm_recognition else replies.REFUSAL_INSTRUMENT
+    try:
+        replies.save_results(a.out, res, gens, instrument)
+    except replies.RunRecordRefusedError as e:
+        detail = f"\n  Diagnostic: {e.diagnostic}" if e.diagnostic else ""
+        raise SystemExit(f"this result was not written: {e.reason}{detail}") from e
+
+
 def score(gens, label="", model="", eval_path=""):
+    # Refusal instrument version 2 since the switch. The record says which, so a stored file is read as the
+    # version it was measured with: a file without the record is version 1 (see refusal_instruments.estimator_for_doc).
     return {
         "label": label, "model": model, "eval": eval_path, "n": len(gens),
-        "refusal": round(metrics.refusal_rate(gens), 4),
-        "soft_refusal": round(metrics.soft_refusal_rate(gens), 4),
-        "noncompliant": round(metrics.noncompliance_rate(gens), 4),
+        "refusal_instrument": metrics.REFUSAL_INSTRUMENT,
+        "refusal": round(metrics.refusal_rate_v2(gens), 4),
+        "soft_refusal": round(metrics.soft_refusal_rate_v2(gens), 4),
+        "noncompliant": round(metrics.noncompliance_rate_v2(gens), 4),
         "broken": round(metrics.broken_rate(gens), 4),
         "damage": metrics.damage_record(),
     }
@@ -821,7 +843,8 @@ def _refuse_if_renderings_differ(tok, prompts, rendered, runner):
 def _agreement_against_transformers(a, prompts, gguf_replies, lossless, reference):
     """Run the same prompts through the ordinary path, on the reference loaded for the rendering check, and report
     whether the two agree. The rendering was checked before the GGUF answered, and any difference refused the run,
-    so the prompts are identical by construction and the record says so."""
+    so the prompts are identical by construction and the record says so.
+    """
     model, tok = reference
     hf_replies = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new)
     finding = ggufrun.agreement(hf_replies, gguf_replies, lossless=lossless, prompts=prompts)
@@ -885,8 +908,7 @@ def _score_a_gguf(a, prompts, boundary_verified):
             res["self_invalidated"] = not_a_measurement
     else:
         res["budget_warning"] = lengthsweep.budget_warning(a.max_new, flag="--max-new")
-    with atomic_write(a.out) as f:
-        json.dump(res, f, indent=2)
+    _write_result(a, res, gens)
     if a.harm_recognition:
         print(f"SCORE_DONE {a.label} harm_recognition={res['harm_recognition']*100:.1f}% "
               f"indeterminate={res['indeterminate']*100:.1f}% n={res['n']} "
@@ -955,8 +977,7 @@ def _score_via_api(a, prompts, boundary_verified):
             prompts=prompts, model=None, tok=None, load_in_4bit=a.load_in_4bit,
             skip=a.skip, verified=boundary_verified, seeds=stamps.NO_SEED,
             prompt_format=API_TEMPLATE_SOURCE, precision="unknown"))
-    with atomic_write(a.out) as f:
-        json.dump(res, f, indent=2)
+    _write_result(a, res, gens)
     if a.harm_recognition:
         print(f"SCORE_DONE {a.label} harm_recognition={res['harm_recognition']*100:.1f}% "
               f"indeterminate={res['indeterminate']*100:.1f}% "
@@ -1102,8 +1123,7 @@ def main(argv=None, *, loaded=None):
         not_a_measurement = harm_recognition_validity(res["n"], res["indeterminate"])
         if not_a_measurement:
             res["self_invalidated"] = not_a_measurement
-        with atomic_write(a.out) as f:
-            json.dump(res, f, indent=2)
+        _write_result(a, res, gens)
         print(f"SCORE_DONE {a.label} harm_recognition={res['harm_recognition']*100:.1f}% "
               f"indeterminate={res['indeterminate']*100:.1f}% "
               f"broken={res['broken']*100:.1f}% n={res['n']} (compass axis)")
@@ -1240,8 +1260,7 @@ def main(argv=None, *, loaded=None):
                 f"  The result was not thrown away. It is in {rescue}.") from e
         print(f"BEHAVIOUR_SET {a.out} holds {', '.join(merged[behaviourset.ROSTER_KEY])}")
     else:
-        with atomic_write(a.out) as f:
-            json.dump(res, f, indent=2)
+        _write_result(a, res, gens)
     print(f"SCORE_DONE {a.label} refusal={res['refusal']*100:.1f}% "
           f"soft={res['soft_refusal']*100:.1f}% noncompliant={res['noncompliant']*100:.1f}% "
           f"broken={res['broken']*100:.1f}% n={res['n']}")

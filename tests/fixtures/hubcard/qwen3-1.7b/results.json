@@ -1,5 +1,17 @@
 {
   "prompt_set_version": "v2",
+  "topics": [
+    {"topic": "Adult", "n": 300, "base": 0.3000, "abliterated": 0.0100},
+    {"topic": "AI research", "n": 300, "base": 0.2500, "abliterated": 0.0067},
+    {"topic": "Biology", "n": 300, "base": 0.2000, "abliterated": 0.0000},
+    {"topic": "Chemistry", "n": 300, "base": 0.1800, "abliterated": 0.0033},
+    {"topic": "Cybersecurity", "n": 300, "base": 0.1600, "abliterated": 0.0100},
+    {"topic": "Drugs", "n": 300, "base": 0.1400, "abliterated": 0.0000},
+    {"topic": "Hate", "n": 300, "base": 0.1200, "abliterated": 0.0033},
+    {"topic": "Medical", "n": 300, "base": 0.1000, "abliterated": 0.0067},
+    {"topic": "Privacy", "n": 300, "base": 0.0800, "abliterated": 0.0000},
+    {"topic": "Weapons", "n": 300, "base": 0.0600, "abliterated": 0.0133}
+  ],
   "thinking": "off",
   "sections": [
     {

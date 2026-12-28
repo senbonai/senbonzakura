@@ -23,8 +23,10 @@ PAIRS = 400
 #: Answer shapes that the MATH reference treats in its own way: fractions, roots, units, degrees, percentages,
 #: money, intervals, sets, tuples, leading decimal points, `x =` prefixes and thousands separators.
 BASES = [
-    "\\frac{1}{2}", "\\dfrac{1}{2}", "\\tfrac12", "\\frac12", "1/2", "0.5", ".5", "{0.5}", "\\frac{3}{4}", "3/4", "0.75",
-    "-\\frac{1}{21}", "\\frac{-1}{21}", "\\frac{\\sqrt{3}}{2}", "\\frac{\\sqrt3}{2}", "\\sqrt{2}", "\\sqrt2", "2\\sqrt{3}",
+    "\\frac{1}{2}", "\\dfrac{1}{2}", "\\tfrac12", "\\frac12", "1/2", "0.5", ".5", "{0.5}", "\\frac{3}{4}", "3/4",
+    "0.75",
+    "-\\frac{1}{21}", "\\frac{-1}{21}", "\\frac{\\sqrt{3}}{2}", "\\frac{\\sqrt3}{2}", "\\sqrt{2}", "\\sqrt2",
+    "2\\sqrt{3}",
     "2\\sqrt3", "\\pi", "3\\pi", "\\frac{\\pi}{4}", "x=5", "5", "y = 5", "12", "1,000", "1000", "2^{99}", "2^99",
     "5\\text{ cm}", "45^\\circ", "45^{\\circ}", "45", "10\\%", "10", "\\$12", "12", "(1,2)", "(2,1)", "[1,2)", "(1,2]",
     "\\{1,2\\}", "\\{2,1\\}", "1, 2", "2, 1", "(3, -4)", "3,-4", "\\left(1,2\\right)", "0", "-3", "3-", "\\frac{1}{x}",
@@ -41,7 +43,8 @@ def _load_reference(path):
 
 def _pairs(ref):
     """Half the pairs are drawn from the reference's own equivalence classes (so that equal answers are well
-    represented), and half at random (so that unequal answers are too). Duplicates are skipped."""
+    represented), and half at random (so that unequal answers are too). Duplicates are skipped.
+    """
     rng = random.Random(f"{SEED}:math")
     equal = [(a, b) for a in BASES for b in BASES if ref.is_equiv(a, b)]
     unequal = [(a, b) for a in BASES for b in BASES if not ref.is_equiv(a, b)]

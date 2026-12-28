@@ -62,8 +62,6 @@ def main(argv=None):
               f"{cfg.num_hidden_layers}", file=sys.stderr)
         return 1
 
-    # The guard, in both directions. Passing with the convolutions included and REFUSING without
-    # them is what makes the control arm a deliberate choice rather than an oversight.
     cli.refuse_unrecognised_writers(layers, cfg.hidden_size, ablate_conv=True)
     print("guard      : passes with the convolution path included")
     try:

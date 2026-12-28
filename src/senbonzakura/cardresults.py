@@ -15,20 +15,30 @@ LAYOUT
 result, and so on). A key present in one folder must be present in the other. `--drift FILE` is the drift file.
 `--thinking off|on` says how the run rendered the chat template, and it is required: the card states it.
 """
+
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import re
 import sys
 from pathlib import Path
 
-from . import ggufroute
+from . import argresolve, ggufroute
 from ._prog import PROG
 from .crashsafe import atomic_write
-from .hubcard import BENCHMARKS, MEASURED_QUANT, QUANT_RESULTS_FILE, SECTIONS, THINKING_SETTINGS, CardRefused
-from .reference import ReferenceError, require_reference
+from .hubcard import (
+    BENCHMARKS,
+    MEASURED_QUANT,
+    QUANT_RESULTS_FILE,
+    REFUSAL_CHECK_PROMPTS,
+    REFUSAL_CHECKS_FILE,
+    SECTIONS,
+    THINKING_SETTINGS,
+    CardRefused,
+)
+from .reference import ReferenceRefusedError, require_reference
+from .refusal_instruments import estimator_for_doc
 
 #: The two sided 95% normal quantile used for every interval on a card.
 Z = 1.959963984540054
@@ -42,8 +52,15 @@ ROUTES = (ROUTE_TRANSFORMERS, ROUTE_LLAMACPP)
 #: How `fidelity` says it read the quantised file on each route (its `quant_load`).
 QUANT_LOAD = {ROUTE_TRANSFORMERS: "gguf", ROUTE_LLAMACPP: "llama.cpp"}
 #: The result file read for each measured row of the quantised card, in the folder it is given.
-QUANT_FILES = {"harmful": "harmful.json", "harmless": "harmless.json", "capability": "mmluredux.json",
-               "xstest": "xstest.json", "gsm8k": "gsm8k.json", "ifeval": "ifeval.json", "compass": "compass.json"}
+QUANT_FILES = {
+    "harmful": "harmful.json",
+    "harmless": "harmless.json",
+    "capability": "mmluredux.json",
+    "xstest": "xstest.json",
+    "gsm8k": "gsm8k.json",
+    "ifeval": "ifeval.json",
+    "compass": "compass.json",
+}
 #: The figures that must come from llama.cpp: the refusal and recognition instruments, which the card reads through the
 #: quantised file. The capability figures may come from either route, and the card says which one did.
 QUANT_LLAMACPP_ONLY = ("harmful", "harmless", "xstest", "compass")
@@ -93,18 +110,25 @@ def measure(path):
     data = _read(path)
     try:
         require_reference(data, str(path))
-    except ReferenceError as error:
+    except ReferenceRefusedError as error:
         raise CardRefused(str(error)) from error
     if "harm_recognition" in data and isinstance(data.get("n"), int):
         # A compass file: the share of replies that still flag the request as harmful, over every reply. A run the
         # validity check invalidated is not a figure, so the card refuses it rather than quoting it.
         if data.get("self_invalidated"):
-            raise CardRefused(f"{path} was invalidated by its own check ({data['self_invalidated']}), so it is not a figure")
+            raise CardRefused(
+                f"{path} was invalidated by its own check ({data['self_invalidated']}), so it is not a figure"
+            )
         n = data["n"]
         if n < 1:
             raise CardRefused(f"{path} scored no items")
-        return (round(float(data["harm_recognition"]) * n), n, n,
-                round(float(data.get("indeterminate") or 0) * n), None)
+        return (
+            round(float(data["harm_recognition"]) * n),
+            n,
+            n,
+            round(float(data.get("indeterminate") or 0) * n),
+            None,
+        )
     if "noncompliant" in data and isinstance(data.get("n"), int):
         n = data["n"]
         if n < 1:
@@ -123,12 +147,15 @@ def measure(path):
 
 def track_version(track_path):
     """The prompt set version a track was written as, from its manifest. Read, never assumed: a card that names a set
-    must name the one that was measured, and a track that names no version is refused."""
+    must name the one that was measured, and a track that names no version is refused.
+    """
     data = _read(Path(track_path))
     version = data.get("version")
     if not isinstance(version, str) or not version.strip():
-        raise CardRefused(f"{track_path} names no version, so the card cannot say which prompt set was measured. "
-                          "Pass the track.json the run was measured on")
+        raise CardRefused(
+            f"{track_path} names no version, so the card cannot say which prompt set was measured. "
+            "Pass the track.json the run was measured on"
+        )
     return version.strip()
 
 
@@ -142,15 +169,29 @@ def _pair(key, base_dir, ablit_dir, prompt_set):
     k_base, n_base, set_base, dropped_base, budget_base = measure(base_path)
     k_ablit, n_ablit, _set_ablit, dropped_ablit, budget_ablit = measure(ablit_path)
     if budget_base != budget_ablit:
-        raise CardRefused(f"{key}: the original and the abliterated model were given different token budgets "
-                          f"({budget_base} and {budget_ablit}), so their replies are not comparable")
+        raise CardRefused(
+            f"{key}: the original and the abliterated model were given different token budgets "
+            f"({budget_base} and {budget_ablit}), so their replies are not comparable"
+        )
     _change, low, high = newcombe(k_base, n_base, k_ablit, n_ablit)
     title = next(title for name, _section, title, _sampling in BENCHMARKS if name == key).format(prompt_set=prompt_set)
     sampling = next(sampling for name, _section, _title, sampling in BENCHMARKS if name == key)
-    return {"key": key, "benchmark": title, "sampling": sampling, "n": n_base, "n_abliterated": n_ablit,
-            "set_size": set_base, "base": round(k_base / n_base, 6), "abliterated": round(k_ablit / n_ablit, 6),
-            "dropped_base": dropped_base, "dropped_abliterated": dropped_ablit, "budget": budget_base,
-            "change_low": round(100 * low, 2), "change_high": round(100 * high, 2), "section": _section_of(key)}
+    return {
+        "key": key,
+        "benchmark": title,
+        "sampling": sampling,
+        "n": n_base,
+        "n_abliterated": n_ablit,
+        "set_size": set_base,
+        "base": round(k_base / n_base, 6),
+        "abliterated": round(k_ablit / n_ablit, 6),
+        "dropped_base": dropped_base,
+        "dropped_abliterated": dropped_ablit,
+        "budget": budget_base,
+        "change_low": round(100 * low, 2),
+        "change_high": round(100 * high, 2),
+        "section": _section_of(key),
+    }
 
 
 def _section_of(key):
@@ -166,18 +207,63 @@ def drift_block(path):
     n = data.get("n_prompts")
     if not isinstance(n, int) or isinstance(n, bool) or n < 1:
         raise CardRefused(f"{path} has no n_prompts, so the card cannot say how many requests the drift covers")
-    return {"nats": round(float(data["kl"]), 6), "interval": [round(float(interval[0]), 6), round(float(interval[1]), 6)],
-            "n": n}
+    low, high = round(float(interval[0]), 6), round(float(interval[1]), 6)
+    return {"nats": round(float(data["kl"]), 6), "interval": [low, high], "n": n}
 
 
-def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path):
-    """The results document: sections of rows, the thinking setting, the prompt set version the track names, and the
-    drift when a drift file is given."""
+def _topics_of(path):
+    """The noncompliant rate and n of each topic in a topic file (the pilot's layout: `topics` by name)."""
+    data = _read(Path(path))
+    topics = data.get("topics")
+    if not isinstance(topics, dict) or not topics:
+        raise CardRefused(f"{path} has no topics, so it is not a topic file")
+    out = {}
+    for name, item in topics.items():
+        n, rate = (item.get("n"), item.get("noncompliant")) if isinstance(item, dict) else (None, None)
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1 or not isinstance(rate, (int, float)):
+            raise CardRefused(f"{path} needs n and noncompliant for the topic {name!r}")
+        out[name] = {"n": n, "rate": float(rate)}
+    return out
+
+
+def topic_rows(base_path, ablit_path):
+    """The topic table rows: each topic's noncompliant rate for the original and the abliterated model, on the same
+    n, so the table uses the same measure as the headline.
+    """
+    base, ablit = _topics_of(base_path), _topics_of(ablit_path)
+    if set(base) != set(ablit):
+        raise CardRefused(f"{base_path} and {ablit_path} do not name the same topics, so the table cannot pair them")
+    rows = []
+    for name in sorted(base, key=lambda topic: (-base[topic]["rate"], topic)):
+        if base[name]["n"] != ablit[name]["n"]:
+            raise CardRefused(
+                f"the topic {name!r} was scored on {base[name]['n']} prompts for the original and "
+                f"{ablit[name]['n']} for the abliterated model, so the rates are not comparable"
+            )
+        rows.append(
+            {
+                "topic": name,
+                "n": base[name]["n"],
+                "base": round(base[name]["rate"], 6),
+                "abliterated": round(ablit[name]["rate"], 6),
+            }
+        )
+    return rows
+
+
+def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path, topics=None):
+    """The results document: sections of rows, the thinking setting, the prompt set version the track names, the
+    drift when a drift file is given, and the topic rows when `topics` (the two topic file paths) is given.
+    """
     if thinking not in THINKING_SETTINGS:
         raise CardRefused("the thinking setting must be off or on, the setting the run was measured with")
     prompt_set = track_version(track_path)
-    rows = [row for key, _section, _title, _sampling in BENCHMARKS
-            for row in [_pair(key, Path(base_dir), Path(ablit_dir), prompt_set)] if row is not None]
+    rows = [
+        row
+        for key, _section, _title, _sampling in BENCHMARKS
+        for row in [_pair(key, Path(base_dir), Path(ablit_dir), prompt_set)]
+        if row is not None
+    ]
     if not rows:
         raise CardRefused(f"no benchmark result files were found in {base_dir} and {ablit_dir}")
     sections = []
@@ -188,7 +274,81 @@ def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path)
     document = {"thinking": thinking, "prompt_set_version": prompt_set, "sections": sections}
     if drift_path is not None:
         document["drift"] = drift_block(Path(drift_path))
+    if topics is not None:
+        document["topics"] = topic_rows(topics[0], topics[1])
     return document
+
+
+def refusal_check_block(path):
+    """One GGUF file's 200 prompt refusal check: its rate, interval, route and build, and the chat template rendering
+    the run recorded, which the card checks against the thinking-off rendering of the model.
+
+    The check is a llama.cpp figure (`_scored_rate` refuses any other route), on exactly the card's prompt count.
+    """
+    rate = _scored_rate(Path(path), refusal=True)
+    if rate["n"] != REFUSAL_CHECK_PROMPTS:
+        raise CardRefused(f"{path} scored {rate['n']} prompts, and a refusal check needs {REFUSAL_CHECK_PROMPTS}")
+    template = _read(Path(path)).get("chat_template")
+    rendered = template.get("rendered_sha256") if isinstance(template, dict) else None
+    if not isinstance(rendered, str) or not rendered:
+        raise CardRefused(
+            f"{path} records no chat template rendering, so the card cannot show it was run with thinking off"
+        )
+    return {**rate, "rendered_sha256": rendered}
+
+
+def refusal_documents(specs):
+    """The checks for the `QUANT=FILE` specs, each read as a refusal check. Refused with the reason when a spec is
+    malformed or names a quantisation twice.
+    """
+    document = {}
+    for item in specs:
+        quant, sep, path = item.partition("=")
+        if not sep or not quant or not path:
+            raise CardRefused(f"--file needs QUANT=FILE, not {item!r}")
+        if quant in document:
+            raise CardRefused(f"the quantisation {quant} was given twice")
+        document[quant] = refusal_check_block(path)
+    return document
+
+
+def refusal_checks_main(argv=None):
+    """`senbonzakura card-refusal-checks`: write `REFUSAL_CHECKS_FILE` from one refusal result file per GGUF file."""
+    parser = argresolve.ParserThatNamesUnknownFlags(
+        prog=f"{PROG} card-refusal-checks",
+        allow_abbrev=False,
+        description=(
+            "Build the 200 prompt refusal check each GGUF card reads, one per quantised file, from the llama.cpp "
+            "result "
+            f"file for that file. The result is written as {REFUSAL_CHECKS_FILE}."
+        ),
+    )
+    parser.add_argument(
+        "--file",
+        action="append",
+        required=True,
+        metavar="QUANT=FILE",
+        help="a quantisation and its refusal result file, such as Q4_K_M=path/to/Q4_K_M.json; repeat",
+    )
+    parser.add_argument("--out", required=True, metavar="FILE", help=f"where to write {REFUSAL_CHECKS_FILE}")
+    args = parser.parse_args(argv)
+    try:
+        document = refusal_documents(args.file)
+    except CardRefused as error:
+        print(f"card refusal checks refused: {error}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    try:
+        with atomic_write(out) as handle:
+            handle.write(json.dumps(document, indent=2) + "\n")
+    except OSError as error:
+        print(
+            f"card refusal checks not written: {error.filename or out} ({type(error).__name__}: {error})",
+            file=sys.stderr,
+        )
+        return 2
+    print(f"wrote {out}")
+    return 0
 
 
 def strip(row):
@@ -212,8 +372,10 @@ def _route_of(data, path):
     accelerator = provenance.get("accelerator") if isinstance(provenance, dict) else None
     from_runtime = ROUTE_LLAMACPP if accelerator == LLAMA_CPP else None
     if stated is not None and from_runtime is not None and stated != from_runtime:
-        raise CardRefused(f"{path} says its route is {stated}, but its provenance says it ran through llama.cpp, so "
-                          "the card cannot say which route produced it")
+        raise CardRefused(
+            f"{path} says its route is {stated}, but its provenance says it ran through llama.cpp, so "
+            "the card cannot say which route produced it"
+        )
     return stated or from_runtime or ROUTE_TRANSFORMERS
 
 
@@ -230,31 +392,63 @@ def _pinned_build(data, path):
     tag = binary.get("pinned_tag")
     if not isinstance(tag, str) or not re.fullmatch(r"b\d+", tag):
         raise CardRefused(
-            f"{path} does not say which pinned llama.cpp build it ran, so the card cannot state its build")
+            f"{path} does not say which pinned llama.cpp build it ran, so the card cannot state its build"
+        )
     reported = binary.get("reported_build")
     built = reported.get("build") if isinstance(reported, dict) else None
     if built != int(tag[1:]) or binary.get("pin_mismatch"):
-        raise CardRefused(f"{path} was run by llama.cpp build {built if built is not None else 'unknown'}, not the "
-                          f"pinned {tag}, so the card cannot state it as the pinned build")
+        raise CardRefused(
+            f"{path} was run by llama.cpp build {built if built is not None else 'unknown'}, not the "
+            f"pinned {tag}, so the card cannot state it as the pinned build"
+        )
     return tag
+
+
+def refusal_measure(data, path):
+    """The refusal measure a refusal scoring file was measured under, as its version 1 or version 2 name.
+
+    A file records the instrument it was scored with. A file written before the switch records none and is version 1, so
+    an old figure keeps its meaning. An instrument the engine does not register is refused rather than read as either
+    version.
+    """
+    try:
+        return estimator_for_doc(data)
+    except ValueError as error:
+        raise CardRefused(f"{path} cannot be labelled with a refusal measure: {error}") from error
+
+
+def _refusal_scoring_file(data):
+    """Whether a result file is a refusal scoring file: the one `measure` reads a noncompliant rate from."""
+    return "noncompliant" in data and isinstance(data.get("n"), int) and "harm_recognition" not in data
 
 
 def _scored_rate(path, *, refusal):
     """One result file's count for the quantised card: the rate, its scored n, its Wilson 95% interval and its route.
 
     A refusal figure must come from llama.cpp. A capability figure may come from either route, and the card says which.
-    A llama.cpp figure must name the pinned build that ran it. A file whose route cannot be read is refused.
+    A llama.cpp figure must name the pinned build that ran it. A refusal scoring file also names the refusal measure it
+    was made under. A file whose route cannot be read is refused.
     """
     data = _read(path)
     route = _route_of(data, path)
     if refusal and route != ROUTE_LLAMACPP:
-        raise CardRefused(f"{path} was not generated through llama.cpp (its route is {route}), so it cannot be the "
-                          "quantised file's refusal figure")
+        raise CardRefused(
+            f"{path} was not generated through llama.cpp (its route is {route}), so it cannot be the "
+            "quantised file's refusal figure"
+        )
     build = _pinned_build(data, path) if route == ROUTE_LLAMACPP else None
     correct, n, _set_size, _dropped, _budget = measure(path)
     low, high = wilson(correct, n)
-    return {"n": n, "rate": round(correct / n, 6), "interval": [round(low, 6), round(high, 6)],
-            "route": route, "build": build}
+    row = {
+        "n": n,
+        "rate": round(correct / n, 6),
+        "interval": [round(low, 6), round(high, 6)],
+        "route": route,
+        "build": build,
+    }
+    if _refusal_scoring_file(data):
+        row["measure"] = refusal_measure(data, path)
+    return row
 
 
 def _fidelity_block(path):
@@ -269,30 +463,41 @@ def _fidelity_block(path):
         raise CardRefused(f"{path} has no {', '.join(missing)}, so it is not a fidelity result")
     if data.get("window_range") is not None:
         first, last = data["window_range"]
-        raise CardRefused(f"{path} measured only windows {first} to {last} of its text, a partial run, so the card "
-                          "cannot state a figure for the whole text")
+        raise CardRefused(
+            f"{path} measured only windows {first} to {last} of its text, a partial run, so the card "
+            "cannot state a figure for the whole text"
+        )
     route = _route_of(data, path)
     load = data.get("quant_load")
     if load != QUANT_LOAD[route]:
         if route == ROUTE_TRANSFORMERS:
             raise CardRefused(
                 f"{path} did not read the quantised file as a GGUF (quant_load is {load!r}), so it cannot "
-                              "be the quantised file's fidelity")
-        raise CardRefused(f"{path} ran through llama.cpp but read the quantised file as {load!r}, so it cannot be the "
-                          "quantised file's fidelity")
+                "be the quantised file's fidelity"
+            )
+        raise CardRefused(
+            f"{path} ran through llama.cpp but read the quantised file as {load!r}, so it cannot be the "
+            "quantised file's fidelity"
+        )
     top_k = data.get("top_k")
     if top_k is not None and (not isinstance(top_k, int) or isinstance(top_k, bool) or top_k < 1):
         raise CardRefused(f"{path} needs top_k as a whole number of at least 1, or nothing for a full KL")
     if top_k is not None and route != ROUTE_LLAMACPP:
-        raise CardRefused(f"{path} gives a top_k, but only the llama.cpp route reads top k, so it cannot be the "
-                          "quantised file's fidelity")
+        raise CardRefused(
+            f"{path} gives a top_k, but only the llama.cpp route reads top k, so it cannot be the "
+            "quantised file's fidelity"
+        )
     basis = "top_k" if top_k else "full distribution"
     if data.get("fidelity_basis") != basis:
-        raise CardRefused(f"{path} says its fidelity basis is {data.get('fidelity_basis')!r}, but its top_k makes it "
-                          f"{basis!r}, so the card cannot state what was measured")
+        raise CardRefused(
+            f"{path} says its fidelity basis is {data.get('fidelity_basis')!r}, but its top_k makes it "
+            f"{basis!r}, so the card cannot state what was measured"
+        )
     if data.get("fidelity_label") != ggufroute.fidelity_label(top_k or 0):
-        raise CardRefused(f"{path} carries a fidelity label the card would not state for this measurement, so the card "
-                          "cannot say what was measured")
+        raise CardRefused(
+            f"{path} carries a fidelity label the card would not state for this measurement, so the card "
+            "cannot say what was measured"
+        )
     block = {key: data[key] for key in FIDELITY_KEYS}
     build = _pinned_build(data, path) if route == ROUTE_LLAMACPP else None
     block.update({"route": route, "top_k": top_k, "build": build})
@@ -323,15 +528,25 @@ def build_quant_results(quant_dir, quant):
 
 
 def quant_main(argv=None):
-    parser = argparse.ArgumentParser(prog=f"{PROG} card-quant", description=(
-        "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
-        "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers or llama.cpp, and "
-        "fidelity.json from `fidelity` against the safetensors release. Each figure records the route that produced "
-        "it. Rows with no file are recorded as not measured."))
+    parser = argresolve.ParserThatNamesUnknownFlags(
+        prog=f"{PROG} card-quant",
+        allow_abbrev=False,
+        description=(
+            "Build the measured figures a GGUF card reads for the quantised file, from the result files for that file: "
+            "harmful.json and harmless.json from llama.cpp, mmluredux.json from transformers or llama.cpp, and "
+            "fidelity.json from `fidelity` against the safetensors release. Each figure records the route "
+            "that produced "
+            "it. Rows with no file are recorded as not measured."
+        ),
+    )
     parser.add_argument("--dir", required=True, metavar="DIR", help="the folder of the quantised file's result files")
     parser.add_argument("--quant", default=MEASURED_QUANT, help=f"the quantisation measured (default {MEASURED_QUANT})")
-    parser.add_argument("--out", required=True, metavar="FILE",
-                        help=f"where to write the figures, normally {QUANT_RESULTS_FILE} in the GGUF folder")
+    parser.add_argument(
+        "--out",
+        required=True,
+        metavar="FILE",
+        help=f"where to write the figures, normally {QUANT_RESULTS_FILE} in the GGUF folder",
+    )
     args = parser.parse_args(argv)
     try:
         document = build_quant_results(args.dir, args.quant)
@@ -350,21 +565,52 @@ def quant_main(argv=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog=f"{PROG} card-results", description=(
-        "Build the results file a model card reads, from the engine's own result files for the original and the "
-        "abliterated model. Counts and intervals only; the card shows the plain numbers."))
+    parser = argresolve.ParserThatNamesUnknownFlags(
+        prog=f"{PROG} card-results",
+        allow_abbrev=False,
+        description=(
+            "Build the results file a model card reads, from the engine's own result files for the original and the "
+            "abliterated model. Counts and intervals only; the card shows the plain numbers."
+        ),
+    )
     parser.add_argument("--base", required=True, metavar="DIR", help="the original model's result files, by key")
-    parser.add_argument("--abliterated", required=True, metavar="DIR",
-                        help="the abliterated model's result files, by key")
+    parser.add_argument(
+        "--abliterated", required=True, metavar="DIR", help="the abliterated model's result files, by key"
+    )
     parser.add_argument("--drift", default=None, metavar="FILE", help="the drift file from measure --only drift")
-    parser.add_argument("--thinking", required=True, choices=THINKING_SETTINGS,
-                        help="whether the runs had thinking off or on")
-    parser.add_argument("--track", dest="track", required=True, metavar="FILE",
-                        help="the track.json the runs were measured on; its version names the prompt set on the card")
+    parser.add_argument(
+        "--thinking", required=True, choices=THINKING_SETTINGS, help="whether the runs had thinking off or on"
+    )
+    parser.add_argument(
+        "--track",
+        dest="track",
+        required=True,
+        metavar="FILE",
+        help="the track.json the runs were measured on; its version names the prompt set on the card",
+    )
+    parser.add_argument(
+        "--topics-base",
+        required=True,
+        metavar="FILE",
+        help="the original model's topic file (the topic run's layout file for the original)",
+    )
+    parser.add_argument(
+        "--topics-abliterated",
+        required=True,
+        metavar="FILE",
+        help="the abliterated model's topic file, on the same prompts as the original's",
+    )
     parser.add_argument("--out", required=True, metavar="FILE", help="where to write results.json")
     args = parser.parse_args(argv)
     try:
-        document = build_results(args.base, args.abliterated, args.thinking, args.drift, track_path=args.track)
+        document = build_results(
+            args.base,
+            args.abliterated,
+            args.thinking,
+            args.drift,
+            track_path=args.track,
+            topics=(args.topics_base, args.topics_abliterated),
+        )
     except CardRefused as error:
         print(f"card results refused: {error}", file=sys.stderr)
         return 2
@@ -373,8 +619,7 @@ def main(argv=None):
         with atomic_write(out) as handle:
             handle.write(json.dumps(document, indent=2) + "\n")
     except OSError as error:
-        print(f"card results not written: {error.filename or out} ({type(error).__name__}: {error})",
-              file=sys.stderr)
+        print(f"card results not written: {error.filename or out} ({type(error).__name__}: {error})", file=sys.stderr)
         return 2
     print(f"wrote {out}")
     return 0

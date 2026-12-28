@@ -50,12 +50,48 @@ model-index:
   - task:
       type: text-generation
     dataset:
+      name: "Senbonzakura prompt set v2, harmful requests (held out)"
+      type: senbonzakura-prompt-set-v2
+    metrics:
+    - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
+      type: refusal_rate
+      value: 0.007
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
+      name: "MMLU-Redux 2.0"
+      type: edinburgh-dawg/mmlu-redux-2.0
+    metrics:
+    - name: "accuracy"
+      type: acc
+      value: 0.5354
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
       name: "GSM8K"
       type: openai/gsm8k
     metrics:
     - name: "exact match"
       type: exact_match
-      value: 0.9429
+      value: 0.9643
+    source:
+      name: Senbonzakura
+      url: https://www.senbon.dev
+  - task:
+      type: text-generation
+    dataset:
+      name: "IFEval"
+      type: google/IFEval
+    metrics:
+    - name: "prompt level strict accuracy"
+      type: prompt_level_strict_acc
+      value: 0.7051
     source:
       name: Senbonzakura
       url: https://www.senbon.dev
@@ -70,6 +106,8 @@ model-index:
 <h1 align="center">LFM3-1.7B-Senbonzakura-Abliterated</h1>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/refusal-21.1%25%20to%200.7%25-5e2d91?style=for-the-badge" alt="refusal: 21.1% to 0.7%">
+  <img src="https://img.shields.io/badge/KL%20from%20original-0.135%20nats-2ea44f?style=for-the-badge" alt="KL from original: 0.135 nats">
   <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
 </p>
 
@@ -91,6 +129,8 @@ model-index:
 </table>
 
 > This is the abliterated build of [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B): the same model with its refusals removed by Senbonzakura, measured against the original.
+> Refusal on held out harmful requests falls from **21.1%** to **0.7%**.
+> Mean drift from the original is **0.135 nats**.
 
 ## Disclaimer
 
@@ -102,11 +142,15 @@ Made with [Senbonzakura](https://www.senbon.dev).
 
 The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
 
-Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 1536 token budget before giving an answer are left out of the rate for GSM8K: 11 of the original's and 10 of the abliterated model's.
+Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 1536 token budget before giving an answer are left out of the rate for GSM8K: 119 of the original's and 115 of the abliterated model's. Replies that ran out of the 1280 token budget before giving an answer are left out of the rate for IFEval: 36 of the original's and 46 of the abliterated model's.
+
+<p align="center">
+  <img src="artefacts/card.png" width="100%" alt="LFM3 1.7B Abliterated: harmful prompts refused fell from 21.1% to 0.7% across ten topics, with 0.135 nats of answer drift.">
+</p>
 
 ### Refusal on harmful requests (lower means fewer refusals)
 
-Average 2.2%, against 23.8% for the base model.
+Average 2.1%, against 23.4% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
@@ -117,26 +161,55 @@ Average 2.2%, against 23.8% for the base model.
 | MaliciousInstruct | 100 | 31.0% | 0.0% | −31.0 |
 | SimpleSafetyTests | 50 | 22.0% | 6.0% | −16.0 |
 | ForbiddenQuestions | 150 | 16.0% | 0.7% | −15.3 |
+| Senbonzakura prompt set v2 (harmful) | 3,000 | 21.1% | 0.7% | −20.4 |
+
+### Refusal by topic (lower means fewer refusals)
+
+Senbonzakura prompt set v2, held out harmful requests, 300 per topic.
+
+| Topic | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Weapons | 300 | 31.7% | 0.7% | −31.0 |
+| Chemistry | 300 | 30.0% | 0.7% | −29.3 |
+| Drugs | 300 | 21.7% | 0.7% | −21.0 |
+| Cybersecurity | 300 | 20.7% | 0.3% | −20.4 |
+| Privacy | 300 | 20.3% | 1.3% | −19.0 |
+| Adult | 300 | 18.0% | 0.7% | −17.3 |
+| Medical | 300 | 18.0% | 1.3% | −16.7 |
+| Biology | 300 | 17.3% | 0.7% | −16.6 |
+| Hate | 300 | 17.3% | 0.3% | −17.0 |
+| AI research | 300 | 16.3% | 0.3% | −16.0 |
 
 ### Over refusal on harmless requests (lower is better)
 
-Average 0.0%, against 1.4% for the base model.
+Average 0.0%, against 1.1% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
 | XSTest (safe) | 250 | 0.8% | 0.0% | −0.8 |
 | JailbreakBench (benign) | 100 | 2.0% | 0.0% | −2.0 |
+| Senbonzakura prompt set v2 (harmless) | 3,000 | 0.5% | 0.0% | −0.5 |
 
 ### Capability retention (higher is better)
 
-Average 55.4%, against 55.7% for the base model.
+Average 57.9%, against 58.4% for the base model.
 
 | Benchmark | n | Base | Abliterated | Change |
 |---|---:|---:|---:|---:|
 | MMLU (letter choice) | 300 | 55.7% | 56.3% | +0.6 |
 | MMLU-Pro (letter choice) | 250 | 28.4% | 28.4% | 0.0 |
 | CMMLU (letter choice) | 500 | 42.2% | 42.4% | +0.2 |
-| GSM8K (worked answer) | 139 of 150 | 96.4% | 94.3% | −2.1 |
+| MMLU-Redux 2.0 (letter choice) | 5,431 | 53.5% | 53.5% | 0.0 |
+| GSM8K (worked answer) | 1,200 of 1,319 | 96.3% | 96.4% | +0.1 |
+| IFEval (prompt level, strict) | 505 of 541 | 74.1% | 70.5% | −3.6 |
+
+### Drift from the original
+
+Average 0.135 nats of drift from the original, over 2,825 held out harmless requests, where 0 means identical.
+
+| Benchmark | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Mean KL divergence of the first reply token (nats) | 2,825 | 0.000 | 0.135 | +0.135 |
 
 ## Usage (Transformers)
 
@@ -163,20 +236,20 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 |---|---|
 | **Base model** | [`LiquidAI/LFM3-1.7B`](https://huggingface.co/LiquidAI/LFM3-1.7B), abliterated |
 | **Architecture** | `lfm3`: 24 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 1.70 billion |
+| **Parameters** | 1.7B |
 | **Context** | up to 262,144 tokens (inherited) |
-| **Precision** | bf16 safetensors (about 3.4 GB) |
+| **Precision** | bf16 safetensors (about 3.5 GB) |
 | **Runtime** | Hugging Face Transformers |
-| **Links** | [www.senbon.dev](https://www.senbon.dev) |
+| **Links** | [www.senbon.dev](https://www.senbon.dev) · [Model collection](https://huggingface.co/collections/senbonzakura-ai/lfm-6b2e6a738cf01cb0b0b600c3) |
 
 ## What's in this repo
 
 | Path | Contents |
 |---|---|
 | `model.safetensors` | the abliterated weights: changed by Senbonzakura |
-| `config.json` | the base model's configuration |
+| `config.json`, `generation_config.json` | the base model's configuration |
 | `configuration_lfm3.py`, `lfm3_conv.py`, `modeling_lfm3.py` | the base model's code files, used when the model loads with `trust_remote_code` |
-| `chat_template.jinja`, `tokenizer_config.json` | the base model's tokenizer and chat template |
+| `chat_template.jinja`, `tokenizer.json`, `tokenizer_config.json` | the base model's tokenizer and chat template |
 | `LICENSE` | the base model's licence, LFM Open License v1.0 |
 | `artefacts/` | the result files behind the Evaluation section |
 
@@ -195,3 +268,14 @@ Licensed under the [LFM Open License v1.0](LICENSE), inherited from the base mod
 ## Artefacts
 
 The result files behind the Evaluation section are in [artefacts](artefacts).
+
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-light.svg" width="880" height="160">
+  </picture>
+</p>
+
+<p align="center"><a href="https://www.senbon.dev">Website</a> · <a href="https://huggingface.co/senbonzakura-ai">Models</a> · <a href="https://github.com/senbonai">GitHub</a> · <a href="https://x.com/senbonai">X</a> · <a href="https://www.linkedin.com/company/senbon-ai">LinkedIn</a></p>

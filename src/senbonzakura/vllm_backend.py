@@ -38,11 +38,14 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from ._prog import doc_url
+
 #: The environment variable that names the Python of the vLLM environment.
 ENV_PYTHON = "SBZ_VLLM_PYTHON"
 
-#: The setup guide the errors point at, relative to the source checkout.
-SETUP_DOC = "docs/guide/vllm-worker.md"
+#: The setup guide the errors point at. A followable link, because `docs/` is not in the wheel and an
+#: installed user cannot open a repository path.
+SETUP_DOC = doc_url("guide/vllm-worker")
 
 #: The worker script, from a source checkout. Not shipped in the wheel: vLLM runs from a checkout.
 WORKER_SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "vllm" / "worker.py"
@@ -97,6 +100,18 @@ class _Broken:
         self.reason = reason
 
 
+def _runnable(path):
+    """Whether the OS will run this file.
+
+    Windows has no execute bit, so there a file runs when its extension is one the shell runs (PATHEXT), and
+    os.access would call every file executable.
+    """
+    if os.name == "nt":
+        extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";")
+        return path.suffix.lower() in extensions
+    return os.access(path, os.X_OK)
+
+
 def resolve_python(explicit=None):
     """The Python of the vLLM environment, from the argument or `SBZ_VLLM_PYTHON`.
 
@@ -109,7 +124,7 @@ def resolve_python(explicit=None):
             f"and see {SETUP_DOC} for how to create it."
         )
     candidate = Path(path)
-    if not candidate.is_file() or not os.access(candidate, os.X_OK):
+    if not candidate.is_file() or not _runnable(candidate):
         raise VllmUnavailableError(
             f"{ENV_PYTHON} is set to {path}, which is not an executable Python. See {SETUP_DOC} "
             f"for how to create the vLLM environment."

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Two edits of one base can be compared on the same prompts with a paired interval.
 
 Found 2026-12-25: drift reported a mean and an interval over its own prompts only, so two edits of the same

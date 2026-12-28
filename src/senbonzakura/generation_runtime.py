@@ -154,6 +154,11 @@ def _vllm(model, tok, prompts, *, max_new, log, heartbeat, model_path, stop_ids=
         raise ValueError(
             "the vllm runtime loads the weights itself, so it needs the path the model was loaded from; this model "
             "does not say where it came from. Pass model_path, or use --runtime continuous or --runtime static.")
+    # Every vLLM reply runs to the full token budget, and that is deliberate. The refusal-marker stop
+    # (senbonzakura.earlystop) exists only in the padded transformers path, and the worker stops on token
+    # ids alone. A vLLM reply is not bit-identical to the transformers reply for the same prompt, because
+    # vLLM's batch schedule and numerics differ. A stop at the first marker would add a second source of
+    # change on top of that, so this path keeps the full budget until a new equivalence run shows otherwise.
     if not stop_ids:
         return vllm_backend.generate_with_vllm(path, tok, prompts, max_new=max_new, log=log, heartbeat=heartbeat)
     stops = set(vllm_backend.stop_ids_for(path, tok)) | set(stop_ids)

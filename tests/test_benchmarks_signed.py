@@ -10,7 +10,6 @@ import json
 import urllib.error
 
 import pytest
-
 from _bench_fakes import sha, write_catalogue
 
 from senbonzakura import benchmarks as B
@@ -141,7 +140,9 @@ def test_the_sign_in_message_says_to_download_the_set_and_promises_no_background
     assert "minute" not in words
 
 
-def test_sets_fetched_one_at_a_time_are_each_read_from_the_folder_and_the_rest_still_ask_to_sign_in(tmp_path, monkeypatch):
+def test_sets_fetched_one_at_a_time_are_each_read_from_the_folder_and_the_rest_still_ask_to_sign_in(
+    tmp_path, monkeypatch
+):
     # The app holds only the set the person picked. That one reads with no network at all; another needs the person to
     # pick it (no token) or is asked of the service by id, one set, when a token is given.
     root = write_catalogue(tmp_path / "cat", {"one": ("refusal", ROWS, {}), "two": ("refusal", ROWS, {})})
@@ -174,7 +175,7 @@ def test_a_local_catalogue_folder_needs_no_sign_in(svc, tmp_path):
     assert record["items"] == 1
 
 
-@pytest.mark.parametrize("status,words", [(401, "no live session"), (404, "no live session"),
+@pytest.mark.parametrize(("status", "words"), [(401, "no live session"), (404, "no live session"),
                                           (429, "to wait"), (503, "answered 503")])
 def test_each_refusal_from_the_service_is_said_plainly(tmp_path, monkeypatch, status, words):
     monkeypatch.setenv(B.TOKEN_ENV, "t")
@@ -190,7 +191,7 @@ def test_an_unreachable_service_is_said_plainly(tmp_path, monkeypatch):
         fetch(s, tmp_path)
 
 
-@pytest.mark.parametrize("body,words", [
+@pytest.mark.parametrize(("body", "words"), [
     (b"not json", "could not be read"),
     (b'{"sets": 5}', "could not be read"),
     (b'{"sets": []}', "named no files"),
@@ -241,8 +242,8 @@ def test_list_marks_the_sets_that_need_sign_in(tmp_path, capsys):
     root = gated_catalogue(tmp_path)
     assert B.main(["list", "--catalogue", str(root)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert [l for l in lines if l.startswith("gated")][0].endswith("(sign in needed)")
-    assert "sign in needed" not in [l for l in lines if l.startswith("open")][0]
+    assert next(l for l in lines if l.startswith("gated")).endswith("(sign in needed)")
+    assert "sign in needed" not in next(l for l in lines if l.startswith("open"))
 
 
 def test_a_set_fetched_earlier_is_read_from_the_cache_with_no_token_or_app_folder(svc, tmp_path, monkeypatch):

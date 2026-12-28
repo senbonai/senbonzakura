@@ -79,6 +79,12 @@ KNOWN_EXCEPTIONS = {
     ("src/senbonzakura/modeldiff.py", "WRITER_HINTS"): (
         "the diff command's list of residual writers, a second copy of WRITER_PROJECTIONS. "
         "Paid off by importing the map's table."),
+    ("src/senbonzakura/greedy.py", "CACHE_LAYER_TYPES"): (
+        "the layer types transformers' continuous batching cache allocates for "
+        "(ATTN_TYPE_TO_ALLOCATOR in transformers 5.26). It records what the library's allocator "
+        "can hold, not how a tensor is classified, so the map does not own it. The two spellings "
+        "are transformers' own layer type names, which the map also reads. Paid off if the "
+        "allocator's list is imported from transformers instead of written here."),
 }
 
 #: The probe's remaining tables, which the map does not own yet. Each one is the next thing to move

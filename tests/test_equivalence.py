@@ -23,7 +23,7 @@ def _summary(tmp_path, name, metrics):
 
 
 def _ids(n, flip=()):
-    """n prompts, all refused, except the ids in `flip` which the everyday run answers differently."""
+    """N prompts, all refused, except the ids in `flip` which the everyday run answers differently."""
     ref = [{"id": f"p{i:04d}", "refused": True} for i in range(n)]
     ev = [{"id": f"p{i:04d}", "refused": (f"p{i:04d}" not in flip)} for i in range(n)]
     return ref, ev

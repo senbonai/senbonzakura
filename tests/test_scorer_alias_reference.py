@@ -17,7 +17,9 @@ import pytest
 
 from senbonzakura.scorers import ScorerError, score_alias
 
-GOLDEN = json.loads((Path(__file__).parent / "golden" / "scorers" / "reference_golden.json").read_text("utf-8"))["squad"]
+GOLDEN = json.loads(
+    (Path(__file__).parent / "golden" / "scorers" / "reference_golden.json").read_text("utf-8")
+)["squad"]
 
 #: Why an empty or stopword-only reply is indeterminate here, where the official script marks it by its normalised form.
 INDETERMINATE_REASONS = {"empty_answer", "empty_after_normalising", "gold_unusable"}

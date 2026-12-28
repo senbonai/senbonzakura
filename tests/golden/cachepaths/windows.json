@@ -25,22 +25,22 @@
   "model": "<root>/dangling",
   "open": [
    "refused",
-   "dangling.bin could not be checked, so it wasn't read."
+   "dangling.bin could not be opened, so it wasn't read."
   ],
   "resolve": [
-   "refused",
-   "dangling.bin could not be checked, so it wasn't read."
+   "resolved",
+   "<root>/dangling/gone.bin"
   ]
  },
  "dangling_link_outside": {
   "model": "<root>/dangling_outside",
   "open": [
    "refused",
-   "x.bin could not be checked, so it wasn't read."
+   "x.bin is a link to somewhere outside the model's folder, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "x.bin could not be checked, so it wasn't read."
+   "x.bin is a link to somewhere outside the model's folder, so it wasn't read."
   ]
  },
  "dir_link_in_middle": {
@@ -69,11 +69,11 @@
   "model": "<root>/escape_relative/hub/models--org--name",
   "open": [
    "refused",
-   "model.safetensors could not be checked, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ],
   "resolve": [
    "refused",
-   "model.safetensors could not be checked, so it wasn't read."
+   "model.safetensors is a link to somewhere outside the model's folder, so it wasn't read."
   ]
  },
  "hf_crlf_other_models": {

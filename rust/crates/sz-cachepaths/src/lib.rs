@@ -224,14 +224,15 @@ fn walk<D: Disk>(
             entry = Some(current.clone());
         }
         let target = disk.read_link(&current)?;
-        current = join(dirname(&current, WINDOWS), &target, WINDOWS);
-        hop_rules.check(disk, &current)?;
+        // The target is joined in plain form: a verbatim root holding `..` cannot be asked about on Windows.
+        current = disk::plain_form(&join(dirname(&current, WINDOWS), &target, WINDOWS), WINDOWS);
+        hop_rules.check(disk, &current, true)?;
     }
     if !settled {
         return Err(refusal(name, TOO_LONG));
     }
 
-    hop_rules.check(disk, path)?;
+    hop_rules.check(disk, path, false)?;
     let real = real_path(disk, path, WINDOWS)?;
     if !inside(&real, &model_real) {
         check_record(disk, &real, name, &model, entry.as_deref())?;
@@ -248,12 +249,19 @@ struct Hop<'a> {
 }
 
 impl Hop<'_> {
-    fn check<D: Disk>(&self, disk: &D, current: &str) -> Walk<()> {
-        if self.shortcuts_refused
-            && !disk.is_file_link(current)
-            && disk.has_reparse_attribute(current)?
-        {
-            return Err(refusal(self.name, JUNCTION));
+    /// `target` is true for a link's target, which may not exist as written (a dangling link, or a verbatim
+    /// path that still holds `..`). Such a name has no reparse point, and `real_path` decides where it leads.
+    /// Any other name that cannot be read stays unchecked.
+    fn check<D: Disk>(&self, disk: &D, current: &str, target: bool) -> Walk<()> {
+        if self.shortcuts_refused && !disk.is_file_link(current) {
+            let reparse = match disk.has_reparse_attribute(current) {
+                Ok(reparse) => reparse,
+                Err(err) if target && err.kind() == std::io::ErrorKind::NotFound => false,
+                Err(err) => return Err(err.into()),
+            };
+            if reparse {
+                return Err(refusal(self.name, JUNCTION));
+            }
         }
         let real = real_path(disk, current, WINDOWS)?;
         if inside(&real, self.model_real)

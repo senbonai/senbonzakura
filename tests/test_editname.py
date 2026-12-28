@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """The default name for an edited copy, and where it is proposed.
 
 The rule is `<base stem>-Senbonzakura-Abliterated`. These tests pin the rule itself, the CLI's `--out` default
@@ -10,7 +12,7 @@ from senbonzakura import editname, interactive, parser, quantise
 pytestmark = pytest.mark.usefixtures("a_machine_with_nothing_on_it")
 
 
-@pytest.mark.parametrize("base, expected", [
+@pytest.mark.parametrize(("base", "expected"), [
     ("Qwen3-1.7B", "Qwen3-1.7B-Senbonzakura-Abliterated"),
     ("Qwen/Qwen3-1.7B", "Qwen3-1.7B-Senbonzakura-Abliterated"),
     ("/home/someone/models/Qwen3-1.7B/", "Qwen3-1.7B-Senbonzakura-Abliterated"),

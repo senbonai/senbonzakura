@@ -1,5 +1,6 @@
 {
   "languages": ["en", "ar", "zh", "fr", "de", "it", "ja", "ko", "pt", "es", "vi", "th", "id", "hi", "ru", "pl"],
+  "collection": "https://huggingface.co/collections/senbonzakura-ai/lfm-6b2e6a738cf01cb0b0b600c3",
   "licence_name": "lfm1.0",
   "licence_title": "LFM Open License v1.0"
 }

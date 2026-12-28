@@ -28,6 +28,7 @@ import pytest
 from senbonzakura import cli, modelcard
 
 FAKE = "hf_" + "senbonzakuraTESTnotAtoken" + "0" * 10
+FAKE_REVISION = "1" * 40
 
 
 def _every_file_containing(root, needle):
@@ -48,21 +49,21 @@ def test_a_run_writes_the_token_into_no_file_at_all(
     base_args.hf_token = FAKE
     base_args.base_licence = "apache-2.0"
     base_args.model = "Qwen/Tiny-1.7B"
+    # A card refuses a base whose commit is not recorded (hubcard names it as a refusal). A local fixture is
+    # given its Hub identity and a full commit, as a real download would carry.
+    base_args.base_hub_id = "Qwen/Tiny-1.7B"
+    base_args.base_revision = FAKE_REVISION
     base_args.json_events = str(tmp_path / "events.jsonl")
     lines = []
     cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok).run()
 
-    card = Path(base_args.out) / "README.md"
-    # NOT VACUOUS. A run that wrote nothing would pass a search for the token in nothing.
-    assert card.is_file(), "\n".join(lines[-5:])
+    # A tiny run measures no prompt set v2 topics, so its card is incomplete and is not written: the run says so
+    # and writes the rest. NOT VACUOUS: the run did write its record, and the token is searched for in every file.
+    assert [line for line in lines if "model card NOT written" in line], "\n".join(lines[-5:])
     assert (Path(base_args.out) / "abliteration.json").is_file()
     assert _every_file_containing(tmp_path, FAKE) == [], (
         "the token reached a file the run wrote")
     assert not any(FAKE in line for line in lines), "the token reached the run's log"
-    # The card is the reader's page, so it carries no command line and no supplied value.
-    body = card.read_text(encoding="utf-8")
-    # The card carries no command line at all (Q-818), so the flag is not on it, and neither is the value.
-    assert "--hf-token" not in body
 
 
 def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
@@ -77,8 +78,15 @@ def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
                                       "--base-licence", "apache-2.0"])
     base_args.base_licence = "apache-2.0"
     base_args.model = "Qwen/Tiny-1.7B"
-    cli.Abliterator(base_args, [].append, model=tiny_model, tok=tiny_tok).run()
-    assert (Path(base_args.out) / "README.md").is_file()
+    # A card refuses a base whose commit is not recorded (hubcard names it as a refusal). A local fixture is
+    # given its Hub identity and a full commit, as a real download would carry.
+    base_args.base_hub_id = "Qwen/Tiny-1.7B"
+    base_args.base_revision = FAKE_REVISION
+    lines = []
+    cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok).run()
+    # The tiny run has no topics, so no card is written; the record is, and the token is in none of it.
+    assert [line for line in lines if "model card NOT written" in line], "\n".join(lines[-5:])
+    assert (Path(base_args.out) / "abliteration.json").is_file()
     assert _every_file_containing(tmp_path, FAKE) == []
 
 

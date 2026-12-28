@@ -33,8 +33,8 @@ import json
 from pathlib import Path
 
 from . import argresolve
-from .crashsafe import engine_identity
 from ._prog import PROG
+from .crashsafe import engine_identity
 
 # `floor`, not `metrics`, for the reason that module states: this number needs none of the code
 # `metrics` carries, and a caller may need the kappa without being allowed to load that code (the

@@ -37,7 +37,7 @@ import math
 import sys
 from pathlib import Path
 
-from . import metrics
+from . import argresolve, metrics
 
 #: The agreement floor from the standard.
 MIN_AGREEMENT = 0.99
@@ -164,7 +164,10 @@ def compare_verdicts(reference, everyday):
 
 
 def check_intervals(reference_metrics, everyday_metrics):
-    """Names of the metrics the everyday rate falls outside the reference interval for, and metrics missing either side."""
+    """Names of the metrics the everyday rate falls outside the reference interval for.
+
+    Metrics missing on either side are named too.
+    """
     problems = []
     missing = sorted(set(reference_metrics) ^ set(everyday_metrics))
     for name in sorted(set(reference_metrics) & set(everyday_metrics)):
@@ -199,10 +202,10 @@ def decide(reference_verdicts, everyday_verdicts, reference_metrics, everyday_me
 
 
 def main(argv=None):
-    import argparse
 
-    ap = argparse.ArgumentParser(prog="python -m senbonzakura.equivalence",
-                                 description="Compare an everyday run with its reference run against the Q-882 standard.")
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        prog="python -m senbonzakura.equivalence", allow_abbrev=False,
+        description="Compare an everyday run with its reference run against the Q-882 standard.")
     ap.add_argument("reference_verdicts", type=Path,
                     help="per-prompt verdict JSONL of the reference run, or its saved generations with --generations")
     ap.add_argument("everyday_verdicts", type=Path,

@@ -113,6 +113,7 @@ jobs:
   tree-shape:
     name: tree-shape
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -136,6 +137,7 @@ jobs:
   action-pins:
     name: action-pins
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -147,9 +149,35 @@ jobs:
       - name: No mechanism word in user visible text, and public pages name the sandbox only where allowed
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-user-wording
 
+  # LINT IS ITS OWN JOB, AND NO TEST JOB NEEDS IT, added 2026-12-27.
+  #
+  # Ruff used to run as a step inside every test and pinned row. Its findings stopped those rows
+  # before pytest ever started, so on the failing run every test job ended at "Lint" and no test
+  # ran at all. Here it runs once, on its own, and the test rows start whether or not it passes.
+  #
+  # It stays a required check: the job fails while ruff reports anything, and nothing here is
+  # marked continue-on-error. The version is the one pyproject.toml pins for development.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+      - name: Lint
+        run: uvx --no-config ruff==0.16.0 check src/ tests/ tools/
+
   test:
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     # TORCH'S OWN THREADING WAS COSTING THIS JOB THREE MINUTES, MEASURED.
     #
     # torch defaults its intra-op pool to the core count, and every model in this suite is tiny:
@@ -242,6 +270,10 @@ jobs:
           - {os: macos-latest, python: "3.14", floor: "94"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The changed-file coverage step below diffs against the pull request's base, which a
+          # shallow checkout does not contain. Only the one row that runs it needs the history.
+          fetch-depth: ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.12') && 0 || 1 }}
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python }}
@@ -307,9 +339,6 @@ jobs:
           uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "free resolve (no constraints, python 3.12)" --min-packages 40 --required "$AUDIT_REQUIRED"
 
-      - name: Lint
-        run: ruff check src/ tests/ tools/
-
       - name: Every shipped source file carries its licence header
         # WIRED 2026-09-28, having been written months earlier and run by nothing. pyproject.toml
         # points at this command as "the same assertion in a form CI and a pre-commit hook can
@@ -373,6 +402,16 @@ jobs:
         # is written down. `pyproject.toml` still carries fail_under = 95, which is what a bare
         # `pytest` meets locally and what four of these five rows meet here.
         run: pytest -n 4 --cov-report=xml --cov-fail-under=${{ matrix.floor }} ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.12') && '' || '--allow-missing-model-cache' }}
+
+      - name: Every file this pull request changes reaches 90% branch coverage, one verdict
+        # CLAUDE.md's rule for changed files, which the floor above does not enforce per file. The
+        # verdict is VERIFIED, NOT VERIFIED or INCONCLUSIVE, and INCONCLUSIVE fails the job: a
+        # change that measured nothing is not shown to meet the rule. Runs on one row only, because
+        # it runs the suite again to measure, and only on pull requests, which have a base to diff.
+        if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python tools/ci/verdict.py --changed-coverage "$PR_BASE_SHA" --log-dir "$RUNNER_TEMP/verdict"
 
       - name: Publish coverage to Codecov
         # ONE matrix row uploads, not five. Five uploads of the same suite measured on five
@@ -442,7 +481,10 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
         with:
           name: tests-badge-readme
-          path: README.md
+          path: |
+            README.md
+            assets/readme/stats-light.svg
+            assets/readme/stats-dark.svg
           retention-days: 1
 
       - name: No committed prompts or generations
@@ -490,6 +532,7 @@ jobs:
   cla:
     name: Every author of the pushed commits has agreed to the CLA
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # ITS OWN JOB, AND fetch-depth: 0, for two reasons that arrived together.
     #
     # It was a step inside the `test` matrix, which ran it five times on five platforms to ask a
@@ -552,6 +595,7 @@ jobs:
     # the permission. Neither job has both.
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Only on a push to our own branches. A pull request from a fork must never reach a job with
     # write access, and `github.event_name` is what separates them.
     #
@@ -598,48 +642,71 @@ jobs:
           name: tests-badge-readme
           path: badge
 
-      - name: Commit the corrected badge, or say why it did not
+      - name: Commit the corrected badge and figures, or say why they were not
         run: |
           set -euo pipefail
-          if [ ! -f badge/README.md ]; then
+          FIGURES=(assets/readme/stats-light.svg assets/readme/stats-dark.svg)
+          if [ ! -f badge/README.md ] || [ ! -f badge/assets/readme/stats-light.svg ] \
+              || [ ! -f badge/assets/readme/stats-dark.svg ]; then
             echo "no measured badge was handed over, so there is nothing to correct."
             echo "the test job did not reach the measurement step; this is not a badge failure."
             exit 0
           fi
-          if cmp -s badge/README.md README.md; then
-            echo "tests badge already correct; nothing to commit"
-            exit 0
-          fi
-          cp badge/README.md README.md
-          # The diff is checked rather than trusted. This job holds a write token, so the one
-          # thing it must never do is commit whatever an earlier job handed it: if anything but
-          # the badge number changed, that is not a badge correction and it stops here.
-          if ! git diff --unified=0 -- README.md | grep -qE '^[-+].*img\.shields\.io/badge/tests-'; then
-            echo "the handed-over README differs somewhere other than the tests badge:"
-            git diff --stat -- README.md
-            git checkout -- README.md
-            exit 1
-          fi
-          if [ "$(git diff --numstat -- README.md | awk '{print $1+$2}')" != "2" ]; then
-            echo "expected exactly one changed line in README.md, got:"
-            git diff --numstat -- README.md
-            git checkout -- README.md
-            exit 1
-          fi
           git config user.name  "senbonzakura-ci"
           git config user.email "121883945+elementmerc@users.noreply.github.com"
-          # `[skip ci]` because the tree this describes has just been tested by the run that
-          # measured it. Re-running the whole matrix to confirm a four-digit number in a README
-          # would double CI on every test somebody adds, which is the cost this change exists to
-          # remove.
-          git commit -m "chore(readme): the tests badge states the measured count [skip ci]" -- README.md
+          # Two commits, in order, so the README can name the figures' own commit. The figures
+          # first: their diff may change only the two numerals the measuring script writes, at fixed
+          # positions. Anything else in them stops the job before anything is committed.
+          figures_changed=no
+          for f in "${FIGURES[@]}"; do
+            cmp -s "badge/$f" "$f" || figures_changed=yes
+          done
+          if [ "$figures_changed" = yes ]; then
+            for f in "${FIGURES[@]}"; do cp "badge/$f" "$f"; done
+            if git diff --unified=0 -- "${FIGURES[@]}" | grep -E '^[-+][^-+]' \
+                | grep -qvE '<text x="(101|327)" y="79"'; then
+              echo "a tile file changed somewhere other than its two numerals; nothing committed."
+              git checkout -- "${FIGURES[@]}"
+              exit 1
+            fi
+            # Two numerals per file, each on one line: at most four changed lines per file (a
+            # removed and an added line for each). More than that is not a figure redraw.
+            for f in "${FIGURES[@]}"; do
+              if [ "$(git diff --numstat -- "$f" | awk '{print $1+$2}')" -gt 4 ]; then
+                echo "$f changed on more lines than its two numerals; nothing committed."
+                git checkout -- "${FIGURES[@]}"
+                exit 1
+              fi
+            done
+            git add -- "${FIGURES[@]}"
+            git commit -q -m "chore(readme): the front-page figures state the measured counts [skip ci]" -- "${FIGURES[@]}"
+            echo "figures committed as $(git rev-parse --short HEAD)"
+          fi
+          # The README: the measured tests badge from the handed-over file, and, when the figures
+          # changed, the pins moved to the figures' commit. The guard then allows only those lines.
+          cp badge/README.md README.md
+          if [ "$figures_changed" = yes ]; then
+            python3 tools/ci/repin_readme.py --sha "$(git rev-parse HEAD)"
+          fi
+          if git diff --quiet -- README.md; then
+            echo "tests badge already correct and the figure pins current; nothing more to commit"
+          else
+            if git diff --unified=0 -- README.md | grep -E '^[-+][^-+]' \
+                | grep -qvE 'img\.shields\.io/badge/tests-|assets/readme/'; then
+              echo "the handed-over README differs somewhere other than the tests badge and the figure pins:"
+              git diff --stat -- README.md
+              git checkout -- README.md
+              exit 1
+            fi
+            git commit -q -m "chore(readme): the tests badge and the figure pins state the measured values [skip ci]" -- README.md
+          fi
           # A race with a human push is expected and is not a failure. The badge is cosmetic and
           # self-correcting: whatever lands next measures again. Failing the build here would put
           # back exactly the noise this job was built to remove.
           if git push origin "HEAD:${GITHUB_REF_NAME}"; then
-            echo "badge committed"
+            echo "badge and figures pushed"
           else
-            echo "could not push the badge update, most likely a race with another push."
+            echo "could not push the badge and figures, most likely a race with another push."
             echo "this is not a failure: the next run measures again and corrects it."
           fi
 
@@ -654,6 +721,7 @@ jobs:
     # an older interpreter cannot resolve at all.
     name: pinned environment (python 3.14)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # TORCH'S OWN THREADING WAS COSTING THIS JOB THREE MINUTES, MEASURED.
     #
     # torch defaults its intra-op pool to the core count, and every model in this suite is tiny:
@@ -705,8 +773,6 @@ jobs:
         run: |
           uv pip install --system pip-audit==2.10.1
           python tools/ci/audit_env.py --label "pinned (constraints/ci.txt, python 3.14)" --min-packages 60 --required "$AUDIT_REQUIRED"
-      - name: Lint
-        run: ruff check src/ tests/ tools/
       - name: Every shipped source file carries its licence header
         run: python tools/packaging/add_license_headers.py --check
       - name: Fetch the pinned gguf-py, which the newest GGUF designs are written and read with
@@ -747,6 +813,7 @@ jobs:
     # except torch's.
     name: declared floors resolve and run
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # TORCH'S OWN THREADING WAS COSTING THIS JOB THREE MINUTES, MEASURED.
     #
     # torch defaults its intra-op pool to the core count, and every model in this suite is tiny:
@@ -862,6 +929,7 @@ jobs:
     # this configuration had no job. It does now.
     name: the suite runs outside a git checkout
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # TORCH'S OWN THREADING WAS COSTING THIS JOB THREE MINUTES, MEASURED.
     #
     # torch defaults its intra-op pool to the core count, and every model in this suite is tiny:
@@ -933,6 +1001,7 @@ jobs:
     # locally and before a review, which is what the journey suite asks for.
     name: the journey ratchet holds
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
@@ -955,6 +1024,7 @@ jobs:
     # in the config, and a build that only warns is a build nobody reads the output of.
     name: Docs build and link check
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -1008,6 +1078,7 @@ jobs:
     # after a check shipped that passed a tree with the bug reinstated.
     name: the wheel describes itself honestly
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0

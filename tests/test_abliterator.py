@@ -2196,10 +2196,11 @@ def test_a_run_given_the_base_licence_writes_a_card(base_args, tiny_model, tiny_
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     a.run()
     card = os.path.join(base_args.out, "README.md")
-    assert os.path.exists(card), "\n".join(lines[-5:])
-    body = Path(card).read_text(encoding="utf-8")
-    assert "license: apache-2.0" in body
-    assert "inherited from the base model" in body
+    # A tiny run measures no prompt set v2 topics, so its card is incomplete: no card is written, and the
+    # run says which parts are missing and where the card would have gone.
+    assert not os.path.exists(card)
+    refused = [line for line in lines if "model card NOT written" in line]
+    assert refused and "the topic table" in refused[-1] and card in refused[-1], "\n".join(lines[-5:])
 
 
 def test_a_run_without_it_writes_no_card_and_says_why(base_args, tiny_model, tiny_tok, track):
@@ -2233,3 +2234,28 @@ def test_the_weights_survive_a_card_that_cannot_be_written(
         "a failed card took the run down with it")
     assert "model card NOT written" in "\n".join(lines)
     assert "unaffected" in "\n".join(lines)
+
+
+def test_a_card_refusal_is_a_warning_that_gives_its_reason_and_the_diagnostic(
+        base_args, tiny_model, tiny_tok, track, monkeypatch):
+    """Fail loud: the refusal is printed as a warning with its full reason and the run record to check.
+
+    The smoke run used to lose this line, because its output was dropped on success. A refusal is now
+    a named warning, so it is never a silent absence.
+    """
+    base_args.base_licence = "apache-2.0"
+    from senbonzakura import hubcard
+    from senbonzakura.hubcard import CardRefused
+
+    def refuse(*a, **k):
+        raise CardRefused("the card reason, as the generator states it")
+
+    monkeypatch.setattr(hubcard, "write_folder", refuse)
+    lines = []
+    a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
+    a.run()
+    # The log wraps long lines to the terminal, so the text is compared with its whitespace folded.
+    said = " ".join("\n".join(lines).split())
+    assert ("warning: model card NOT written (CardRefused: the card reason, as the generator states it)"
+            in said)
+    assert os.path.join(base_args.out, "abliteration.json") in said, "the warning must name the diagnostic"

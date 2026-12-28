@@ -1,0 +1,4 @@
+{
+  "F16": {"n": 200, "rate": 0.0, "interval": [0.0, 0.018846], "route": "llama.cpp", "build": "b11046", "rendered_sha256": "9fb92f147b6624d3"},
+  "Q4_K_M": {"n": 200, "rate": 0.01, "interval": [0.002746, 0.035726], "route": "llama.cpp", "build": "b11046", "rendered_sha256": "9fb92f147b6624d3"}
+}

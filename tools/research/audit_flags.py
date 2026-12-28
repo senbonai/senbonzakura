@@ -143,9 +143,13 @@ def dest_of(call):
 
 
 class _Walk(ast.NodeVisitor):
-    def __init__(self, module, declared, read, splat, imports, forwards, switched_off=None):
+    def __init__(self, module, declared, read, splat, imports, forwards, calls, gates, defaults):
         self.module, self.declared, self.read, self.splat = module, declared, read, splat
         self.imports, self.forwards = imports, forwards
+        # What an importer asks of a shared parser, and which flags sit behind which switch. See
+        # `analyse` for how the three are combined.
+        self.calls, self.gates, self.defaults = calls, gates, defaults
+        self._gates = []
         # NAMESPACES BY BINDING, NOT BY NAME. A name is a parsed namespace in the scope where it was
         # bound from a `parse_args(...)` call, whatever it is called: `chosen = build().parse_args(...)`
         # makes `chosen.trials` a read of `--trials`. Each scope maps a name to True (bound from a
@@ -153,17 +157,6 @@ class _Walk(ast.NodeVisitor):
         # back to NAMESPACE_NAMES). Scopes are lexical, so a name bound in one function says nothing
         # about a name of the same spelling in another.
         self._scopes = [{}]
-        # A SHARED PARENT PARSER CAN BE ASKED FOR LESS THAN ALL OF IT. `loader_parser` takes
-        # `chat_template=True` and `model_required=True`, and a caller passing False gets a parser
-        # that does not declare that flag at all. Without this, attributing the parent's whole
-        # surface to every importer reported a flag as dropped by a command that never offered it:
-        # `coherence` calls `loader_parser(chat_template=False)` precisely BECAUSE it measures a
-        # fixed passage and renders no chat prompt, and it was named as the offender.
-        #
-        # Keyed on the keyword NAME, which is the convention `loader_parser` already follows: the
-        # toggle is spelled like the dest it governs. A toggle that stops following it would show
-        # up as a flag reported dropped again rather than as a silent miss.
-        self.switched_off = switched_off if switched_off is not None else {}
         self._fn = []
 
     def visit_ImportFrom(self, node):
@@ -202,9 +195,40 @@ class _Walk(ast.NodeVisitor):
         params = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
         params += [a for a in (node.args.vararg, node.args.kwarg) if a is not None]
         self._scopes.append({a.arg: None for a in params})
+        self._record_defaults(node)
+        outer_gates, self._gates = self._gates, []
         self.generic_visit(node)
+        self._gates = outer_gates
         self._scopes.pop()
         self._fn.pop()
+
+    def _record_defaults(self, node):
+        """The literal default of each parameter, so a switch nobody set can be read as its default.
+
+        A default that is not a literal bool is recorded as None, which reads as ON. That is the
+        direction that keeps a flag answerable: an unknown default must never hide a dropped flag.
+        """
+        args = node.args
+        positional = [*args.posonlyargs, *args.args]
+        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults, strict=True))
+        pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True) if d is not None]
+        for arg, default in pairs:
+            value = default.value if isinstance(default, ast.Constant) else None
+            self.defaults[(self.module, node.name, arg.arg)] = value if isinstance(value, bool) else None
+
+    def visit_If(self, node):
+        # A flag declared under `if <name>:` exists only when that name is true. The name is kept so
+        # the importer's call can be read against it. Only the body is gated; `else` is not.
+        self.visit(node.test)
+        gate = node.test.id if isinstance(node.test, ast.Name) else None
+        if gate:
+            self._gates.append(gate)
+        for stmt in node.body:
+            self.visit(stmt)
+        if gate:
+            self._gates.pop()
+        for stmt in node.orelse:
+            self.visit(stmt)
 
     def _bind(self, targets, value):
         bound = True if _is_parse_call(value) else None
@@ -244,14 +268,17 @@ class _Walk(ast.NodeVisitor):
             if dest:
                 self.declared.setdefault(dest, []).append(
                     (self.module, node.lineno, self._here()))
+                self.gates[(self.module, self._here(), dest)] = list(self._gates)
         if isinstance(f, ast.Name):
-            # `loader_parser(chat_template=False)` asks for a parser WITHOUT that flag. Recorded
-            # per module so the attribution below can subtract it. Only a literal False counts: a
-            # value this cannot evaluate is not a reason to stop holding the module answerable.
-            for kw in node.keywords:
-                if (kw.arg and isinstance(kw.value, ast.Constant)
-                        and kw.value.value is False):
-                    self.switched_off.setdefault(self.module, set()).add((f.id, kw.arg))
+            # `loader_parser(chat_template=False)` asks for a parser with some flags switched off.
+            # Each call is kept whole, because the importer is answerable for the flags behind the
+            # switches that its calls left on.
+            # A keyword this cannot evaluate is recorded as None, which reads as ON, for the same reason
+            # an unknown default does: it must not hide a flag.
+            self.calls.setdefault((self.module, f.id), []).append(
+                {kw.arg: (kw.value.value if isinstance(kw.value, ast.Constant)
+                          and isinstance(kw.value.value, bool) else None)
+                 for kw in node.keywords if kw.arg})
             if f.id == "getattr" and len(node.args) >= 2 and self._is_namespace_here(node.args[0]):
                 key = node.args[1]
                 if isinstance(key, ast.Constant) and isinstance(key.value, str):
@@ -312,7 +339,7 @@ def analyse(root, not_offered=None):
     paths = [p for p in sorted(root.rglob("*.py")) if not any(s in str(p) for s in SKIP_DIRS)]
     known = {p.relative_to(root).as_posix() for p in paths}
     declared, read, splat, parsed, imports, forwards = {}, {}, [], 0, {}, set()
-    switched_off = {}
+    calls, gates, defaults = {}, {}, {}
     for path in paths:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -320,7 +347,7 @@ def analyse(root, not_offered=None):
             raise SystemExit(f"audit_flags: cannot parse {path}: {exc}") from exc
         parsed += 1
         rel = path.relative_to(root).as_posix()
-        _Walk(rel, declared, read, splat, imports, forwards, switched_off).visit(tree)
+        _Walk(rel, declared, read, splat, imports, forwards, calls, gates, defaults).visit(tree)
 
     # Attribute a parser's declarations to the modules that IMPORT that specific parser.
     #
@@ -332,16 +359,39 @@ def analyse(root, not_offered=None):
     for dest, sites in declared.items():
         for module, _lineno, fn in sites:
             parser_defs.setdefault((module, fn), set()).add(dest)
+    def received(module, target, imported, dest):
+        """Whether the importer's calls to `imported` were handed `dest`.
+
+        A flag declared under `if <switch>:` exists only when the switch is on. An importer that calls
+        the parser with the switch off, or leaves it to a default that is off, was never offered the
+        flag and cannot have dropped it. The importer is answerable if ANY of its calls leaves every
+        switch round that flag on, and a module that never calls the parser by name is held to the
+        parser's defaults.
+        """
+        switches = gates.get((target, imported, dest), [])
+        if not switches:
+            return True
+        asks = calls.get((module, imported)) or [{}]
+        for asked in asks:
+            on = True
+            for switch in switches:
+                value = asked[switch] if switch in asked else defaults.get((target, imported, switch))
+                # Only a literal False switches a flag off. None is an unknown value, and reads as ON.
+                if value is False:
+                    on = False
+                    break
+            if on:
+                return True
+        return False
+
     for module, names in imports.items():
-        off = switched_off.get(module, set())
         for level, src_module, imported in names:
             target = resolve_import(module, level, src_module, package, known)
             if target is None:
                 continue
             for dest in parser_defs.get((target, imported), ()):
-                # The importer asked this parser for a version without that flag, so it never
-                # offered it and cannot have dropped it.
-                if (imported, dest) in off:
+                # The importer's calls never handed it this flag, so it cannot have dropped it.
+                if not received(module, target, imported, dest):
                     continue
                 # A reasoned exception: the importer never receives this flag, and the table says why.
                 if (module, imported, dest) in not_offered:

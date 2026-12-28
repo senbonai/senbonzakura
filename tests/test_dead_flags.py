@@ -611,3 +611,119 @@ def test_a_shim_that_forwards_the_namespace_is_not_blamed_but_a_re_export_is(tmp
         """)
     assert not unkept, unkept
     assert [d for d, _ in dead] == ["gone"]
+
+
+# ── a flag declared under a switch is inherited only by a caller that switches it on ──────────
+#
+# WHAT HAPPENED. `--base-hub-id` and `--base-revision` are declared under `if edits_weights:` in the
+# shared loader parser, because only the abliterate command edits weights. The audit attributed them to
+# every command importing that parser, so ten commands that never offer them were reported dropping
+# them. The audit already had a rule for `chat_template=False`, but it only read an EXPLICIT False and
+# keyed on the wrong name, so a caller that simply leaves the switch at its default was still blamed.
+
+_SWITCHED_PARSER = """
+    def build_parser(*, edits=False):
+        ap = make()
+        ap.add_argument("--other", default="")
+        if edits:
+            ap.add_argument("--base", default="")
+        return ap
+"""
+
+_SWITCHED_ELSEWHERE = """
+    def go(args):
+        return args.base
+"""
+
+
+def _switched(tmp_path, runner_body):
+    return analyse_source(
+        tmp_path,
+        parser=_SWITCHED_PARSER,
+        runner=f"""
+            from .parser import build_parser
+
+            def main(argv=None):
+{runner_body}
+        """,
+        elsewhere=_SWITCHED_ELSEWHERE)
+
+
+def test_a_flag_behind_a_switch_is_not_inherited_by_a_caller_that_leaves_it_at_its_default(tmp_path):
+    _dead, _inspected, unkept = _switched(tmp_path, """
+                args = build_parser().parse_args(argv)
+                return args.other""")
+    assert not unkept, f"the caller never asked for the switch, so it was never handed --base: {unkept}"
+
+
+def test_a_caller_that_switches_the_flag_on_is_answerable_for_it(tmp_path):
+    _dead, _inspected, unkept = _switched(tmp_path, """
+                args = build_parser(edits=True).parse_args(argv)
+                return args.other""")
+    assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]
+
+
+def test_a_caller_that_switches_the_flag_off_explicitly_is_not_answerable_for_it(tmp_path):
+    _dead, _inspected, unkept = _switched(tmp_path, """
+                args = build_parser(edits=False).parse_args(argv)
+                return args.other""")
+    assert not unkept, unkept
+
+
+def test_a_switch_that_defaults_on_is_inherited_by_a_caller_that_is_silent(tmp_path):
+    _dead, _inspected, unkept = analyse_source(
+        tmp_path,
+        parser="""
+            def build_parser(*, edits=True):
+                ap = make()
+                ap.add_argument("--other", default="")
+                if edits:
+                    ap.add_argument("--base", default="")
+                return ap
+        """,
+        runner="""
+            from .parser import build_parser
+
+            def main(argv=None):
+                return build_parser().parse_args(argv).other
+        """,
+        elsewhere=_SWITCHED_ELSEWHERE)
+    assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]
+
+
+def test_a_switch_given_a_value_that_cannot_be_read_is_taken_as_on(tmp_path):
+    """Unknown reads as on, so an unevaluable argument can never hide a dropped flag."""
+    _dead, _inspected, unkept = _switched(tmp_path, """
+                args = build_parser(edits=chosen).parse_args(argv)
+                return args.other""")
+    assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]
+
+
+def test_a_caller_answerable_on_any_one_of_its_calls_is_answerable(tmp_path):
+    _dead, _inspected, unkept = _switched(tmp_path, """
+                build_parser(edits=False)
+                args = build_parser(edits=True).parse_args(argv)
+                return args.other""")
+    assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]
+
+
+def test_a_switch_read_from_a_declaring_module_that_is_not_a_literal_is_taken_as_on(tmp_path):
+    """A parameter without a literal default cannot be evaluated, so it counts as on."""
+    _dead, _inspected, unkept = analyse_source(
+        tmp_path,
+        parser="""
+            def build_parser(*, edits):
+                ap = make()
+                ap.add_argument("--other", default="")
+                if edits:
+                    ap.add_argument("--base", default="")
+                return ap
+        """,
+        runner="""
+            from .parser import build_parser
+
+            def main(argv=None):
+                return build_parser().parse_args(argv).other
+        """,
+        elsewhere=_SWITCHED_ELSEWHERE)
+    assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]

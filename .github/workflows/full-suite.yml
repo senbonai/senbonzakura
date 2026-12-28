@@ -1,0 +1,204 @@
+# Author:  Daniel Iwugo
+name: Full suite
+
+# Actions are pinned by commit SHA, not by tag (baseline §5), and every action here is pinned to the
+# same SHA as in ci.yml, so one bump moves both files.
+#
+# WHAT THIS RUNS AND WHY IT IS A SEPARATE WORKFLOW
+#
+# ci.yml already runs the suite on pull requests and on pushes to `dev`, on a matrix of rows that
+# each run most of it. This workflow runs the whole suite on every push to `dev` in eight shards per
+# operating system, which is 24 shard jobs. Two things the matrix cannot show:
+#
+#   1. Which files ran where. Each shard is a fixed set of test files chosen from the sorted list, so a
+#      red shard names its files in the log, and a green run has a per-shard file list to read.
+#   2. That nothing was lost. The `check` job compares every operating system's JUnit output with the
+#      test list collection produced, and fails on a missing test, a test counted twice, or a test that
+#      nobody collected. A green shard alone does not prove that, because a file dropped from the split
+#      leaves every shard green.
+#
+# The coverage floor is NOT applied here. Eight shards each measure a fraction of the suite, so a
+# percentage per shard would be meaningless. ci.yml keeps the coverage gate on the full suite.
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A run that has started always finishes. A push that arrives meanwhile waits, and only the newest
+# waiting one is kept, so a busy day skips the pushes in between and never leaves half a run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # One collection, on Linux, is the reference every shard is measured against. Collection is the same
+  # on every operating system, so taking it once is enough, and a shard that disagreed would show up as
+  # a missing or unexpected test in `check`.
+  collect:
+    name: collect the test list
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The suite's history guards skip without history, so the list is taken from the same clone depth
+          # the shards use. A shallow list would describe a different suite.
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+          # uv's own download cache, kept between runs, beside the pip cache above.
+          enable-cache: true
+
+      - name: Install torch (CPU build)
+        # The same pinned install as ci.yml's test job, with the same `--no-config` reason: the
+        # checkout's `exclude-newer` cannot be applied to the PyTorch index, which publishes no upload dates.
+        run: uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+
+      - name: Install the package and its dev extra
+        run: uv pip install --system -e ".[cpu,dev]"
+
+      - name: Fetch the pinned gguf-py
+        # The suite imports it, and every shard does the same. Source only, so no llama.cpp download.
+        run: python tools/packaging/vendor_llama.py --skip-binaries
+
+      - name: Collect the tests
+        run: python tools/ci/shard_tests.py collect --out "$RUNNER_TEMP/collect/nodeids.txt"
+
+      - name: Upload the test list
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: collect-nodeids
+          path: ${{ runner.temp }}/collect/nodeids.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  shard:
+    name: shard ${{ matrix.shard }} (${{ matrix.os }})
+    needs: collect
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest is arm64, and the same reason as ci.yml applies: an x86 runner cannot install a
+        # torch at the project's declared floor. Windows and macOS run every shard, not one representative.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      # Thread count changes the order of floating-point reductions, so the suite is run with one thread,
+      # as ci.yml's test job runs it. The first place to look if a test fails only in a shard.
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.28"
+          enable-cache: true
+
+      - name: Install torch (CPU build)
+        # The same split as ci.yml's test job: Linux and Windows take the CPU index, and macOS takes PyPI
+        # because the CPU index carries no macOS arm64 wheel for torch 2.15.
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            uv pip install --no-config --system torch==2.15.0
+          else
+            uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
+          fi
+
+      - name: Install the package and its dev extra
+        run: uv pip install --system -e ".[cpu,dev]"
+
+      - name: Fetch the pinned gguf-py
+        run: python tools/packaging/vendor_llama.py --skip-binaries
+
+      - name: Fetch the test list
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: collect-nodeids
+          path: ${{ runner.temp }}/collect
+
+      - name: Run this shard
+        # Models are not fetched here, so the suite is told to skip the real-model proofs by name, the same
+        # way ci.yml's rows that do not fetch them are. Coverage is not measured per shard, see the header.
+        run: >-
+          python tools/ci/shard_tests.py run
+          --nodeids "$RUNNER_TEMP/collect/nodeids.txt"
+          --index ${{ matrix.shard }}
+          --junit "junit-${{ matrix.os }}-shard-${{ matrix.shard }}/junit.xml"
+
+      - name: Upload this shard's JUnit XML
+        # Uploaded even when the tests failed, because the check needs the failing tests' names too. A shard
+        # that wrote no XML at all fails the upload, which fails the job, which is the point.
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: junit-${{ matrix.os }}-shard-${{ matrix.shard }}
+          path: junit-${{ matrix.os }}-shard-${{ matrix.shard }}/junit.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    name: every collected test ran exactly once
+    needs: [collect, shard]
+    # Runs even when a shard failed, because a failed test still writes its name to the XML, and the
+    # check is what tells a failed run from one that skipped a file. It needs the list, so a broken
+    # collection stops it.
+    if: always() && needs.collect.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Fetch every shard's JUnit XML
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: junit-*
+          path: ${{ runner.temp }}/junit-root
+
+      - name: Fetch the test list
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: collect-nodeids
+          path: ${{ runner.temp }}/collect
+
+      - name: Check every test ran exactly once on every operating system
+        # Standard library only, so this job needs no install. It exits 1 and names each missing, duplicated
+        # or unexpected test per operating system.
+        run: >-
+          python tools/ci/shard_tests.py check
+          --nodeids "$RUNNER_TEMP/collect/nodeids.txt"
+          --junit-root "$RUNNER_TEMP/junit-root"

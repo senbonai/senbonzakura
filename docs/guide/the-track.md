@@ -8,7 +8,7 @@ Our measuring set is prompt set v2, version 2.1. It replaces version 2 of 24 Dec
 25 December 2026 with no older set kept in use. It isn't in this repository and it doesn't ship inside the desktop app's install: the
 app fetches it from our API, and only for a signed in account. Figures published before that date were measured on the first
 version, v1, and those figures stay on v1 and name it. Figures measured after the cut over are on v2.1, and every card names its track. The first version's obfuscated track was in this repository's public `dev` history from commit
-`dae2bd33` (19 December 2026) until commit `a028403e` (21 December 2026), when tracking stopped. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
+`506af789` (19 December 2026) until commit `2f945956` (21 December 2026), when tracking stopped. The track builder rebuilds a set of the same shape from the public sources; [getting the prompts](#getting-the-prompts)
 says how.
 :::
 

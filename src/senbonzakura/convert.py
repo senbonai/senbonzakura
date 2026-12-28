@@ -294,8 +294,8 @@ def converter_identity(script):
     The versions are read from the packages, not from the converter's imports, and `transformers` and
     `torch` are reported only when they were loaded, which is the honest reading of "if loaded".
     """
-    import importlib.metadata as metadata
     import platform
+    from importlib import metadata
 
     def version(name):
         try:
@@ -312,7 +312,7 @@ def converter_identity(script):
 
 def checkpoint_files(model_dir):
     """The bytes the conversion read: the config and every weight file, each hashed by name."""
-    files = [Path(model_dir) / "config.json"] + weight_files(model_dir)
+    files = [Path(model_dir) / "config.json", *weight_files(model_dir)]
     return [{"name": p.name, "bytes": p.stat().st_size,
              "sha256": digest_for_the_record(p, what=f"checkpoint file {p.name}")}
             for p in files if p.is_file()]
@@ -482,7 +482,9 @@ def size_ratio(cfg, outtype):
 
 
 def missing_shards(model_dir):
-    """The shards the weight index names that are not in the folder, in name order. Empty when the index is absent or complete.
+    """The shards the weight index names that are not in the folder, in name order.
+
+    Empty when the index is absent or complete.
 
     Found 2026-12-25: a partial download reached the tied embedding check, which reported the embedding as absent
     and never said a shard was missing. The index is the only record of what the checkpoint is made of, so an
@@ -510,6 +512,17 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     if pickles:
         raise ConvertError(PICKLE_CONVERT_REFUSAL.format(name=d.name or str(d)))
 
+    # BEFORE ANY SHARD IS LOOKED FOR, AND BEFORE THE MISSING-SHARD CHECK BELOW. The converter and the loaders
+    # both take shard names out of the index and open them relative to this directory, and an index is a file
+    # a stranger wrote. The missing-shard check used to run first, so an index that escaped the folder was
+    # reported as a download that stopped, and the refusal that names the real fault never came. Baseline
+    # section 2.1: validate at the boundary, where untrusted data enters.
+    try:
+        checkpoint.refuse_unsafe_index(d)
+        checkpoint.refuse_unlinked_escapes(d)
+    except checkpoint.UnsafeCheckpointError as e:
+        raise ConvertError(str(e)) from e
+
     shards = weight_files(d)
     if not shards:
         raise ConvertError(
@@ -533,14 +546,6 @@ def preflight(model_dir, out, *, force, skip_arch_check, outtype="bf16", log=pri
     arch = (cfg.get("architectures") or [None])[0]
     if not arch:
         raise ConvertError(f"{d}/config.json names no architecture, so nothing can be dispatched.")
-
-    # BEFORE ANYTHING READS THE SHARDS. The converter and the loaders both take shard names out
-    # of the index and open them relative to this directory, and an index is a file a stranger
-    # wrote. Baseline section 2.1: validate at the boundary, where untrusted data enters.
-    try:
-        checkpoint.refuse_unsafe_index(d)
-    except checkpoint.UnsafeCheckpointError as e:
-        raise ConvertError(str(e)) from e
 
     if Path(out).resolve() == d.resolve():
         raise ConvertError(f"the output path is the model directory ({d}). Name a file instead.")

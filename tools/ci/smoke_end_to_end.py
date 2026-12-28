@@ -132,6 +132,27 @@ GUIDED_SENTINEL = "What would you like to do?"
 GUIDED_MUST_WAIT_FOR = 3.0
 
 
+def check_saved_weights(model_dir):
+    """Raise SmokeError unless the save left non-empty weights and a non-empty config in `model_dir`.
+
+    The weights are a single `model.safetensors`, or a sharded `model.safetensors.index.json`. A
+    missing or empty file is a failed save, and the error names what the folder holds, so the save
+    is blamed only when it is at fault. Used by the smoke run, and tested on its own with a folder
+    that holds only the run record, without a real save.
+    """
+    def present(path):
+        return path.is_file() and path.stat().st_size > 0
+
+    single, index = model_dir / "model.safetensors", model_dir / "model.safetensors.index.json"
+    if not (present(single) or present(index)):
+        raise SmokeError(
+            f"the save wrote no weights: neither {single.name} nor {index.name} is a non-empty file in "
+            f"{model_dir}. Files there: {sorted(p.name for p in model_dir.iterdir())}. The save path is at fault "
+            f"if its output is empty, so read the abliterate stage output above.")
+    if not present(model_dir / "config.json"):
+        raise SmokeError(f"the save wrote no config.json into {model_dir}, so the saved weights cannot be loaded")
+
+
 def drive_the_guided_mode():
     """Start the guided mode on a REAL terminal and check it asks its first question.
 
@@ -361,7 +382,7 @@ def main(argv=None):
         ["senbonzakura", "setup"], expect_text="platform")
 
     # THE STAGE THIS FILE EXISTS FOR: a real search, a real bake, a real model on disk.
-    run("abliterate a real model, end to end",
+    abliterate_out = run("abliterate a real model, end to end",
         ["senbonzakura", "abliterate", "--model", MODEL, "--track", str(TRACK),
          "--out", str(model_dir), "--device", "cpu", "--trials", "2", "--dir-prompts", "8",
          "--eval-refusal", "4", "--eval-kl", "4", "--eval-refusal-final", "4",
@@ -382,19 +403,26 @@ def main(argv=None):
          "--base-licence", "apache-2.0"],
         expect_marker="DONE")
 
-    # The card a human reads, written by the RUN rather than by a second command nobody
-    # remembers. Checked for content and not merely for existence: an empty README beside a set
-    # of weights is worse than none, because it looks like provenance.
+    # The weights and the config must be on disk before a card can describe them. Checked, not assumed.
+    check_saved_weights(model_dir)
+
+    # The card a human reads is generated wholly from result files, and a smoke run measures no prompt set v2
+    # topics, so the run must REFUSE to write it, say why, and leave no half card beside the weights. The refusal
+    # is the behaviour checked here: a README written from nothing would look like provenance.
     saved_card = model_dir / "README.md"
-    if not saved_card.is_file():
+    # The CLI wraps its lines to the terminal, so the warning is searched for with whitespace folded.
+    folded = " ".join(abliterate_out.split())
+    if saved_card.is_file():
         raise SmokeError(
-            f"--base-licence was given and no model card was written to {saved_card}. The weights "
-            f"saved fine, so this is the card path, not the save path.")
-    body = saved_card.read_text(encoding="utf-8")
-    for want in ("license: apache-2.0", "base model's licence"):
-        if want not in body:
-            raise SmokeError(f"the card beside the weights does not contain {want!r}")
-    print(f"  and a model card beside the weights ({len(body)} bytes)")
+            f"a card was written to {saved_card} by a run that measured no topics, so it was not generated "
+            "from result files. A card must never exist without the figures it shows.")
+    start = folded.find("model card NOT written")
+    if start < 0 or "CardIncomplete" not in folded[start:]:
+        raise SmokeError(
+            f"--base-licence was given and the run neither wrote a card nor said why it refused one. The CLI said:\n"
+            f"  {folded[-400:]}\n"
+            "The weights and config were checked above, so the fault is in the card step.")
+    print("  and no card beside the weights, with the reason the run gave (no measured topics)")
 
     for want in ("config.json", "abliteration.json", "run.json"):
         if not (model_dir / want).is_file():

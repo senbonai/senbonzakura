@@ -19,7 +19,7 @@ import builtins
 
 import pytest
 
-from senbonzakura import _prog, doctor, entry, measuringset, modelcard, resources
+from senbonzakura import _prog, doctor, entry, measuringset, resources
 
 # ── doctor.check_torch: the three outcomes, one of which needs torch to be absent ────────────
 

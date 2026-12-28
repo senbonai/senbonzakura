@@ -7,6 +7,8 @@
 //! a panic into a `ValueError` that names the module, so a bug in a parser never unwinds into the
 //! interpreter.
 
+pub mod benchchecks;
+pub mod benchitems;
 pub mod cachepaths;
 pub mod openwithin;
 pub mod scan;
@@ -15,6 +17,8 @@ pub mod wall;
 use pyo3::prelude::*;
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    benchchecks::register(m)?;
+    benchitems::register(m)?;
     cachepaths::register(m)?;
     scan::register(m)
 }

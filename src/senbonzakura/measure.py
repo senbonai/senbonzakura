@@ -361,6 +361,10 @@ class Reading(NamedTuple):
     note: str
 
 
+#: The version 1 metric key read by a reading, and the version 2 key that carries the same figure once a stage has
+#: been switched. Looked up only when the version 1 key is absent.
+_SAME_FIGURE_UNDER_V2 = {"refusal_rate.senbonzakura-ruler": "refusal_rate.senbonzakura-ruler-v2"}
+
 READINGS = {
     # THE PARTITION IS NOT IN THIS SENTENCE, deliberately, since 2026-09-25. It used to assert
     # "Measured on this track's held-out rows and on no others", which is a claim about the run
@@ -560,6 +564,10 @@ def _verdict_row(name, result, reading):
     """
     allowed = VERDICT_VOCABULARY.get(name, ())
     value = result.get(reading.key) if isinstance(result, dict) else None
+    if value is None and isinstance(result, dict) and reading.key in _SAME_FIGURE_UNDER_V2:
+        # A score written since the switch carries the refusal figure under the version 2 name. Read it there,
+        # and only there: the version 1 key is still read first, so an old result keeps its old meaning.
+        value = result.get(_SAME_FIGURE_UNDER_V2[reading.key])
     if value is None:
         return Row(name, "not reported", "",
                    f"{reading.note}. The stage's result carries no `{reading.key}`, so there is "

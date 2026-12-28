@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Running an `alias` set (short factual answers, scorer S1) and a `maths` set (LaTeX answers, scorer S5).
+r"""Running an `alias` set (short factual answers, scorer S1) and a `maths` set (LaTeX answers, scorer S5).
 
 An `alias` item lists its accepted answers in `meta.aliases`; the reply is right when its last line is one of
 them after the published normalisation (S1's `exact` rule, the one to quote). A `maths` item's answer is the
-gold final answer; the reply is marked by S5 from its last `\\boxed{...}` (or its final answer line), and a
+gold final answer; the reply is marked by S5 from its last `\boxed{...}` (or its final answer line), and a
 maths prompt asks for the boxed form so that the answer can be read. Both send the prompt as written, in the
 model's chat template, and mark a reply that ran out of the budget as indeterminate, never as wrong.
 """
@@ -42,7 +42,9 @@ def _aliases(item):
 def _finish(out, results, scorer, version, items, max_new):
     scored = sum(1 for r in results if r.scored)
     if not scored:
-        raise BenchmarkError("no reply could be marked (cut off, or unreadable), so there is no score; raise --max-new.")
+        raise BenchmarkError(
+            "no reply could be marked (cut off, or unreadable), so there is no score; raise --max-new."
+        )
     right = sum(1 for r in results if r.scored and r.scores["match"] == 1.0)
     out.update({"scorer": scorer, "scorer_version": version, "indeterminate": len(results) - scored,
                 "indeterminate_reasons": _reasons(results), "acc": measure(right, scored)})

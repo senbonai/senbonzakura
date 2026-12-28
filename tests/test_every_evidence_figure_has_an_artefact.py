@@ -122,7 +122,7 @@ def _backs(printed, artefact_numbers):
     return any(round(float(n), places) == target for n in artefact_numbers)
 
 
-@pytest.mark.parametrize("readme", _readmes(), ids=lambda p: str(p.relative_to(ROOT)))
+@pytest.mark.parametrize("readme", _readmes(), ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_every_figure_in_this_readme_comes_from_an_artefact_beside_it(readme):
     directory = readme.parent
     artefact_numbers = _artefact_numbers(directory)

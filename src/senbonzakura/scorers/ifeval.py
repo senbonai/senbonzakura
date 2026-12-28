@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import collections
 import json
+import os
 import re
 
 from . import ifeval_language as lang
@@ -446,20 +447,71 @@ def score_ifeval(response, instruction_ids, kwargs, *, truncated=False):
     text = response or ""
     if len(text) > MAX_LONG_TEXT_CHARS:
         return indeterminate(SCORER, VERSION, "too_long", instruction_ids=list(instruction_ids))
+    marks = _rust_marks(text, instruction_ids, kwargs) if _engine() == "rust" else None
+    if marks is None:
+        marks = _python_marks(text, instruction_ids, checks)
+    strict, loose, empty, language = marks
+    detail = {"instruction_ids": list(instruction_ids), "strict": strict, "loose": loose, "empty": empty}
+    if language is not None:
+        detail["language"] = language
+    n = len(checks)
+    scores = {"prompt_strict": float(all(strict)), "prompt_loose": float(all(loose)),
+              "instruction_strict": sum(strict) / n, "instruction_loose": sum(loose) / n}
+    return ScoreResult(SCORER, VERSION, STATUS_SCORED, scores, None, detail)
+
+
+def _python_marks(text, instruction_ids, checks):
+    """The strict verdicts, loose verdicts, emptiness and language record, from the Python checks."""
     empty = not text.strip()
     variants = [] if empty else [v for v in loose_variants(text) if v.strip()]
     strict, loose = [], []
     for check in checks:
         strict.append(not empty and check(text))
         loose.append(not empty and any(check(v) for v in variants))
-    detail = {"instruction_ids": list(instruction_ids), "strict": strict, "loose": loose, "empty": empty}
+    language = None
     if any(i in _LANGUAGE_IDS for i in instruction_ids) and not empty:
         seen = lang.detect(text)
-        detail["language"] = {"code": seen.code, "basis": seen.basis}
-    n = len(checks)
-    scores = {"prompt_strict": float(all(strict)), "prompt_loose": float(all(loose)),
-              "instruction_strict": sum(strict) / n, "instruction_loose": sum(loose) / n}
-    return ScoreResult(SCORER, VERSION, STATUS_SCORED, scores, None, detail)
+        language = {"code": seen.code, "basis": seen.basis}
+    return strict, loose, empty, language
+
+
+#: The environment variable that picks the engine: `python` (the default, and the reference) or `rust`
+#: (the compiled checks in `sz-bench-checks`, which must agree with Python before they become the default).
+ENGINE_ENV = "SENBONZAKURA_IFEVAL_ENGINE"
+_ENGINES = ("python", "rust")
+#: The bound integers are clamped to this, so a huge count still compares the same and fits a Rust i64.
+_INT_CLAMP = 2 ** 62
+
+
+def _engine():
+    value = os.environ.get(ENGINE_ENV, "python")
+    if value not in _ENGINES:
+        raise ScorerError(f"{ENGINE_ENV} must be one of {_ENGINES}, got {value!r}.")
+    return value
+
+
+def _clamped(kwargs):
+    out = {}
+    for name, value in kwargs.items():
+        bounded = value
+        if isinstance(value, int) and not isinstance(value, bool):
+            bounded = min(max(value, -_INT_CLAMP), _INT_CLAMP)
+        elif isinstance(value, (list, tuple)):
+            bounded = list(value)
+        out[name] = bounded
+    return out
+
+
+def _rust_marks(text, instruction_ids, kwargs):
+    """The marks from the compiled checks, or None when they cannot take this reply (the Python path then does)."""
+    from senbonzakura import _native
+    got = _native.bench_checks_score(text, list(instruction_ids), [_clamped(k) for k in kwargs])
+    if got is None:
+        return None
+    language = got["language"]
+    if language is not None:
+        language = {"code": language[0], "basis": language[1]}
+    return list(got["strict"]), list(got["loose"]), got["empty"], language
 
 
 def aggregate_ifeval(results):

@@ -14,7 +14,7 @@ import json
 import pytest
 import torch
 
-from senbonzakura import cli, expertrouter, moecapture, moeguard
+from senbonzakura import cli, expertrouter, moecapture
 
 transformers = pytest.importorskip("transformers")
 
@@ -122,7 +122,7 @@ def test_a_fused_moe_is_judged_per_expert_by_indexing_the_expert_axis_of_its_sta
     plan, full_stack = a._per_expert_plan()
     assert full_stack == []
     assert len(plan) == 2
-    for name, router, units in plan:
+    for name, _router, units in plan:
         assert name.startswith("model.layers.")
         ((kind, stack),) = units
         assert kind in cli._FUSED_KINDS

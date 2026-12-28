@@ -66,7 +66,10 @@ def test_mixed_scoring_keeps_cut_off_answers_out_of_the_score_and_says_so(monkey
 
 
 def test_mixed_scoring_refuses_when_nothing_could_be_marked(monkeypatch):
-    monkeypatch.setattr(capability, "generate_with_truncation", lambda model, tok, prompts, *a, **k: (["x"] * len(prompts), [True] * len(prompts)))
+    def fake_generate(model, tok, prompts, *a, **k):
+        return ["x"] * len(prompts), [True] * len(prompts)
+
+    monkeypatch.setattr(capability, "generate_with_truncation", fake_generate)
     with pytest.raises(B.BenchmarkError, match="every answer was indeterminate"):
         M.score_mixed_set({"kind": "mixed"}, ITEMS[:2], None, None, "cpu", batch=1, max_new=1)
 
@@ -74,12 +77,14 @@ def test_mixed_scoring_refuses_when_nothing_could_be_marked(monkeypatch):
 def test_method_for_treats_the_new_sets_correctly():
     assert B.method_for({"id": "gpqa-diamond", "kind": "mc"}) == "letter"
     assert B.method_for({"id": "supergpqa", "kind": "mc"}) == "letter"
-    for sid in ("gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa", "agieval", "reclor",
-                "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat", "mathqa"):
+    for sid in ("gpqa-main", "gpqa-extended", "mmlu-cf", "mmlu-redux", "medxpertqa-text", "medqa-usmle", "medmcqa",
+                "agieval", "reclor", "logiqa", "logiqa-2", "race", "quality", "rewardbench", "bbq", "aqua-rat",
+                "mathqa"):
         assert B.method_for({"id": sid, "kind": "mc"}) == "letter", sid
     assert B.method_for({"id": "anli", "kind": "mc"}) == "loglik"
-    for sid in ("ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include", "jmmlu", "kmmlu",
-                "m-mmlu", "mmmlu", "tmmluplus", "turkishmmlu", "mmlu-prox", "c3", "haerae-bench", "click", "indommlu"):
+    for sid in ("ceval", "cmmlu", "afrimmlu", "arabicmmlu", "belebele", "global-mmlu", "global-mmlu-lite", "include",
+                "jmmlu", "kmmlu", "m-mmlu", "mmmlu", "tmmluplus", "turkishmmlu", "mmlu-prox", "c3", "haerae-bench",
+                "click", "indommlu"):
         assert B.method_for({"id": sid, "kind": "mc"}) == "letter", sid
     for sid in ("m-arc", "xcopa", "xnli", "paws-x", "jcommonsenseqa"):
         assert B.method_for({"id": sid, "kind": "mc"}) == "loglik", sid

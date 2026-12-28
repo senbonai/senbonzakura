@@ -333,3 +333,9 @@ def test_a_busy_card_exits_four_so_a_shell_can_tell_it_apart(tmp_path):
             holder.wait(timeout=30)
     assert done.returncode == 4, done.stdout + done.stderr
     assert "SHOULD NOT RUN" not in done.stdout
+
+
+def test_the_default_lock_is_the_one_home_lock_every_launcher_takes():
+    # Ruling 368 (Q-1253): ~/.gpu.lock on the ROG is the one GPU lock, and the shell helpers take the same
+    # file with flock, so a Python launcher and a shell launcher cannot both put a job on the card.
+    assert os.path.join(os.path.expanduser("~"), ".gpu.lock") == gpu_lock.DEFAULT_LOCK

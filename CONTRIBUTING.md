@@ -17,6 +17,8 @@ uv run python -m pytest
 
 `uv sync --locked` builds the environment from `uv.lock`, so everyone gets the same versions, and it fails rather than quietly re-resolving if the lock is out of date. The `cpu` extra installs the CPU build of torch, about 200 MB on Linux. If your machine has an NVIDIA graphics card, use `--extra cuda` instead: it installs the graphics card build of torch, which pulls in about 2.8 GB more of NVIDIA libraries. Install one of the two, never both. The `dev` extra adds the test tools, and the commands run through `uv run`, which uses that environment. The entry for torch under `[tool.uv.sources]` in `pyproject.toml` is where a graphics card setup changes that.
 
+The models we publish are at [huggingface.co/senbonzakura-ai](https://huggingface.co/senbonzakura-ai).
+
 Some tests read real models from the local Hugging Face cache, and the commands above do not fetch them. Without them the run ends with errors. Fetch them once with `uv run python tests/fetch_fixture_models.py`, which needs about 3.2 GiB free (add `--dry-run` to list what it would fetch first). For a quick check without them, run `uv run python -m pytest --allow-missing-model-cache`, which skips those tests and says so in the summary. See [`tests/README.md`](tests/README.md) for the full list.
 
 ## What a pull request needs
@@ -49,6 +51,20 @@ Some of these will look excessive for a change of three lines. Each one is a mis
 - **One surface per job.** Copies of the same logic drift apart. Three copies of the prompt-rendering code put the measurement's read-out on the wrong token, which silently changed every published number. If you find yourself writing a fourth copy, that is the bug.
 - **Errors are loud.** No caught exception is swallowed, and no failure path is left to produce a plausible wrong answer.
 - **British English** in prose, comments and user-facing strings.
+
+## Comments
+
+Code should say what it does, so a comment stays only when the code cannot say it. We follow the approach Cursor uses: no narrative comments, and a short list of comments that are allowed.
+
+Five kinds of comment are allowed:
+
+- **Credits and licences.** Who wrote borrowed code, and under which licence. Example: `# Adapted from the tokeniser in the Example project (Apache 2.0), see THIRD-PARTY-NOTICES.md.`
+- **Safety proofs.** Why an `unwrap`, an `unsafe` block or a raw index cannot fail. Example: `// SAFETY: the length was checked above, so index 0 exists.`
+- **Lint suppression reasons.** Why a lint is switched off on that line. Example: `#[allow(clippy::too_many_arguments)] // the wire format fixes this signature.`
+- **Public API documentation.** Doc comments and docstrings that tell callers what they can rely on. Example: `/// Returns the Wilson interval for k successes out of n trials.`
+- **Upstream quirks we cannot change.** What a dependency or file format does that surprises the reader, and why we work around it. Example: `# The upstream loader returns an empty list for a truncated file instead of raising.`
+
+A comment that states a rule, such as "do not remove this" or "must stay in this order", is not allowed. First turn the rule into a test or a lint, so the code enforces it, check that the new check fails when the rule is broken, and then delete the comment. A comment that retells what the code does, why it changed or who asked for it is narrative: delete it and put that history in the commit message.
 
 ## Reporting a bug or a wrong number
 

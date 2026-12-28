@@ -30,7 +30,7 @@ the root rather than a directory that happens to contain `src`.
 
 import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import artefacts
 import pytest
@@ -47,6 +47,7 @@ GROUPS = {
     "fast-movers": "data only: the holds that keep a fast-moving dependency bump out of a release",
     "hooks": "the body of a git hook, wired in by a symlink under .githooks/",
     "research": "a diagnostic or experiment, usually needing a model and a GPU",
+    "vllm": "the vLLM worker and its pinned environment, run from a source checkout and kept out of the wheel",
     "xtask": "a std-only Rust crate of repository gates (action pins, image digests, download checks), run with cargo",
 }
 
@@ -85,7 +86,7 @@ def test_no_group_exists_that_is_not_described():
     assert dirs == sorted(GROUPS), f"groups on disk {dirs} do not match the documented {sorted(GROUPS)}"
 
 
-@pytest.mark.parametrize("script", _tool_scripts(), ids=lambda p: str(p.relative_to(TOOLS)))
+@pytest.mark.parametrize("script", _tool_scripts(), ids=lambda p: p.relative_to(TOOLS).as_posix())
 def test_a_script_that_locates_the_repository_finds_this_one(script):
     """THE INVARIANT THE MOVE COULD HAVE BROKEN IN SILENCE.
 
@@ -129,7 +130,7 @@ def test_the_hook_symlinks_point_at_real_files():
 
 
 @pytest.mark.parametrize(
-    "script", [p for p in _tool_scripts() if p.suffix == ".sh"], ids=lambda p: str(p.relative_to(TOOLS))
+    "script", [p for p in _tool_scripts() if p.suffix == ".sh"], ids=lambda p: p.relative_to(TOOLS).as_posix()
 )
 def test_a_shell_script_that_locates_the_repository_finds_this_one(script):
     """THE SAME INVARIANT AS ABOVE, IN THE OTHER LANGUAGE, and it was missing until CI failed.
@@ -227,7 +228,12 @@ def test_there_are_references_to_check():
     )
 
 
-@pytest.mark.parametrize(("where", "named"), _referenced_tools_paths(), ids=lambda v: str(v).replace("/", "-"))
+def _posix_id(value):
+    """A parametrize id that reads the same on every operating system: forward slashes, whatever the path type."""
+    return (value.as_posix() if isinstance(value, PurePath) else str(value)).replace("/", "-")
+
+
+@pytest.mark.parametrize(("where", "named"), _referenced_tools_paths(), ids=_posix_id)
 def test_every_tools_script_named_from_outside_still_exists(where, named):
     assert (TOOLS / named).is_file(), (
         f"{where} names tools/{named}, which does not exist. Moving a script and leaving a "

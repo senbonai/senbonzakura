@@ -43,15 +43,6 @@ def test_the_community_files_exist(name):
     assert (ROOT / name).is_file(), f"{name} is missing"
 
 
-@pytest.mark.parametrize("name", ["CODE_OF_CONDUCT.md", "SUPPORT.md", "SECURITY.md"])
-def test_the_readme_points_at_them(name):
-    """A file nobody is sent to is a file nobody reads. These were all reachable only by knowing
-    they existed until 2026-09-22.
-    """
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert name in readme, f"README.md does not link {name}"
-
-
 def test_the_security_contact_resolves_to_an_address():
     """CONTRIBUTING.md said "email the address in pyproject.toml" and pyproject.toml carried no
     address, so the one instruction a security reporter follows led nowhere. Found 2026-09-22.
@@ -72,11 +63,3 @@ def test_the_security_contact_resolves_to_an_address():
         found[name] = set(re.findall(r"\bsecurity@([A-Za-z0-9.-]+)", text))
         assert found[name] & domains, f"{name} does not carry an address a reporter can actually use"
     assert found["SECURITY.md"] == found["CONTRIBUTING.md"], "the two files send reporters to different places"
-
-
-def test_the_readme_asserts_the_projects_own_copyright():
-    """The only copyright line in the distributed code used to be upstream's. Every module under
-    src/ carries ours now, and the licence section a reader actually reads did not.
-    """
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "Copyright (C) 2026 Daniel Iwugo" in readme

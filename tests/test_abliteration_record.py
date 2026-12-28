@@ -196,7 +196,8 @@ def test_the_record_names_the_checkpoint_and_the_revision_it_resolved_to():
 
 def test_a_base_run_from_a_local_folder_is_recorded_as_its_hub_repo_and_commit_it_was_given():
     """A pod downloads the base to a folder, so the load sees `/workspace/base`. The record names the Hub repo
-    and the commit the operator passed through, not the folder, so the card can cite a checkpoint anyone can fetch."""
+    and the commit the operator passed through, not the folder, so the card can cite a checkpoint anyone can fetch.
+    """
     rec = _build(args=_args(model="/workspace/base", base_hub_id="google/medgemma-2-E4B-it",
                             base_revision="c" * 40))
     assert rec["model"] == "google/medgemma-2-E4B-it"

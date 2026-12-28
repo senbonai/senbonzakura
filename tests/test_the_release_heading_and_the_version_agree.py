@@ -34,8 +34,22 @@ HEADING = re.compile(r'^## \[(?P<version>[0-9]+\.[0-9]+\.[0-9]+)\] '
                      r'"(?P<codename>[^"]+)" — (?P<date>\S+)\s*$', re.MULTILINE)
 
 
+#: `## [Unreleased]`, the heading Keep a Changelog gives the entry for changes not yet in a release.
+UNRELEASED = re.compile(r"^## \[Unreleased\]\s*$", re.MULTILINE)
+
+
 def _top_entry():
-    m = HEADING.search(CHANGELOG.read_text(encoding="utf-8"))
+    """The first entry's release heading, or None when the top entry is `## [Unreleased]`.
+
+    Keep a Changelog allows an unreleased top entry, and it carries no codename, date or version yet,
+    so there is nothing to check against it. A release heading below an unreleased top is not the top
+    entry, so it is not returned either.
+    """
+    text = CHANGELOG.read_text(encoding="utf-8")
+    m = HEADING.search(text)
+    unreleased = UNRELEASED.search(text)
+    if unreleased and (m is None or unreleased.start() < m.start()):
+        return None
     assert m, ("the CHANGELOG has no release heading in the form "
                '`## [X.Y.Z] "Codename" — DATE`. Every released entry uses it and the tag, the '
                "GitHub release title and this heading are supposed to match.")
@@ -43,15 +57,19 @@ def _top_entry():
 
 
 def test_the_top_entry_is_a_release_heading_with_a_codename():
-    """Section 22: a release is never unnamed, and the codename lives in three places."""
+    """Section 22: a release is never unnamed, and the codename lives in three places. An unreleased
+    top entry has no codename yet, so it is not held to this.
+    """
     m = _top_entry()
+    if m is None:
+        return
     assert m.group("codename").strip(), "the heading carries an empty codename"
 
 
 def test_a_released_version_has_a_real_date_not_the_placeholder():
     """THE ONE THAT MATTERS. A non-dev version still carrying the placeholder is a shipped defect."""
     m = _top_entry()
-    if ".dev" in __version__:
+    if ".dev" in __version__ or m is None:
         return
     assert m.group("date") != PLACEHOLDER, (
         f"the version is {__version__}, which declares a real release, and the CHANGELOG heading "
@@ -62,6 +80,8 @@ def test_a_released_version_has_a_real_date_not_the_placeholder():
 def test_the_heading_version_matches_the_declared_version():
     """A heading that says 0.4.0 over a tree that declares 0.5.0 is worse than either alone."""
     m = _top_entry()
+    if m is None:
+        return
     base = __version__.split(".dev")[0].split("rc")[0]
     assert m.group("version") == base, (
         f"the CHANGELOG's top entry is {m.group('version')} and this tree declares {__version__}. "

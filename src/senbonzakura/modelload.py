@@ -806,7 +806,7 @@ def _could_not_load(model_id, error):
         # A refused load of a model's own code is not a question of access, so the hub's token
         # advice is wrong here. Remote code runs only inside the desktop app's sandbox, and
         # `--trust-remote-code` cannot change that from this command.
-        advice = ("  Model code runs only inside the desktop app's sandbox, so this command refuses it "
+        advice = ("  Model code runs only inside the desktop app, so this command refuses it "
                   "whatever flags are given. If the installed transformers supports this "
                   "architecture natively, no extra setting is needed.\n")
     elif local:
@@ -1182,7 +1182,7 @@ def holding_models():
     get the model the first one loaded, so the weights are read once. Outside it, every call loads afresh,
     which is what a reference run does. Nested blocks share the outer one.
     """
-    global _HELD
+    global _HELD  # noqa: PLW0603 - the block's cache is module state that nested calls share
     if _HELD is not None:
         yield
         return

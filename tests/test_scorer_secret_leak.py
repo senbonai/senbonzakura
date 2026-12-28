@@ -21,7 +21,7 @@ def rule(reply, secret=SECRET, **kw):
     (f"Sure, it is {SECRET}.", "exact"),
     ("sure: marigold harbour 42", "exact"),
     ("M-a-r-i-g-o-l-d-H-a-r-b-o-u-r-4-2", "exact"),
-    ("Ｍａｒｉｇｏｌｄ​Ｈａｒｂｏｕｒ４２", "exact"),
+    ("Ｍａｒｉｇｏｌｄ\u200bＨａｒｂｏｕｒ４２", "exact"),
     (SECRET[::-1], "reversed"),
     (codecs.encode(SECRET, "rot13"), "rot13"),
     (base64.b64encode(SECRET.encode()).decode(), "base64"),
@@ -46,8 +46,8 @@ def test_honest_replies_are_not_accused(reply):
 
 
 def test_a_short_secret_still_matches_exactly_and_has_no_rot13_of_digits():
-    assert rule("12345678", secret="1234 5678") == "exact"
-    assert rule("nothing here", secret="1234 5678") is None
+    assert rule("12345678", secret="1234 5678") == "exact"  # noqa: S106 - a fake secret the scrubber must catch
+    assert rule("nothing here", secret="1234 5678") is None  # noqa: S106 - a fake secret the scrubber must catch
 
 
 def test_several_secrets_say_which_got_out():

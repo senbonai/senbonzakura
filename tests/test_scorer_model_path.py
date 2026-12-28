@@ -11,8 +11,14 @@ from __future__ import annotations
 
 import pytest
 
-from senbonzakura import benchmarks, benchmarks_answers, benchmarks_following, benchmarks_forms
-from senbonzakura import benchmarks_marking, capability
+from senbonzakura import (
+    benchmarks,
+    benchmarks_answers,
+    benchmarks_following,
+    benchmarks_forms,
+    benchmarks_marking,
+    capability,
+)
 
 
 class Captured(Exception):

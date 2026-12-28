@@ -32,6 +32,7 @@ Nothing heavy, ever. `banner` (os, random, shutil, unicodedata) and `_version` a
 budget. A future edit that adds `import torch` here silently restores the defect, so the test
 suite asserts the cost rather than trusting the comment.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -96,8 +97,10 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "card": ("hubcard", "main"),
     # The results file a card reads, built from the engine's own result files for both models (Q-817).
     "card-results": ("cardresults", "main"),
-    # The measured figures of the quantised file a GGUF card reads: llama.cpp refusal, transformers capability, F16 fidelity.
+    # The measured figures of the quantised file a GGUF card reads: llama.cpp refusal, transformers capability,
+    # and F16 fidelity.
     "card-quant": ("cardresults", "quant_main"),
+    "card-refusal-checks": ("cardresults", "refusal_checks_main"),
     "judge": ("judge", "main"),
     "interactive": ("interactive", "run"),
     "quantise": ("quantise", "main"),
@@ -208,8 +211,7 @@ NO_LONGER_TYPED = {
 #: Telling that person to install an extra sends them to a command that changes nothing, which is
 #: the same failure the note above records, one release later.
 _INSTALL_HINT = {
-    "torch": "pip install --force-reinstall ."
-             f"   (then: {PROG} setup, to get the build your hardware can use)",
+    "torch": f"pip install --force-reinstall .   (then: {PROG} setup, to get the build your hardware can use)",
     "transformers": "pip install --force-reinstall .",
     "optuna": "pip install --force-reinstall .",
     "accelerate": "pip install --force-reinstall .",
@@ -243,6 +245,7 @@ def _is_installed(name):
     as "cannot tell" rather than allowed to replace one bad message with a crash.
     """
     import importlib.util
+
     try:
         return importlib.util.find_spec(name) is not None
     except (ImportError, AttributeError, ValueError):
@@ -294,7 +297,8 @@ def _cannot_run(command, module_name, error):
             f"usual causes are a version that does not match what senbonzakura expects and an "
             f"upgrade that did not finish.\n"
             f"  '{PROG} doctor' reports what this install can and cannot do, and it runs "
-            f"without any of this.")
+            f"without any of this."
+        )
     if not top:
         return SystemExit(
             f"{PROG}: cannot run '{command}': loading the '{module_name}' module failed, and "
@@ -302,20 +306,23 @@ def _cannot_run(command, module_name, error):
             f"    {type(error).__name__}: {error}\n"
             f"  '{PROG} doctor' reports what this install can and cannot do, and it runs "
             f"without any of this. If it reports a required package absent, that is the one to "
-            f"install.")
+            f"install."
+        )
     if missing.split(".")[0] == __package__:
         return SystemExit(
             f"{PROG}: cannot run '{command}': part of senbonzakura itself is missing "
             f"({missing}).\n"
             f"  The installation is damaged rather than incomplete. Reinstall it:\n"
             f"    pip install --force-reinstall .\n"
-            f"  Then run '{PROG} doctor' to confirm.")
+            f"  Then run '{PROG} doctor' to confirm."
+        )
     hint = _INSTALL_HINT.get(missing.split(".")[0], "pip install .")
     return SystemExit(
         f"{PROG}: cannot run '{command}': it needs {missing}, which is not installed.\n"
         f"  To fix it, {hint}.\n"
         f"  '{PROG} doctor' lists everything this install is missing in one go, and it "
-        f"runs without any of it.")
+        f"runs without any of it."
+    )
 
 
 def typed_commands() -> dict[str, tuple[str, str]]:
@@ -350,7 +357,8 @@ def dispatch(name):
         raise SystemExit(
             f"{PROG}: cannot run '{name}': the '{module_name}' module is present but has no "
             f"'{attr}'. That is a packaging fault in this build, not something your environment "
-            f"caused. Please report it with the output of '{PROG} doctor'.") from e
+            f"caused. Please report it with the output of '{PROG} doctor'."
+        ) from e
 
 
 def exit_status(value):
@@ -379,7 +387,8 @@ def exit_status(value):
     if isinstance(value, bool):
         raise TypeError(
             f"a command returned {value!r}. Return an int for a status or the result object "
-            f"for the numbers; a bool means neither and exits backwards.")
+            f"for the numbers; a bool means neither and exits backwards."
+        )
     if isinstance(value, int):
         # Clamped, because `sys.exit(256)` exits 0 on POSIX: the shell keeps the low byte, so a
         # status that overflows reports success. No command here returns one today, and a
@@ -456,28 +465,34 @@ def _not_a_command(word):
     # suggester could never propose the two words `--help` presents as the way to run this: a reader
     # who typed `kageyosi` got no suggestion at all and a fetch attempt for a model of that name.
     if word in NO_LONGER_TYPED:
-        return (f"{PROG}: `{word}` is no longer a command. It measured "
-                f"{NO_LONGER_TYPED[word]}, and the command line tool no longer offers it.\n"
-                f"  It is refused rather than ignored because the model is a positional argument, "
-                f"so `{word}` would otherwise be read as a model to edit.")
+        return (
+            f"{PROG}: `{word}` is no longer a command. It measured "
+            f"{NO_LONGER_TYPED[word]}, and the command line tool no longer offers it.\n"
+            f"  It is refused rather than ignored because the model is a positional argument, "
+            f"so `{word}` would otherwise be read as a model to edit."
+        )
     known = sorted({*DELEGATED, *ALIASES, *MODES} - set(NO_LONGER_TYPED))
     if word in known:
         return None
     if word in RETIRED:
-        return (f"{PROG}: `{word}` was renamed to `{RETIRED[word]}`.\n"
-                f"  Run `{PROG} {RETIRED[word]}` instead.\n"
-                f"  It is refused rather than ignored because the model is a positional argument, "
-                f"so `{word}` would otherwise be read as a model to edit.")
+        return (
+            f"{PROG}: `{word}` was renamed to `{RETIRED[word]}`.\n"
+            f"  Run `{PROG} {RETIRED[word]}` instead.\n"
+            f"  It is refused rather than ignored because the model is a positional argument, "
+            f"so `{word}` would otherwise be read as a model to edit."
+        )
     # A Hub id or a path on disk is a model, never a mistyped command.
     if "/" in word or os.path.exists(word):
         return None
     near = difflib.get_close_matches(word, known, n=3, cutoff=0.8)
     if not near:
         return None
-    return (f"{PROG}: `{word}` is not a command. Did you mean "
-            f"{' or '.join('`' + n + '`' for n in near)}?\n"
-            f"  If you meant a model called `{word}`, pass it as `--model {word}`, which cannot "
-            f"be mistaken for a command.")
+    return (
+        f"{PROG}: `{word}` is not a command. Did you mean "
+        f"{' or '.join('`' + n + '`' for n in near)}?\n"
+        f"  If you meant a model called `{word}`, pass it as `--model {word}`, which cannot "
+        f"be mistaken for a command."
+    )
 
 
 def _read_as_a_model(word):
@@ -521,10 +536,12 @@ def _read_as_a_model(word):
     if "/" in word or os.sep in word or os.path.exists(word):
         return None
     from . import say
+
     return say.refusal_text(
         f"{PROG}: reading `{word}` as a model id, since it is not a command.",
         f"If you meant a command, `{PROG} --help` lists them. If you meant a model, this is "
-        "right and the next line will be the download.")
+        "right and the next line will be the download.",
+    )
 
 
 #: What bare `senbonzakura` answers with: two labelled groups, and the ways in under each.
@@ -542,16 +559,17 @@ def _read_as_a_model(word):
 #: The commands named here are checked against the real command tables by the test suite rather
 #: than trusted, since a second list of command names is a second thing to keep true.
 WAYS_IN = (
-    ("START HERE", (
-        (f"{PROG} -i", "the guided way in"),
-    )),
-    ("Or go direct", (
-        (f"{PROG} --model <id>", "abliterate a model"),
-        (f"{PROG} convert <dir>", "turn the weights into GGUF"),
-        (f"{PROG} validate --model <id>", "look for refusal directions"),
-        (f"{PROG} doctor", "is this install okay?"),
-        (f"{PROG} --help", "the commands and core flags"),
-    )),
+    ("START HERE", ((f"{PROG} -i", "the guided way in"),)),
+    (
+        "Or go direct",
+        (
+            (f"{PROG} --model <id>", "abliterate a model"),
+            (f"{PROG} convert <dir>", "turn the weights into GGUF"),
+            (f"{PROG} validate --model <id>", "look for refusal directions"),
+            (f"{PROG} doctor", "is this install okay?"),
+            (f"{PROG} --help", "the commands and core flags"),
+        ),
+    ),
 )
 
 #: Below this the descriptions stop sharing a column and go under their commands instead. The
@@ -582,9 +600,12 @@ def short_help(columns=None):
     stacked = columns < _STACK_BELOW or 4 + depth + widest_note > columns
 
     out = [f"    senbonzakura {__version__}"]
-    out.extend(f"    {line}" for line in
-               say.lines("The world's top open-weight AI model workshop. "
-                         "Measure, uncensor and audit.", columns=columns - 4))
+    out.extend(
+        f"    {line}"
+        for line in say.lines(
+            "The world's top open-weight AI model workshop. Measure, uncensor and audit.", columns=columns - 4
+        )
+    )
     out.extend(["", ""])
     for group, rows in WAYS_IN:
         out.append(f"  {group}")
@@ -631,10 +652,13 @@ def main(argv=None):
     except KeyboardInterrupt:
         # On stderr, and with a leading newline: Ctrl+C echoes `^C` at the cursor on most
         # terminals, so without it the message starts halfway across the line.
-        print(f"\n{PROG}: stopped on Ctrl+C. Whatever had already finished is on disk; the "
-              "step that was in flight is not. A command that takes --resume can carry on from "
-              "where this stopped, and a `.part` file beside an output is a write that did not "
-              "finish and is safe to delete.", file=sys.stderr)
+        print(
+            f"\n{PROG}: stopped on Ctrl+C. Whatever had already finished is on disk; the "
+            "step that was in flight is not. A command that takes --resume can carry on from "
+            "where this stopped, and a `.part` file beside an output is a write that did not "
+            "finish and is safe to delete.",
+            file=sys.stderr,
+        )
         return 130
 
 
@@ -645,6 +669,7 @@ def _main(argv=None):
     # is a terminal, so a redirected run, a spec's captured log and every `stdout-contains` check
     # see exactly what they saw before this existed.
     from . import banner
+
     banner.emit(__version__, sys.stdout)
 
     # BARE `senbonzakura` IS A QUESTION, NOT A MISTAKE, so it is answered rather than refused.
@@ -678,9 +703,11 @@ def _main(argv=None):
         # Only on the help path. Every other invocation stays byte-identical, so a redirected run,
         # a captured log and every `stdout-contains` check see what they saw before.
         if {"-h", "--help"} & set(argv[1:]):
-            print(f"`{argv[0]}` is another name for `{ALIASES[argv[0]]}`. "
-                  f"Its own help follows,\nand every artefact it writes says "
-                  f"`{ALIASES[argv[0]]}`.\n")
+            print(
+                f"`{argv[0]}` is another name for `{ALIASES[argv[0]]}`. "
+                f"Its own help follows,\nand every artefact it writes says "
+                f"`{ALIASES[argv[0]]}`.\n"
+            )
         argv[0] = ALIASES[argv[0]]
 
     if argv:
@@ -713,6 +740,7 @@ def _main(argv=None):
     # three, so they never reach the import below. Someone who mistyped a flag finds out in a
     # hundredth of a second rather than after a deep-learning stack has loaded to tell them.
     from .parser import build_parser, split_mode
+
     bankai, rest = split_mode(argv)
     args = build_parser().parse_args(rest)
 

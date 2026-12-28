@@ -11,12 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_benchmarks_following import item
 
 from senbonzakura import benchmarks as B
 from senbonzakura import benchmarks_answers as A
 from senbonzakura import benchmarks_following as F
 from senbonzakura import ggufroute, ggufrun
-from test_benchmarks_following import item
 
 
 def bare_runner(monkeypatch, handler):
@@ -28,7 +28,15 @@ def bare_runner(monkeypatch, handler):
     monkeypatch.setattr(ggufrun.GgufRunner, "_locate", lambda self: ("/bin/sh", "explicit"))
     monkeypatch.setattr(ggufrun, "server_identity", lambda exe, source, log=print: {"device": "unknown"})
     runner = ggufrun.GgufRunner("/nonexistent/model.gguf", log=lambda *_: None)
-    monkeypatch.setattr(runner, "request", handler)
+
+    def answer(path, payload):
+        if path == "/tokenize":
+            counted = handler(path, payload)
+            # A handler that does not count tokens gets a one-token prompt, which fits any room.
+            return counted if isinstance(counted, dict) and "tokens" in counted else {"tokens": [1]}
+        return handler(path, payload)
+
+    monkeypatch.setattr(runner, "request", answer)
     return runner
 
 
@@ -58,6 +66,8 @@ def test_the_plain_reply_is_the_text_alone(monkeypatch):
 
 def test_replies_are_paired_with_their_cut_off_flags_in_order(monkeypatch):
     def handler(path, payload):
+        if path == "/tokenize":
+            return {"tokens": [1]}
         if path == "/apply-template":
             return {"prompt": "R(" + payload["messages"][0]["content"] + ")"}
         return {"content": "c-" + payload["prompt"], "stopped_limit": payload["prompt"].endswith("(b)")}
@@ -72,6 +82,8 @@ def test_replies_can_be_asked_without_the_chat_template(monkeypatch):
     seen = []
 
     def handler(path, payload):
+        if path == "/tokenize":
+            return {"tokens": [1]}
         seen.append((path, payload.get("prompt")))
         return {"content": "c", "stopped_limit": False}
 
@@ -184,7 +196,7 @@ def test_a_constraint_set_on_the_gguf_is_marked_through_the_server(monkeypatch):
     assert result["task"] == "constraints"
 
 
-@pytest.mark.parametrize("over, why", [
+@pytest.mark.parametrize(("over", "why"), [
     ({"load_in_4bit": True}, "need transformers"),
     ({"agree_with": "/some/checkpoint"}, "not built"),
 ])

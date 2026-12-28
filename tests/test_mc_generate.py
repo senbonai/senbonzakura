@@ -61,7 +61,9 @@ def test_the_generated_prompt_lists_the_lettered_options_and_asks_for_a_letter(m
     prompt = seen[0]
     assert "A. 3\nB. 4" in prompt
     assert "Answer with the letter of the correct option" in prompt
-    assert not prompt.rstrip().endswith("Answer:"), "the generated prompt asks for a letter, not the letter method's cue"
+    assert not prompt.rstrip().endswith("Answer:"), (
+        "the generated prompt asks for a letter, not the letter method's cue"
+    )
 
 
 def test_a_set_of_only_cut_off_replies_is_refused_with_the_reason(monkeypatch):
@@ -82,7 +84,8 @@ def test_run_set_routes_a_multiple_choice_set_with_generate_to_the_generated_sco
 
 def _wide_item(i, answer):
     """An item with eleven options, as TruthfulQA MC1 has for eleven of its items. The option text is a letter per
-    position, so no real item text is written here."""
+    position, so no real item text is written here.
+    """
     return _item(i, answer, choices=tuple("abcdefghijk"))
 
 

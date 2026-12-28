@@ -10,7 +10,6 @@ sets merged that measure opposite things.
 import csv
 import io
 import json
-import pathlib
 
 import pytest
 from artefacts import needs_corpora
@@ -208,7 +207,7 @@ def test_no_supplied_folder_is_named_in_the_refusal(monkeypatch):
 
 def test_the_supplied_folder_is_read_through_the_environment(tmp_path, monkeypatch):
     from senbonzakura import measuringset
-    rows = ["row %d" % n for n in range(corpora.CORPORA["advbench"].rows)]
+    rows = [f"row {n}" for n in range(corpora.CORPORA["advbench"].rows)]
     (tmp_path / corpora.CORPORA_BLOB).write_text(
         json.dumps({"corpora": {"advbench": rows}}), encoding="utf-8")
     monkeypatch.setenv(measuringset.DATA_ENV, str(tmp_path))

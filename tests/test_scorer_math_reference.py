@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Reference agreement: S5 against the MATH reference's `is_equiv` (Hendrycks et al., MIT).
+r"""Reference agreement: S5 against the MATH reference's `is_equiv` (Hendrycks et al., MIT).
 
 `golden/scorers/math_reference_golden.json` holds 334 seeded answer pairs with the reference's verdict on each,
 made by `golden/scorers/make_math_golden.py`. Each pair is put to S5 as a reply `\\boxed{a}` against the gold `b`.

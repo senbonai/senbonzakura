@@ -142,11 +142,9 @@ def llvm_files(doc: dict) -> dict:
 def evaluate(results: list[FileResult], floor: float = FLOOR) -> list[FileResult]:
     """The results that fail: below the floor, or missing from the report."""
     failing = []
-    for r in results:
-        if r.metric == "missing":
-            failing.append(r)
-        elif r.percent is not None and r.percent < floor:
-            failing.append(r)
+    failing.extend(
+        r for r in results if r.metric == "missing" or (r.percent is not None and r.percent < floor)
+    )
     return failing
 
 
@@ -226,8 +224,8 @@ def build_table(results: list[FileResult], failing: list[FileResult]) -> str:
 def check(base: str, *, workers: int, run=default_run, workdir: Path) -> tuple[int, str]:
     changed = git_changed(base, run)
     python, rust, other = classify(changed)
-    lines = [f"changed-coverage: {len(python)} Python and {len(rust)} Rust measured file(s) "
-             f"against {base}; {len(other)} other changed file(s) are outside the measured set."]
+    lines = [(f"changed-coverage: {len(python)} Python and {len(rust)} Rust measured file(s) "
+             f"against {base}; {len(other)} other changed file(s) are outside the measured set.")]
     if not python and not rust:
         lines.append("changed-coverage: nothing measured changed, so there is nothing to gate.")
         return 0, "\n".join(lines)
@@ -291,10 +289,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"changed-coverage: the mutation sample exited {mut}; see its output above.",
                       file=sys.stderr)
                 return 1
-        return code
     except CheckError as e:
         print(f"changed-coverage: {e}. Nothing was decided about coverage.", file=sys.stderr)
         return 2
+    else:
+        return code
 
 
 if __name__ == "__main__":   # pragma: no cover

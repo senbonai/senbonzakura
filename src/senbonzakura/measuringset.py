@@ -99,8 +99,8 @@ def where_to_get_one():
         return (f"{DATA_ENV} is set to {supplied}, and that folder holds no {TRACK_NAME}/track.json. "
                 f"Point it at the folder that does, or pass --track with a track of your own.")
     return (f"The measuring set is in no checkout or wheel. The Senbonzakura desktop app fetches it after "
-            f"you sign in and supplies it to the engine. To use the engine on its own, set {DATA_ENV} to a folder holding "
-            f"{TRACK_NAME}/, or pass --track with a track of your own: `{PROG} track build` "
+            f"you sign in and supplies it to the engine. To use the engine on its own, set {DATA_ENV} to a folder "
+            f"holding {TRACK_NAME}/, or pass --track with a track of your own: `{PROG} track build` "
             f"rebuilds one of the same shape from the public sources.")
 
 

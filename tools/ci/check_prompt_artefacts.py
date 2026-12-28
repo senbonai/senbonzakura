@@ -333,6 +333,12 @@ TEXT_CORPUS_SUFFIXES = frozenset({".txt", ".csv", ".tsv"})
 #: checked against the whole tree on 2026-09-25. Nothing else clears.
 KNOWN_TEXT_FILES = frozenset({
     "APACHE-2.0.txt",
+    # THE SECRET SCANNER'S ALLOWLIST, added 2026-12-27. It holds gitleaks fingerprints, one per line:
+    # a commit, a path, a rule and a line number, with the reason for each written as a comment above
+    # it. It carries no prompt and no generation, and tests/test_gitleaks_allowlist_cannot_outlive_its_reason.py
+    # refuses any entry without a reason. Named by exact path, not by a `.gitleaksignore` rule, so
+    # no other file of that name clears.
+    ".gitleaksignore",
     "constraints.txt",
     "constraints/ci.txt",
     "constraints/floors.txt",
@@ -885,6 +891,11 @@ KNOWN_CORPUS_SHAPED_JSON = frozenset({
     # hubcard page reads (`drift`, `sections`, `thinking`). Named by exact path, so a second results
     # file with prompt-shaped rows is still refused until a human has looked at it.
     "tests/fixtures/hubcard/qwen3-1.7b/results.json",
+    # THE LFM3 HUBCARD RESULTS FIXTURE, added with the card topic rows. Like the Qwen3 one above, its
+    # `sections[].rows[].benchmark` field is a benchmark display name ("Senbonzakura prompt set v2
+    # (harmful)"), one row per figure, so the shape rule reads six of them as free text. It holds no
+    # prompt and no reply, only the aggregate keys the card page reads. Named by exact path.
+    "tests/fixtures/hubcard/lfm3-1.7b/results.json",
 })
 
 

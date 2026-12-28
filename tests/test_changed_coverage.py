@@ -128,7 +128,7 @@ def test_llvm_files_reads_absolute_and_relative_names():
 
 @pytest.mark.parametrize("doc", [{}, {"data": []}, {"data": [{}]}, []])
 def test_llvm_export_without_files_is_refused(doc):
-    with pytest.raises(cc.CheckError, match="no data.files"):
+    with pytest.raises(cc.CheckError, match=r"no data.files"):
         cc.llvm_files(doc)
 
 

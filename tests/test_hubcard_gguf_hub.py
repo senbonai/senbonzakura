@@ -6,6 +6,7 @@
 The Hub is stubbed everywhere: `hubcard.hub_model_info` answers with a fake file list, or raises the error it is given,
 so no test touches the network.
 """
+
 import hashlib
 import json
 import shutil
@@ -56,19 +57,33 @@ def stub_hub(monkeypatch, answer):
 
 def honest_list():
     """A Hub file list that matches the two stand-in files exactly."""
-    return file_list(sibling("README.md", 10, None, lfs=False),
-                     sibling(Q4, len(Q4_BYTES), digest(Q4_BYTES)),
-                     sibling(Q8, len(Q8_BYTES), digest(Q8_BYTES)))
+    return file_list(
+        sibling("README.md", 10, None, lfs=False),
+        sibling(Q4, len(Q4_BYTES), digest(Q4_BYTES)),
+        sibling(Q8, len(Q8_BYTES), digest(Q8_BYTES)),
+    )
 
 
 def write(folder, name, data):
+    """A GGUF stand-in, with its 200 prompt refusal check in the folder's checks file."""
     (folder / name).write_bytes(data)
+    named = hubcard.QUANT_NAME.match(name)
+    if named is not None:
+        checks = folder / hubcard.REFUSAL_CHECKS_FILE
+        record = json.loads(checks.read_text(encoding="utf-8")) if checks.is_file() else {}
+        record.setdefault(
+            named.group("quant"),
+            {"n": 200, "rate": 0.02, "interval": [0.006, 0.065], "route": "llama.cpp", "build": "b13171"},
+        )
+        checks.write_text(json.dumps(record), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- the revision and the repo
 
-@pytest.mark.parametrize("value", ["main", "dev", "", REV[:7], REV.upper(), REV + "0",
-                                   "not-a-commit-at-all-xxxxxxxxxxxxxx"])
+
+@pytest.mark.parametrize(
+    "value", ["main", "dev", "", REV[:7], REV.upper(), REV + "0", "not-a-commit-at-all-xxxxxxxxxxxxxx"]
+)
 def test_a_branch_or_short_or_malformed_revision_is_refused_before_the_hub_is_asked(monkeypatch, value):
     calls = stub_hub(monkeypatch, honest_list())
     with pytest.raises(CardRefused, match="is not a full 40 character commit hash"):
@@ -88,6 +103,7 @@ def test_a_full_revision_is_parsed_into_the_repo_and_the_commit():
 
 # ---------------------------------------------------------------- reading the Hub's records
 
+
 def test_the_hub_is_asked_once_for_the_file_list_with_its_metadata_and_a_timeout(monkeypatch):
     seen = {}
 
@@ -102,8 +118,15 @@ def test_the_hub_is_asked_once_for_the_file_list_with_its_metadata_and_a_timeout
     assert records == {Q4: (len(Q4_BYTES), digest(Q4_BYTES)), Q8: (len(Q8_BYTES), digest(Q8_BYTES))}
 
 
-@pytest.mark.parametrize("error", [OSError("connection reset by peer"), OSError("401 Unauthorized"),
-                                   ValueError("malformed repo"), ImportError("no module named huggingface_hub")])
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError("connection reset by peer"),
+        OSError("401 Unauthorized"),
+        ValueError("malformed repo"),
+        ImportError("no module named huggingface_hub"),
+    ],
+)
 def test_a_hub_that_cannot_be_read_refuses_the_card_with_a_plain_reason(monkeypatch, error):
     stub_hub(monkeypatch, error)
     with pytest.raises(CardRefused, match=f"the Hub did not give the file list for {REPO} at {REV}") as caught:
@@ -164,11 +187,14 @@ def test_gguf_files_in_a_subfolder_are_not_part_of_the_flat_folder_the_card_desc
 
 # ---------------------------------------------------------------- the quantisations from the Hub
 
+
 def test_with_every_file_on_the_hub_the_digests_come_from_its_records_and_nothing_is_hashed(tmp_path, monkeypatch):
     stub_hub(monkeypatch, honest_list())
     quants = hubcard.gguf_quants(tmp_path, hub=(REPO, REV))
     assert [(q.name, q.quant, q.bytes, q.sha256, q.digest_source) for q in quants] == [
-        (Q4, "Q4_K_M", len(Q4_BYTES), digest(Q4_BYTES), REV), (Q8, "Q8_0", len(Q8_BYTES), digest(Q8_BYTES), REV)]
+        (Q4, "Q4_K_M", len(Q4_BYTES), digest(Q4_BYTES), REV),
+        (Q8, "Q8_0", len(Q8_BYTES), digest(Q8_BYTES), REV),
+    ]
 
 
 def test_a_file_held_locally_is_hashed_and_its_digest_says_so(tmp_path, monkeypatch):
@@ -192,23 +218,28 @@ def test_a_local_file_whose_sha256_differs_from_the_hub_refuses_with_both_digest
     stub_hub(monkeypatch, honest_list())
     with pytest.raises(CardRefused) as caught:
         hubcard.gguf_quants(tmp_path, hub=(REPO, REV))
-    assert str(caught.value) == (f"{Q4} on disk hashes to {digest(other)}, the Hub record at {REV} says "
-                                 f"{digest(Q4_BYTES)}")
+    assert str(caught.value) == (
+        f"{Q4} on disk hashes to {digest(other)}, the Hub record at {REV} says {digest(Q4_BYTES)}"
+    )
 
 
 def test_a_local_file_whose_size_differs_from_the_hub_refuses_with_both_sizes(tmp_path, monkeypatch):
     write(tmp_path, Q4, Q4_BYTES + b"!")
     stub_hub(monkeypatch, file_list(sibling(Q4, len(Q4_BYTES), digest(Q4_BYTES + b"!"))))
-    with pytest.raises(CardRefused, match=f"{Q4} on disk is {len(Q4_BYTES) + 1} bytes, the Hub record at {REV} "
-                                          f"says {len(Q4_BYTES)}"):
+    with pytest.raises(
+        CardRefused, match=f"{Q4} on disk is {len(Q4_BYTES) + 1} bytes, the Hub record at {REV} says {len(Q4_BYTES)}"
+    ):
         hubcard.gguf_quants(tmp_path, hub=(REPO, REV))
 
 
 def test_a_local_file_the_hub_does_not_list_refuses_the_card(tmp_path, monkeypatch):
     write(tmp_path, "Other-Senbonzakura-Q4_K_M.gguf", Q4_BYTES)
     stub_hub(monkeypatch, honest_list())
-    with pytest.raises(CardRefused, match=r"is in .* but not in the Hub record for .* so the card would describe a "
-                                          r"different repo"):
+    with pytest.raises(
+        CardRefused,
+        match=r"is in .* but not in the Hub record for .* so the card would describe a "
+        r"different repo",
+    ):
         hubcard.gguf_quants(tmp_path, hub=(REPO, REV))
 
 
@@ -234,17 +265,33 @@ def test_without_the_hub_the_folder_is_hashed_and_the_hub_is_never_asked(tmp_pat
 
 # ---------------------------------------------------------------- the Files table
 
+
 def _facts(quants, hub_revision=None):
-    return Facts(base_id="Qwen/Qwen3-1.7B", licence="apache-2.0", model_type="qwen3", experts=0, custom_code=False,
-                 chat_template=True, thinking_template=True, safetensors=True, quants=quants,
-                 hub_repo=REPO if hub_revision else None, hub_revision=hub_revision)
+    return Facts(
+        base_id="Qwen/Qwen3-1.7B",
+        licence="apache-2.0",
+        model_type="qwen3",
+        experts=0,
+        custom_code=False,
+        chat_template=True,
+        thinking_template=True,
+        safetensors=True,
+        quants=quants,
+        hub_repo=REPO if hub_revision else None,
+        hub_revision=hub_revision,
+    )
 
 
 def test_without_the_hub_the_files_table_is_the_table_it_always_was():
     quant = Quant(Q4, "Q4_K_M", 1_107_409_536, "a" * 64)
     assert hubcard._gguf_files_lines(_facts((quant,))) == [
-        "## Files", "", "| File | Quantisation | Size | SHA-256 |", "|---|---|---:|---|",
-        f"| `{Q4}` | Q4_K_M | 1.11 GB | `{'a' * 64}` |", ""]
+        "## Files",
+        "",
+        "| File | Quantisation | Size | SHA-256 |",
+        "|---|---|---:|---|",
+        f"| `{Q4}` | Q4_K_M | 1.11 GB | `{'a' * 64}` |",
+        "",
+    ]
 
 
 def test_a_table_with_every_digest_hashed_here_names_the_file_as_the_source_and_has_no_hub_sentence():
@@ -256,12 +303,13 @@ def test_a_table_with_every_digest_hashed_here_names_the_file_as_the_source_and_
 
 
 def test_a_table_with_every_digest_from_the_hub_names_the_short_revision_and_says_what_the_digests_are():
-    quants = (Quant(Q4, "Q4_K_M", 1_107_409_536, "a" * 64, REV),
-              Quant(Q8, "Q8_0", 1_834_426_752, "b" * 64, REV))
+    quants = (Quant(Q4, "Q4_K_M", 1_107_409_536, "a" * 64, REV), Quant(Q8, "Q8_0", 1_834_426_752, "b" * 64, REV))
     lines = hubcard._gguf_files_lines(_facts(quants, hub_revision=REV))
     assert lines[4] == f"| `{Q4}` | Q4_K_M | 1.11 GB | `{'a' * 64}` | the Hub's LFS record at {REV[:7]} |"
-    sentence = (f"These digests are the Hub's LFS record for revision {REV[:7]}, not hashed when this card was built; "
-                "check a download with sha256sum against this table.")
+    sentence = (
+        f"These digests are the Hub's LFS record for revision {REV[:7]}, not hashed when this card was built; "
+        "check a download with sha256sum against this table."
+    )
     assert sentence in lines
 
 
@@ -274,6 +322,7 @@ def test_a_mixed_table_names_each_source_and_has_no_hub_sentence():
 
 
 # ---------------------------------------------------------------- the command
+
 
 def _safetensors_copy(tmp_path):
     target = tmp_path / "edited"
@@ -288,9 +337,19 @@ def test_the_command_builds_a_card_from_the_hub_alone_and_writes_the_audit_recor
     source = _safetensors_copy(tmp_path)
     gguf = tmp_path / "gguf"
     gguf.mkdir()
+    check = {
+        "n": 200,
+        "rate": 0.02,
+        "interval": [0.006, 0.065],
+        "route": "llama.cpp",
+        "build": "b13171",
+        "rendered_sha256": "9ac0847d0c0a943d",
+    }
+    (gguf / hubcard.REFUSAL_CHECKS_FILE).write_text(json.dumps({"Q4_K_M": check, "Q8_0": check}), encoding="utf-8")
     stub_hub(monkeypatch, honest_list())
-    code = hubcard.main(["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf),
-                         "--gguf-hub", f"{REPO}@{REV}"])
+    code = hubcard.main(
+        ["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf), "--gguf-hub", f"{REPO}@{REV}"]
+    )
     assert code == 0
     text = (gguf / "README.md").read_text(encoding="utf-8")
     assert "| SHA-256 from |" in text and "the Hub's LFS record at 1f2e3d4" in text
@@ -308,8 +367,9 @@ def test_the_command_refuses_a_local_file_that_differs_from_the_hub_with_exit_tw
     gguf.mkdir()
     write(gguf, Q4, b"not the published file")
     stub_hub(monkeypatch, honest_list())
-    code = hubcard.main(["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf),
-                         "--gguf-hub", f"{REPO}@{REV}"])
+    code = hubcard.main(
+        ["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf), "--gguf-hub", f"{REPO}@{REV}"]
+    )
     assert code == 2
     assert "card refused: " + f"{Q4} on disk hashes to" in capsys.readouterr().err
     assert not (gguf / "README.md").exists() and not (gguf / hubcard.DIGEST_RECORD_FILE).exists()
@@ -320,8 +380,9 @@ def test_the_command_refuses_a_branch_name_with_exit_two_before_the_hub_is_asked
     gguf = tmp_path / "gguf"
     gguf.mkdir()
     calls = stub_hub(monkeypatch, honest_list())
-    code = hubcard.main(["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf),
-                         "--gguf-hub", f"{REPO}@main"])
+    code = hubcard.main(
+        ["--from", str(source), "--base-licence", "apache-2.0", "--gguf", str(gguf), "--gguf-hub", f"{REPO}@main"]
+    )
     assert code == 2
     assert "card refused: 'main' is not a full 40 character commit hash" in capsys.readouterr().err
     assert calls == []

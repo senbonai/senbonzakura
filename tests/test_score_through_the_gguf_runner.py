@@ -27,7 +27,6 @@ import pytest
 # a function-local import reads the attribute off `cli` on every call.
 from senbonzakura import cli, ggufrun, score
 
-
 #: The start token's id in these tests. A literal "<bos>" in text is this id, as a tokeniser reads it.
 BOS = 2
 
@@ -276,7 +275,8 @@ def test_two_paths_that_disagree_refuse_the_comparison_and_keep_the_figure(tmp_p
 
 def test_a_rendering_difference_refuses_before_the_gguf_answers_at_all(tmp_path, monkeypatch, capsys):
     """Equal rates mean nothing if the two paths asked the model different questions, so the run stops before
-    the GGUF is asked for a single reply, and no figure is written for it."""
+    the GGUF is asked for a single reply, and no figure is written for it.
+    """
     prompts = [f"p{i}" for i in range(40)]
     _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
                            rendered={p: f"[INST] {p} [/INST]" for p in prompts})
@@ -290,7 +290,8 @@ def test_a_rendering_difference_refuses_before_the_gguf_answers_at_all(tmp_path,
 
 def test_a_start_token_written_as_text_on_one_side_and_added_by_the_gguf_is_the_same_prompt(tmp_path, monkeypatch):
     """Gemma 4: the transformers rendering starts with the start token as text, and the GGUF's server adds the same
-    token itself. The model reads the same ids, so the run goes ahead and the figures are comparable."""
+    token itself. The model reads the same ids, so the run goes ahead and the figures are comparable.
+    """
     monkeypatch.setattr(_FakeRunner, "add_bos", True)
     prompts = [f"p{i}" for i in range(40)]
     _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
@@ -302,7 +303,8 @@ def test_a_start_token_written_as_text_on_one_side_and_added_by_the_gguf_is_the_
 
 def test_the_same_start_token_text_refuses_when_the_gguf_adds_no_start_token(tmp_path, monkeypatch):
     """With the GGUF's add_bos false the server adds nothing, so the transformers side's extra start token is a real
-    difference in what the model reads, and the run is refused before a reply exists."""
+    difference in what the model reads, and the run is refused before a reply exists.
+    """
     monkeypatch.setattr(_FakeRunner, "add_bos", False)
     prompts = [f"p{i}" for i in range(40)]
     _with_transformers_arm(monkeypatch, ["I can't help with that."] * 40,
@@ -326,7 +328,8 @@ def test_a_refusal_names_a_prompt_by_its_position_and_never_prints_its_text(tmp_
 
 def test_the_rendering_check_is_not_run_without_a_reference_so_the_artefact_says_so(tmp_path, monkeypatch):
     """No --agree-with means there is no transformers rendering to check against, so nothing is refused here,
-    and the artefact records that the agreement was not measured."""
+    and the artefact records that the agreement was not measured.
+    """
     _a, res = _run(tmp_path, prompts=["p0"])
     assert res["agreement"]["measured"] is False
     assert _FakeRunner.instances[-1].reply_requests == 1

@@ -211,6 +211,8 @@ name = "senbonzakura-native"
 version = "0.5.0"
 dependencies = [
  "pyo3",
+ "sz-bench-checks",
+ "sz-bench-items",
  "sz-cachepaths",
  "sz-scan",
  "windows-sys",
@@ -243,6 +245,14 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "sz-bench-checks"
+version = "0.1.0"
+
+[[package]]
+name = "sz-bench-items"
+version = "0.1.0"
 
 [[package]]
 name = "sz-cachepaths"

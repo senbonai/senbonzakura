@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """Multiple choice prompts take the tokenizer's own start token, once, and no others.
 
 Found 2026-12-25 by the medical harness: prompts were encoded without special tokens, so Gemma and LFM2
@@ -40,7 +42,7 @@ class FakeTok:
     def __call__(self, text, add_special_tokens=True):
         ids = [self._id(p) for p in self._pattern.findall(text)]
         if add_special_tokens and self._adds_start and self.bos_token_id is not None:
-            ids = [self.bos_token_id] + ids
+            ids = [self.bos_token_id, *ids]
         return {"input_ids": ids}
 
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """A Hub model's revision is the commit it was loaded from, even when transformers recorded none.
 
 Found 2026-12-25: `abliteration.json` said `model_revision: null` for a base given as a Hub id with no

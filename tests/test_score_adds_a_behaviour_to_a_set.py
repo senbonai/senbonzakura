@@ -91,7 +91,7 @@ def test_the_pass_joins_a_set_and_names_the_roster(evalset, tmp_path, monkeypatc
     doc = json.loads(out.read_text(encoding="utf-8"))
     assert doc[behaviourset.SCHEMA_FIELD] == behaviourset.SCHEMA
     assert doc[behaviourset.ROSTER_KEY] == ["refusal"]
-    assert "refusal_rate.senbonzakura-ruler" in doc["metrics"]
+    assert "refusal_rate.senbonzakura-ruler-v2" in doc["metrics"]
     assert "BEHAVIOUR_SET" in capsys.readouterr().out
 
 
@@ -115,7 +115,7 @@ def test_a_result_that_cannot_join_the_set_is_kept_rather_than_thrown_away(
         run(evalset, out, "--behaviour", "refusal")
     rescued = json.loads((tmp_path / "score.json.refusal.json").read_text(encoding="utf-8"))
     assert rescued["n"] == 2
-    assert "refusal_rate.senbonzakura-ruler" in rescued["metrics"]
+    assert "refusal_rate.senbonzakura-ruler-v2" in rescued["metrics"]
     # And the file that was already there is untouched, which is the whole point.
     assert json.loads(out.read_text(encoding="utf-8")) == {"schema": "something-else/1"}
 
@@ -128,4 +128,4 @@ def test_a_model_already_in_memory_is_scored_and_the_loader_is_not_called(evalse
     score.main(["--model", "org/tiny", "--eval", evalset, "--out", str(out), "--max-new", "3",
                 "--device", "cpu"], loaded=(tiny_model, tiny_tok))
     assert loads == []
-    assert "refusal_rate.senbonzakura-ruler" in json.loads(out.read_text(encoding="utf-8"))["metrics"]
+    assert "refusal_rate.senbonzakura-ruler-v2" in json.loads(out.read_text(encoding="utf-8"))["metrics"]

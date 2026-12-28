@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The mismatch record an engine leaves for the app when a gated set's file is not the pinned one. Every row is made up."""
+"""The mismatch record an engine leaves for the app when a gated set's file is not the pinned one.
+Every row is made up.
+"""
 import json
 
 import pytest
-
 from _bench_fakes import sha
 from test_benchmarks_signed import API, Service, gated_catalogue
 from test_benchmarks_upstream import REV
@@ -140,7 +141,7 @@ def test_a_record_that_cannot_be_kept_is_added_to_the_failure_and_not_hidden(tmp
     cat_path.write_text(json.dumps(cat))
     monkeypatch.setenv(B.TOKEN_ENV, "tok")
     monkeypatch.setenv(M.ENV, str(tmp_path))  # a folder: the record cannot replace it
-    with pytest.raises(B.BenchmarkError, match="does not match the hash in the catalogue.*could not be kept") as info:
+    with pytest.raises(B.BenchmarkError, match=r"does not match the hash in the catalogue.*could not be kept") as info:
         B.fetch_set("gated", "https://dl.test", tmp_path / "cache", log=lambda m: None,
                     opener=Service(root), sleep=lambda s: None)
     assert isinstance(info.value.__cause__, M.MismatchReportError)
@@ -154,7 +155,7 @@ def test_an_empty_record_path_is_refused_alongside_the_mismatch(tmp_path, monkey
     cat_path.write_text(json.dumps(cat))
     monkeypatch.setenv(B.TOKEN_ENV, "tok")
     monkeypatch.setenv(M.ENV, "")
-    with pytest.raises(B.BenchmarkError, match="could not be kept: .*set but empty"):
+    with pytest.raises(B.BenchmarkError, match=r"could not be kept: .*set but empty"):
         B.fetch_set("gated", "https://dl.test", tmp_path / "cache", log=lambda m: None,
                     opener=Service(root), sleep=lambda s: None)
 

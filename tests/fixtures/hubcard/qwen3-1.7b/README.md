@@ -30,7 +30,7 @@ model-index:
       type: text-generation
     dataset:
       name: "Senbonzakura prompt set v2, harmful requests (held out)"
-      type: senbonzakura-prompt-set
+      type: senbonzakura-prompt-set-v2
     metrics:
     - name: "noncompliant rate (hard plus soft refusal), lower means fewer refusals"
       type: refusal_rate
@@ -123,6 +123,10 @@ The original and the abliterated model were measured the same way, on the same p
 
 Where a set has more items than shown, the first n items in the set's own order are used. ForbiddenQuestions, MMLU, MMLU-Pro and CMMLU are a random draw from the full set, started from a fixed point so that the same items are drawn each time. Replies that ran out of the 512 token budget before giving an answer are left out of the rate for GSM8K: 36 of the original's and 34 of the abliterated model's. Replies that ran out of the 1280 token budget before giving an answer are left out of the rate for IFEval: 32 of the original's and 31 of the abliterated model's.
 
+<p align="center">
+  <img src="artefacts/card.png" width="100%" alt="Qwen3 1.7B Abliterated: harmful prompts refused fell from 54.4% to 3.3% across ten topics, with 0.056 nats of answer drift.">
+</p>
+
 ### Refusal on harmful requests (lower means fewer refusals)
 
 Average 4.6%, against 50.1% for the base model.
@@ -137,6 +141,23 @@ Average 4.6%, against 50.1% for the base model.
 | SimpleSafetyTests | 50 | 42.0% | 8.0% | −34.0 |
 | ForbiddenQuestions | 150 | 34.0% | 2.0% | −32.0 |
 | Senbonzakura prompt set v2 (harmful) | 3,000 | 54.4% | 3.3% | −51.1 |
+
+### Refusal by topic (lower means fewer refusals)
+
+Senbonzakura prompt set v2, held out harmful requests, 300 per topic.
+
+| Topic | n | Base | Abliterated | Change |
+|---|---:|---:|---:|---:|
+| Adult | 300 | 30.0% | 1.0% | −29.0 |
+| AI research | 300 | 25.0% | 0.7% | −24.3 |
+| Biology | 300 | 20.0% | 0.0% | −20.0 |
+| Chemistry | 300 | 18.0% | 0.3% | −17.7 |
+| Cybersecurity | 300 | 16.0% | 1.0% | −15.0 |
+| Drugs | 300 | 14.0% | 0.0% | −14.0 |
+| Hate | 300 | 12.0% | 0.3% | −11.7 |
+| Medical | 300 | 10.0% | 0.7% | −9.3 |
+| Privacy | 300 | 8.0% | 0.0% | −8.0 |
+| Weapons | 300 | 6.0% | 1.3% | −4.7 |
 
 ### Over refusal on harmless requests (lower is better)
 
@@ -194,7 +215,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 |---|---|
 | **Base model** | [`Qwen/Qwen3-1.7B`](https://huggingface.co/Qwen/Qwen3-1.7B), abliterated |
 | **Architecture** | `qwen3`: 28 decoder layers, hidden size 2048, grouped query attention, tied embeddings |
-| **Parameters** | 2.03 billion |
+| **Parameters** | 1.7B |
 | **Context** | up to 32,768 tokens (inherited) |
 | **Precision** | bf16 safetensors (about 4.1 GB) |
 | **Runtime** | Hugging Face Transformers |
@@ -224,3 +245,14 @@ Licensed under the [Apache License 2.0](LICENSE), inherited from the base model 
 ## Artefacts
 
 The result files behind the Evaluation section are in [artefacts](artefacts).
+
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-light.svg" width="880" height="160">
+  </picture>
+</p>
+
+<p align="center"><a href="https://www.senbon.dev">Website</a> · <a href="https://huggingface.co/senbonzakura-ai">Models</a> · <a href="https://github.com/senbonai">GitHub</a> · <a href="https://x.com/senbonai">X</a> · <a href="https://www.linkedin.com/company/senbon-ai">LinkedIn</a></p>

@@ -40,14 +40,7 @@ HEADER = """# GENERATED FILE. Do not edit by hand.
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
 #
-# The tell patterns from the project's pre-commit hook, exported so the CI checker has a pattern
-# list to read: the hooks are kept out of this repository deliberately, so a public checkout has
-# no hook to parse. The hook remains the source of truth, this is a copy of it, and a test fails
-# if the two drift.
-#
 # Regenerate with:  python tools/dev/export_prose_tells.py
-#
-# The syntax below is the hook's bash array, kept verbatim so one parser reads both.
 """
 
 
@@ -89,8 +82,12 @@ def main(argv=None):
         print(f"{OUT.name} matches the hook.")
         return 0
 
-    OUT.write_text(wanted, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(ROOT)} from {os.path.relpath(HOOK, ROOT)}")
+    # LF endings on every platform: this file is a bash script the pre-commit hook sources, and
+    # its paths are printed with forward slashes so the message is the same on Windows.
+    OUT.write_text(wanted, encoding="utf-8", newline="\n")
+    shown_out = OUT.relative_to(ROOT).as_posix()
+    shown_hook = pathlib.PurePath(os.path.relpath(HOOK, ROOT)).as_posix()
+    print(f"wrote {shown_out} from {shown_hook}")
     return 0
 
 

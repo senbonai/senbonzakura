@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 """A progress heartbeat reaches a redirected log as it is written, not when the run ends.
 
 Found 2026-12-25: with output going to a file the capability probe's lines were block buffered and all

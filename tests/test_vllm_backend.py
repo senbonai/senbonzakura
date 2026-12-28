@@ -184,6 +184,16 @@ def test_a_python_that_is_not_executable_is_refused(monkeypatch, tmp_path):
         vb.resolve_python()
 
 
+def test_on_windows_a_file_runs_only_with_an_executable_extension(monkeypatch, tmp_path):
+    """Windows has no execute bit, so the check is the extension, not os.access."""
+    monkeypatch.setattr(vb.os, "name", "nt")
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    assert vb._runnable(tmp_path / "python.EXE")
+    assert vb._runnable(tmp_path / "python.bat")
+    assert not vb._runnable(tmp_path / "python-but-not-executable")
+    assert not vb._runnable(tmp_path / "notes.txt")
+
+
 def test_an_explicit_python_wins_over_the_environment(monkeypatch, python_exe):
     monkeypatch.setenv(vb.ENV_PYTHON, "/does/not/exist")
     assert vb.resolve_python(python_exe) == python_exe
@@ -630,7 +640,7 @@ def test_a_failed_cache_release_stops_the_worker_start_with_the_reason(monkeypat
     events = []
     _recording_gc(monkeypatch, events)
     _fake_torch(monkeypatch, events, cuda=True, empty_cache_error=RuntimeError("driver refused"))
-    with pytest.raises(vb.VllmGenerationError, match="could not release the engine's GPU memory.*driver refused"):
+    with pytest.raises(vb.VllmGenerationError, match=r"could not release the engine's GPU memory.*driver refused"):
         vb.release_gpu_memory()
 
 
@@ -723,7 +733,10 @@ def test_a_model_with_no_generation_config_and_no_end_of_turn_uses_the_end_token
 def test_a_template_end_marker_the_tokenizer_does_not_know_is_left_out(tmp_path, monkeypatch):
     _transformers_must_not_be_read(monkeypatch)
     folder = _model_folder(tmp_path)
-    tok = ChatTok(template="<|im_start|>{{ x }}<|im_end|><|made_up_end|>", vocab={"<|im_end|>": 151645, "<|im_start|>": 151644})
+    tok = ChatTok(
+        template="<|im_start|>{{ x }}<|im_end|><|made_up_end|>",
+        vocab={"<|im_end|>": 151645, "<|im_start|>": 151644},
+    )
     assert vb.stop_ids_for(str(folder), tok) == {2, 151645}
 
 
@@ -744,7 +757,7 @@ def test_a_dict_chat_template_is_searched_for_its_end_of_turn(tmp_path, monkeypa
 def test_a_model_with_no_generation_config_and_no_stop_token_is_refused_with_the_reason(tmp_path, monkeypatch):
     _transformers_must_not_be_read(monkeypatch)
     folder = _model_folder(tmp_path)
-    with pytest.raises(vb.VllmGenerationError, match="has no generation_config.json") as caught:
+    with pytest.raises(vb.VllmGenerationError, match=r"has no generation_config.json") as caught:
         vb.stop_ids_for(str(folder), ChatTok(eos=None, template="{{ x }}", vocab={}))
     assert "stop tokens are unknown" in str(caught.value)
 
@@ -780,3 +793,9 @@ def test_a_hub_id_is_not_mistaken_for_a_folder_without_a_generation_config(monke
     )
     assert vb.stop_ids_for("owner/model-name", ChatTok()) == {2, 106}
     assert seen["path"] == "owner/model-name"
+
+
+def test_the_setup_guide_is_a_followable_link_not_a_repository_path():
+    """`docs/` is in no wheel, so the messages must name the guide by its public URL."""
+    assert vb.SETUP_DOC.startswith("https://github.com/senbonai/senbonzakura/blob/main/docs/")
+    assert vb.SETUP_DOC.endswith("guide/vllm-worker.md")

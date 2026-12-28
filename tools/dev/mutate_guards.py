@@ -73,8 +73,7 @@ CASES: list[tuple[str, str, str, str, str]] = [
 ]
 
 
-#: pytest's own exit codes. 1 is the only one that means "tests ran and something failed", which is
-#: the only one that is evidence about a guard. The rest are facts about the invocation.
+#: pytest's exit codes. Only 1 means the tests ran and something failed.
 PYTEST_PASSED, PYTEST_FAILED = 0, 1
 PYTEST_NOT_A_RUN = {2: "interrupted", 3: "internal error", 4: "usage error, e.g. no such path",
                     5: "no tests collected"}
@@ -83,34 +82,16 @@ PYTEST_NOT_A_RUN = {2: "interrupted", 3: "internal error", 4: "usage error, e.g.
 #: is how many tests RAN, so every outcome word is summed.
 _TALLY = re.compile(r"(\d+) (passed|failed|xfailed|xpassed|error|errors)\b")
 
-#: Written before a source file is edited and removed after it is put back, because `finally` does
-#: not run on a SIGKILL and this project lost half an hour to a machine level OOM the day this tool
-#: was written. A leftover file names what to restore instead of leaving `git status` to explain it.
 BREADCRUMB = ".mutate-in-progress.json"
 
 
 def collected(output):
-    """How many tests actually ran, from pytest's summary line, or 0 if it never said.
-
-    THE WHOLE POINT OF THIS FUNCTION. The harness used to read `returncode != 0` as "the guard
-    noticed". pytest exits 4 for a path that matches nothing and 5 for a file that collects nothing,
-    so a renamed test file printed NOTICED and the run finished with "all guards noticed" having
-    executed no test at all. That is the failure this tool was built the same week to prevent, and
-    it was inside the tool.
-    """
+    """How many tests actually ran, from pytest's summary line, or 0 if it never said."""
     return sum(int(n) for n, _word in _TALLY.findall(output or ""))
 
 
 def _pytest(test, root, timeout, *, cache=None):
-    """Run one test path. Returns (returncode, how many tests ran, the output).
-
-    A FRESH BYTECODE CACHE PER RUN, and it is not housekeeping. CPython decides a `.pyc` is current
-    from the source's size and mtime, so a mutation that changes neither can be skipped entirely and
-    the second run executes the ORIGINAL code from cache. Every interesting mutation of an operator
-    is that shape: `>=` to `<=`, `and` to `or`, `min` to `max`. The row then prints MISSED, somebody
-    goes looking for a guard that already exists, and the real answer was that the code never
-    changed. Found while writing this tool's own tests, where the two writes fall inside one second.
-    """
+    """Run one test path. Returns (returncode, how many tests ran, the output)."""
     env = dict(os.environ)
     if cache is not None:
         env["PYTHONPYCACHEPREFIX"] = str(cache)
@@ -172,7 +153,6 @@ def _one_case(case, root, timeout):
             try:
                 code, after, _out = _pytest(test, root, timeout, cache=cache / "after")
             except subprocess.TimeoutExpired:
-                # A hang is not a pass, and it is not evidence either.
                 print(f"BROKEN   {name}: {test} did not finish in {timeout}s while mutated")
                 return "broken", f"{name} (the mutated test hangs)"
         finally:
@@ -182,8 +162,6 @@ def _one_case(case, root, timeout):
     if code in PYTEST_NOT_A_RUN:
         print(f"BROKEN   {name}: the mutation stopped {test} running ({PYTEST_NOT_A_RUN[code]})")
         return "broken", f"{name} (the mutation broke collection rather than a test)"
-    # `-x` stops at the first failure, so FEWER tests in the mutated run is ordinary. MORE means the
-    # mutation changed what gets collected, and then the two runs are not of the same thing.
     if after > before:
         print(f"BROKEN   {name}: {test} ran {after} tests mutated and {before} before")
         return "broken", f"{name} (the mutation changed what was collected)"
@@ -222,9 +200,6 @@ def main(argv=None):
     missed, broken = run(cases, root, a.timeout)
     print()
     if broken:
-        # SEPARATE EXIT STATUS, because these are different sentences. A missed row says the code
-        # is unguarded; a broken row says this tool learned nothing about that row, and reporting
-        # the second as the first sends somebody to write a test that already exists.
         print("THESE ROWS MEASURED NOTHING, so they are neither a pass nor a finding:",
               file=sys.stderr)
         for name in broken:
