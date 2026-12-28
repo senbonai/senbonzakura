@@ -71,7 +71,10 @@ def read_items_rust(path):
     import json
     from pathlib import Path
 
-    text = Path(path).read_bytes().decode("utf-8")  # the same codec and strictness as open(encoding="utf-8")
+    try:
+        text = Path(path).read_bytes().decode("utf-8")  # the same codec and strictness as open(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None  # the Python body decodes in chunks, so only it can say which error comes first
     items = []
     for number, line in _native_module().bench_item_lines(text):
         try:

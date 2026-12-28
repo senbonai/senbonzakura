@@ -430,7 +430,9 @@ def read_items(path):
     """Every item in a set's items file. A row that is not an object is a loud error."""
     from . import benchmarks_items  # lazy: the Rust path is opt-in
     if benchmarks_items.use_rust():
-        return benchmarks_items.read_items_rust(path)
+        items = benchmarks_items.read_items_rust(path)
+        if items is not None:
+            return items
     items = []
     with open(path, encoding="utf-8") as fh:
         for number, line in enumerate(fh, 1):
@@ -1034,10 +1036,13 @@ def _run_generated_on_llamacpp(name, a, record, items, result, gguf_path, *, log
             f"--agree-with is not built for {name} on the llama.cpp route yet, so this figure would stand without its "
             f"control. Drop the flag. The GGUF card states that the agreement control was not run.")
     start = time.time()
+    cut_off_flags = []
     try:
         with ggufrun.GgufRunner(str(gguf_path), max_new=a.max_new, log=log) as runner:
             def generate(prompts):
-                return runner.replies_detail(prompts)
+                replies, cut = runner.replies_detail(prompts)
+                cut_off_flags.extend(cut)
+                return replies, cut
 
             if record["kind"] == "maths":
                 out = score_maths_set(record, items, None, None, a.device, batch=a.batch, max_new=a.max_new,
@@ -1049,6 +1054,21 @@ def _run_generated_on_llamacpp(name, a, record, items, result, gguf_path, *, log
     except ggufrun.GgufRunError as e:
         raise BenchmarkError(str(e)) from e
     result.update(out)
+    if len(cut_off_flags) != len(items):
+        raise BenchmarkError(
+            f"the llama.cpp route returned {len(cut_off_flags)} cut off flags for {len(items)} {name} prompts, so the "
+            f"cut off count is unknown. Nothing is scored from this run.")
+    if "indeterminate_reasons" not in out:
+        raise BenchmarkError(f"the {name} result has no count of the replies that could not be marked, so the "
+                             f"unscored count is unknown. Nothing is scored from this run.")
+    reasons = out["indeterminate_reasons"]
+    result["unscored"] = {"count": sum(reasons.values()), "reasons": reasons}
+    result["cut_off"] = sum(cut_off_flags)
+    result["agreement"] = {
+        "measured": False,
+        "why": "the llama.cpp route runs no agreement control for generated sets, so this figure is not compared with "
+               "the transformers route.",
+    }
     result["seconds"] = round(time.time() - start, 1)
     return result
 
@@ -1263,6 +1283,8 @@ def _print_route(result):
         print(f"  unscored: {unscored['count']} questions, which are left out of the rate, because:")
         for why, count in unscored["reasons"].items():
             print(f"    {count} of them: {why}")
+    if "cut_off" in result:
+        print(f"  cut off by the reply budget: {result['cut_off']} replies")
     agreement = result["agreement"]
     if not agreement.get("measured", True):
         print(f"  AGREEMENT NOT MEASURED: {agreement['why']}")
