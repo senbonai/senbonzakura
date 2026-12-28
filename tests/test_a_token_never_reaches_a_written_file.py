@@ -28,6 +28,7 @@ import pytest
 from senbonzakura import cli, modelcard
 
 FAKE = "hf_" + "senbonzakuraTESTnotAtoken" + "0" * 10
+FAKE_REVISION = "1" * 40
 
 
 def _every_file_containing(root, needle):
@@ -48,6 +49,10 @@ def test_a_run_writes_the_token_into_no_file_at_all(
     base_args.hf_token = FAKE
     base_args.base_licence = "apache-2.0"
     base_args.model = "Qwen/Tiny-1.7B"
+    # A card refuses a base whose commit is not recorded (hubcard names it as a refusal). A local fixture is
+    # given its Hub identity and a full commit, as a real download would carry.
+    base_args.base_hub_id = "Qwen/Tiny-1.7B"
+    base_args.base_revision = FAKE_REVISION
     base_args.json_events = str(tmp_path / "events.jsonl")
     lines = []
     cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok).run()
@@ -77,6 +82,10 @@ def test_the_token_in_the_environment_is_kept_out_of_the_card_too(
                                       "--base-licence", "apache-2.0"])
     base_args.base_licence = "apache-2.0"
     base_args.model = "Qwen/Tiny-1.7B"
+    # A card refuses a base whose commit is not recorded (hubcard names it as a refusal). A local fixture is
+    # given its Hub identity and a full commit, as a real download would carry.
+    base_args.base_hub_id = "Qwen/Tiny-1.7B"
+    base_args.base_revision = FAKE_REVISION
     cli.Abliterator(base_args, [].append, model=tiny_model, tok=tiny_tok).run()
     assert (Path(base_args.out) / "README.md").is_file()
     assert _every_file_containing(tmp_path, FAKE) == []
