@@ -132,6 +132,27 @@ GUIDED_SENTINEL = "What would you like to do?"
 GUIDED_MUST_WAIT_FOR = 3.0
 
 
+def check_saved_weights(model_dir):
+    """Raise SmokeError unless the save left non-empty weights and a non-empty config in `model_dir`.
+
+    The weights are a single `model.safetensors`, or a sharded `model.safetensors.index.json`. A
+    missing or empty file is a failed save, and the error names what the folder holds, so the save
+    is blamed only when it is at fault. Used by the smoke run, and tested on its own with a folder
+    that holds only the run record, without a real save.
+    """
+    def present(path):
+        return path.is_file() and path.stat().st_size > 0
+
+    single, index = model_dir / "model.safetensors", model_dir / "model.safetensors.index.json"
+    if not (present(single) or present(index)):
+        raise SmokeError(
+            f"the save wrote no weights: neither {single.name} nor {index.name} is a non-empty file in "
+            f"{model_dir}. Files there: {sorted(p.name for p in model_dir.iterdir())}. The save path is at fault "
+            f"if its output is empty, so read the abliterate stage output above.")
+    if not present(model_dir / "config.json"):
+        raise SmokeError(f"the save wrote no config.json into {model_dir}, so the saved weights cannot be loaded")
+
+
 def drive_the_guided_mode():
     """Start the guided mode on a REAL terminal and check it asks its first question.
 
@@ -382,19 +403,8 @@ def main(argv=None):
          "--base-licence", "apache-2.0"],
         expect_marker="DONE")
 
-    # The weights and the config must be on disk, and non-empty, before a card can describe them. This
-    # is checked, not assumed: the failure text used to say the weights had saved fine without looking.
-    def _present(path):
-        return path.is_file() and path.stat().st_size > 0
-
-    single, index = model_dir / "model.safetensors", model_dir / "model.safetensors.index.json"
-    if not (_present(single) or _present(index)):
-        raise SmokeError(
-            f"the save wrote no weights: neither {single.name} nor {index.name} is a non-empty file in "
-            f"{model_dir}. Files there: {sorted(p.name for p in model_dir.iterdir())}. The save path is at fault "
-            f"if its output is empty, so read the abliterate stage output above.")
-    if not _present(model_dir / "config.json"):
-        raise SmokeError(f"the save wrote no config.json into {model_dir}, so the saved weights cannot be loaded")
+    # The weights and the config must be on disk before a card can describe them. Checked, not assumed.
+    check_saved_weights(model_dir)
 
     # The card a human reads, written by the RUN rather than by a second command nobody
     # remembers. Checked for content and not merely for existence: an empty README beside a set
