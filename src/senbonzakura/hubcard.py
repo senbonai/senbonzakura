@@ -2647,7 +2647,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["check"]:
         if len(argv) != 2:
-            print("card check needs one folder: senbonzakura card check FOLDER", file=sys.stderr)
+            print(f"card check needs one folder: {PROG} card check FOLDER", file=sys.stderr)
             return 2
         return check_command(argv[1])
     parser = argresolve.ParserThatNamesUnknownFlags(
