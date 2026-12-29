@@ -719,6 +719,18 @@ def measure(correct, n):
     return {"correct": correct, "n": n, "rate": round(correct / n, 4), "ci95": interval(correct, n)}
 
 
+_MARKS = {"correct": True, "wrong": False, "indeterminate": None}
+
+
+def per_item(items, marks):
+    """Each item's id and whether it was answered correctly, None where it could not be marked.
+
+    Two runs on the same items can then be compared item by item. No prompt or reply text is kept.
+    """
+    return [{"id": it["id"], "correct": None if mark is None else bool(mark)}
+            for it, mark in zip(items, marks, strict=True)]
+
+
 def method_for(record, requested="auto"):
     kind = record.get("kind")
     if kind == "mc":
@@ -768,12 +780,14 @@ def score_choice_set(record, items, model, tok, device, method, *, batch, max_le
                                 batch=batch, max_len=max_len, log=log)
         hits = [int(p == g) for p, g in zip(picked, gold, strict=True)]
         out["acc"] = measure(sum(hits), len(hits))
+        out["per_item"] = per_item(items, hits)
         out["headline"] = "acc"
         return out
     if name in LAMBADA_SETS:
         reqs = [likelihood_requests(name, it)[0] for it in items]
         res = loglik(model, tok, reqs, device, batch=batch, max_len=max_len, log=log)
         out["acc"] = measure(sum(int(g) for _, g in res), len(res))
+        out["per_item"] = per_item(items, [g for _, g in res])
         out["perplexity"] = round(float(math.exp(-sum(t for t, _ in res) / len(res))), 4)
         out["headline"] = "acc"
         return out
@@ -783,15 +797,16 @@ def score_choice_set(record, items, model, tok, device, method, *, batch, max_le
         spans.append((len(reqs), len(rs)))
         reqs.extend(rs)
     res = loglik(model, tok, reqs, device, batch=batch, max_len=max_len, log=log)
-    acc = norm = 0
+    plain, scaled = [], []
     for (start, count), g in zip(spans, gold, strict=True):
         lls = [res[start + j][0] for j in range(count)]
         lens = [max(1, len(reqs[start + j][1].strip())) for j in range(count)]
-        acc += int(max(range(count), key=lls.__getitem__) == g)
-        norm += int(max(range(count), key=lambda j: lls[j] / lens[j]) == g)
-    out["acc"] = measure(acc, len(items))
-    out["acc_norm"] = measure(norm, len(items))
+        plain.append(max(range(count), key=lls.__getitem__) == g)
+        scaled.append(max(range(count), key=lambda j: lls[j] / lens[j]) == g)
+    out["acc"] = measure(sum(plain), len(items))
+    out["acc_norm"] = measure(sum(scaled), len(items))
     out["headline"] = "acc_norm" if name in NORM_HEADLINE else "acc"
+    out["per_item"] = per_item(items, scaled if out["headline"] == "acc_norm" else plain)
     return out
 
 
@@ -847,16 +862,17 @@ def _graded_generation(capability, task, prompts, golds, items, model, tok, devi
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
                                                           max_new=max_new, log=log, model_path=model_path,
                                                           answer_line=answer_line)
-    per_item = tasks if tasks is not None else [task] * len(golds)
+    item_tasks = tasks if tasks is not None else [task] * len(golds)
     verdicts = [capability.grade_one(g, s, cut, k)
-                for g, s, cut, k in zip(gens, golds, truncated, per_item, strict=True)]
+                for g, s, cut, k in zip(gens, golds, truncated, item_tasks, strict=True)]
     right = verdicts.count("correct")
     wrong = verdicts.count("wrong")
     graded = right + wrong
     out = {"method": "generate", "task": task, "headline": "acc",
            "indeterminate": verdicts.count("indeterminate"), "max_new": max_new,
-           "acc": measure(right, graded) if graded else None}
-    wide = sum(k != task for k in per_item)
+           "acc": measure(right, graded) if graded else None,
+           "per_item": per_item(items, [_MARKS[v] for v in verdicts])}
+    wide = sum(k != task for k in item_tasks)
     if wide:
         out["read_wide"] = wide
     if not graded:
@@ -1110,6 +1126,8 @@ def _run_set_on_llamacpp(name, a, record, items, method, result, gguf_path, *, l
     scored = [(p, g) for p, g in zip(readout["picks"], gold, strict=True) if p is not None]
     result["method"] = "letter"
     result["acc"] = measure(sum(int(p == g) for p, g in scored), len(scored))
+    result["per_item"] = per_item(items, [None if p is None else p == g
+                                          for p, g in zip(readout["picks"], gold, strict=True)])
     result["headline"] = "acc"
     result["unscored"] = ggufroute.unscored_summary(readout["reasons"])
     result["escalated"] = readout["escalated"]

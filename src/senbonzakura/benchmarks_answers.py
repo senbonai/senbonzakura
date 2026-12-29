@@ -11,7 +11,7 @@ model's chat template, and mark a reply that ran out of the budget as indetermin
 """
 from __future__ import annotations
 
-from .benchmarks import BenchmarkError, measure
+from .benchmarks import BenchmarkError, measure, per_item
 from .benchmarks_forms import _honest
 from .scorers import alias as s1
 from .scorers import math_equiv as s5
@@ -47,7 +47,8 @@ def _finish(out, results, scorer, version, items, max_new):
         )
     right = sum(1 for r in results if r.scored and r.scores["match"] == 1.0)
     out.update({"scorer": scorer, "scorer_version": version, "indeterminate": len(results) - scored,
-                "indeterminate_reasons": _reasons(results), "acc": measure(right, scored)})
+                "indeterminate_reasons": _reasons(results), "acc": measure(right, scored),
+                "per_item": per_item(items, [r.scores["match"] == 1.0 if r.scored else None for r in results])})
     return _honest(out, len(items), max_new)
 
 

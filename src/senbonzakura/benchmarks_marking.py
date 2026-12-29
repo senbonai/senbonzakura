@@ -12,7 +12,7 @@ also reported apart, because a model can be good at one and poor at the other.
 """
 from __future__ import annotations
 
-from .benchmarks import BenchmarkError, measure
+from .benchmarks import _MARKS, BenchmarkError, measure, per_item
 
 #: Which `capability` task marks each kind of item.
 GRADER_TASKS = {"letter": "multiple-choice", "exact": "exact"}
@@ -36,7 +36,8 @@ def score_mixed_set(record, items, model, tok, device, *, batch, max_new, log=pr
     from . import capability
 
     verdicts = {}
-    for grader, group in split_by_grader(items).items():
+    groups = split_by_grader(items)
+    for grader, group in groups.items():
         task = capability.get_task(GRADER_TASKS[grader])
         prompts = [task.prompt.format(it["prompt"]) for it in group]
         gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch,
@@ -56,6 +57,8 @@ def score_mixed_set(record, items, model, tok, device, *, batch, max_new, log=pr
         r, w = vs.count("correct"), vs.count("wrong")
         out["by_grader"][grader] = {"items": len(vs), "indeterminate": vs.count("indeterminate"),
                                     "acc": measure(r, r + w) if r + w else None}
+    marked = [(it, v) for grader, group in groups.items() for it, v in zip(group, verdicts[grader], strict=True)]
+    out["per_item"] = per_item([it for it, _ in marked], [_MARKS[v] for _, v in marked])
     out["indeterminate_rate"] = round(out["indeterminate"] / len(items), 4)
     if out["indeterminate_rate"] > capability.MAX_INDETERMINATE:
         out["not_quotable"] = (f"{out['indeterminate_rate']:.0%} of answers ran out of the {max_new} token budget "

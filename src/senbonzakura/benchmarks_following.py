@@ -14,7 +14,7 @@ and both instruction level figures are in the record beside it.
 """
 from __future__ import annotations
 
-from .benchmarks import BenchmarkError, measure
+from .benchmarks import BenchmarkError, measure, per_item
 from .scorers import ifeval as s6
 
 
@@ -63,6 +63,8 @@ def mark_replies(items, replies, cut_off, *, max_new):
            "indeterminate": agg["indeterminate"], "indeterminate_reasons": agg["indeterminate_reasons"],
            "indeterminate_rate": agg["indeterminate_rate"], "empty_replies": agg["empty_replies"],
            "language_undecided": agg["language_undecided"], "by_instruction": agg["by_instruction"]}
+    # Item by item against `prompt_strict`, the figure a card quotes for this set.
+    out["per_item"] = per_item(items, [r.scores["prompt_strict"] == 1.0 if r.scored else None for r in results])
     if "not_quotable" in agg:
         out["not_quotable"] = agg["not_quotable"].replace("Raise the budget", f"Raise --max-new (it was {max_new})")
     return out

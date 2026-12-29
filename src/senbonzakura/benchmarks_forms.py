@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from ._lazyre import LazyPattern
-from .benchmarks import BenchmarkError, measure
+from .benchmarks import BenchmarkError, measure, per_item
 from .scorers import json_schema as s7
 from .scorers._core import fold
 
@@ -69,6 +69,8 @@ def score_phrase_set(record, items, model, tok, device, *, batch, max_new, log=p
         raise BenchmarkError("every reply was cut off, so there is no score; raise --max-new.")
     out = {"method": "generate", "task": "phrases", "headline": "acc", "max_new": max_new,
            "indeterminate": len(items) - len(marks), "acc": measure(sum(marks), len(marks))}
+    graded = iter(marks)
+    out["per_item"] = per_item(items, [None if cut else next(graded) for cut in cut_off])
     return _honest(out, len(items), max_new)
 
 
@@ -92,6 +94,7 @@ def score_schema_set(record, items, model, tok, device, *, batch, max_new, log=p
            "scorer": agg["scorer"], "scorer_version": agg["scorer_version"],
            "indeterminate": agg["indeterminate"], "indeterminate_reasons": agg["indeterminate_reasons"],
            "not_json": agg["not_json"], "acc": measure(agg["correct"], agg["scored"])}
+    out["per_item"] = per_item(items, [r.scores["valid"] == 1.0 if r.scored else None for r in results])
     return _honest(out, len(items), max_new)
 
 

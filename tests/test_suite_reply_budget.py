@@ -39,4 +39,5 @@ def test_the_ifeval_headline_says_it_is_the_prompt_level_loose_figure(monkeypatc
 
 def _marking():
     """One item's marking as the IFEval scorer returns it: the status, the reason and the two prompt scores."""
-    return SimpleNamespace(status="scored", reason=None, scores={"prompt_strict": 1.0, "prompt_loose": 1.0})
+    return SimpleNamespace(status="scored", scored=True, reason=None,
+                           scores={"prompt_strict": 1.0, "prompt_loose": 1.0})
