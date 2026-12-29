@@ -264,7 +264,8 @@ def test_run_resume_persists_study(base_args, tiny_model, tiny_tok, track):
     a = cli.Abliterator(base_args, lambda m: None, model=tiny_model, tok=tiny_tok)
     a.run()
     # Beside the run, not in the corpus: the study is something the run produces.
-    assert os.path.exists(os.path.join(base_args.out, "senbon-study.db"))
+    assert os.path.exists(crashsafe.study_beside(base_args.out))
+    assert not os.path.exists(os.path.join(base_args.out, "senbon-study.db"))
 
 
 def test_a_study_left_at_the_old_path_still_resumes(base_args, tiny_model, tiny_tok, track):
@@ -278,7 +279,7 @@ def test_a_study_left_at_the_old_path_still_resumes(base_args, tiny_model, tiny_
     assert crashsafe.study_db_path(None, False, base_args.track, base_args.out) == legacy
     os.unlink(legacy)
     assert crashsafe.study_db_path(None, False, base_args.track, base_args.out) == \
-        os.path.join(base_args.out, "senbon-study.db")
+        crashsafe.study_beside(base_args.out)
 
 
 def test_an_explicit_study_path_beats_both(base_args):

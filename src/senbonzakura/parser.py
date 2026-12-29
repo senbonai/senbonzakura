@@ -1226,9 +1226,10 @@ def build_parser(full=False):
     ap.add_argument(
         "--study-db",
         default=None,
-        help="persist the Optuna study to this SQLite file (default: <out>/senbon-study.db, "
-        "so a killed run resumes with --resume instead of re-searching). An "
-        "existing study at the older <track>/senbon-study.db is still picked up.",
+        help="persist the Optuna study to this SQLite file (default: <out>.senbon-study.db, "
+        "beside the output folder rather than in it, so a killed run resumes with --resume "
+        "instead of searching again). A study already inside <out> or <track> is still "
+        "picked up.",
     )
     ap.add_argument(
         "--no-persist-study",

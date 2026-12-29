@@ -34,6 +34,7 @@ from pathlib import Path
 
 from . import measuringset, runrecord, say
 from ._prog import PROG
+from .crashsafe import study_beside
 from .editname import edited_name
 
 #: Datasets offered by name that are FETCHED FROM THE HUB. What ships inside the package is
@@ -585,6 +586,11 @@ def pick_eval(ask_fn=input, log=print):
 STUDY_DB = "senbon-study.db"
 
 
+def _has_study(out):
+    """A study beside `out`, or inside it where earlier builds put it."""
+    return (Path(out) / STUDY_DB).is_file() or Path(study_beside(out)).is_file()
+
+
 #: Scene 2's menu. Every entry here has a path behind it, and that is the whole point of the list
 #: being this short (critique finding 2): the design offered five recipes and walked one, and the
 #: two with nothing behind them were worse than absent, because a person commits to the path before
@@ -641,7 +647,7 @@ def resumable_runs(root="."):
     for d in entries:
         if not d.is_dir():
             continue
-        if not (d / STUDY_DB).is_file():
+        if not _has_study(d):
             continue
         what = "a search in progress, with its completed trials kept"
         # `read_quiet`: a damaged record here costs a line of decoration on a menu, not a
@@ -1519,7 +1525,7 @@ def log_failure(plan, reason, *, step=None, log=print, crashed=False):
         return
     kept = _what_survived(out)
     if kept:
-        log(f"  What is on disk, in {out}:")
+        log(f"  What is on disk for {out}:")
         for line in kept:
             log(f"    {line}")
         log("")
@@ -1555,7 +1561,8 @@ def _what_survived(out):
     import pathlib as _pathlib
 
     root = _pathlib.Path(out)
-    return [label for name, label in RECOVERABLE if (root / name).exists()]
+    return [label for name, label in RECOVERABLE
+            if (root / name).exists() or (name == STUDY_DB and _has_study(out))]
 
 
 def _log_bug_line(log, crashed):

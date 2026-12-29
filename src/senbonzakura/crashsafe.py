@@ -430,17 +430,21 @@ def torch_version_ok(version, minimum=MIN_TORCH):
 STUDY_DB_NAME = "senbon-study.db"
 
 
+def study_beside(out):
+    """`<out>.senbon-study.db`: next to the output folder, so uploading the folder never publishes it."""
+    root = os.path.normpath(str(out))
+    if os.path.basename(root) in ("", ".", ".."):
+        root = os.path.abspath(root)
+    return f"{root}.{STUDY_DB_NAME}"
+
+
 def study_db_path(study_db, no_persist, track, out=None):
     """Where to persist the Optuna study. Persist BY DEFAULT so a killed run resumes instead of
     re-searching; return None (in-memory) only when explicitly opted out. Explicit --study-db wins.
 
-    The default moved from the track to the output directory. The study is something the run
-    produces, and putting it in the track meant a read-only corpus could not be searched at all,
-    while two runs over one track quietly shared a study and resumed into each other's trials.
-
-    An existing study at the old path is still honoured, so a killed run started before this
-    change resumes rather than silently beginning again. That fallback only applies when a study
-    is actually sitting there; it is a migration, not a second default.
+    The default sits beside the output directory (see `study_beside`). A study already at either
+    older place, `<track>/` or inside `<out>/`, is still used, so a run killed by an earlier build
+    resumes rather than silently beginning again.
     """
     if no_persist:
         return None
@@ -453,10 +457,12 @@ def study_db_path(study_db, no_persist, track, out=None):
     # against another built a different way would silently fail to find its own study.
     if out is None:
         return os.path.join(str(track), STUDY_DB_NAME)
-    legacy = Path(track) / STUDY_DB_NAME
-    if legacy.is_file():
-        return str(legacy)
-    return os.path.join(str(out), STUDY_DB_NAME)
+    if track is not None and (Path(track) / STUDY_DB_NAME).is_file():
+        return str(Path(track) / STUDY_DB_NAME)
+    inside = Path(out) / STUDY_DB_NAME
+    if inside.is_file():
+        return str(inside)
+    return study_beside(out)
 
 
 def search_already_done(user_attrs):

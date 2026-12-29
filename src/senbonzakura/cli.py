@@ -5614,12 +5614,11 @@ def _preflight_recovery(args, log=print):
         f"card time you were trying to reuse.")
 
 
-def _study_is_there(db, name):
-    """Is that study already in that database? Missing file, unreadable file: no.
+def _study_is_there(db, name, unreadable=True):
+    """Is that study already in that database? A missing file holds nothing.
 
-    Deliberately forgiving. This decides what SENTENCE to print, never what to run, so a database
-    this cannot read has to fall through to the ordinary path rather than refuse a run that would
-    have worked. The authoritative check still happens where the study is created.
+    `unreadable` is the answer for a file this cannot query. The authoritative check still happens
+    where the study is created.
     """
     path = Path(str(db).replace("sqlite:///", ""))
     if not path.is_file():
@@ -5630,7 +5629,27 @@ def _study_is_there(db, name):
             rows = conn.execute("SELECT study_name FROM studies").fetchall()
         return any(r[0] == name for r in rows)
     except Exception:
-        return True
+        return unreadable
+
+
+def _refuse_a_study_left_behind(args):
+    """Refuse a fresh search whose study name is already taken, before the model is loaded.
+
+    The study outlives a deleted `--out` because it sits beside it, and creating it again would
+    otherwise fail only after the directions have been extracted.
+    """
+    if (getattr(args, "no_persist_study", True) or getattr(args, "inspect", None) is not None
+            or getattr(args, "bench_only", False)):
+        return
+    db = study_db_path(args.study_db, False, args.track, args.out)
+    if not _study_is_there(db, f"senbon-{args.search}", unreadable=False):
+        return
+    raise SystemExit(
+        f"A search has already run for --out {args.out}, and its study is still at {db}.\n\n"
+        f"Pick one:\n"
+        f"  --resume                 continue that search\n"
+        f"  --out <somewhere else>   keep both\n"
+        f"  delete {db} yourself     if you meant to start again")
 
 
 def _preflight_output(args):
@@ -5660,6 +5679,7 @@ def _preflight_output(args):
         return
     found = occupied_by(out)
     if not found:
+        _refuse_a_study_left_behind(args)
         return
     raise SystemExit(
         f"--out {out} already holds a previous run:\n"

@@ -59,7 +59,8 @@ DOES_NOT_READ_THE_MACHINE = frozenset({
     # the install; `_rule` reads COLUMNS, which is a terminal property rather than a machine one and
     # is what every width test in this project sets deliberately.
     "_no_terminal", "_rule",
-    "_argv_for", "_board", "_bundled_entries", "_duration", "_log_bug_line", "_machine_rows",
+    "_argv_for", "_board", "_bundled_entries", "_duration", "_has_study", "_log_bug_line",
+    "_machine_rows",
     "_next_steps", "_probe_budget", "_say", "_size", "_what_it_cost", "_what_survived", "_wrap",
     "ask", "ask_output", "ask_trials", "by_side", "cached_models", "choose", "confirm",
     "edited_models", "finished", "is_tty", "licence_for_track", "log_failure", "offer_resume",
