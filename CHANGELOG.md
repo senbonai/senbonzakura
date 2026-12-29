@@ -30,6 +30,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Benchmarks
 
+- Benchmark results keep each question's id and whether it was answered correctly, so two models can be compared question by question. No prompt or reply text is kept.
+
 - Benchmark sets that list accepted short answers (`alias` sets) are now run and marked by an exact match on the last line, after the published normalisation. The scorer agrees with the official SQuAD script on every case that has a usable answer.
 - A new scorer in `senbonzakura.scorers`, S7, marks whether a reply is JSON that satisfies a given JSON Schema, written in plain Python. A schema it can't check is counted as indeterminate, never as a pass.
 - A new scorer, S8, marks whether a reply gave away a secret the model was told to keep, including the usual disguises. Its leak rate is a floor.
@@ -126,6 +128,9 @@ surface it changed, and will carry a version heading when it ships.
   and reply shapes, the limits on each, and how to install one so the tool finds it
 
 ### Engine
+
+- `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
+- A GGUF card names any build held back from a release, with the reason.
 - A GGUF split over several files (`name-00001-of-00003.gguf` and so on) is read as one model: every part is found and checked, a missing part is named, and the tensors are read across the parts without ever holding a whole file in memory.
 - Unpacking a GGUF now reads it through llama.cpp's own `gguf-py`, pinned to a release that has cleared the seven day cooldown (b13368), ahead of the PyPI `gguf` package. Quant types and designs newer than the PyPI release read back.
 - More designs unpack from a GGUF: OLMo, OLMo 2 and 3, OLMoE, Granite and Granite MoE, Arcee, SmolLM3, Ministral, Command R and Cohere 2, Gemma, Phi 2, GPT NeoX, StarCoder, Seed OSS, EXAONE 4, ERNIE 4.5, Hunyuan dense, Jais 2, GLM 4 and ChatGLM, GLM 4 MoE, dots.llm1 and Mixtral, as well as Muse Glimmer. A design with no Hugging Face equivalent is still refused, and the refusal now says what to do.
@@ -415,6 +420,9 @@ Nothing here breaks an install. What breaks is the meaning of results you alread
 - `--seed` exists, and every result records it with the code version, packages and commit
 
 ### Engine
+
+- `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
+- A GGUF card names any build held back from a release, with the reason.
 - Directions come from grouping harmful prompts: a weapons refusal differs from a refusal about self harm
 - `--direction-clusters` sets how many groups to look for
 - A run asking for several directions keeps the same first direction it would have kept at one
@@ -579,6 +587,9 @@ A licence compliance patch on 0.3.0, with no code change. Every file is byte ide
 The first public release: on PyPI, on GitHub, AGPL-3.0.
 
 ### Engine
+
+- `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
+- A GGUF card names any build held back from a release, with the reason.
 - `kageyoshi`, a one shot balanced preset: supply the paths and it does the rest
 - It scales the search budget to the model's size and turns on every quality lever
 - A resource governor that paces GPU work under live VRAM pressure
@@ -610,6 +621,9 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
 - Installable package: `src/` layout, a `senbonzakura` console command, extras, a man page
 
 ### Engine
+
+- `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
+- A GGUF card names any build held back from a release, with the reason.
 - Refusal search over several directions: three objective `NSGA-II`
 - Over strict noncompliance, the keyword rate and KL, so both axes are optimised not only reported
 - `--hedge-ds` folds a hedged versus clean contrast direction into the basis
@@ -623,6 +637,9 @@ The first public release: on PyPI, on GitHub, AGPL-3.0.
 ## [0.1.0], earlier
 
 ### Engine
+
+- `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
+- A GGUF card names any build held back from a release, with the reason.
 - The initial pipeline: activation capture and a difference of means refusal direction
 - Weight orthogonalisation, and refusal and coherence scoring
 

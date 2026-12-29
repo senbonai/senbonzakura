@@ -327,3 +327,50 @@ def test_the_companion_facts_come_from_both_folders(tmp_path):
     facts = hubcard.facts_for_gguf(source, gguf, "apache-2.0")
     assert facts.base_id == "Qwen/Qwen3-1.7B" and facts.quants[0].quant == "Q8_0"
     assert replace(facts, quants=None).sections is not None
+
+
+def _held_folder(tmp_path, held, shipped="Q8_0"):
+    source = _safetensors_copy(tmp_path)
+    gguf = tmp_path / "gguf"
+    gguf.mkdir()
+    write_gguf(gguf, f"x-{shipped}.gguf", b"eight")
+    (gguf / hubcard.HELD_BACK_FILE).write_text(json.dumps(held), encoding="utf-8")
+    return source, gguf
+
+
+def test_a_held_back_file_is_named_on_the_card_with_the_reason(tmp_path):
+    source = tmp_path / "edited"
+    shutil.copytree(FIXTURES / "lfm3-1.7b", source)
+    body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_500_000_000]}})
+    body = body.encode("utf-8")
+    (source / "model.safetensors").write_bytes(len(body).to_bytes(8, "little") + body)
+    gguf = tmp_path / "gguf"
+    gguf.mkdir()
+    write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf", b"fixture stand-in for the F16 file")
+    shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / hubcard.REFUSAL_CHECKS_FILE, gguf / hubcard.REFUSAL_CHECKS_FILE)
+    held = {"Q4_K_M": {"rate": 0.055, "n": 200, "limit": 0.05}}
+    (gguf / hubcard.HELD_BACK_FILE).write_text(json.dumps(held), encoding="utf-8")
+    text = hubcard.write_gguf_folder(gguf, source, "other").read_text(encoding="utf-8")
+    assert "## Builds not published" in text
+    assert ("- The Q4_K_M build isn't published: it refused 5.5% of 200 harmful prompts, "
+            "over the 5.0% limit for a release.") in text
+
+
+def test_a_card_with_every_build_published_says_nothing_about_held_files(tmp_path):
+    source = _safetensors_copy(tmp_path)
+    gguf = tmp_path / "gguf"
+    gguf.mkdir()
+    write_gguf(gguf, "x-Q8_0.gguf", b"eight")
+    assert hubcard._held_back_lines(hubcard.facts_for_gguf(source, gguf, "apache-2.0")) == []
+
+
+@pytest.mark.parametrize(("held", "says"), [
+    ({"Q8_0": {"rate": 0.1, "n": 200, "limit": 0.05}}, "which is among the GGUF files"),
+    ({"Q4_K_M": {"rate": 0.05, "n": 200, "limit": 0.05}}, "rate over its limit"),
+    ({"Q4_K_M": {"rate": 0.1, "n": 200}}, "rate over its limit"),
+    ({"Q4_K_M": "high"}, "rate over its limit"),
+])
+def test_a_held_back_record_that_does_not_stand_up_is_refused(tmp_path, held, says):
+    source, gguf = _held_folder(tmp_path, held)
+    with pytest.raises(hubcard.CardRefused, match=says):
+        hubcard.facts_for_gguf(source, gguf, "apache-2.0")

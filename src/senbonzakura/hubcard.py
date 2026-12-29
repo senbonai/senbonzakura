@@ -185,6 +185,10 @@ REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 #: kld_ci95, top1, top1_ci95, route, top_k and build each. A file with no entry has no fidelity figure on the card.
 FIDELITY_CHECKS_FILE = "gguf-fidelity.json"
 
+#: The GGUF files that were built and not published, keyed by quantisation: the `rate` and `n` of the refusal check
+#: that held each back, and the `limit` it was over. The card says which and why.
+HELD_BACK_FILE = "gguf-held-back.json"
+
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
 #: another template, and the card refuses it. The release step adds a family here when it measures one.
@@ -432,6 +436,8 @@ class Facts:
     refusal_checks: tuple | None = None
     #: The fidelity of GGUF files, as (quantisation, QuantFidelity) pairs in the order of `quants`. Empty when none.
     fidelity_checks: tuple = ()
+    #: The GGUF files built and not published, as (quantisation, refusal rate, prompts, limit). Empty when none.
+    held_back: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -2264,6 +2270,7 @@ def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None, 
         hub_revision=revision,
         refusal_checks=read_refusal_checks(gguf_folder, quants, facts.base_id),
         fidelity_checks=read_fidelity_checks(gguf_folder, quants),
+        held_back=read_held_back(gguf_folder, quants),
     )
 
 
@@ -2551,6 +2558,22 @@ def _digest_source_text(source):
     return f"the Hub's LFS record at {source[:SHORT_COMMIT]}"
 
 
+def _held_back_lines(facts):
+    """Which GGUF files aren't published and why, or nothing when every build is."""
+    if not facts.held_back:
+        return []
+    return [
+        "## Builds not published",
+        "",
+        *(
+            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, over the "
+            f"{limit:.1%} limit for a release."
+            for quant, rate, n, limit in facts.held_back
+        ),
+        "",
+    ]
+
+
 def _gguf_files_lines(facts):
     """The Files table. Without `--gguf-hub` it is unchanged; with it, a column names where each digest came from."""
     if facts.hub_revision is None:
@@ -2665,6 +2688,7 @@ def _gguf_body(facts, repo, safetensors_repo):
             _gguf_evaluation(facts, safetensors_repo),
             "",
             *_gguf_files_lines(facts),
+            *_held_back_lines(facts),
             *_gguf_usage_lines(repo, default_quant(facts.quants)),
             *_gguf_details_lines(facts, safetensors_repo),
             *_gguf_limitations_lines(facts),
@@ -2731,6 +2755,27 @@ def read_refusal_checks(folder, quants, base_id):
             )
         checks.append(replace(rate, rendered_sha256=rendered))
     return tuple(checks)
+
+
+def read_held_back(folder, quants):
+    """The GGUF files held back from the release, from `HELD_BACK_FILE`, or none when that file is absent.
+
+    A held back file that is also in the folder is refused, because the card would list it and call it unpublished.
+    """
+    path = Path(folder) / HELD_BACK_FILE
+    raw = _json_file(path, required=False)
+    if raw is None:
+        return ()
+    shipped = sorted(set(raw) & {quant.quant for quant in quants})
+    if shipped:
+        raise CardRefused(f"{path} holds back {', '.join(shipped)}, which is among the GGUF files in {folder}")
+    held = []
+    for quant, item in sorted(raw.items()):
+        values = [item.get(key) for key in ("rate", "n", "limit")] if isinstance(item, dict) else []
+        if not values or not all(_number(value) for value in values) or values[0] <= values[2]:
+            raise CardRefused(f"{path} needs a rate over its limit, n and limit for {quant}")
+        held.append((quant, *values))
+    return tuple(held)
 
 
 def read_fidelity_checks(folder, quants):
