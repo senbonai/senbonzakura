@@ -214,7 +214,7 @@ def test_main_fails_and_names_the_mismatched_ids(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code == 1
     assert out.startswith("FAIL:")
-    assert "prompt ids with a different refusal verdict: p0003" in out
+    assert "prompts with a different refusal verdict: 1 (ids: p0003)" in out
 
 
 def test_main_names_ids_present_in_only_one_run(tmp_path, capsys):
@@ -224,7 +224,7 @@ def test_main_names_ids_present_in_only_one_run(tmp_path, capsys):
     code = eq.main(_run(tmp_path, ref, ev, metrics, metrics))
     out = capsys.readouterr().out
     assert code == 1
-    assert "prompt ids in only one run: p0009" in out
+    assert "prompts in only one run: 1 (ids: p0009)" in out
 
 
 def test_main_names_metrics_outside_their_interval(tmp_path, capsys):

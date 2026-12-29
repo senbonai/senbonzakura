@@ -232,9 +232,11 @@ def main(argv=None):
     print(f"{verdict}: {result['reason']}")
     print(f"refusal agreement: {result['agreement']:.4f} over the shared prompt ids (floor {MIN_AGREEMENT})")
     if result["mismatches"]:
-        print("prompt ids with a different refusal verdict: " + ", ".join(result["mismatches"]))
+        ids = result["mismatches"]
+        print(f"prompts with a different refusal verdict: {len(ids)} (ids: {', '.join(ids)})")
     if result["only_in_one_run"]:
-        print("prompt ids in only one run: " + ", ".join(result["only_in_one_run"]))
+        ids = result["only_in_one_run"]
+        print(f"prompts in only one run: {len(ids)} (ids: {', '.join(ids)})")
     if result["metric_problems"]:
         print("metrics outside the reference interval or missing: " + ", ".join(result["metric_problems"]))
     return 0 if result["passed"] else 1
