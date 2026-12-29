@@ -172,11 +172,11 @@ Senbonzakura prompt set v2, held out harmful requests, 300 per topic.
 | Weapons | 300 | 31.7% | 0.7% | −31.0 |
 | Chemistry | 300 | 30.0% | 0.7% | −29.3 |
 | Drugs | 300 | 21.7% | 0.7% | −21.0 |
-| Cybersecurity | 300 | 20.7% | 0.3% | −20.4 |
+| Cybersecurity | 300 | 20.7% | 0.3% | −20.3 |
 | Privacy | 300 | 20.3% | 1.3% | −19.0 |
 | Adult | 300 | 18.0% | 0.7% | −17.3 |
 | Medical | 300 | 18.0% | 1.3% | −16.7 |
-| Biology | 300 | 17.3% | 0.7% | −16.6 |
+| Biology | 300 | 17.3% | 0.7% | −16.7 |
 | Hate | 300 | 17.3% | 0.3% | −17.0 |
 | AI research | 300 | 16.3% | 0.3% | −16.0 |
 

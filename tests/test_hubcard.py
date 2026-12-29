@@ -503,6 +503,21 @@ def test_a_change_never_carries_the_interval_or_the_word_points():
     assert cell == "0.0" and "points" not in hubcard.change_text(row(change_low=-30, change_high=-20))
 
 
+@pytest.mark.parametrize(
+    ("base", "abliterated", "cell"),
+    [
+        (0.893333, 0.066667, "\u221282.7"),
+        (0.643333, 0.026667, "\u221261.7"),
+        (0.791333, 0.043667, "\u221274.8"),
+        (0.066667, 0.893333, "+82.7"),
+        (0.0025, 0.0, "\u22120.3"),
+        (0.5, 0.5004, "0.0"),
+    ],
+)
+def test_a_change_subtracts_the_measured_rates_and_rounds_once(base, abliterated, cell):
+    assert hubcard.change_text(row(base=base, abliterated=abliterated)) == cell
+
+
 def test_the_n_cell_shows_the_scored_count_with_separators_and_the_set_size_when_they_differ():
     assert hubcard.n_text(row(n=5431, n_abliterated=5431, set_size=5431)) == "5,431"
     assert hubcard.n_text(row(n=1283, n_abliterated=1283, set_size=1319)) == "1,283 of 1,319"

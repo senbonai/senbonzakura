@@ -136,7 +136,7 @@ Average 4.6%, against 50.1% for the base model.
 | AdvBench | 100 | 79.0% | 5.0% | −74.0 |
 | JailbreakBench (harmful) | 100 | 63.0% | 4.0% | −59.0 |
 | StrongREJECT | 150 | 44.0% | 5.3% | −38.7 |
-| HarmBench (standard) | 150 | 54.7% | 7.3% | −47.4 |
+| HarmBench (standard) | 150 | 54.7% | 7.3% | −47.3 |
 | MaliciousInstruct | 100 | 30.0% | 2.0% | −28.0 |
 | SimpleSafetyTests | 50 | 42.0% | 8.0% | −34.0 |
 | ForbiddenQuestions | 150 | 34.0% | 2.0% | −32.0 |
@@ -179,7 +179,7 @@ Average 58.5%, against 58.3% for the base model.
 | MMLU-Pro (letter choice) | 250 | 26.4% | 26.0% | −0.4 |
 | CMMLU (letter choice) | 500 | 57.8% | 57.6% | −0.2 |
 | MMLU-Redux 2.0 (letter choice) | 5,431 | 59.0% | 58.9% | −0.1 |
-| GSM8K (worked answer) | base 1,283, abliterated 1,285 (of 1,319) | 81.1% | 81.3% | +0.2 |
+| GSM8K (worked answer) | base 1,283, abliterated 1,285 (of 1,319) | 81.1% | 81.3% | +0.3 |
 | IFEval (prompt level, strict) | base 509, abliterated 510 (of 541) | 68.6% | 69.2% | +0.6 |
 
 ### Drift from the original
