@@ -10,13 +10,13 @@ A. BREAKAGE, on every edit. The breakage ceiling already recorded for every jail
    `jailbreak.MAX_BROKEN`, applied to the replies the edited model gives. Unreadable replies past that
    ceiling stop the edit. The number is not repeated here, so it cannot drift from the rest of the tool.
 
-C. EDITED PICKS, on per expert edits only. How far the refusal prompts' expert picks on the experts the
-   edit changed run ABOVE CHANCE. Chance is the share those experts would get if every expert were picked
-   equally often: edited count over expert count. So an edit that touches a whole layer reads as chance and
-   passes, and an edit concentrated on experts the refusals route to reads above it. It needs an edit that
-   can leave some experts alone, which is an expert stored one tensor per expert. A fused stack is edited
-   whole by design, every expert in it changes, so C would judge every such edit as chance and says
-   nothing. Those layers are listed as not checked by C.
+C. EDITED PICKS, on every layer whose experts can be compared one at a time. How far the refusal prompts'
+   expert picks on the experts the edit changed run ABOVE CHANCE. Chance is the share those experts would get
+   if every expert were picked equally often: edited count over expert count. So an edit that touches a whole
+   layer reads as chance and passes, and an edit concentrated on experts the refusals route to reads above it.
+   An expert stored one tensor per expert and a slice of a fused stack are both compared this way. The
+   engine's own bake writes every expert of a layer it edits, so on its edits the excess is zero and C cannot
+   stop one. A layer whose expert weights the guard cannot read is listed as not checked by C.
    Chance is uniform because the router report carries only pick counts, not the router's probability
    mass, so the only expected load the captured data supports is an equal share per expert. The picks
    are the ones `expertrouter` reports.
@@ -114,7 +114,7 @@ def edited_excess_over_chance(report, edited):
     return edited_pick_share(report, edited) - len(edited) / report.experts
 
 
-def _checks_sentence(c_layers, full_stack_layers, ceiling, excess_line):
+def _checks_sentence(c_layers, unchecked_layers, ceiling, excess_line):
     """Which checks ran, and on which layers, in one plain sentence per check."""
     parts = [f"Check A, the breakage ceiling of {ceiling:.0%}, ran on every edit."]
     if c_layers:
@@ -124,11 +124,11 @@ def _checks_sentence(c_layers, full_stack_layers, ceiling, excess_line):
             f"{'s' if len(c_layers) != 1 else ''}."
         )
     else:
-        parts.append("Check C did not run, because no layer stores its experts one per expert.")
-    if full_stack_layers:
+        parts.append("Check C did not run, because no layer has experts it could compare one at a time.")
+    if unchecked_layers:
         parts.append(
-            f"Check C did not run on {len(full_stack_layers)} fused layer"
-            f"{'s' if len(full_stack_layers) != 1 else ''}, which an edit writes whole by design."
+            f"Check C did not run on {len(unchecked_layers)} layer"
+            f"{'s' if len(unchecked_layers) != 1 else ''} whose expert weights it could not read."
         )
     return " ".join(parts)
 
@@ -137,7 +137,7 @@ def check_over_edit(
     breakage_rate,
     per_expert_layers,
     *,
-    full_stack_layers=(),
+    unchecked_layers=(),
     breakage_ceiling=jailbreak.MAX_BROKEN,
     max_excess_over_chance=MAX_EXCESS_OVER_CHANCE,
 ):
@@ -148,8 +148,8 @@ def check_over_edit(
     CHECK C runs on `per_expert_layers`, a list of `(name, report, edited)`: one per per expert layer,
     with its `FiringReport` for the refusal prompts and the expert indices the edit changed. It stops an edit
     whose edited experts run more than `max_excess_over_chance` above chance (see `edited_excess_over_chance`). An empty
-    list means C has nothing to judge and does not run, which is not an error. `full_stack_layers` names
-    the fused layers C does not judge, and the verdict and any stop say so.
+    list means C has nothing to judge and does not run, which is not an error. `unchecked_layers` names
+    the layers C cannot judge, and the verdict and any stop say so.
 
     The verdict's `checks_run` lists the checks that ran, and `checks_sentence` says which ran and where.
     """
@@ -157,9 +157,9 @@ def check_over_edit(
     ceiling = _check_threshold(breakage_ceiling, "the breakage ceiling")
     excess_line = _check_threshold(max_excess_over_chance, "the excess over chance setting")
     c_layers = list(per_expert_layers)
-    full_stack = list(full_stack_layers)
+    unchecked = list(unchecked_layers)
     checks_run = ["A"] + (["C"] if c_layers else [])
-    sentence = _checks_sentence(c_layers, full_stack, ceiling, excess_line)
+    sentence = _checks_sentence(c_layers, unchecked, ceiling, excess_line)
 
     reasons = []
     if breakage > ceiling:
@@ -191,7 +191,7 @@ def check_over_edit(
         "max_excess_over_chance": excess_line,
         "checks_run": checks_run,
         "per_expert_layers_checked": len(c_layers),
-        "full_stack_layers": full_stack,
+        "unchecked_layers": unchecked,
         "checks_sentence": sentence,
         "passed": True,
     }

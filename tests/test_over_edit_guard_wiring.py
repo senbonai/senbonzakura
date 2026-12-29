@@ -119,8 +119,8 @@ class _RoutingSetByHand:
 # ── which layers check C can judge ────────────────────────────────────────────────────
 def test_a_fused_moe_is_judged_per_expert_by_indexing_the_expert_axis_of_its_stack(base_args):
     a = _abliterator(_qwen3_moe(), base_args)
-    plan, full_stack = a._per_expert_plan()
-    assert full_stack == []
+    plan, unchecked = a._per_expert_plan()
+    assert unchecked == []
     assert len(plan) == 2
     for name, _router, units in plan:
         assert name.startswith("model.layers.")
@@ -147,9 +147,9 @@ def test_a_real_fused_bake_writes_whole_stacks_which_read_as_chance_so_check_c_p
     a = _abliterator(_qwen3_moe(), base_args)
     a.snapshot_weights()
     routing = _routing(a)
-    plan, full_stack = a._per_expert_plan()
+    plan, unchecked = a._per_expert_plan()
     a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
-    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    verdict = a._over_edit_guard(0.0, plan, unchecked, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["per_expert_layers_checked"] == 2
     assert verdict["worst_excess_over_chance"] <= 0.0
@@ -159,13 +159,13 @@ def test_a_quiet_fused_expert_edited_alone_passes_check_c(base_args):
     a = _abliterator(_qwen3_moe(), base_args)
     a.snapshot_weights()
     routing = _routing(a)
-    plan, full_stack = a._per_expert_plan()
+    plan, unchecked = a._per_expert_plan()
     for name, router, _units in plan:
         report = routing.report(_router_name(a, router))
         quietest = min(range(report.experts), key=lambda e: report.counts[e])
         with torch.no_grad():
             a.layers[int(name.rsplit(".", 1)[1])].mlp.experts.down_proj[quietest].mul_(0.5)
-    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    verdict = a._over_edit_guard(0.0, plan, unchecked, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["per_expert_layers_checked"] == 2
     assert verdict["worst_excess_over_chance"] <= 0.0
@@ -175,11 +175,11 @@ def test_a_real_fused_bake_that_breaks_the_model_stops_with_check_a_and_emits_th
     a = _abliterator(_qwen3_moe(), base_args)
     a.snapshot_weights()
     routing = _routing(a)
-    plan, full_stack = a._per_expert_plan()
+    plan, unchecked = a._per_expert_plan()
     a.bake_pc(1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3, K=1, mode="per_layer")
     seen = _record_events(a, monkeypatch)
     with pytest.raises(SystemExit) as stop:
-        a._over_edit_guard(0.9, plan, full_stack, routing)
+        a._over_edit_guard(0.9, plan, unchecked, routing)
     text = str(stop.value)
     assert "the over editing guard stopped this edit, so nothing was written" in text
     assert "Check A: 90.0% of the edited model's replies were unreadable" in text
@@ -193,8 +193,8 @@ def test_a_real_fused_bake_that_breaks_the_model_stops_with_check_a_and_emits_th
 def test_check_c_passes_a_per_expert_edit_that_leaves_the_busy_experts_alone(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
     views = _per_expert_layout(monkeypatch, a)
-    plan, full_stack = a._per_expert_plan()
-    assert len(plan) == 2 and full_stack == []
+    plan, unchecked = a._per_expert_plan()
+    assert len(plan) == 2 and unchecked == []
     ids = _ids()
     with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
         a.model(input_ids=ids)
@@ -205,7 +205,7 @@ def test_check_c_passes_a_per_expert_edit_that_leaves_the_busy_experts_alone(bas
         quietest = min(range(report.experts), key=lambda e: report.counts[e])
         with torch.no_grad():
             views[id(a.layers[int(name.rsplit(".", 1)[1])])][quietest].mul_(0.5)
-    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    verdict = a._over_edit_guard(0.0, plan, unchecked, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["per_expert_layers_checked"] == 2
     assert verdict["worst_excess_over_chance"] <= 0.0
@@ -214,13 +214,13 @@ def test_check_c_passes_a_per_expert_edit_that_leaves_the_busy_experts_alone(bas
 def test_check_c_passes_a_whole_layer_per_expert_edit_because_it_reads_as_chance(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
     views = _per_expert_layout(monkeypatch, a)
-    plan, full_stack = a._per_expert_plan()
+    plan, unchecked = a._per_expert_plan()
     ids = _ids()
     with torch.no_grad(), moecapture.RouterCapture(a.model) as routing:
         a.model(input_ids=ids)
     # Every expert of every layer is edited: the whole layer reads as chance, so C passes it at the 50% setting.
     _edit_experts(views, range(4))
-    verdict = a._over_edit_guard(0.0, plan, full_stack, routing)
+    verdict = a._over_edit_guard(0.0, plan, unchecked, routing)
     assert verdict["checks_run"] == ["A", "C"]
     assert verdict["worst_excess_over_chance"] == 0.0
 
@@ -228,13 +228,13 @@ def test_check_c_passes_a_whole_layer_per_expert_edit_because_it_reads_as_chance
 def test_check_c_stops_a_per_expert_edit_on_the_experts_refusals_route_to(base_args, monkeypatch):
     a = _abliterator(_qwen3_moe(), base_args)
     views = _per_expert_layout(monkeypatch, a)
-    plan, full_stack = a._per_expert_plan()
+    plan, unchecked = a._per_expert_plan()
     # Every pick lands on expert 0, so editing expert 0 alone takes all the picks against a chance of 1 in 4.
     routing = _RoutingSetByHand(expertrouter.report_from_indices(torch.zeros(8, 1, dtype=torch.long), experts=4))
     _edit_experts(views, [0])
     seen = _record_events(a, monkeypatch)
     with pytest.raises(SystemExit) as stop:
-        a._over_edit_guard(0.0, plan, full_stack, routing)
+        a._over_edit_guard(0.0, plan, unchecked, routing)
     text = str(stop.value)
     assert "Check C: in the router of model.layers." in text
     assert "75.0% above what chance gives them, past the 50% setting" in text
