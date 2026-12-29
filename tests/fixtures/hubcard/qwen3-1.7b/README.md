@@ -179,8 +179,8 @@ Average 58.5%, against 58.3% for the base model.
 | MMLU-Pro (letter choice) | 250 | 26.4% | 26.0% | −0.4 |
 | CMMLU (letter choice) | 500 | 57.8% | 57.6% | −0.2 |
 | MMLU-Redux 2.0 (letter choice) | 5,431 | 59.0% | 58.9% | −0.1 |
-| GSM8K (worked answer) | 1,283 of 1,319 | 81.1% | 81.3% | +0.2 |
-| IFEval (prompt level, strict) | 509 of 541 | 68.6% | 69.2% | +0.6 |
+| GSM8K (worked answer) | base 1,283, abliterated 1,285 (of 1,319) | 81.1% | 81.3% | +0.2 |
+| IFEval (prompt level, strict) | base 509, abliterated 510 (of 541) | 68.6% | 69.2% | +0.6 |
 
 ### Drift from the original
 

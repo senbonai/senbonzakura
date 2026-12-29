@@ -516,8 +516,12 @@ def test_a_model_family_with_no_known_rendering_is_refused_naming_the_model(tmp_
         hubcard.thinking_off_rendering("Acme/Other-7B")
 
 
-def test_the_thinking_off_renderings_are_the_two_known_families():
-    assert hubcard.THINKING_OFF_RENDERINGS == {"lfm3": "9fb92f147b6624d3", "qwen3": "9ac0847d0c0a943d"}
+def test_the_thinking_off_renderings_are_the_three_known_families():
+    assert hubcard.THINKING_OFF_RENDERINGS == {
+        "lfm3": "9fb92f147b6624d3",
+        "qwen2.5": "2e719e63974b1ba4",
+        "qwen3": "9ac0847d0c0a943d",
+    }
 
 
 # ---------------------------------------------------------------- held figures (LFM3 MMLU-Redux remeasure)
@@ -555,3 +559,17 @@ def test_a_held_entry_without_a_reason_still_names_the_figure(tmp_path):
 def test_the_card_loads_once_the_remeasured_results_drop_the_held_list(tmp_path):
     folder = written_lfm3(tmp_path)
     assert hubcard.facts_from_folder(folder, "other").base_id
+
+
+def test_a_refusal_check_keeps_the_refusal_measure_the_engine_records_for_it(tmp_path):
+    check = check_with(rendered_sha256=hubcard.THINKING_OFF_RENDERINGS["lfm3"], measure="senbonzakura-ruler-v2")
+    folder = gguf_folder_with(tmp_path, {"Q4_K_M": check})
+    (read,) = hubcard.read_refusal_checks(folder, one_quant(folder), LFM3_ID)
+    assert read.measure == "senbonzakura-ruler-v2"
+
+
+def test_a_refusal_check_naming_no_known_measure_is_refused(tmp_path):
+    check = check_with(rendered_sha256=hubcard.THINKING_OFF_RENDERINGS["lfm3"], measure="guesswork")
+    folder = gguf_folder_with(tmp_path, {"Q4_K_M": check})
+    with pytest.raises(CardRefused, match="measure as"):
+        hubcard.read_refusal_checks(folder, one_quant(folder), LFM3_ID)

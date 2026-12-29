@@ -9,6 +9,7 @@ The goldens are the real card text for Qwen3 1.7B and LFM3 1.7B, built from the 
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -503,8 +504,8 @@ def test_a_change_never_carries_the_interval_or_the_word_points():
 
 
 def test_the_n_cell_shows_the_scored_count_with_separators_and_the_set_size_when_they_differ():
-    assert hubcard.n_text(row(n=5431, set_size=5431)) == "5,431"
-    assert hubcard.n_text(row(n=1283, set_size=1319)) == "1,283 of 1,319"
+    assert hubcard.n_text(row(n=5431, n_abliterated=5431, set_size=5431)) == "5,431"
+    assert hubcard.n_text(row(n=1283, n_abliterated=1283, set_size=1319)) == "1,283 of 1,319"
 
 
 def test_a_section_with_every_benchmark_has_its_table_and_one_line_average():
@@ -1328,3 +1329,73 @@ def test_a_hyphenated_prose_word_is_still_refused(text, reason):
 
 def test_a_benchmark_name_with_a_hyphen_is_allowed_in_prose():
     assert hubcard.prose_problems("MMLU-Pro and MMLU-Redux 2.0 are measured.") == []
+
+
+# ---------------------------------------------------------------- graded counts and rehearsals
+
+
+def test_the_n_cell_names_both_counts_when_the_two_models_were_scored_on_different_numbers():
+    assert hubcard.n_text(row(n=2, n_abliterated=1, set_size=2)) == "base 2, abliterated 1 (of 2)"
+    assert hubcard.n_text(row(n=99, n_abliterated=100, set_size=100)) == "base 99, abliterated 100 (of 100)"
+
+
+def test_the_table_and_the_front_matter_use_the_graded_counts_of_each_model():
+    graded = row(
+        key="gsm8k",
+        benchmark="GSM8K (worked answer)",
+        n=2,
+        n_abliterated=1,
+        set_size=2,
+        base=0.5,
+        abliterated=1.0,
+        dropped_abliterated=1,
+        budget=256,
+    )
+    facts = qwen_facts(thinking="off", sections=(Section(hubcard.SECTIONS[2][1], (graded,)),))
+    table = hubcard.evaluation_text(facts)
+    assert "| GSM8K (worked answer) | base 2, abliterated 1 (of 2) | 50.0% | 100.0% | +50.0 |" in table
+    front = "\n".join(hubcard.front_matter(facts, [], "name"))
+    assert "value: 1.0" in front
+
+
+def _rehearsal_folder(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    write_json(folder / "results.json", {**results, "rehearsal": True})
+    return folder
+
+
+def test_a_rehearsals_card_says_so_and_carries_no_model_index(tmp_path):
+    folder = _rehearsal_folder(tmp_path)
+    hubcard.write_folder(folder, "apache-2.0")
+    text = (folder / "README.md").read_text(encoding="utf-8")
+    assert "> **Smoke rehearsal, not for release.** A test of the publishing steps on " in text
+    assert "the topic table is not measured" in text
+    assert "model-index" not in text
+    scrubbed = json.loads((folder / "artefacts" / "results.json").read_text(encoding="utf-8"))
+    assert scrubbed["rehearsal"] is True
+
+
+def test_a_real_card_carries_no_rehearsal_warning(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    hubcard.write_folder(folder, "apache-2.0")
+    assert "rehearsal" not in (folder / "README.md").read_text(encoding="utf-8").lower()
+
+
+def test_a_rehearsal_flag_that_is_not_true_or_false_is_refused(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    write_json(folder / "results.json", {**results, "rehearsal": "yes"})
+    with pytest.raises(CardRefused, match="rehearsal as true or false"):
+        hubcard.facts_from_folder(folder, "apache-2.0")
+
+
+def test_the_figures_of_a_rehearsal_are_marked_and_an_unmarked_card_is_refused(tmp_path):
+    folder = _rehearsal_folder(tmp_path)
+    facts = hubcard.facts_from_folder(folder, "apache-2.0")
+    figures = hubcard.card_figures(facts)
+    assert figures["rehearsal"] is True
+    unmarked = hubcard.build(replace(facts, rehearsal=False))
+    with pytest.raises(hubcard.CardIncomplete, match="does not say so"):
+        hubcard.check_card(unmarked, folder / "README.md", figures=figures)
+    hubcard.check_card(hubcard.build(facts), folder / "README.md", figures=figures)

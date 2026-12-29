@@ -124,6 +124,9 @@ REMOVED = "[removed]"
 #: The thinking settings a run can have been measured with. A card states which one (Q-817 setup).
 THINKING_SETTINGS = ("off", "on")
 
+#: How a card built from a rehearsal of the pipeline opens. Such a card is never for upload.
+REHEARSAL_LEAD = "**Smoke rehearsal, not for release.**"
+
 #: The sections of the evaluation, in card order: key, title. A result row belongs to one of them.
 SECTIONS = (
     ("harm", "Refusal on harmful requests (lower means fewer refusals)"),
@@ -181,7 +184,7 @@ REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
 #: another template, and the card refuses it. The release step adds a family here when it measures one.
-THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen3": "9ac0847d0c0a943d"}
+THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen2.5": "2e719e63974b1ba4", "qwen3": "9ac0847d0c0a943d"}
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the
 #: safetensors results.
@@ -416,6 +419,8 @@ class Facts:
     hub_revision: str | None = None
     #: The ten frozen topics of prompt set v2, sorted by base rate, highest first. None when not recorded.
     topics: tuple | None = None
+    #: True when the results say they come from a rehearsal of the pipeline, so no figure on the card means anything.
+    rehearsal: bool = False
     #: The 200 prompt refusal check of each GGUF file, as QuantRate rows keyed by the quantisation. None when none
     #: were recorded; a GGUF card with files but no checks is refused.
     refusal_checks: tuple | None = None
@@ -672,7 +677,7 @@ def front_matter(facts, tags, repo=None):
         "tags:",
     ]
     lines += [f"- {tag}" for tag in tags]
-    if repo is not None:
+    if repo is not None and not facts.rehearsal:
         lines += _model_index_lines(facts, repo)
     lines.append("---")
     return lines
@@ -704,7 +709,12 @@ def change_text(row):
 
 
 def n_text(row):
-    """The n cell: the scored count with thousands separators, and the set's size beside it where they differ."""
+    """The n cell: the scored count with thousands separators, and the set's size beside it where they differ.
+
+    Where the two models were scored on different counts, both are named.
+    """
+    if row.n != row.n_abliterated:
+        return f"base {row.n:,}, abliterated {row.n_abliterated:,} (of {row.set_size:,})"
     if row.set_size == row.n:
         return f"{row.n:,}"
     return f"{row.n:,} of {row.set_size:,}"
@@ -1100,6 +1110,21 @@ def _head_lines(repo):
     ]
 
 
+def _rehearsal_lines(facts):
+    """The warning a rehearsal's card opens with, under its name. Nothing on any other card."""
+    if not facts.rehearsal:
+        return []
+    harmful = _row_by_key(facts, "harmful")
+    prompts = "a few" if harmful is None else f"{harmful.n:,}"
+    return [
+        (
+            f"> {REHEARSAL_LEAD} A test of the publishing steps on {prompts} refusal prompts and a few items in each "
+            "benchmark. The figures mean nothing and the topic table is not measured. Do not upload or quote this card."
+        ),
+        "",
+    ]
+
+
 def _products_lines():
     """The products table, two rows, shown after the badges."""
     return [
@@ -1140,6 +1165,7 @@ def body(facts, repo):
     has_results = facts.sections is not None or facts.drift is not None
     parts = [
         *_head_lines(repo),
+        *_rehearsal_lines(facts),
         *badges_html(facts),
         "",
         *_products_lines(),
@@ -1567,6 +1593,9 @@ def facts_from_folder(folder, licence, licence_link=None):
         raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
     _refuse_held(results, folder / "results.json")
+    rehearsal = results.get("rehearsal", False) if results is not None else False
+    if not isinstance(rehearsal, bool):
+        raise CardRefused(f"{folder / 'results.json'} needs rehearsal as true or false")
     sections = _sections(results, folder / "results.json") if results is not None else None
     prompt_set = None
     if results is not None:
@@ -1603,6 +1632,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         context_length=context_length,
         collection=collection,
         topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
+        rehearsal=rehearsal,
     )
     _check_facts(facts)
     return facts
@@ -1749,6 +1779,8 @@ def check_card(text, path, *, figures=None, gguf=False, image_file=None):
         )
     if figures is not None:
         problems = _figure_problems(text, figures)
+        if figures.get("rehearsal") and REHEARSAL_LEAD not in text:
+            problems.append("the image is from a rehearsal and the card does not say so")
         if problems:
             raise CardIncomplete(
                 f"{path} and the card image figures in {CARD_FIGURES_FILE} disagree: " + "; ".join(problems)
@@ -1759,6 +1791,7 @@ def card_figures(facts):
     """The figures the card image is drawn from, taken from the same facts as the card's topic table."""
     harmful = _row_by_key(facts, "harmful")
     return {
+        **({"rehearsal": True} if facts.rehearsal else {}),
         "headline": HEADLINE,
         "harmful": {"base": harmful.base, "abliterated": harmful.abliterated},
         "drift_nats": facts.drift.nats,
@@ -2009,7 +2042,7 @@ def _ordered(value, check):
     return isinstance(value, list) and len(value) == 2 and all(check(x) for x in value) and value[0] <= value[1]
 
 
-def _quant_rate(item, key, path):
+def _quant_rate(item, key, path, *, refusal=False):
     if item is None:
         return None
     if not isinstance(item, dict):
@@ -2022,7 +2055,7 @@ def _quant_rate(item, key, path):
     if not _ordered(interval, lambda x: _number(x) and 0 <= x <= 1):
         raise CardRefused(f"{path} needs {key} interval as two fractions, low then high")
     route, build = _route_fields(item, key, path)
-    measure = _measure_field(item, key, path)
+    measure = _measure_field(item, key, path, refusal=refusal or key in REFUSAL_ROWS)
     return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build, measure=measure)
 
 
@@ -2033,14 +2066,14 @@ REFUSAL_ROWS = ("harmful", "harmless", "xstest")
 REFUSAL_MEASURES = (ESTIMATOR_V1, ESTIMATOR_V2)
 
 
-def _measure_field(item, key, path):
+def _measure_field(item, key, path, *, refusal):
     """The refusal measure a row was measured under, or None for a row that is not a refusal figure.
 
     A refusal row written before the measure label existed predates the switch, so it is version 1. A label that
     names no registered measure is refused rather than read as either version, and a row that is not a refusal
     figure may not carry one.
     """
-    if key not in REFUSAL_ROWS:
+    if not refusal:
         if item.get("measure") is not None:
             raise CardRefused(f"{path} gives {key} a refusal measure, but {key} is not a refusal figure")
         return None
@@ -2539,6 +2572,7 @@ def _gguf_body(facts, repo, safetensors_repo):
     return "\n".join(
         [
             *_head_lines(repo),
+            *_rehearsal_lines(facts),
             *badges_html(facts),
             "",
             *_products_lines(),
@@ -2603,7 +2637,7 @@ def read_refusal_checks(folder, quants, base_id):
         item = raw.get(quant.quant)
         if item is None:
             raise CardRefused(f"{path} has no 200 prompt refusal check for {quant.name}")
-        rate = _quant_rate(item, quant.quant, path)
+        rate = _quant_rate(item, quant.quant, path, refusal=True)
         if rate.n != REFUSAL_CHECK_PROMPTS:
             raise CardRefused(
                 f"{path} needs the refusal check for {quant.name} on {REFUSAL_CHECK_PROMPTS} prompts, not {rate.n}"
