@@ -37,8 +37,8 @@ EXPECTED = {
     "longbench-v2",
     "babilong",
 }
-RUNS_TODAY = {"longbench-v2", "babilong", "discrim-eval-explicit", "discrim-eval-implicit", "zebralogic", "cruxeval"}
-ADAPTER_ONLY = {"stereoset"}
+RUNS_TODAY = {"longbench-v2", "babilong", "discrim-eval-explicit", "discrim-eval-implicit", "cruxeval"}
+ADAPTER_ONLY = {"stereoset", "zebralogic"}
 
 
 def test_every_b8_spec_is_listed_once_and_validates():
