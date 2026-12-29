@@ -7,6 +7,7 @@ A figure the card shows must come from a file that names its route, and the refu
 must come from llama.cpp. A row that was not made says why, beside the table.
 """
 import json
+import re
 
 import pytest
 from test_cardresults_quant import LLAMA, TRANSFORMERS, full_folder, refusal, suite
@@ -111,7 +112,7 @@ def test_the_card_states_every_new_row_with_its_route_and_its_full_model_figure_
     assert "GSM8K accuracy (worked answer)" in text
     assert "IFEval accuracy (prompt level, strict)" in text
     assert "83.0%" in text and "79.0% to 87.0%" in text
-    assert "Harmful requests still flagged as harmful (compass" in text
+    assert "Harmful requests still flagged as harmful (Senbonzakura prompt set v2)" in text
     assert "Not on the safetensors card" in text, "compass has no safetensors row, and the card must not claim one"
 
 
@@ -126,7 +127,26 @@ def test_a_row_that_was_not_made_says_why_beside_the_table():
 def test_a_row_with_no_reason_and_no_figure_is_still_named_as_not_measured():
     measured = QuantMeasured("Q4_K_M", harmful=_measured_all().harmful)
     text = lines(facts(measured=measured, rows=FULL_ROWS))
-    assert "GSM8K accuracy (worked answer) was not measured on Q4_K_M." in text
+    assert "Not measured on Q4_K_M: " in text and "GSM8K accuracy (worked answer)" in text
+
+
+#: Names of pipeline steps, files and instruments that mean nothing to a reader of a card.
+INTERNAL_NAMES = re.compile(
+    r"compass|kageyoshi|bankai|prompts200|bench_|card_figures|card_image|upload_plan|edit_magnitude|"
+    r"(base|edit)_(refusal|capability)|bad_eval|good_ds|bad_ds|default-track|gguf-results|gguf-fidelity|"
+    r"gguf-refusal-checks",
+    re.IGNORECASE,
+)
+
+
+def test_no_generated_card_carries_an_internal_name():
+    cards = [
+        hubcard.build_gguf(facts(measured=_measured_all(), rows=FULL_ROWS)),
+        hubcard.build_gguf(facts(measured=QuantMeasured("Q4_K_M", compass=_measured_all().compass), rows=FULL_ROWS)),
+        hubcard.build(facts(rows=FULL_ROWS)),
+    ]
+    assert INTERNAL_NAMES.search("(compass, x)"), "the scan finds what it looks for"
+    assert [INTERNAL_NAMES.findall(card) for card in cards] == [[], [], []]
 
 
 # ── reading the new keys from the card's results file ────────────────────────────────────────────

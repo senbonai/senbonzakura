@@ -23,12 +23,19 @@
 //!   (kill on close). It also caps the processes, the committed memory and the processor time, and
 //!   it turns off the desktop, clipboard, display settings and global atoms for the tree.
 //!
+//! * One device, the null device. An AppContainer may not open it, and changing its access list needs
+//!   administrator rights, so the launcher opens it and the child inherits that one handle. The child
+//!   finds it in `SBZ_WALL_NULL`. Opening it by name is still refused.
+//!
 //! WHAT IT DOES NOT HOLD, STATED RATHER THAN HIDDEN
 //!
+//! * Only code that reads `SBZ_WALL_NULL` reaches the null device. Native code that opens `nul` by
+//!   name is refused, and a process the child starts does not get the handle unless the child passes
+//!   it on.
 //! * The child sees the real path of the model and scratch folders. Linux shows it `/model` and
 //!   `/scratch`; Windows has no mount namespace an unelevated app can use.
 //! * The child can read the places Windows lets every AppContainer read: the Windows folder and the
-//!   Program Files folders. Linux binds `/usr` and `/etc` read only, which is the same exposure.
+//!   Program Files folders. Linux binds `/usr` read only, which is the same exposure.
 //! * The app's own program files (its Python, its packages) are made readable to the wall by a named
 //!   capability, not by this run's AppContainer, so the entry stays on those folders after the run.
 //!   They are the app's own files, granted read and execute only, and nothing of the person's.
@@ -66,6 +73,9 @@ pub const WINDOWS_SCRATCH_TICK: Duration = Duration::from_millis(250);
 /// The name of the capability the app's own program files are readable to. It is a named capability,
 /// so it grants nothing by itself: only a folder that carries an entry for it is readable to the wall.
 pub const RUNTIME_CAPABILITY: &str = "senbonzakura.research.wall.runtime.read";
+
+/// The variable that tells the child the number of the null device handle it was given.
+pub const NULL_HANDLE_VARIABLE: &str = "SBZ_WALL_NULL";
 
 /// The text of the profile name every wall's AppContainer starts with.
 pub const PROFILE_PREFIX: &str = "senbonzakura-wall-";
@@ -384,9 +394,9 @@ pub fn canonical_plain(path: &Path) -> io::Result<PathBuf> {
 }
 
 #[cfg(windows)]
-mod live;
+pub(crate) mod live;
 #[cfg(windows)]
-pub use live::{wait_pipe_readable, WinSupervised, WindowsAppContainer};
+pub use live::{inside_wall, wait_pipe_readable, WinSupervised, WindowsAppContainer};
 
 #[cfg(test)]
 mod tests;

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img alt="16986 tests" src="https://img.shields.io/badge/tests-16986-5E2D91?style=flat-square">
+  <img alt="17015 tests" src="https://img.shields.io/badge/tests-17015-5E2D91?style=flat-square">
   <img alt="Python" src="https://img.shields.io/badge/python-3.11_to_3.14-5E2D91?style=flat-square">
   <img alt="Licence" src="https://img.shields.io/badge/licence-PolyForm_NC_1.0.0-2A262E?style=flat-square">
 </p>

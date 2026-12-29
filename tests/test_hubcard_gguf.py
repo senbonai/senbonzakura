@@ -180,8 +180,8 @@ def test_the_companion_card_is_named_with_gguf_and_keeps_the_top_block_in_order(
 def test_the_companion_evaluation_links_the_safetensors_repo_and_files_list_each_quant_with_its_sha256():
     text = hubcard.build_gguf(qwen_facts())
     assert f"[`{SAFETENSORS_REPO}`](https://huggingface.co/senbonzakura-ai/{SAFETENSORS_REPO})" in text
-    assert "were not measured, and a quantised model" in text
-    assert "### Measured on Q4_K_M" in text
+    assert "a quantised copy can answer differently" in text
+    assert "Measured on Q4_K_M" not in text, "a section with no figures is left off the card"
     assert "| File | Quantisation | Size | SHA-256 |" in text
     assert f"| `Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf` | Q4_K_M | 1.11 GB | `{'a' * 64}` |" in text
     assert "Each snippet loads the default quantisation, `Q4_K_M`." in text

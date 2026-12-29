@@ -23,7 +23,10 @@ use pyo3::types::PyBytes;
 
 use super::argv::linux_argv;
 use super::json::{spec_from_json, string_array};
-use super::{platform_backend, spawn, with_resolved_pythonpath, CageChild, CageRefusal};
+use super::supervise::lock;
+use super::{
+    check_launch, platform_backend, spawn, with_resolved_pythonpath, CageChild, CageRefusal,
+};
 
 /// The most a single `recv` returns. Bounded so a child cannot make the app allocate without limit.
 pub const MAX_RECV_BYTES: usize = 64 * 1024;
@@ -100,6 +103,27 @@ pub fn cage_check_wall(py: Python<'_>) -> PyResult<()> {
         .map_err(|refusal| refused(py, refusal))
 }
 
+/// Raises `CageRefused` when a launch of this spec would be refused for the spec itself. Starts nothing.
+#[pyfunction]
+pub fn cage_check_spec(py: Python<'_>, spec_json: &str) -> PyResult<()> {
+    let spec = spec_from_json(spec_json).map_err(PyValueError::new_err)?;
+    check_launch(&spec).map_err(|refusal| refused(py, refusal))
+}
+
+/// True only in a process the Windows wall started. Always false elsewhere: the Linux wall is recognised
+/// by the marker it binds, which Python reads itself.
+#[pyfunction]
+pub fn cage_inside_wall() -> bool {
+    #[cfg(windows)]
+    {
+        crate::cage::windows::inside_wall()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Starts the child inside the wall, or raises `CageRefused` with the plain reason.
 #[pyfunction]
 pub fn cage_spawn(py: Python<'_>, spec_json: &str) -> PyResult<PyCageChild> {
@@ -161,30 +185,37 @@ impl PyCageChild {
     }
 
     /// Writes bytes to the child's input. Raises on a broken pipe, so a dead child is seen at once.
-    fn send(&mut self, data: &[u8]) -> PyResult<()> {
-        self.inner.stdin.write_all(data).map_err(|err| {
-            PyOSError::new_err(format!("the model stopped reading its input: {err}"))
-        })
+    ///
+    /// Every method here takes `&self`: a thread waiting for the child's exit must not stop another from
+    /// writing, reading or killing it, so each stream has its own lock, taken with the GIL released.
+    fn send(&self, py: Python<'_>, data: &[u8]) -> PyResult<()> {
+        let stdin = &self.inner.stdin;
+        py.detach(move || lock(stdin).write_all(data))
+            .map_err(|err| {
+                PyOSError::new_err(format!("the model stopped reading its input: {err}"))
+            })
     }
 
     /// Reads up to `max_bytes` from the child's output, waiting at most `timeout_ms`. Returns b"" at
     /// the end of the output. Raises `TimeoutError` when nothing arrives in time.
     fn recv<'py>(
-        &mut self,
+        &self,
         py: Python<'py>,
         max_bytes: usize,
         timeout_ms: u64,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let want = max_bytes.clamp(1, MAX_RECV_BYTES);
         let timeout = Duration::from_millis(timeout_ms);
+        let mut buf = vec![0u8; max_bytes.clamp(1, MAX_RECV_BYTES)];
         let stdout = &self.inner.stdout;
-        let ready = py.detach(move || wait_readable(stdout, timeout))?;
-        if !ready {
-            return Err(PyTimeoutError::new_err("the model did not answer in time"));
-        }
-        let mut buf = vec![0u8; want];
-        let n = self.inner.stdout.read(&mut buf).map_err(|err| {
-            PyOSError::new_err(format!("the model's output could not be read: {err}"))
+        let buffer = &mut buf;
+        let n = py.detach(move || {
+            let mut stdout = lock(stdout);
+            if !wait_readable(&stdout, timeout)? {
+                return Err(PyTimeoutError::new_err("the model did not answer in time"));
+            }
+            stdout.read(buffer).map_err(|err| {
+                PyOSError::new_err(format!("the model's output could not be read: {err}"))
+            })
         })?;
         buf.truncate(n);
         Ok(PyBytes::new(py, &buf))
@@ -195,7 +226,7 @@ impl PyCageChild {
     fn poll(&self, py: Python<'_>, timeout_ms: u64) -> PyResult<bool> {
         let timeout = Duration::from_millis(timeout_ms);
         let stdout = &self.inner.stdout;
-        py.detach(move || wait_readable(stdout, timeout))
+        py.detach(move || wait_readable(&lock(stdout), timeout))
     }
 
     /// Kills the child and everything it started.

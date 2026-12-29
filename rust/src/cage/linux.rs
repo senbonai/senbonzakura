@@ -181,8 +181,8 @@ impl Backend for LinuxBubblewrap {
         )
         .map_err(watchdog_refusal)?;
         Ok(CageChild {
-            stdin,
-            stdout,
+            stdin: std::sync::Mutex::new(stdin),
+            stdout: std::sync::Mutex::new(stdout),
             notice: launch.notice.clone(),
             available_bytes: launch.available_bytes,
             address_space_bytes: launch.memory_bytes,
@@ -702,7 +702,7 @@ mod tests {
     /// The system mounts the wall needs on this machine, in the same order `backend.py` uses.
     fn system_mounts() -> Vec<Mount> {
         let mut mounts = Vec::new();
-        for root in ["/nix", "/usr", "/etc"] {
+        for root in ["/nix", "/usr", "/etc/ld.so.cache"] {
             if Path::new(root).exists() {
                 mounts.push(Mount {
                     kind: MountKind::RoBind,
@@ -1465,6 +1465,33 @@ mod tests {
     }
 
     #[test]
+    fn integration_the_hosts_own_etc_files_are_not_in_the_wall() {
+        for path in ["/etc/passwd", "/etc/hostname"] {
+            assert!(
+                fs::read(path).is_ok(),
+                "{path} is readable on the host, so its absence means something"
+            );
+        }
+        let model = TempTree::new("model-etc");
+        let scratch = TempTree::new("scratch-etc");
+        let mut child = launch_with_script(
+            &model,
+            &scratch,
+            "#!/bin/bash\nfor file in /etc/passwd /etc/hostname; do\n  [ -r \"$file\" ] && echo \"$file\"\ndone\necho done\n",
+        )
+        .expect("the wall starts");
+        let mut answer = String::new();
+        Read::read_to_string(child.stdout.get_mut().expect("unpoisoned"), &mut answer)
+            .expect("read the child's answer");
+        assert_eq!(
+            answer.trim(),
+            "done",
+            "a host file is readable inside the wall"
+        );
+        assert!(wait_status(&child).success());
+    }
+
+    #[test]
     fn integration_the_child_reads_its_input_and_answers_on_stdout() {
         let model = TempTree::new("model-pipes");
         let scratch = TempTree::new("scratch-pipes");
@@ -1474,9 +1501,11 @@ mod tests {
             "#!/bin/bash\nread line\necho \"got:$line\"\n",
         )
         .expect("the wall starts");
-        Write::write_all(&mut child.stdin, b"hi\n").expect("write to the child");
+        Write::write_all(child.stdin.get_mut().expect("unpoisoned"), b"hi\n")
+            .expect("write to the child");
         let mut answer = String::new();
-        Read::read_to_string(&mut child.stdout, &mut answer).expect("read the child's answer");
+        Read::read_to_string(child.stdout.get_mut().expect("unpoisoned"), &mut answer)
+            .expect("read the child's answer");
         assert_eq!(answer.trim(), "got:hi");
         assert!(wait_status(&child).success());
     }

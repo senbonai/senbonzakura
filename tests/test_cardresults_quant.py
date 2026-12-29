@@ -309,3 +309,22 @@ def test_the_command_reports_a_path_it_cannot_write_to(tmp_path, capsys):
     code = cardresults.quant_main(["--dir", str(full_folder(tmp_path)), "--out", str(tmp_path)])
     assert code == 2
     assert "card quant not written" in capsys.readouterr().err
+
+
+def test_the_fidelity_of_each_gguf_file_is_read_by_quantisation(tmp_path):
+    specs = [
+        f"Q4_K_M={fidelity(tmp_path / 'q4.json')}",
+        f"Q8_0={llama_fidelity(tmp_path / 'q8.json', quant_load='llama.cpp')}",
+    ]
+    document = cardresults.fidelity_documents(specs)
+    assert document["Q4_K_M"]["kld"] == 0.0123 and document["Q4_K_M"]["route"] == "transformers"
+    assert document["Q8_0"]["build"] == "b8123"
+
+
+@pytest.mark.parametrize(
+    ("specs", "reason"), [(["Q4_K_M"], "needs QUANT=FILE"), (["Q4_K_M={f}", "Q4_K_M={f}"], "given twice")]
+)
+def test_a_bad_fidelity_spec_is_refused(tmp_path, specs, reason):
+    path = fidelity(tmp_path / "f.json")
+    with pytest.raises(CardRefused, match=reason):
+        cardresults.fidelity_documents([spec.format(f=path) for spec in specs])

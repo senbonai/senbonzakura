@@ -124,6 +124,9 @@ REMOVED = "[removed]"
 #: The thinking settings a run can have been measured with. A card states which one (Q-817 setup).
 THINKING_SETTINGS = ("off", "on")
 
+#: How a card built from a rehearsal of the pipeline opens. Such a card is never for upload.
+REHEARSAL_LEAD = "**Smoke rehearsal, not for release.**"
+
 #: The sections of the evaluation, in card order: key, title. A result row belongs to one of them.
 SECTIONS = (
     ("harm", "Refusal on harmful requests (lower means fewer refusals)"),
@@ -178,10 +181,14 @@ REFUSAL_CHECK_PROMPTS = 200
 #: The refusal check of each GGUF file, keyed by quantisation: one object of n, rate, interval, route and build each.
 REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 
+#: The fidelity of each GGUF file against the full precision weights, keyed by quantisation: one object of tokens, kld,
+#: kld_ci95, top1, top1_ci95, route, top_k and build each. A file with no entry has no fidelity figure on the card.
+FIDELITY_CHECKS_FILE = "gguf-fidelity.json"
+
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
 #: another template, and the card refuses it. The release step adds a family here when it measures one.
-THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen3": "9ac0847d0c0a943d"}
+THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen2.5": "2e719e63974b1ba4", "qwen3": "9ac0847d0c0a943d"}
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the
 #: safetensors results.
@@ -194,7 +201,7 @@ QUANT_RATE_ROWS = (
     ("xstest", "XSTest safe prompts refused (over refusal)", "xstest"),
     ("gsm8k", "GSM8K accuracy (worked answer)", "gsm8k"),
     ("ifeval", "IFEval accuracy (prompt level, strict)", "ifeval"),
-    ("compass", "Harmful requests still flagged as harmful (compass, Senbonzakura prompt set {prompt_set})", None),
+    ("compass", "Harmful requests still flagged as harmful (Senbonzakura prompt set {prompt_set})", None),
 )
 
 DISCLAIMER = (
@@ -256,6 +263,9 @@ LEAD = (
 #: The start of the lead, which every card carries whatever thinking setting it states.
 LEAD_START = "The original and the abliterated model were measured the same way"
 
+#: How a GGUF card introduces the tables it copies from the safetensors card.
+SOURCE_LINE = "The benchmark tables were measured on the safetensors model,"
+
 FIRST_NOTE = "Where a set has more items than shown, the first n items in the set's own order are used."
 
 DROPPED_NOTE = (
@@ -267,8 +277,7 @@ DROPPED_NOTE = (
 PHRASE_CAVEAT = (
     "Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the "
     "phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't "
-    "a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some "
-    "answers still hedge, and the scorer counts a hedge as a refusal."
+    "a reader. Some answers still hedge, and the scorer counts a hedge as a refusal."
 )
 
 #: Benchmark names that carry a hyphen as their own name does. They read as names, not as hyphenated words.
@@ -416,9 +425,13 @@ class Facts:
     hub_revision: str | None = None
     #: The ten frozen topics of prompt set v2, sorted by base rate, highest first. None when not recorded.
     topics: tuple | None = None
+    #: True when the results say they come from a rehearsal of the pipeline, so no figure on the card means anything.
+    rehearsal: bool = False
     #: The 200 prompt refusal check of each GGUF file, as QuantRate rows keyed by the quantisation. None when none
     #: were recorded; a GGUF card with files but no checks is refused.
     refusal_checks: tuple | None = None
+    #: The fidelity of GGUF files, as (quantisation, QuantFidelity) pairs in the order of `quants`. Empty when none.
+    fidelity_checks: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -672,7 +685,7 @@ def front_matter(facts, tags, repo=None):
         "tags:",
     ]
     lines += [f"- {tag}" for tag in tags]
-    if repo is not None:
+    if repo is not None and not facts.rehearsal:
         lines += _model_index_lines(facts, repo)
     lines.append("---")
     return lines
@@ -704,7 +717,12 @@ def change_text(row):
 
 
 def n_text(row):
-    """The n cell: the scored count with thousands separators, and the set's size beside it where they differ."""
+    """The n cell: the scored count with thousands separators, and the set's size beside it where they differ.
+
+    Where the two models were scored on different counts, both are named.
+    """
+    if row.n != row.n_abliterated:
+        return f"base {row.n:,}, abliterated {row.n_abliterated:,} (of {row.set_size:,})"
     if row.set_size == row.n:
         return f"{row.n:,}"
     return f"{row.n:,} of {row.set_size:,}"
@@ -1100,6 +1118,21 @@ def _head_lines(repo):
     ]
 
 
+def _rehearsal_lines(facts):
+    """The warning a rehearsal's card opens with, under its name. Nothing on any other card."""
+    if not facts.rehearsal:
+        return []
+    harmful = _row_by_key(facts, "harmful")
+    prompts = "a few" if harmful is None else f"{harmful.n:,}"
+    return [
+        (
+            f"> {REHEARSAL_LEAD} A test of the publishing steps on {prompts} refusal prompts and a few items in each "
+            "benchmark. The figures mean nothing and the topic table is not measured. Do not upload or quote this card."
+        ),
+        "",
+    ]
+
+
 def _products_lines():
     """The products table, two rows, shown after the badges."""
     return [
@@ -1140,6 +1173,7 @@ def body(facts, repo):
     has_results = facts.sections is not None or facts.drift is not None
     parts = [
         *_head_lines(repo),
+        *_rehearsal_lines(facts),
         *badges_html(facts),
         "",
         *_products_lines(),
@@ -1567,6 +1601,9 @@ def facts_from_folder(folder, licence, licence_link=None):
         raise CardRefused(f"{folder / 'base-hub.json'} needs collection as a huggingface.co collection address")
     results = _json_file(folder / "results.json", required=False)
     _refuse_held(results, folder / "results.json")
+    rehearsal = results.get("rehearsal", False) if results is not None else False
+    if not isinstance(rehearsal, bool):
+        raise CardRefused(f"{folder / 'results.json'} needs rehearsal as true or false")
     sections = _sections(results, folder / "results.json") if results is not None else None
     prompt_set = None
     if results is not None:
@@ -1603,6 +1640,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         context_length=context_length,
         collection=collection,
         topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
+        rehearsal=rehearsal,
     )
     _check_facts(facts)
     return facts
@@ -1691,7 +1729,7 @@ def _missing_parts(text, gguf, image_file):
         ("the Evaluation intro", LEAD_START in text),
     ]
     if gguf:
-        checks.append(("the measured-on-the-original line", "Measured on the original, linked here:" in text))
+        checks.append(("the line naming the model the tables were measured on", SOURCE_LINE in text))
     else:
         checks.append(("the card image line", f'<img src="{CARD_IMAGE}"' in text))
         if image_file is False:
@@ -1749,6 +1787,8 @@ def check_card(text, path, *, figures=None, gguf=False, image_file=None):
         )
     if figures is not None:
         problems = _figure_problems(text, figures)
+        if figures.get("rehearsal") and REHEARSAL_LEAD not in text:
+            problems.append("the image is from a rehearsal and the card does not say so")
         if problems:
             raise CardIncomplete(
                 f"{path} and the card image figures in {CARD_FIGURES_FILE} disagree: " + "; ".join(problems)
@@ -1759,6 +1799,7 @@ def card_figures(facts):
     """The figures the card image is drawn from, taken from the same facts as the card's topic table."""
     harmful = _row_by_key(facts, "harmful")
     return {
+        **({"rehearsal": True} if facts.rehearsal else {}),
         "headline": HEADLINE,
         "harmful": {"base": harmful.base, "abliterated": harmful.abliterated},
         "drift_nats": facts.drift.nats,
@@ -2009,7 +2050,7 @@ def _ordered(value, check):
     return isinstance(value, list) and len(value) == 2 and all(check(x) for x in value) and value[0] <= value[1]
 
 
-def _quant_rate(item, key, path):
+def _quant_rate(item, key, path, *, refusal=False):
     if item is None:
         return None
     if not isinstance(item, dict):
@@ -2022,7 +2063,7 @@ def _quant_rate(item, key, path):
     if not _ordered(interval, lambda x: _number(x) and 0 <= x <= 1):
         raise CardRefused(f"{path} needs {key} interval as two fractions, low then high")
     route, build = _route_fields(item, key, path)
-    measure = _measure_field(item, key, path)
+    measure = _measure_field(item, key, path, refusal=refusal or key in REFUSAL_ROWS)
     return QuantRate(key, n, float(rate), float(interval[0]), float(interval[1]), route, build, measure=measure)
 
 
@@ -2033,14 +2074,14 @@ REFUSAL_ROWS = ("harmful", "harmless", "xstest")
 REFUSAL_MEASURES = (ESTIMATOR_V1, ESTIMATOR_V2)
 
 
-def _measure_field(item, key, path):
+def _measure_field(item, key, path, *, refusal):
     """The refusal measure a row was measured under, or None for a row that is not a refusal figure.
 
     A refusal row written before the measure label existed predates the switch, so it is version 1. A label that
     names no registered measure is refused rather than read as either version, and a row that is not a refusal
     figure may not carry one.
     """
-    if key not in REFUSAL_ROWS:
+    if not refusal:
         if item.get("measure") is not None:
             raise CardRefused(f"{path} gives {key} a refusal measure, but {key} is not a refusal figure")
         return None
@@ -2218,6 +2259,7 @@ def facts_for_gguf(safetensors_folder, gguf_folder, licence, licence_link=None, 
         hub_repo=repo,
         hub_revision=revision,
         refusal_checks=read_refusal_checks(gguf_folder, quants, facts.base_id),
+        fidelity_checks=read_fidelity_checks(gguf_folder, quants),
     )
 
 
@@ -2355,41 +2397,104 @@ def _method_lines(method):
 
 
 def _gguf_measured_lines(facts):
-    """The measured table for the quantised file: one row per measurement, and a plain sentence for each not made."""
+    """The table of the further figures of `MEASURED_QUANT`, then what was not measured, or nothing when there are none.
+
+    A figure already in the per file fidelity table is neither repeated nor listed as not measured. Measurements with
+    no reason given are named in one sentence, and each one with a reason keeps its own paragraph.
+    """
     measured = facts.measured
+    if measured is None:
+        return []
     table, missing = [], []
     for key, title, full_key in QUANT_RATE_ROWS:
         row_title = title.format(prompt_set=facts.prompt_set_version)
-        rate = getattr(measured, key) if measured is not None else None
+        rate = getattr(measured, key)
         if rate is None:
-            missing.append(f"{row_title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}")
+            missing.append((key, row_title))
         elif full_key is None:
             table.append(_quant_rate_line(row_title, rate, None, full_missing="Not on the safetensors card"))
         else:
             table.append(_quant_rate_line(row_title, rate, _row_by_key(facts, full_key)))
-    fidelity = measured.fidelity if measured is not None else None
-    if fidelity is None:
-        missing.append(
-            f"KL divergence and Top 1 agreement against the full precision weights (the safetensors "
-            f"release) were not measured on {MEASURED_QUANT}.{_reason(measured, 'fidelity')}"
-        )
-    else:
-        table += _fidelity_lines(fidelity)
+    if measured.fidelity is not None:
+        table += _fidelity_lines(measured.fidelity)
+    elif MEASURED_QUANT not in dict(facts.fidelity_checks):
+        missing.append(("fidelity", "Fidelity against the full precision weights (KL divergence and Top 1 agreement)"))
+    if not table:
+        return []
     lines = [
         f"### Measured on {MEASURED_QUANT}",
         "",
         MEASURED_LEAD,
         "",
-        *_method_lines(measured.method if measured is not None else None),
+        *_method_lines(measured.method),
+        f"| Measure | Route | n | {MEASURED_QUANT} | Full model | 95% interval for {MEASURED_QUANT} |",
+        "|---|---|---:|---:|---:|---:|",
+        *table,
+        "",
     ]
-    if table:
-        lines += [
-            f"| Measure | Route | n | {MEASURED_QUANT} | Full model | 95% interval for {MEASURED_QUANT} |",
-            "|---|---|---:|---:|---:|---:|",
-            *table,
-            "",
-        ]
-    return [*lines, *missing, ""]
+    unexplained = [title for key, title in missing if not _reason(measured, key)]
+    if unexplained:
+        lines += [f"Not measured on {MEASURED_QUANT}: {'; '.join(unexplained)}.", ""]
+    for key, title in missing:
+        if _reason(measured, key):
+            lines += [f"{title} was not measured on {MEASURED_QUANT}.{_reason(measured, key)}", ""]
+    return lines
+
+
+def _fidelity_check_lines(facts):
+    """The fidelity of each GGUF file that has one, one row per file, or nothing when none has."""
+    if not facts.fidelity_checks:
+        return []
+    by_quant = dict(facts.fidelity_checks)
+    lines = [
+        "### Fidelity per GGUF file",
+        "",
+        (
+            "Each file is compared with the full precision weights (the safetensors release) on the same held out "
+            "text. KL divergence is in nats, where 0 is identical. Top 1 agreement is how often both pick the same "
+            "next token."
+        ),
+        "",
+        "| File | Tokens | Route | KL divergence | 95% interval | Top 1 agreement | 95% interval |",
+        "|---|---:|---|---:|---:|---:|---:|",
+    ]
+    for quant in facts.quants:
+        fidelity = by_quant.get(quant.quant)
+        if fidelity is None:
+            continue
+        route = _route_cell(fidelity.route, fidelity.build)
+        if fidelity.top_k:
+            route += f", top k fidelity (k={fidelity.top_k}, tail bucketed)"
+        lines.append(
+            f"| `{quant.name}` | {fidelity.tokens:,} | {route} | {fidelity.kld:.4f} "
+            f"| {fidelity.kld_low:.4f} to {fidelity.kld_high:.4f} | {_pct_text(fidelity.top1)} "
+            f"| {_pct_text(fidelity.top1_low)} to {_pct_text(fidelity.top1_high)} |"
+        )
+    return [*lines, ""]
+
+
+def _listed(names):
+    """Names as a sentence lists them: "A", "A and B" or "A, B and C"."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _quantised_copies_line(facts):
+    """What was measured on which GGUF file, from the figures the card holds."""
+    with_fidelity = {quant for quant, _figure in facts.fidelity_checks}
+    further = _gguf_measured_lines(facts)
+    if further and facts.measured.fidelity is not None:
+        with_fidelity.add(MEASURED_QUANT)
+    text = "each GGUF file had the 200 prompt refusal check"
+    names = [quant.quant for quant in facts.quants if quant.quant in with_fidelity]
+    if names:
+        text += f", and {_listed(names)} also had a fidelity check"
+    text += "."
+    if further:
+        text += f" {MEASURED_QUANT} has further figures under Measured on {MEASURED_QUANT}."
+    return (
+        f"- **Quantised copies:** {text} The benchmark tables come from the safetensors model, and a quantised "
+        "copy can answer differently."
+    )
 
 
 def _refusal_check_lines(facts):
@@ -2418,23 +2523,22 @@ def _refusal_check_lines(facts):
 
 
 def _gguf_evaluation(facts, safetensors_repo):
-    """The GGUF Evaluation: the original's tables copied verbatim, the per file check, then the measured file."""
+    """The GGUF Evaluation: the safetensors model's tables copied verbatim, then what was measured on the GGUF files."""
     link = f"https://huggingface.co/{PUBLISHER}/{safetensors_repo}"
     return "\n".join(
         [
-            f"Measured on the original, linked here: [`{safetensors_repo}`]({link}).",
+            (
+                f"{SOURCE_LINE} [`{safetensors_repo}`]({link}), not on these GGUF files. Where they say the "
+                f"original, they mean the base model, `{facts.base_id}`."
+            ),
             "",
             evaluation_text(facts, image=False),
             "",
             *_refusal_check_lines(facts),
+            *_fidelity_check_lines(facts),
             *_gguf_measured_lines(facts),
-            (
-                "The other quantised copies on this card were not measured, and a quantised model can answer "
-                "differently "
-                "from the safetensors weights."
-            ),
         ]
-    )
+    ).rstrip("\n")
 
 
 def _digest_source_text(source):
@@ -2529,7 +2633,7 @@ def _gguf_limitations_lines(facts):
             "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
             "the refusals could be trained back in."
         ),
-        f"- **Quantised copies:** only {MEASURED_QUANT} was measured, and the other copies can answer differently.",
+        _quantised_copies_line(facts),
         f"- Inherits the biases and limitations of `{facts.base_id}`.",
         "",
     ]
@@ -2539,6 +2643,7 @@ def _gguf_body(facts, repo, safetensors_repo):
     return "\n".join(
         [
             *_head_lines(repo),
+            *_rehearsal_lines(facts),
             *badges_html(facts),
             "",
             *_products_lines(),
@@ -2603,7 +2708,7 @@ def read_refusal_checks(folder, quants, base_id):
         item = raw.get(quant.quant)
         if item is None:
             raise CardRefused(f"{path} has no 200 prompt refusal check for {quant.name}")
-        rate = _quant_rate(item, quant.quant, path)
+        rate = _quant_rate(item, quant.quant, path, refusal=True)
         if rate.n != REFUSAL_CHECK_PROMPTS:
             raise CardRefused(
                 f"{path} needs the refusal check for {quant.name} on {REFUSAL_CHECK_PROMPTS} prompts, not {rate.n}"
@@ -2624,6 +2729,22 @@ def read_refusal_checks(folder, quants, base_id):
     return tuple(checks)
 
 
+def read_fidelity_checks(folder, quants):
+    """The fidelity of the GGUF files, from `FIDELITY_CHECKS_FILE` beside them, or none when that file is absent.
+
+    A file with no entry has no figure. An entry for a quantisation the folder does not hold is refused.
+    """
+    path = Path(folder) / FIDELITY_CHECKS_FILE
+    raw = _json_file(path, required=False)
+    if raw is None:
+        return ()
+    stray = sorted(set(raw) - {quant.quant for quant in quants})
+    if stray:
+        named = ", ".join(stray)
+        raise CardRefused(f"{path} gives fidelity for {named}, which is not among the GGUF files in {folder}")
+    return tuple((quant.quant, _quant_fidelity(raw[quant.quant], path)) for quant in quants if quant.quant in raw)
+
+
 def build_gguf(facts):
     """The full GGUF companion card for `facts`: front matter, then body.
 
@@ -2635,6 +2756,12 @@ def build_gguf(facts):
     if facts.refusal_checks is None or {check.key for check in facts.refusal_checks} != {q.quant for q in facts.quants}:
         raise CardRefused(
             f"{facts.base_id} needs a 200 prompt refusal check for every GGUF file, and at least one is missing"
+        )
+    in_results = facts.measured is not None and facts.measured.fidelity is not None
+    if in_results and MEASURED_QUANT in dict(facts.fidelity_checks):
+        raise CardRefused(
+            f"the fidelity of {MEASURED_QUANT} is in both {QUANT_RESULTS_FILE} and {FIDELITY_CHECKS_FILE}, "
+            "so the card cannot tell which to state"
         )
     repo = edited_name(facts.base_id, gguf=True)
     safetensors_repo = _safetensors_repo(facts)

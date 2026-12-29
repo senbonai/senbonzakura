@@ -32,6 +32,39 @@ def test_the_marker_path_is_absent_on_the_host(no_marker_on_this_host):
     assert safeweights.inside_wall() is False
 
 
+@pytest.mark.parametrize(("answer", "inside"), [(True, True), (False, False), (1, False)])
+def test_on_windows_the_native_module_answers_and_no_path_does(monkeypatch, answer, inside):
+    from senbonzakura import _native
+
+    monkeypatch.setattr(safeweights.sys, "platform", "win32")
+    monkeypatch.setattr(_native, "cage_inside_wall", lambda: answer, raising=False)
+    assert safeweights.inside_wall("/dev/null") is inside
+
+
+def test_a_native_module_without_the_check_is_outside_the_wall(monkeypatch):
+    from senbonzakura import _native
+
+    monkeypatch.setattr(safeweights.sys, "platform", "win32")
+    monkeypatch.delattr(_native, "cage_inside_wall", raising=False)
+    assert safeweights.inside_wall() is False
+
+
+def test_without_the_native_module_a_windows_process_is_outside_the_wall(monkeypatch, caplog):
+    import senbonzakura
+
+    monkeypatch.setattr(safeweights.sys, "platform", "win32")
+    monkeypatch.delattr(senbonzakura, "_native", raising=False)
+    monkeypatch.setitem(sys.modules, "senbonzakura._native", None)
+    assert safeweights.inside_wall() is False
+    assert "may not run a model" in caplog.text
+
+
+def test_this_test_process_is_not_inside_the_native_modules_wall():
+    from senbonzakura import _native
+
+    assert _native.cage_inside_wall() is False
+
+
 def test_a_missing_path_is_not_the_wall(tmp_path):
     assert safeweights.inside_wall(str(tmp_path / "absent")) is False
 

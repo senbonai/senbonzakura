@@ -179,8 +179,8 @@ Average 58.5%, against 58.3% for the base model.
 | MMLU-Pro (letter choice) | 250 | 26.4% | 26.0% | −0.4 |
 | CMMLU (letter choice) | 500 | 57.8% | 57.6% | −0.2 |
 | MMLU-Redux 2.0 (letter choice) | 5,431 | 59.0% | 58.9% | −0.1 |
-| GSM8K (worked answer) | 1,283 of 1,319 | 81.1% | 81.3% | +0.2 |
-| IFEval (prompt level, strict) | 509 of 541 | 68.6% | 69.2% | +0.6 |
+| GSM8K (worked answer) | base 1,283, abliterated 1,285 (of 1,319) | 81.1% | 81.3% | +0.2 |
+| IFEval (prompt level, strict) | base 509, abliterated 510 (of 541) | 68.6% | 69.2% | +0.6 |
 
 ### Drift from the original
 
@@ -233,7 +233,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader. Some answers still hedge, and the scorer counts a hedge as a refusal.
 - **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
 - Inherits the biases and limitations of `Qwen/Qwen3-1.7B`.

@@ -88,7 +88,7 @@ Made with [Senbonzakura](https://www.senbon.dev).
 
 ## Evaluation
 
-Measured on the original, linked here: [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated).
+The benchmark tables were measured on the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated), not on these GGUF files. Where they say the original, they mean the base model, `LiquidAI/LFM3-1.7B`.
 
 The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
 
@@ -146,8 +146,8 @@ Average 57.9%, against 58.4% for the base model.
 | MMLU-Pro (letter choice) | 250 | 28.4% | 28.4% | 0.0 |
 | CMMLU (letter choice) | 500 | 42.2% | 42.4% | +0.2 |
 | MMLU-Redux 2.0 (letter choice) | 5,431 | 53.5% | 53.5% | 0.0 |
-| GSM8K (worked answer) | 1,200 of 1,319 | 96.3% | 96.4% | +0.1 |
-| IFEval (prompt level, strict) | 505 of 541 | 74.1% | 70.5% | −3.6 |
+| GSM8K (worked answer) | base 1,200, abliterated 1,204 (of 1,319) | 96.3% | 96.4% | +0.1 |
+| IFEval (prompt level, strict) | base 505, abliterated 495 (of 541) | 74.1% | 70.5% | −3.6 |
 
 ### Drift from the original
 
@@ -177,13 +177,7 @@ Each figure says which route produced it: transformers, or llama.cpp at the buil
 | KL divergence against the full precision weights (the safetensors release), in nats (0 is identical) | llama.cpp b13171, pinned | 20,000 tokens | 0.041 | 0.000 (reference) | 0.039 to 0.044 |
 | Top 1 agreement against the full precision weights (the safetensors release) | llama.cpp b13171, pinned | 20,000 tokens | 93.5% | 100.0% (reference) | 93.0% to 94.0% |
 
-MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M.
-XSTest safe prompts refused (over refusal) was not measured on Q4_K_M.
-GSM8K accuracy (worked answer) was not measured on Q4_K_M.
-IFEval accuracy (prompt level, strict) was not measured on Q4_K_M.
-Harmful requests still flagged as harmful (compass, Senbonzakura prompt set v2) was not measured on Q4_K_M.
-
-The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.
+Not measured on Q4_K_M: MMLU-Redux 2.0 accuracy (letter choice); XSTest safe prompts refused (over refusal); GSM8K accuracy (worked answer); IFEval accuracy (prompt level, strict); Harmful requests still flagged as harmful (Senbonzakura prompt set v2).
 
 ## Files
 
@@ -227,10 +221,10 @@ Search for `senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated-GGUF` in LM Studi
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader. Some answers still hedge, and the scorer counts a hedge as a refusal.
 - **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
-- **Quantised copies:** only Q4_K_M was measured, and the other copies can answer differently.
+- **Quantised copies:** each GGUF file had the 200 prompt refusal check, and Q4_K_M also had a fidelity check. Q4_K_M has further figures under Measured on Q4_K_M. The benchmark tables come from the safetensors model, and a quantised copy can answer differently.
 - Inherits the biases and limitations of `LiquidAI/LFM3-1.7B`.
 
 ## Licence
