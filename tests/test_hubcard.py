@@ -634,7 +634,8 @@ def test_the_usage_code_passes_enable_thinking_only_for_a_thinking_template():
 def test_the_limitations_state_the_phrase_matcher_caveat_and_the_thinking_setting():
     text = "\n".join(hubcard._limitations_lines(qwen_facts(thinking="off")))
     assert "Refusal is read by a phrase matcher, not by people." in text
-    assert "about 88 times in 100" in text and "with thinking off" in text
+    assert "times in 100" not in text, "an agreement figure no run record backs is not claimed"
+    assert "with thinking off" in text
     assert "It's fast and the same everywhere, but it isn't a reader" in text
 
 

@@ -350,28 +350,73 @@ def test_the_route_cell_names_the_route_and_the_pinned_build(route, build, expec
 def test_a_missing_capability_row_is_said_to_be_not_measured_rather_than_left_blank():
     measured = replace(full_measured(), capability=None)
     text = lines(facts(measured))
-    assert "MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M." in text
+    assert "Not measured on Q4_K_M: MMLU-Redux 2.0 accuracy (letter choice); " in text
     assert "| MMLU-Redux" not in text
 
 
 def test_missing_fidelity_is_said_to_be_not_measured():
     text = lines(facts(replace(full_measured(), fidelity=None)))
-    assert (
-        "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) "
-        "were not measured on Q4_K_M."
-    ) in text
+    assert "Fidelity against the full precision weights (KL divergence and Top 1 agreement)." in text
     assert "| Top 1 agreement" not in text
 
 
-def test_no_measurements_at_all_says_every_row_was_not_measured():
-    text = lines(facts(None))
-    for title in ("Harmful requests refused", "Harmless requests refused", "MMLU-Redux 2.0 accuracy"):
-        assert f"{title}" in text and "was not measured on Q4_K_M" in text
-    assert (
-        "KL divergence and Top 1 agreement against the full precision weights (the safetensors release) "
-        "were not measured on Q4_K_M."
-    ) in text
-    assert "| Measure |" not in text
+def test_the_figures_not_measured_are_merged_into_one_paragraph_of_their_own():
+    text = lines(facts(full_measured()))
+    merged = [line for line in text.split("\n") if line.startswith("Not measured on Q4_K_M:")]
+    assert len(merged) == 1 and "GSM8K accuracy (worked answer); IFEval" in merged[0]
+    block = text.split("\n")
+    assert block[block.index(merged[0]) - 1] == "" and block[block.index(merged[0]) + 1] == ""
+
+
+@pytest.mark.parametrize("measured", [None, QuantMeasured("Q4_K_M", reasons=(("fidelity", "No file."),))])
+def test_a_measured_section_with_no_figures_is_left_off(measured):
+    assert lines(facts(measured)) == ""
+    text = hubcard.build_gguf(facts(measured))
+    assert "Measured on Q4_K_M" not in text and "not measured on Q4_K_M" not in text.lower()
+
+
+def fidelity_entry(kld=0.046524):
+    return QuantFidelity(2044, kld, 0.044, 0.049, 0.868885, 0.855, 0.882, "transformers", None, None)
+
+
+def test_each_gguf_file_with_fidelity_gets_its_own_row():
+    checked = facts()
+    text = hubcard.build_gguf(
+        replace(checked, fidelity_checks=(("Q4_K_M", fidelity_entry()), ("Q8_0", fidelity_entry(0.002594))))
+    )
+    assert f"| `{Q4.name}` | 2,044 | transformers | 0.0465 | 0.0440 to 0.0490 | 86.9% | 85.5% to 88.2% |" in text
+    assert f"| `{Q8.name}` | 2,044 | transformers | 0.0026 |" in text
+    assert "each GGUF file had the 200 prompt refusal check, and Q4_K_M and Q8_0 also had a fidelity check." in text
+    assert "only Q4_K_M" not in text
+
+
+def test_the_copies_line_names_only_the_files_that_had_fidelity():
+    text = hubcard.build_gguf(replace(facts(), fidelity_checks=(("Q8_0", fidelity_entry()),)))
+    assert "and Q8_0 also had a fidelity check." in text
+    assert f"| `{Q4.name}` | 2,044 |" not in text
+
+
+def test_a_top_k_fidelity_row_is_labelled_as_one():
+    entry = replace(fidelity_entry(), route="llama.cpp", build=PINNED, top_k=20)
+    text = hubcard.build_gguf(replace(facts(), fidelity_checks=(("Q4_K_M", entry),)))
+    assert "llama.cpp b8123, pinned, top k fidelity (k=20, tail bucketed)" in text
+
+
+def test_fidelity_given_in_both_files_is_refused():
+    with pytest.raises(CardRefused, match="is in both"):
+        hubcard.build_gguf(replace(facts(full_measured()), fidelity_checks=(("Q4_K_M", fidelity_entry()),)))
+
+
+def test_the_fidelity_file_is_read_per_quantisation_in_file_order(tmp_path):
+    entry = {"tokens": 2044, "kld": 0.002, "kld_ci95": [0.001, 0.003], "top1": 0.96, "top1_ci95": [0.95, 0.97],
+             "route": "transformers", "build": None, "top_k": None}
+    path = tmp_path / hubcard.FIDELITY_CHECKS_FILE
+    path.write_text(json.dumps({"Q8_0": entry}), encoding="utf-8")
+    assert [quant for quant, _ in hubcard.read_fidelity_checks(tmp_path, [Q4, Q8])] == ["Q8_0"]
+    with pytest.raises(CardRefused, match="Q8_0, which is not among"):
+        hubcard.read_fidelity_checks(tmp_path, [Q4])
+    path.unlink()
+    assert hubcard.read_fidelity_checks(tmp_path, [Q4]) == ()
 
 
 def test_a_full_model_row_that_was_not_measured_is_marked_so():
@@ -381,16 +426,16 @@ def test_a_full_model_row_that_was_not_measured_is_marked_so():
     assert "| transformers | 1,400 | 55.0% | Not measured | 52.4% to 57.5% |" in text
 
 
-def test_the_evaluation_section_keeps_the_link_and_says_only_q4_was_measured():
+def test_the_evaluation_section_keeps_the_link_to_the_safetensors_model():
     text = hubcard._gguf_evaluation(facts(full_measured()), "Qwen3-1.7B-Senbonzakura-Abliterated")
     assert "[`Qwen3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/" in text
-    assert "The other quantised copies on this card were not measured" in text
 
 
 def test_the_card_names_the_measured_table_in_the_full_card():
     text = hubcard.build_gguf(facts(full_measured()))
     assert "### Measured on Q4_K_M" in text
-    assert "only Q4_K_M was measured" in text
+    assert "Q4_K_M has further figures under Measured on Q4_K_M." in text
+    assert "and Q4_K_M also had a fidelity check." in text
 
 
 # ---------------------------------------------------------------- reasons for what was not measured
@@ -408,13 +453,14 @@ def test_a_reason_for_a_missing_row_is_read_and_stated_beside_it(tmp_path):
 
 def test_a_missing_row_with_no_reason_is_stated_without_one():
     text = lines(facts(replace(full_measured(), capability=None)))
-    assert "was not measured on Q4_K_M.\n" in text
+    assert "MMLU-Redux 2.0 accuracy (letter choice);" in text
+    assert "was not measured" not in text
 
 
 def test_a_reason_can_be_given_for_a_missing_fidelity(tmp_path):
     folder = write_results(tmp_path, fidelity=None, reasons={"fidelity": WHY})
     text = lines(facts(hubcard.read_quant_results(folder, [Q4])))
-    assert f"were not measured on Q4_K_M. {WHY}" in text
+    assert f"(KL divergence and Top 1 agreement) was not measured on Q4_K_M. {WHY}" in text
 
 
 def test_a_reason_with_no_measured_file_is_not_shown():
@@ -532,3 +578,16 @@ def test_one_rounding_rule_gives_69_27_and_69_25_the_same_printed_figure_everywh
     assert hubcard.pct(0.6927) == 69.3
     assert hubcard._pct_text(0.6925) == "69.3%"
     assert hubcard._pct_text(0.6927) == "69.3%"
+
+
+def test_fidelity_in_the_per_file_table_is_neither_repeated_nor_listed_as_missing():
+    checked = replace(facts(replace(full_measured(), fidelity=None)), fidelity_checks=(("Q4_K_M", fidelity_entry()),))
+    text = lines(checked)
+    assert "Fidelity against" not in text and "| Top 1 agreement" not in text
+
+
+def test_no_merged_sentence_is_written_when_every_missing_row_has_its_own_reason():
+    measured = full_measured()
+    reasons = tuple((key, "No file.") for key in ("xstest", "gsm8k", "ifeval", "compass"))
+    text = lines(facts(replace(measured, reasons=reasons)))
+    assert "Not measured on Q4_K_M:" not in text and "was not measured on Q4_K_M. No file." in text

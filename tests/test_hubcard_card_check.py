@@ -424,9 +424,13 @@ def gguf_facts(tmp_path, **changes):
     return replace(facts, **base)
 
 
-def test_a_gguf_card_copies_the_original_tables_with_the_measured_on_the_original_line(tmp_path):
+def test_a_gguf_card_says_which_model_its_copied_tables_were_measured_on(tmp_path):
     text = hubcard.build_gguf(gguf_facts(tmp_path))
-    assert "Measured on the original, linked here: [`LFM3-1.7B-Senbonzakura-Abliterated`]" in text
+    assert (
+        "The benchmark tables were measured on the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`]" in text
+    )
+    assert f"Where they say the original, they mean the base model, `{LFM3_ID}`." in text
+    assert "Measured on the original, linked here" not in text
     assert "### Refusal by topic (lower means fewer refusals)" in text
     assert "| Weapons | 300 | 31.7% | 0.7% | −31.0 |" in text
     assert '<img src="artefacts/card.png"' not in text
@@ -463,8 +467,8 @@ def test_a_gguf_card_missing_its_refusal_check_table_is_named(tmp_path):
 
 def test_a_gguf_card_missing_the_original_line_is_named(tmp_path):
     text = hubcard.build_gguf(gguf_facts(tmp_path))
-    broken = text.replace("Measured on the original, linked here:", "Measured elsewhere:", 1)
-    with pytest.raises(CardIncomplete, match="the measured-on-the-original line"):
+    broken = text.replace("The benchmark tables were measured on the safetensors model,", "Measured elsewhere,", 1)
+    with pytest.raises(CardIncomplete, match="the line naming the model the tables were measured on"):
         hubcard.check_card(broken, tmp_path / "README.md", gguf=True)
 
 

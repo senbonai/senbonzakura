@@ -233,7 +233,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader. Some answers still hedge, and the scorer counts a hedge as a refusal.
 - **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
 - Inherits the biases and limitations of `Qwen/Qwen3-1.7B`.

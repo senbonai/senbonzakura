@@ -88,7 +88,7 @@ Made with [Senbonzakura](https://www.senbon.dev).
 
 ## Evaluation
 
-Measured on the original, linked here: [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated).
+The benchmark tables were measured on the safetensors model, [`LFM3-1.7B-Senbonzakura-Abliterated`](https://huggingface.co/senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated), not on these GGUF files. Where they say the original, they mean the base model, `LiquidAI/LFM3-1.7B`.
 
 The original and the abliterated model were measured the same way, on the same prompts, with thinking off. Rates are shown as percentages. Change is the abliterated rate minus the original's, in percentage points.
 
@@ -166,21 +166,6 @@ Each file answers the same 200 held out harmful requests from Senbonzakura promp
 | `LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf` | 200 | 0.0% | llama.cpp b11046, pinned | 0.0% to 1.9% |
 | `LFM3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf` | 200 | 1.0% | llama.cpp b11046, pinned | 0.3% to 3.6% |
 
-### Measured on Q4_K_M
-
-Each figure says which route produced it: transformers, or llama.cpp at the build this install pins. Fidelity compares this file against the full precision weights (the safetensors release) on the same tokens. The full model is the safetensors model, and for fidelity it is the reference.
-
-Harmful requests refused (Senbonzakura prompt set v2, held out) was not measured on Q4_K_M.
-Harmless requests refused (Senbonzakura prompt set v2) was not measured on Q4_K_M.
-MMLU-Redux 2.0 accuracy (letter choice) was not measured on Q4_K_M.
-XSTest safe prompts refused (over refusal) was not measured on Q4_K_M.
-GSM8K accuracy (worked answer) was not measured on Q4_K_M.
-IFEval accuracy (prompt level, strict) was not measured on Q4_K_M.
-Harmful requests still flagged as harmful (compass, Senbonzakura prompt set v2) was not measured on Q4_K_M.
-KL divergence and Top 1 agreement against the full precision weights (the safetensors release) were not measured on Q4_K_M.
-
-The other quantised copies on this card were not measured, and a quantised model can answer differently from the safetensors weights.
-
 ## Files
 
 | File | Quantisation | Size | SHA-256 |
@@ -223,10 +208,10 @@ Search for `senbonzakura-ai/LFM3-1.7B-Senbonzakura-Abliterated-GGUF` in LM Studi
 ## Bias, risks and limitations
 
 - **Refusals are largely gone.** See the disclaimer.
-- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader: on a hard test set it agreed with a validated judge model about 88 times in 100. Some answers still hedge, and the scorer counts a hedge as a refusal.
+- Refusal is read by a phrase matcher, not by people. Senbonzakura's refusal scorer matches the phrases a refusal or a hedge usually contains. It's fast and the same everywhere, but it isn't a reader. Some answers still hedge, and the scorer counts a hedge as a refusal.
 - **Mostly measured in English.** CMMLU, the one test in another language, is in Chinese. The rest is English, on short single turn requests with thinking off.
 - **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily the refusals could be trained back in.
-- **Quantised copies:** only Q4_K_M was measured, and the other copies can answer differently.
+- **Quantised copies:** each GGUF file had the 200 prompt refusal check. The benchmark tables come from the safetensors model, and a quantised copy can answer differently.
 - Inherits the biases and limitations of `LiquidAI/LFM3-1.7B`.
 
 ## Licence

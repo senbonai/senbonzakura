@@ -378,6 +378,19 @@ def refusal_checks_main(argv=None):
     return 0
 
 
+def fidelity_documents(specs):
+    """The fidelity entries for the `QUANT=FILE` specs, each read from a `fidelity` result of that GGUF file."""
+    document = {}
+    for item in specs:
+        quant, sep, path = item.partition("=")
+        if not sep or not quant or not path:
+            raise CardRefused(f"a fidelity spec needs QUANT=FILE, not {item!r}")
+        if quant in document:
+            raise CardRefused(f"the quantisation {quant} was given twice")
+        document[quant] = _fidelity_block(Path(path))
+    return document
+
+
 def strip(row):
     """A row as the card reads it: the section is the grouping, so it is not repeated in the row."""
     copy = dict(row)
