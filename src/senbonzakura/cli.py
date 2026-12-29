@@ -4612,7 +4612,7 @@ class Abliterator:
         # THE CEILING IS THE CALLER'S IF THEY SET ONE. `--max-kl` is not advisory: a run asked to
         # stay under a drift and then handed a model above it has answered a different question.
         ceiling = args.max_kl if args.max_kl is not None else KL_CEIL
-        surcharge_from = args.max_kl if args.max_kl is not None else KL_TARGET
+        surcharge_from = next(v for v in (getattr(args, "kl_target", None), args.max_kl, KL_TARGET) if v is not None)
         _intact = [t for t in _cand
                    if t.user_attrs["kl"] <= ceiling and t.user_attrs.get("broken", 0.0) <= 0.1]
         if args.max_kl is not None and not _intact:

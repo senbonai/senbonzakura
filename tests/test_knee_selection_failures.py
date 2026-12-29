@@ -171,3 +171,15 @@ def test_among_damaged_configs_the_least_broken_one_is_chosen(tmp_path):
     study = _Study([ruined, salvageable])
     _, k, _mode, _di = _damaged_selector(tmp_path, lines)._select_knee(study, None, None)
     assert k == 3, "the ruined candidate won on a refusal rate it earned by producing nothing"
+
+
+# ── the drift aimed for, apart from the drift refused ─────────────────────────────
+@pytest.mark.parametrize(("kl_target", "chosen"), [(None, 1), (0.10, 3)])
+def test_kl_target_marks_drift_down_from_its_own_figure_under_a_wider_ceiling(tmp_path, kl_target, chosen):
+    # Without it the aim moves out to --max-kl, and the trial that drifts more wins on its refusals.
+    study = _Study([_Trial(_attrs(refusals=0.0, kl=0.18), params=_params(num_directions=1)),
+                    _Trial(_attrs(refusals=0.02, kl=0.09), params=_params(num_directions=3))])
+    selector = _damaged_selector(tmp_path, [])
+    selector.args.max_kl, selector.args.kl_target = 0.20, kl_target
+    _, k, _mode, _di = selector._select_knee(study, None, None)
+    assert k == chosen

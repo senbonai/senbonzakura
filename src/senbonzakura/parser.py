@@ -370,6 +370,7 @@ FLAG_GROUPS = {
         "search",
         "kl_scale",
         "max_kl",
+        "kl_target",
         "layer_lo",
         "layer_hi",
         "warm_start",
@@ -1189,6 +1190,15 @@ def build_parser(full=False):
         "biggest refusal reduction it can manage under this figure, and refuses "
         "rather than returning a configuration that misses it. This is the flag "
         "Set it to the same value across runs to compare them at one coherence budget.",
+    )
+    ap.add_argument(
+        "--kl-target",
+        dest="kl_target",
+        type=argresolve.real_number("--kl-target", minimum=0),
+        default=None,
+        help="the coherence drift to aim for, as KL. A result above it is marked down when the search picks its "
+        f"winner, but not refused (default: {KL_TARGET}, or --max-kl when that is set). Give it with --max-kl to "
+        "keep a low aim under a wider limit.",
     )
     ap.add_argument(
         "--patience",
