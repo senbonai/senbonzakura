@@ -206,7 +206,8 @@ def test_with_no_per_expert_layer_check_c_does_not_run_and_check_a_still_judges(
     verdict = moeguard.check_over_edit(0.0, [])
     assert verdict["checks_run"] == ["A"]
     assert verdict["worst_layer"] is None and verdict["worst_excess_over_chance"] is None
-    assert "Check C did not run, because no layer stores its experts one per expert." in verdict["checks_sentence"]
+    sentence = "Check C did not run, because no layer has experts it could compare one at a time."
+    assert sentence in verdict["checks_sentence"]
 
 
 def test_a_breakage_stop_with_no_per_expert_layer_says_check_c_did_not_run():
@@ -217,27 +218,27 @@ def test_a_breakage_stop_with_no_per_expert_layer_says_check_c_did_not_run():
     assert "Check C did not run" in str(stop.value)
 
 
-def test_fused_layers_are_named_as_not_judged_by_check_c():
-    verdict = moeguard.check_over_edit(0.0, [], full_stack_layers=["model.layers.0.mlp", "model.layers.1.mlp"])
-    assert verdict["full_stack_layers"] == ["model.layers.0.mlp", "model.layers.1.mlp"]
-    assert "Check C did not run on 2 fused layers, which an edit writes whole by design." in verdict["checks_sentence"]
+def test_layers_check_c_cannot_read_are_named():
+    verdict = moeguard.check_over_edit(0.0, [], unchecked_layers=["model.layers.0.mlp", "model.layers.1.mlp"])
+    assert verdict["unchecked_layers"] == ["model.layers.0.mlp", "model.layers.1.mlp"]
+    assert "Check C did not run on 2 layers whose expert weights it could not read." in verdict["checks_sentence"]
 
 
-def test_one_fused_layer_is_named_in_the_singular():
-    verdict = moeguard.check_over_edit(0.0, [], full_stack_layers=["model.layers.0.mlp"])
-    assert "on 1 fused layer, which" in verdict["checks_sentence"]
+def test_one_unread_layer_is_named_in_the_singular():
+    verdict = moeguard.check_over_edit(0.0, [], unchecked_layers=["model.layers.0.mlp"])
+    assert "on 1 layer whose expert weights" in verdict["checks_sentence"]
 
 
 def test_an_excess_stop_says_check_c_ran_and_how_many_layers_it_judged():
     with pytest.raises(moeguard.OverEditError) as stop:
-        moeguard.check_over_edit(0.0, [("layer.b", CONCENTRATED, [0])], full_stack_layers=["layer.f"])
+        moeguard.check_over_edit(0.0, [("layer.b", CONCENTRATED, [0])], unchecked_layers=["layer.f"])
     assert stop.value.checks == ("A", "C")
     text = str(stop.value)
     assert (
         "Check C, the excess of refusal prompt expert picks on edited experts over chance, against a 50% setting, "
         "ran on 1 per expert layer."
     ) in text
-    assert "Check C did not run on 1 fused layer, which an edit writes whole by design." in text
+    assert "Check C did not run on 1 layer whose expert weights it could not read." in text
 
 
 def test_a_plural_count_of_per_expert_layers_is_written_in_the_plural():
