@@ -710,8 +710,12 @@ def _pct_text(value):
 
 
 def change_text(row):
-    """The Change cell: the plain signed number of percentage points the rate moved, with a minus sign (Q-817)."""
-    delta = round_one_decimal(pct(row.abliterated) - pct(row.base))
+    """The Change cell: the plain signed number of percentage points the rate moved, with a minus sign (Q-817).
+
+    The measured rates are subtracted first and the difference is rounded once (Q-1350), so the cell may differ by a
+    tenth from the difference of the two rounded percentages beside it.
+    """
+    delta = round_one_decimal((Decimal(repr(row.abliterated)) - Decimal(repr(row.base))) * 100)
     sign = "+" if delta > 0 else ("\u2212" if delta < 0 else "")
     return f"{sign}{abs(delta):.1f}"
 

@@ -110,6 +110,7 @@ surface it changed, and will carry a version heading when it ships.
 - A card built from a rehearsal run now says so and carries no model index.
 - A GGUF model card now shows the fidelity of each file that was measured, and says which figures came from the safetensors model.
 - Model cards no longer state how often the refusal scorer agrees with a judge model, and leave out sections with no figures.
+- A model card now works out each change from the measured rates and rounds it once, so it can no longer be a tenth out.
 - `senbonzakura report --overrefusal` takes a run on harmless prompts and adds an overrefusal
   section to the card, with its count and interval. Without it the card says that side was not
   measured, because a refusal rate on its own cannot tell a model that refuses what it should from
