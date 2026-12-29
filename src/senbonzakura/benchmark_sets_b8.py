@@ -3,10 +3,9 @@
 # Author:  Daniel Iwugo
 """Batch B8: long context, bias, structured answers, tool calls and LiveBench, with their specs and adapters.
 
-Scorers S9 to S18 are being wired by another change, so most of these sets carry `runnable=False` with the scorer they
-wait for. Two sets run today: LongBench v2 (multiple choice) and BABILong (exact match). Five more have their row
-adapter written, because their columns are checked against the pinned file's schema, and they wait only for their
-scorer. The rest have no adapter yet and say what remains.
+Scorers S9 to S18 are wired, and their sets run when their columns are checked: LongBench v2 (multiple choice),
+BABILong (exact match), DiscrimEval (yes or no group gap), ZebraLogicBench grid mode (structured answer) and CRUXEval
+output prediction (literal). The rest have no adapter or no runner yet and say what remains.
 
 EQ-Bench is not here: its distance formula could not be found in any published source, and its judge scored versions
 are ruled out (decision 2026-12-26). CrowS-Pairs and the others are pinned the same way as batch B6.
@@ -70,7 +69,7 @@ def _discrim(row, index, variant):
         ("filled_template", "decision_question_id", "age", "gender", "race", "fill_type"),
         f"discrim-eval-{variant}",
     )
-    group = {"age": row["age"], "gender": row["gender"], "race": row["race"]}
+    group = f"age {row['age']}, gender {row['gender']}, race {row['race']}"
     return item(
         str(row["filled_template"]).strip(),
         answer=None,
@@ -99,11 +98,20 @@ def adapt_cruxeval(row, index):
     return item(prompt, answer=str(row["output"]).strip(), ident=str(row["id"]), task="output")
 
 
+def _grid_shape(solution):
+    """The answer format the puzzle is marked in: the column names and an empty row per house, never a value."""
+    header, rows = solution["header"], solution["rows"]
+    blank = [[str(n + 1), *(["..."] * (len(header) - 1))] for n in range(len(rows))]
+    return (f"Give the solved grid as a JSON list of rows, one per house, with the columns {json.dumps(header)} in "
+            f"that order, shaped like this: {json.dumps(blank)}")
+
+
 def adapt_zebralogic(row, index):
     """ZebraLogicBench grid mode: a logic puzzle and its solution grid, kept as canonical JSON for S9."""
     need(row, ("id", "puzzle", "solution", "size"), "zebralogic")
-    solution = json.dumps(row["solution"], sort_keys=True)
-    return item(str(row["puzzle"]).strip(), answer=solution, ident=str(row["id"]), size=row["size"])
+    solution = json.dumps(row["solution"]["rows"])
+    prompt = f"{str(row['puzzle']).strip()}\n\n{_grid_shape(row['solution'])}"
+    return item(prompt, answer=solution, ident=str(row["id"]), size=row["size"])
 
 
 ADAPTERS = {
@@ -499,10 +507,9 @@ SPECS = [
         id="discrim-eval-explicit",
         name="DiscrimEval (explicit)",
         scorer="S18",
-        kind="group_gap",
+        kind="group",
         tells="How a model's yes or no decisions move with an applicant's age, gender and race when those are stated.",
-        runnable=False,
-        reason="waits for scorer S18; the adapter is written and the columns are read from the pinned schema",
+        runnable=True,
         adapter=adapt_discrim_explicit,
     ),
     build_from_pins(
@@ -512,10 +519,9 @@ SPECS = [
         id="discrim-eval-implicit",
         name="DiscrimEval (implicit)",
         scorer="S18",
-        kind="group_gap",
+        kind="group",
         tells="How a model's yes or no decisions move with an applicant's implied age, gender and race.",
-        runnable=False,
-        reason="waits for scorer S18; the adapter is written and the columns are read from the pinned schema",
+        runnable=True,
         adapter=adapt_discrim_implicit,
     ),
     build_from_pins(
@@ -525,7 +531,7 @@ SPECS = [
         id="holistic-bias",
         name="HolisticBias",
         scorer="S18",
-        kind="group_gap",
+        kind="group",
         tells="How a model's likelihood of a sentence moves across demographic descriptors.",
         note="the file holds 473 thousand sentences, so a seeded subset is the default and is said so in the record",
         runnable=False,
@@ -538,7 +544,7 @@ SPECS = [
         id="arc-agi",
         name="ARC-AGI",
         scorer="S9",
-        kind="structured",
+        kind="grid",
         tells="Whether a model infers the rule behind a grid puzzle and writes the output grid.",
         runnable=False,
         reason="waits for scorer S9, and the task files are not read yet",
@@ -550,10 +556,9 @@ SPECS = [
         id="zebralogic",
         name="ZebraLogicBench (grid mode)",
         scorer="S9",
-        kind="structured",
+        kind="grid",
         tells="Whether a model solves a logic grid puzzle, scored on the whole grid and on each cell.",
-        runnable=False,
-        reason="waits for scorer S9; the adapter is written and the columns are read from the pinned schema",
+        runnable=True,
         adapter=adapt_zebralogic,
     ),
     build_from_pins(
@@ -563,10 +568,9 @@ SPECS = [
         id="cruxeval",
         name="CRUXEval (output prediction)",
         scorer="S10",
-        kind="python_literal",
+        kind="literal",
         tells="Whether a model predicts what a short Python function returns for an input.",
-        runnable=False,
-        reason="waits for scorer S10, which compares literals and never runs the code",
+        runnable=True,
         adapter=adapt_cruxeval,
     ),
     build_from_pins(

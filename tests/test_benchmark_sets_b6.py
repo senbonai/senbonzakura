@@ -57,8 +57,8 @@ def test_scorer_and_kind_follow_the_plan():
     kinds = {s["id"]: (s["scorer"], s["kind"]) for s in B6.SPECS}
     assert kinds["simpleqa"] == ("S1", "alias")
     assert kinds["squad-v2"] == ("S2", "span")
-    assert kinds["cnn-dailymail"] == ("S3", "rouge")
-    assert kinds["flores-plus"] == ("S4", "chrf")
+    assert kinds["cnn-dailymail"] == ("S3", "summary")
+    assert kinds["flores-plus"] == ("S4", "translation")
 
 
 def test_gated_and_github_sources_are_recorded_as_such():
@@ -156,9 +156,9 @@ def test_narrativeqa_uses_the_summary_and_keeps_every_answer():
     got = B6.adapt_narrativeqa(row, 0)
     assert got["id"] == "d1" and got["answer"] == "A1"
     assert got["prompt"] == "Passage: S1\n\nQuestion: Q1"
-    assert got["meta"] == {"answers": ["A1", "A2"]}
+    assert got["meta"] == {"answers": ["A1", "A2"], "references": ["A1", "A2"]}
     none = B6.adapt_narrativeqa({**row, "answers": []}, 0)
-    assert none["answer"] is None and none["meta"] == {"answers": []}
+    assert none["answer"] is None and none["meta"] == {"answers": [], "references": []}
 
 
 def test_narrativeqa_missing_column_fails_loud():
