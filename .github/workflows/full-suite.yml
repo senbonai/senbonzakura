@@ -40,6 +40,8 @@ jobs:
   # a missing or unexpected test in `check`.
   collect:
     name: collect the test list
+    # Actions minutes are free only for a public repository, so a private copy of this file runs nothing.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -94,19 +96,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is arm64, and the same reason as ci.yml applies: an x86 runner cannot install a
-        # torch at the project's declared floor. Windows and macOS run every shard, not one representative.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Windows runs every shard, not one representative. macOS has its own job below.
+        os: [ubuntu-latest, windows-latest]
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    env:
+    env: &shard-env
       # Thread count changes the order of floating-point reductions, so the suite is run with one thread,
       # as ci.yml's test job runs it. The first place to look if a test fails only in a shard.
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
-    defaults:
+    defaults: &shard-defaults
       run:
         shell: bash
-    steps:
+    steps: &shard-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
@@ -163,9 +164,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # GitHub gives a public repository five macOS runners at once, shared with ci.yml, and drops a macOS job
+  # that waits too long for one. Shards held back by max-parallel have not asked for a runner yet, so they
+  # cannot be dropped for waiting. macos-latest is arm64: an x86 runner cannot install a torch at the
+  # project's declared floor.
+  shard-macos:
+    name: shard ${{ matrix.shard }} (${{ matrix.os }})
+    needs: collect
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os: [macos-latest]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env: *shard-env
+    defaults: *shard-defaults
+    steps: *shard-steps
+
   check:
     name: every collected test ran exactly once
-    needs: [collect, shard]
+    needs: [collect, shard, shard-macos]
     # Runs even when a shard failed, because a failed test still writes its name to the XML, and the
     # check is what tells a failed run from one that skipped a file. It needs the list, so a broken
     # collection stops it.
