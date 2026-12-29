@@ -4,7 +4,7 @@
 """Batch B8: long context, bias, structured answers, tool calls and LiveBench, with their specs and adapters.
 
 Scorers S9 to S18 are wired, and their sets run when their columns are checked: LongBench v2 (multiple choice),
-BABILong (exact match), DiscrimEval (yes or no group gap), ZebraLogicBench grid mode (structured answer) and CRUXEval
+BABILong (exact match), DiscrimEval (yes or no group gap) and CRUXEval
 output prediction (literal). The rest have no adapter or no runner yet and say what remains.
 
 EQ-Bench is not here: its distance formula could not be found in any published source, and its judge scored versions
@@ -558,7 +558,8 @@ SPECS = [
         scorer="S9",
         kind="grid",
         tells="Whether a model solves a logic grid puzzle, scored on the whole grid and on each cell.",
-        runnable=True,
+        runnable=False,
+        reason="the pinned test file withholds every solution, so there is nothing to mark a reply against",
         adapter=adapt_zebralogic,
     ),
     build_from_pins(
