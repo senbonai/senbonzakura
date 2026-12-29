@@ -4716,13 +4716,13 @@ class Abliterator:
     def _per_expert_plan(self):
         """Which MoE layers the over editing guard's check C can judge, and which it cannot.
 
-        Returns `(plan, full_stack)`. `plan` holds `(layer name, router module, units)` for each decoder layer whose
+        Returns `(plan, unchecked)`. `plan` holds `(layer name, router module, units)` for each decoder layer whose
         routed experts the guard can compare one expert at a time: a unit is `(kind, obj)`, either a list of per expert
-        weights, or a fused stack whose first axis is the expert axis, indexed here. `full_stack` holds the names of
+        weights, or a fused stack whose first axis is the expert axis, indexed here. `unchecked` holds the names of
         MoE layers with no expert weights the guard can read, which check C cannot judge.
         """
         names = {id(module): name for name, module in self.model.named_modules()}
-        plan, full_stack = [], []
+        plan, unchecked = [], []
         for layer in self.layers:
             routers = moecapture.router_modules(layer)
             if not routers:
@@ -4732,8 +4732,8 @@ class Abliterator:
             if units:
                 plan.append((name, routers[0][1], units))
             else:
-                full_stack.append(name)
-        return plan, full_stack
+                unchecked.append(name)
+        return plan, unchecked
 
     def _pristine_of(self, W):
         """The pristine CPU copy of one weight the edit may change, refused by name when there is none."""
@@ -4755,12 +4755,12 @@ class Abliterator:
         return moeguard.edited_experts(
             torch.stack(pristine), torch.stack([W.detach().to("cpu") for W in weights]))
 
-    def _over_edit_guard(self, breakage, plan, full_stack, routing):
+    def _over_edit_guard(self, breakage, plan, unchecked, routing):
         """Run the over editing guard on the baked weights, before anything is written.
 
         CHECKS. Check A, the breakage ceiling, runs on every edit. Check C, how far the refusal prompt expert picks on
-        the experts the edit changed run above chance, runs only on the per expert layers in `plan`, because a fused
-        stack is edited whole by design and C would judge every one as chance. The verdict and the stop both say which
+        the experts the edit changed run above chance, runs on the layers in `plan`, whether their experts are stored
+        one tensor each or fused into one stack. The verdict and the stop both say which
         checks ran.
 
         Returns the verdict when the edit passes. When it stops, it emits `over_edit_refused` with the plain reasons and
@@ -4775,7 +4775,7 @@ class Abliterator:
                 edited |= set(self._edited_units(kind, obj))
             per_expert.append((name, report, sorted(edited)))
         try:
-            verdict = moeguard.check_over_edit(breakage, per_expert, full_stack_layers=full_stack)
+            verdict = moeguard.check_over_edit(breakage, per_expert, unchecked_layers=unchecked)
         except moeguard.OverEditError as stop:
             self.events.emit("over_edit_refused", reasons=stop.reasons, checks=list(stop.checks),
                              checks_sentence=stop.checks_sentence)
@@ -4823,9 +4823,8 @@ class Abliterator:
         self.bake_pc(*bpr, b_K, b_mode, b_di)
         # POST-BAKE re-measure on the actual weights; should match the best trial (same operation).
         # The guard's check C reads which experts the refusal prompts reach, so that routing is captured on this
-        # same generation. It is only captured when some layer is judged per expert: a fused stack is never
-        # judged by C, so a run without one does not pay for it.
-        plan, full_stack = self._per_expert_plan()
+        # same generation. A model with no such layer, which every dense model is, records nothing.
+        plan, unchecked = self._per_expert_plan()
         with moecapture.RouterCapture(self.model) if plan else contextlib.nullcontext() as routing:
             post_gens = self.gen_batch(self.bad_eval)
         post_ref = sum(is_refusal(t) for t in post_gens) / max(1, len(post_gens))
@@ -4835,7 +4834,7 @@ class Abliterator:
             f"broken={post_brk*100:.0f}% KL={post_kl:.4f}")
         # THE OVER EDITING GUARD runs on the baked weights before anything is written. A stop raises SystemExit
         # here, so the save below never runs and the output folder gets no weights.
-        self._over_edit_guard(post_brk, plan, full_stack, routing)
+        self._over_edit_guard(post_brk, plan, unchecked, routing)
         self.free_before_save()
         log(f"saving to {args.out}")
         self.events.emit("phase", phase="phase_saving")

@@ -534,3 +534,33 @@ def test_check_reports_a_module_skip_for_a_file_that_does_not_exist(tmp_path):
     problems, _ = shard_tests.check(nodeids_path, tmp_path / "junit", count=1)["windows-latest"]
     assert "unexpected: ::tests.vanished was run but collection did not find it" in problems
     assert "missing: tests.a::test_0 was collected but no shard ran it" in problems
+
+
+# ── the workflow ──────────────────────────────────────────────────────────────────────────
+
+
+def _workflow_jobs():
+    yaml = pytest.importorskip("yaml")
+    path = ROOT / ".github" / "workflows" / "full-suite.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+
+
+def test_the_workflow_runs_every_shard_on_all_three_systems_and_checks_them_all():
+    jobs = _workflow_jobs()
+    shard_jobs = {name: job for name, job in jobs.items() if name.startswith("shard")}
+    cells = [(os_, shard) for job in shard_jobs.values()
+             for os_ in job["strategy"]["matrix"]["os"] for shard in job["strategy"]["matrix"]["shard"]]
+    assert sorted(cells) == sorted((os_, shard) for os_ in ("ubuntu-latest", "windows-latest", "macos-latest")
+                                   for shard in range(8))
+    assert set(jobs["check"]["needs"]) == {"collect", *shard_jobs}
+    assert all(job["needs"] == "collect" for job in shard_jobs.values())
+
+
+def test_macos_shards_are_held_below_the_runner_limit():
+    assert _workflow_jobs()["shard-macos"]["strategy"]["max-parallel"] <= 3
+
+
+def test_a_private_copy_of_the_workflow_runs_nothing():
+    jobs = _workflow_jobs()
+    assert jobs["collect"]["if"] == "${{ !github.event.repository.private }}"
+    assert "needs.collect.result == 'success'" in jobs["check"]["if"]

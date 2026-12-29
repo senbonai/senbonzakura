@@ -98,7 +98,7 @@ def test_repository_items_files_are_found():
     assert _repo_items_files(), "no items.jsonl found under the repository"
 
 
-@pytest.mark.parametrize("path", _repo_items_files(), ids=lambda p: str(p.relative_to(REPO)))
+@pytest.mark.parametrize("path", _repo_items_files(), ids=lambda p: p.relative_to(REPO).as_posix())
 def test_repository_file_hashes_match_hashlib(path):
     data = path.read_bytes()
     assert _native.bench_sha256_hex(data) == hashlib.sha256(data).hexdigest()

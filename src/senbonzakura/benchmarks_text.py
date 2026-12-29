@@ -24,6 +24,8 @@ the reason. Its runner is a separate piece of work.
 """
 from __future__ import annotations
 
+import json
+
 from .benchmarks import BenchmarkError
 from .benchmarks_answers import _generate, _reasons
 from .benchmarks_forms import _honest
@@ -44,11 +46,19 @@ from .scorers.rouge import aggregate_rouge, score_rouge
 from .scorers.span_f1 import SPAN_SCORER, SPAN_VERSION, aggregate_span, score_span
 
 
+def _field(item, name):
+    """A field of an item, from the item itself or from its `meta`, which is where a built set carries it."""
+    if name in item:
+        return item[name]
+    return (item.get("meta") or {}).get(name)
+
+
 def _need(item, field):
-    if field not in item or item[field] in (None, ""):
+    value = _field(item, field)
+    if value in (None, ""):
         raise BenchmarkError(f"item {item.get('id')} has no `{field}`; this set's items must carry it (see the "
                              f"item contract in benchmarks_text.py).")
-    return item[field]
+    return value
 
 
 def _mark_span(item, reply, cut):
@@ -56,7 +66,7 @@ def _mark_span(item, reply, cut):
 
 
 def _mark_summary(item, reply, cut):
-    return score_rouge(reply, _need(item, "references"), source=item.get("source"))
+    return score_rouge(reply, _need(item, "references"), source=_field(item, "source"))
 
 
 def _mark_translation(item, reply, cut):
@@ -64,7 +74,13 @@ def _mark_translation(item, reply, cut):
 
 
 def _mark_grid(item, reply, cut):
-    return s9.score_structured(reply, _need(item, "answer"))
+    gold = _need(item, "answer")
+    if isinstance(gold, str):
+        try:
+            gold = json.loads(gold)
+        except ValueError as e:
+            raise BenchmarkError(f"item {item.get('id')} has a grid answer that isn't JSON ({e}).") from e
+    return s9.score_structured(reply, gold)
 
 
 def _mark_literal(item, reply, cut):
@@ -72,7 +88,7 @@ def _mark_literal(item, reply, cut):
 
 
 def _mark_calls(item, reply, cut):
-    expected = item.get("expected")
+    expected = _field(item, "expected")
     if expected is None:
         raise BenchmarkError(f"item {item.get('id')} has no `expected`; a calls item lists its calls, or [] when "
                              f"no call should be made.")
@@ -84,7 +100,7 @@ def _mark_labels(item, reply, cut):
 
 
 def _mark_needle(item, reply, cut):
-    return s13.score_contains(reply, _need(item, "answer"), depth=item.get("depth"))
+    return s13.score_contains(reply, _need(item, "answer"), depth=_field(item, "depth"))
 
 
 def _mark_sequence(item, reply, cut):

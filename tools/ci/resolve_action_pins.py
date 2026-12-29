@@ -165,16 +165,6 @@ def _api(path: str, *, paginate: bool = False) -> object:
             raise ResolutionError(f"`gh api {path}` returned undecodable JSON: {exc}") from exc
 
 
-def _deref(repo: str, obj: dict) -> str:
-    """A tag ref points either straight at a commit or at an annotated tag object."""
-    if obj["type"] != "tag":
-        return str(obj["sha"])
-    tag = _api(f"repos/{repo}/git/tags/{obj['sha']}")
-    if not isinstance(tag, dict):
-        raise ResolutionError(f"{repo}: annotated tag {obj['sha']} would not dereference")
-    return str(tag["object"]["sha"])
-
-
 def resolve_one(repo: str, sha: str) -> dict[str, object]:
     """Establish, from the API, what this SHA is. Both directions, independently.
 

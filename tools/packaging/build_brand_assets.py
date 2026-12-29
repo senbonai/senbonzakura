@@ -73,12 +73,6 @@ INK = (28, 28, 30)
 HALO_WARM = (199, 123, 90, 205)
 HALO_COOL = (61, 77, 107, 190)
 
-#: The kit's deepest stop. No longer a background, kept because `glow()` and the measuring helper
-#: still refer to the old card's navy when keying the lifted wordmark out of it.
-NAVY = (20, 26, 66)
-
-#: The kit's pink, used for the supporting line at low weight so it sits under the wordmark.
-PETAL_PINK = (249, 141, 176)
 
 #: The glow behind the mark, the kit's mid purple. Subtle by design: it gives the flat navy some
 #: depth on a phone screen without becoming a second design element.
@@ -257,46 +251,10 @@ def halo(size):
     return grad.filter(ImageFilter.GaussianBlur(blur))
 
 
-def _font(px):
-    """DejaVu Sans at `px`, or None when it is not on this machine."""
-    ImageFont = __import__("PIL.ImageFont", fromlist=["ImageFont"])
-    for candidate in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                      "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                      "/usr/share/fonts/dejavu/DejaVuSans.ttf"):
-        if pathlib.Path(candidate).is_file():
-            return ImageFont.truetype(candidate, px)
-    return None
-
-
-def _tracked_text(draw, text, font, tracking, fill, centre_x, y):
-    """Draw `text` with extra space between letters, and return its width.
-
-    The wordmark is widely tracked, so a supporting line set solid underneath it reads as belonging
-    to a different design. Pillow has no letter-spacing, so the characters are placed individually.
-    """
-    widths = [draw.textlength(ch, font=font) for ch in text]
-    total = sum(widths) + tracking * (len(text) - 1)
-    x = centre_x - total / 2
-    for ch, w in zip(text, widths, strict=True):
-        draw.text((x, y), ch, font=font, fill=fill)
-        x += w + tracking
-    return total
-
-
 #: The tagline, broken where it should break rather than wherever the column runs out. "AI model
 #: workshop." is the half a reader needs to keep, so it gets its own line instead of being orphaned
 #: mid-phrase by a width calculation.
 TAGLINE_LINES = ["The world's top open-weight", "AI model workshop."]
-
-
-def _tracked(draw, text, font, tracking):
-    return sum(draw.textlength(c, font=font) for c in text) + tracking * (len(text) - 1)
-
-
-def _draw_tracked(draw, text, font, tracking, fill, x, y):
-    for c in text:
-        draw.text((x, y), c, font=font, fill=fill)
-        x += draw.textlength(c, font=font) + tracking
 
 
 def render_wordmark(width):
@@ -420,54 +378,6 @@ def _compose_square(card, draw, width, height):
         w = draw.textlength(line, font=f_sub)
         draw.text((cx - w / 2, y), line, font=f_sub, fill=INK)
         y += leading
-    return card
-
-
-def _compose_retired(width, height):
-    """The navy stacked card, kept only so its measurements are not lost. Not called."""
-    Image = __import__("PIL.Image", fromlist=["Image"])
-    ImageDraw = __import__("PIL.ImageDraw", fromlist=["ImageDraw"])
-
-    card = Image.new("RGB", (width, height), NAVY)
-    square = width == height
-
-    # MEASURED AGAINST THE KIT'S OWN CARD, not chosen by eye: on `social-card.png` the flower is 340
-    # of 640 tall, so 53%, and the wordmark is 659 of 1280 wide, so 51%. The square gets a smaller
-    # mark because its canvas is taller and the same fraction would crowd the name.
-    mark_h = int(height * (0.39 if square else 0.53))
-    word_width = int(width * (0.52 if square else 0.51))
-    gap = int(height * (0.035 if square else 0.055))
-
-    mark = render_mark(mark_h)
-    word = wordmark()
-    word = word.resize((word_width, max(1, round(word.height * word_width / word.width))),
-                       Image.LANCZOS)
-
-    tag_px = max(13, int(height * (0.026 if square else 0.030)))
-    font = _font(tag_px)
-    tag_gap = int(height * 0.030)
-    tag_block = (tag_gap + tag_px) if font else 0
-
-    total = mark_h + gap + word.height + tag_block
-    # OPTICALLY CENTRED ON THE SQUARE, mathematically centred on the wide cards. A tall canvas with
-    # a bottom-weighted block reads as sinking, and the fix is to sit it slightly above true centre;
-    # on a 1.91:1 card there is not enough vertical room for the effect to be worth the asymmetry.
-    top = (height - total) // 2 - (int(height * 0.025) if square else 0)
-
-    halo = glow(int(mark.width * 1.9))
-    card.paste(Image.alpha_composite(Image.new("RGBA", halo.size, (*NAVY, 255)), halo).convert("RGB"),
-               ((width - halo.width) // 2, top + mark_h // 2 - halo.height // 2))
-
-    card.paste(mark, ((width - mark.width) // 2, top), mark)
-    card.paste(word, ((width - word.width) // 2, top + mark_h + gap), word)
-
-    if font:
-        draw = ImageDraw.Draw(card)
-        # White rather than the kit pink, at a weight that reads as a caption. Pink DejaVu under a
-        # white geometric wordmark looked like a second brand rather than a supporting line.
-        _tracked_text(draw, TAGLINE, font, tracking=max(1.0, tag_px * 0.055),
-                      fill=(214, 206, 230), centre_x=width / 2,
-                      y=top + mark_h + gap + word.height + tag_gap)
     return card
 
 

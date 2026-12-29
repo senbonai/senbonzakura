@@ -129,6 +129,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Engine
 
+- Abliterating a mixture of experts model now checks the edited model before writing it, and writes nothing if too many of its replies are unreadable.
+
 - `--kl-target` sets the drift the search aims for apart from `--max-kl`, the drift it refuses to pass.
 - A GGUF card names any build held back from a release, with the reason.
 - A GGUF split over several files (`name-00001-of-00003.gguf` and so on) is read as one model: every part is found and checked, a missing part is named, and the tensors are read across the parts without ever holding a whole file in memory.
