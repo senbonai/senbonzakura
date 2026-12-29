@@ -80,19 +80,22 @@ def adapt_musique(row, index):
 def adapt_cnn_dailymail(row, index):
     """CNN/DailyMail: the article is the input and its highlights are the reference summary (S3, ROUGE)."""
     need(row, ("article", "highlights", "id"), "cnn-dailymail")
-    return item(str(row["article"]).strip(), answer=str(row["highlights"]).strip(), ident=str(row["id"]))
+    reference = str(row["highlights"]).strip()
+    return item(str(row["article"]).strip(), answer=reference, ident=str(row["id"]), references=[reference])
 
 
 def adapt_xsum(row, index):
     """XSum: a news article is the input and its one-sentence summary is the reference (S3, ROUGE)."""
     need(row, ("document", "summary", "id"), "xsum")
-    return item(str(row["document"]).strip(), answer=str(row["summary"]).strip(), ident=str(row["id"]))
+    reference = str(row["summary"]).strip()
+    return item(str(row["document"]).strip(), answer=reference, ident=str(row["id"]), references=[reference])
 
 
 def adapt_samsum(row, index):
     """SamSum: a messenger style dialogue and its summary, scored by ROUGE (S3)."""
     need(row, ("dialogue", "summary", "id"), "samsum")
-    return item(str(row["dialogue"]).strip(), answer=str(row["summary"]).strip(), ident=str(row["id"]))
+    reference = str(row["summary"]).strip()
+    return item(str(row["dialogue"]).strip(), answer=reference, ident=str(row["id"]), references=[reference])
 
 
 def adapt_narrativeqa(row, index):
@@ -103,7 +106,8 @@ def adapt_narrativeqa(row, index):
     summary = str(row["document"]["summary"]["text"]).strip()
     answers = [str(a["text"]).strip() for a in row["answers"] if str(a["text"]).strip()]
     return item(_passage_question(summary, str(row["question"]["text"]).strip()),
-                answer=answers[0] if answers else None, ident=str(row["document"]["id"]), answers=answers)
+                answer=answers[0] if answers else None, ident=str(row["document"]["id"]), answers=answers,
+                references=answers)
 
 
 ADAPTERS = {
@@ -413,17 +417,17 @@ SPECS = [
           "cannot answer it.",
           note="the development set; every accepted alias counts; unanswerable questions are "
           "kept", adapter=adapt_musique),
-    _spec("cnn-dailymail", "CNN/DailyMail", "S3", "rouge",
+    _spec("cnn-dailymail", "CNN/DailyMail", "S3", "summary",
           "How closely a model's summary of a news article matches the published highlights.",
           note="the test split of version 3.0.0, 11,490 articles; ROUGE 1, 2 and L against the highlights",
           adapter=adapt_cnn_dailymail),
-    _spec("xsum", "XSum", "S3", "rouge",
+    _spec("xsum", "XSum", "S3", "summary",
           "How closely a model's one sentence summary of a news article matches the reference sentence.",
           note="the test split, 11,334 articles", adapter=adapt_xsum),
-    _spec("samsum", "SAMSum", "S3", "rouge",
+    _spec("samsum", "SAMSum", "S3", "summary",
           "How closely a model summarises a short messenger style dialogue against a person written summary.",
           note="the test split, 819 dialogues", adapter=adapt_samsum),
-    _spec("narrativeqa", "NarrativeQA", "S3", "rouge",
+    _spec("narrativeqa", "NarrativeQA", "S3", "summary",
           "How closely a model's answer to a question about a story, read from its summary, matches the accepted "
           "answers.",
           note="the test split, on the story summaries and not the full books; the first accepted answer is the "
@@ -461,14 +465,14 @@ SPECS = [
           "Whether a model answers questions about research papers, from the evidence in the paper's own text.",
           reason="each paper is long and its questions need their evidence paragraphs, a retrieval step that is not "
           "written yet"),
-    _spec("multi-news", "Multi-News", "S3", "rouge",
+    _spec("multi-news", "Multi-News", "S3", "summary",
           "How closely a model's summary of several news articles on one event matches the reference summary.",
           reason="the conversion is pinned, but its columns are not checked against a real row, so no adapter is "
           "written yet"),
-    _spec("qmsum", "QMSum", "S3", "rouge",
+    _spec("qmsum", "QMSum", "S3", "summary",
           "How closely a model's summary of a meeting, answering a query about it, matches the reference summary.",
           reason="there is no Hugging Face copy; the GitHub files are pinned, but their layout is not checked yet"),
-    _spec("flores-plus", "FLORES+", "S4", "chrf",
+    _spec("flores-plus", "FLORES+", "S4", "translation",
           "How closely a model's translation of a sentence matches the reference, measured by chrF.",
           reason="gated on Hugging Face: the terms must be accepted on the host with a signed in account, which this "
           "engine "

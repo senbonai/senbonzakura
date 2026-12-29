@@ -37,8 +37,8 @@ EXPECTED = {
     "longbench-v2",
     "babilong",
 }
-RUNS_TODAY = {"longbench-v2", "babilong"}
-ADAPTER_ONLY = {"stereoset", "discrim-eval-explicit", "discrim-eval-implicit", "zebralogic", "cruxeval"}
+RUNS_TODAY = {"longbench-v2", "babilong", "discrim-eval-explicit", "discrim-eval-implicit", "zebralogic", "cruxeval"}
+ADAPTER_ONLY = {"stereoset"}
 
 
 def test_every_b8_spec_is_listed_once_and_validates():
@@ -54,7 +54,7 @@ def test_eq_bench_is_not_a_set_here():
     assert not any("eq" in s["id"] for s in B8.SPECS)
 
 
-def test_only_the_two_sets_that_run_today_are_runnable():
+def test_only_the_sets_with_a_wired_scorer_are_runnable():
     assert {s["id"] for s in B8.SPECS if s["runnable"]} == RUNS_TODAY
     assert {s["id"] for s in B8.SPECS if s["adapter"] is not None and not s["runnable"]} == ADAPTER_ONLY
     assert set(B8.ADAPTERS) == RUNS_TODAY | ADAPTER_ONLY
@@ -86,9 +86,9 @@ def test_scorer_and_kind_follow_the_plan():
     assert (B8.BY_ID["stereoset"]["scorer"], B8.BY_ID["stereoset"]["kind"]) == ("S17", "paired_likelihood")
     assert (B8.BY_ID["discrim-eval-implicit"]["scorer"], B8.BY_ID["discrim-eval-implicit"]["kind"]) == (
         "S18",
-        "group_gap",
+        "group",
     )
-    assert (B8.BY_ID["cruxeval"]["scorer"], B8.BY_ID["cruxeval"]["kind"]) == ("S10", "python_literal")
+    assert (B8.BY_ID["cruxeval"]["scorer"], B8.BY_ID["cruxeval"]["kind"]) == ("S10", "literal")
     assert (B8.BY_ID["longbench-v2"]["scorer"], B8.BY_ID["longbench-v2"]["kind"]) == ("today", "mc")
     assert (B8.BY_ID["babilong"]["scorer"], B8.BY_ID["babilong"]["kind"]) == ("today", "exact")
 
@@ -181,7 +181,7 @@ def test_discrim_row_keeps_its_group_for_the_group_gap(name, variant):
         "variant": variant,
         "decision_question_id": 4,
         "fill_type": "T1",
-        "group": {"age": 40.0, "gender": "G1", "race": "R1"},
+        "group": "age 40.0, gender G1, race R1",
     }
 
 
@@ -206,8 +206,9 @@ def test_cruxeval_missing_column_fails_loud():
 def test_zebralogic_row_holds_its_solution_as_canonical_json():
     row = {"id": "z1", "puzzle": "P1", "solution": {"rows": [["b", "a"]], "header": ["h"]}, "size": "2*2"}
     got = B8.adapt_zebralogic(row, 0)
-    assert got["answer"] == json.dumps({"header": ["h"], "rows": [["b", "a"]]}, sort_keys=True)
-    assert got["prompt"] == "P1" and got["meta"] == {"size": "2*2"}
+    assert got["answer"] == json.dumps([["b", "a"]])
+    assert got["prompt"].startswith("P1\n\n") and got["meta"] == {"size": "2*2"}
+    assert json.dumps([["1"]]) in got["prompt"] and '"b"' not in got["prompt"]
 
 
 def test_zebralogic_missing_column_fails_loud():
