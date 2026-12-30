@@ -218,6 +218,7 @@ THINKING_OFF_RENDERINGS = {
     "qwen3-4b-instruct-2507": "25e0ed9215010042",
     "qwen3.5": "22dc883a09fa836b",
     "smollm3": "11d68ff7b22d6cd6",
+    "spark-x2.6": "08833444c9c8a60d",
 }
 
 #: Digests also accepted, from checks that rendered another first prompt: the ones the published LFM3 and Qwen3 cards
