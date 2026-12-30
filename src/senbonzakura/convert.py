@@ -38,6 +38,7 @@ exactly the shape of a real one, and this project has already recorded a 987 MB 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -45,7 +46,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import argresolve, checkpoint, gguf_io, safeweights, say, vendored
+from . import argresolve, checkpoint, convertrepair, gguf_io, safeweights, say, vendored
 from ._prog import PROG
 from ._version import __version__
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for, provenance
@@ -843,8 +844,87 @@ def mtp_layers(cfg):
     guessing at one would be a silent correction, which is the failure this whole check exists
     to prevent.
     """
-    n = cfg.get(MTP_LAYERS_KEY)
-    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+    for block in (cfg, cfg.get("text_config")):
+        if isinstance(block, dict):
+            for key in (MTP_LAYERS_KEY, "mtp_num_hidden_layers"):
+                n = block.get(key)
+                if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+                    return n
+    return 0
+
+
+#: The converter's flag that leaves the declared prediction layers out, and what a converter class without
+#: that export says when it is given the flag.
+NO_MTP_FLAG = "--no-mtp"
+MTP_UNSUPPORTED = "--mtp / --no-nextn are not supported for"
+
+#: The assertion Qwen's converters raise when they expect draft head layers and the checkpoint holds none, which
+#: is every `transformers` save of one, whether or not its config declares them.
+MTP_MISSING = "assert self.opt_num_mtp_layers != 0"
+
+
+def repaired_view(source, out, files, tmp_views):
+    """A view of `source` with `files` replaced, in a temporary folder beside the output."""
+    parent = Path(tempfile.mkdtemp(prefix="senbonzakura-view-", dir=out.parent))
+    tmp_views.append(parent)
+    return convertrepair.view(source, parent, files)
+
+
+def convert_with_repairs(argv, out, tmp_views, *, verbose, log):
+    """Run the converter, and run it again for each known refusal that has a repair. Returns (exit code, tail).
+
+    Each repair is applied at most once. `argv` is left holding the flags and the folder that were last used.
+    """
+    returncode, tail = run_converter(argv, verbose=verbose, log=log)
+    applied = set()
+    while returncode:
+        said = "\n".join(tail)
+        if "drop" not in applied and NO_MTP_FLAG in argv and MTP_UNSUPPORTED in said:
+            applied.add("drop")
+            argv.remove(NO_MTP_FLAG)
+            log(f"  this architecture's converter has no draft head export and refuses {NO_MTP_FLAG}, so "
+                f"converting again without it. The block count is checked afterwards.")
+        elif "add" not in applied and NO_MTP_FLAG not in argv and MTP_MISSING in said:
+            applied.add("add")
+            argv.append(NO_MTP_FLAG)
+            log(f"  the checkpoint holds no draft head layers, so converting again with {NO_MTP_FLAG}. The block "
+                f"count is checked afterwards.")
+        elif ("bos" not in applied and convertrepair.BOS_FAILURE in said
+              and (files := convertrepair.bos_repair(argv[2]))):
+            applied.add("bos")
+            argv[2] = str(repaired_view(argv[2], out, files, tmp_views))
+            log("  converting again with the beginning token put back in front of an encoded prompt, which "
+                "`transformers` 5 leaves out of this tokeniser.")
+        else:
+            break
+        returncode, tail = run_converter(argv, verbose=verbose, log=log)
+    return returncode, tail
+
+
+def run_converter(argv, *, verbose, log):
+    """Run the converter once. Returns (exit code, the last lines it printed)."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace", bufsize=1)
+    with proc:
+        _matched, tail = vendored.relay(proc.stdout, verbose=verbose, log=log)
+    return proc.returncode, tail
+
+
+def check_block_count(path, header):
+    """Refuse a GGUF whose header promises a different number of blocks from the one its tensors provide."""
+    arch = header.get("architecture")
+    declared = (header.get("metadata") or {}).get(f"{arch}.block_count")
+    if not isinstance(declared, int):
+        return
+    found = [int(m.group(1)) for t in gguf_io.read_tensor_info(path) if (m := BLOCK_NAME.match(t["name"]))]
+    provided = max(found) + 1 if found else 0
+    if provided != declared:
+        raise gguf_io.GGUFError(
+            f"the header declares {declared} blocks and the tensors provide {provided}. A runner would load it "
+            f"and answer wrongly.")
+
+
+BLOCK_NAME = re.compile(r"blk\.(\d+)\.")
 
 
 def default_output(model_dir, outtype):
@@ -953,6 +1033,12 @@ def run(argv=None, log=print):
         source = without_tied_head(a.model, tied_view / Path(a.model).resolve().name, shard,
                                    log=log)
 
+    files, done = convertrepair.repairs(source)
+    if files:
+        for note in done:
+            log(f"  NOTE: the converter is given {note}. The checkpoint itself is not changed.")
+        source = repaired_view(source, out, files, tmp_views)
+
     argv_c = [sys.executable, str(pre["script"]), str(source),
               "--outfile", str(out), "--outtype", a.outtype]
 
@@ -968,9 +1054,9 @@ def run(argv=None, log=print):
     # the head as its own GGUF, which is what it is for.
     n_mtp = mtp_layers(read_config(source))
     if n_mtp:
-        argv_c.append("--no-mtp")
-        log(f"  NOTE: the config declares {MTP_LAYERS_KEY}={n_mtp}, and transformers does not "
-            f"save those layers. Converting with --no-mtp so the header does not promise a "
+        argv_c.append(NO_MTP_FLAG)
+        log(f"  NOTE: the config declares {n_mtp} draft head layer(s), and transformers does not "
+            f"save those layers. Converting with {NO_MTP_FLAG} so the header does not promise a "
             f"block the tensors lack. Run again with --mtp to publish the draft head "
             f"separately.")
     if a.use_temp_file:
@@ -983,13 +1069,8 @@ def run(argv=None, log=print):
     # STREAMED RATHER THAN INHERITED, so the roughly 350 lines the converter prints per run do not
     # arrive ahead of this command's own summary. `--verbose` passes every line through unchanged.
     # Either way the last lines are kept, because a suppressed diagnostic is worse than noise.
-    tail = []
     try:
-        proc = subprocess.Popen(argv_c, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, errors="replace", bufsize=1)
-        with proc:
-            _matched, tail = vendored.relay(proc.stdout, verbose=a.verbose, log=log)
-        r = proc
+        returncode, tail = convert_with_repairs(argv_c, out, tmp_views, verbose=a.verbose, log=log)
     finally:
         for view in tmp_views:
             # Symlinks and at most one rewritten shard. Removed on every path, including a
@@ -999,7 +1080,7 @@ def run(argv=None, log=print):
             shutil.rmtree(view, ignore_errors=True)
     took = time.monotonic() - started
 
-    if r.returncode != 0:
+    if returncode != 0:
         if out.exists():
             out.unlink()
             log(f"  removed the partial {out.name}")
@@ -1008,7 +1089,7 @@ def run(argv=None, log=print):
         # the trade that makes quiet-by-default a bad idea everywhere it is done carelessly.
         said = "\n".join(f"    {line}" for line in tail)
         raise SystemExit(
-            f"the converter exited {r.returncode} after {took:.0f}s. Nothing usable was written.\n"
+            f"the converter exited {returncode} after {took:.0f}s. Nothing usable was written.\n"
             + (f"  Its last {len(tail)} line(s):\n{said}\n" if tail else "")
             + "  Re-run with --verbose to see everything it printed.")
 
@@ -1017,6 +1098,8 @@ def run(argv=None, log=print):
     expect = HEADER_TYPE.get(a.outtype)
     try:
         got = gguf_io.verify(out, expect_quant=expect or False)
+        if n_mtp or NO_MTP_FLAG in argv_c:
+            check_block_count(out, got)
     except gguf_io.GGUFError as e:
         raise SystemExit(
             f"the converter reported success and the output does not verify: {e}\n"

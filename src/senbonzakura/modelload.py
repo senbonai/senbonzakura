@@ -209,6 +209,12 @@ def _config_quantisation(source, revision):
     except (OSError, ValueError):
         return None
     qc = raw.get("quantization_config")
+    if isinstance(qc, dict) and qc.get("quant_method"):
+        return qc
+    from .expand import quant_block
+    found = quant_block(raw)
+    if found is not None and found[0] == "mlx":
+        return {"quant_method": "mlx", **found[1]}
     return qc if isinstance(qc, dict) else None
 
 
@@ -314,6 +320,8 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                 f"{PROG}: '{model_id}' is already stored quantised ({method}"
                 f"{f', {bits}-bit' if bits else ''}), so --load-in-4bit and --load-in-8bit "
                 f"can't apply. Drop the flag, or point at the unquantised original.")
+        if method in ("mlx", "modelopt", "modelopt_fp4", "modelopt_mixed"):
+            raise _packed_refusal(model_id, "MLX" if method == "mlx" else "NVIDIA ModelOpt")
         if not forward_only:
             if method == "mxfp4":
                 raise LoadRefusedError(
@@ -321,7 +329,8 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                     f"in place, so it needs a bfloat16 copy first. Write one with: "
                     f"python -m senbonzakura.mxfp4 <local folder of the model> <new folder>, then "
                     f"point the editor at the new folder.")
-            raise _editor_refusal(f"a {method} checkpoint")
+            raise _editor_refusal("a checkpoint quantised in a way its config doesn't name"
+                                  if method == "unknown" else f"a checkpoint quantised with {method}")
         if kind != "other":
             require_backend(kind)
         return Plan(source=model_id, kind=kind, method=method, bits=bits, quant_type=qtype)
@@ -333,6 +342,23 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                     bits=4 if load_in_4bit else 8, quant_type="nf4" if load_in_4bit else "int8",
                     on_the_fly=True)
     return Plan(source=model_id, kind="plain")
+
+
+def _packed_refusal(model_id, family):
+    """The refusal for MLX or ModelOpt weights, naming why one here can't be expanded when it can't."""
+    from .expand import plan_conversion
+    from .mxfp4 import Mxfp4Error
+    from .quantcommon import QuantFormatError
+    from .streaming import ShardError
+    start = f"{PROG}: '{model_id}' is stored as {family} packed weights"
+    if Path(model_id).is_dir():
+        try:
+            plan_conversion(model_id)
+        except (QuantFormatError, Mxfp4Error, ShardError) as e:
+            return LoadRefusedError(f"{start}, and they can't be expanded: {e}")
+    return LoadRefusedError(
+        f"{start}, which need a bfloat16 copy first. Write one with: "
+        f"python -m senbonzakura.expand <local folder of the model> <new folder>, then point at the new folder.")
 
 
 def _editor_refusal(what):

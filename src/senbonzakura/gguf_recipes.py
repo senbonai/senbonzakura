@@ -249,3 +249,112 @@ def lfm3(out, field, tensors):
             full.update(rope_type="proportional", partial_rotary_factor=turned / values.size)
     window = {"rope_type": "default", "rope_theta": float(field("rope.freq_base_swa") or full["rope_theta"])}
     out["rope_parameters"] = {"full_attention": full, "sliding_attention": window}
+
+
+def _listed(value, layers, default=None):
+    """A per layer header value as a list, whether the file records one number or one per layer."""
+    if isinstance(value, list):
+        return value
+    return [default if value is None else value] * layers
+
+
+def gemma4(out, field, tensors):
+    layers = int(field("block_count") or 0)
+    windowed = [bool(w) for w in _listed(field("attention.sliding_window_pattern"), layers, False)]
+    wide, narrow = field("attention.key_length"), field("attention.key_length_swa")
+    heads = _listed(field("attention.head_count_kv"), layers)
+    _set(out, "head_dim", narrow or wide)
+    out["per_layer_config"] = {
+        i: {"head_dim": int(wide), **({"num_key_value_heads": int(heads[i])} if heads[i] is not None else {})}
+        for i, window in enumerate(windowed)
+        if wide and not window
+    }
+    local = [int(h) for h, window in zip(heads, windowed, strict=False) if window and h is not None]
+    if local:
+        out["num_key_value_heads"] = local[0]
+    elif heads and heads[0] is not None:
+        out["num_key_value_heads"] = int(heads[0])
+    forward = field("feed_forward_length")
+    if isinstance(forward, list):
+        out["intermediate_size"] = int(min(forward))
+        out["use_double_wide_mlp"] = len(set(forward)) > 1
+    _set(out, "final_logit_softcapping", field("final_logit_softcapping"))
+    _set(out, "sliding_window", field("attention.sliding_window"))
+    _set(out, "num_kv_shared_layers", field("attention.shared_kv_layers"))
+    out["hidden_size_per_layer_input"] = int(field("embedding_length_per_layer_input") or 0)
+    table = tensors.get("per_layer_token_embd.weight")
+    if table is not None:
+        out["vocab_size_per_layer_input"] = max(int(d) for d in table.shape)
+    experts = field("expert_count")
+    out["enable_moe_block"] = bool(experts)
+    if experts:
+        out["num_experts"] = int(experts)
+        _set(out, "top_k_experts", field("expert_used_count"))
+        _set(out, "moe_intermediate_size", field("expert_feed_forward_length"))
+    full = {"rope_type": "default", "rope_theta": float(field("rope.freq_base") or 1_000_000.0)}
+    freqs = tensors.get("rope_freqs.weight")
+    if freqs is not None:
+        values = freqs.data.reshape(-1)
+        turned = int((values < 1e29).sum())
+        if turned < values.size:
+            full.update(rope_type="proportional", partial_rotary_factor=turned / values.size)
+    window = {"rope_type": "default", "rope_theta": float(field("rope.freq_base_swa") or 10_000.0)}
+    rotated = field("rope.dimension_count_swa")
+    if rotated and narrow and int(rotated) < int(narrow):
+        window["partial_rotary_factor"] = int(rotated) / int(narrow)
+    out["rope_parameters"] = {"full_attention": full, "sliding_attention": window}
+
+
+def inkling2_loop(out, field, _tensors):
+    layers = int(field("block_count") or 0)
+    windowed = [bool(w) for w in _listed(field("attention.sliding_window_pattern"), layers, False)]
+    out["layer_types"] = ["hybrid_sliding" if window else "hybrid" for window in windowed]
+    for key, name, swa_name in (
+        ("attention.head_count", "num_attention_heads", "swa_num_attention_heads"),
+        ("attention.head_count_kv", "num_key_value_heads", "swa_num_key_value_heads"),
+    ):
+        counts = _listed(field(key), layers)
+        for count, window in zip(counts, windowed, strict=False):
+            if count is not None:
+                out[swa_name if window else name] = int(count)
+    for key, name in (
+        ("attention.key_length", "head_dim"),
+        ("attention.key_length_swa", "swa_head_dim"),
+        ("attention.sliding_window", "sliding_window_size"),
+        ("attention.relative_length", "d_rel"),
+        ("attention.relative_extent", "rel_extent"),
+        ("attention.log_scale_floor", "log_scaling_n_floor"),
+        ("attention.log_scale_alpha", "log_scaling_alpha"),
+        ("attention.qk_clip", "qk_l2_clip_threshold"),
+        ("attention.relative_clip", "rel_l2_clip_threshold"),
+        ("shortconv.l_cache", "conv_kernel_size"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_weights_scale", "route_scale"),
+        ("attn_res.block_size", "n_layers_per_attn_res_block"),
+        ("activation.situ_beta", "mlp_gate_softcap"),
+        ("activation.situ_linear_beta", "mlp_up_softcap"),
+        ("final_logit_softcapping", "final_logit_softcapping"),
+        ("vocab_size", "vocab_size"),
+        ("vocab_size_unpadded", "unpadded_vocab_size"),
+        ("loop.start", "loop_layer_index_start"),
+        ("loop.end", "loop_layer_index_end"),
+        ("loop.count", "loop_num_passes"),
+        ("loop.gate_rank", "loop_gate_rank"),
+    ):
+        _set(out, name, field(key))
+
+
+def stack_messages(parts):
+    """Inkling 2's cross pass queries, one tensor for every core layer, back in one `(2, 2 * layers, size)` tensor.
+
+    llama.cpp keeps a layer's four as `[q, kv, kv, q]` of the two passes; Hugging Face keeps all the query ones first
+    and all the key and value ones second.
+    """
+    import torch
+
+    out = torch.empty(2, 2 * len(parts), parts[0].shape[-1], dtype=parts[0].dtype)
+    for i, four in enumerate(parts):
+        out[0, 2 * i], out[1, 2 * i], out[1, 2 * i + 1], out[0, 2 * i + 1] = four[0], four[1], four[2], four[3]
+    return out
