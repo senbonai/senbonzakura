@@ -71,6 +71,54 @@ def test_the_lfm_card_states_the_revenue_limit_and_the_change(made):
         "license: other", "license_name: lfm1.0", "license_link: LICENSE"]
 
 
+HAI = "health-ai-developer-foundations"
+
+
+def medgemma(**over):
+    return facts("other", licence_name=HAI, base="google/medgemma-2-E4B-it", model_type="gemma4", **over)
+
+
+def test_the_bundled_health_ai_text_is_the_published_one():
+    assert hashlib.sha256(licences.HAI_DEF_TEXT.read_bytes()).hexdigest() == licences.HAI_DEF_SHA256
+
+
+def test_the_medgemma_card_passes_on_the_restrictions_and_the_change():
+    made = medgemma()
+    hubcard._check_facts(made)
+    text = hubcard.licence_text(made)
+    assert "[health-ai-developer-foundations](LICENSE)" in text and "have been changed" in text
+    assert "Section 3.2" in text and licences.HAI_DEF_POLICY_URL in text and "`NOTICE` file" in text
+    assert hubcard._licence_and_language_lines(made)[:2] == ["license: other", f"license_name: {HAI}"]
+
+
+def test_a_health_ai_model_without_a_licence_file_gets_the_terms_and_the_notice(tmp_path):
+    for _ in range(2):
+        assert licences.write_required_files(tmp_path, HAI) is None
+    assert (tmp_path / "LICENSE").read_bytes() == licences.HAI_DEF_TEXT.read_bytes()
+    notice = (tmp_path / "NOTICE").read_text(encoding="utf-8")
+    assert notice.startswith(
+        "HAI-DEF is provided under and subject to the Health AI Developer Foundations Terms of Use found at "
+        "https://developers.google.com/health-ai-developer-foundations/terms\n\n")
+    assert notice.count("HAI-DEF is provided under") == 1
+    assert "modified the model weight files" in notice and licences.HAI_DEF_POLICY_URL in notice
+
+
+@pytest.mark.parametrize("base", ["google/txgemma-2b-predict", "someone/medgemma-2-E4B-it"])
+def test_only_medgemma_is_taken_under_the_health_ai_terms(base):
+    with pytest.raises(CardRefused, match="google/medgemma- models only"):
+        hubcard._check_facts(facts("other", licence_name=HAI, base=base, model_type="gemma4"))
+
+
+def test_a_gemma_3_medgemma_is_still_refused():
+    with pytest.raises(CardRefused, match="bans attempts"):
+        hubcard._check_facts(facts("other", licence_name=HAI, base="google/medgemma-1.5-4b-it", model_type="gemma3"))
+
+
+def test_a_licence_with_no_base_limit_takes_any_base():
+    assert licences.base_refusal("anyone/anything", "apache-2.0") is None
+    assert licences.base_refusal("anyone/anything", "tongyi") is None
+
+
 def test_apache_text_is_added_when_the_base_ships_none(tmp_path):
     assert licences.write_required_files(tmp_path, "apache-2.0") is None
     assert (tmp_path / "LICENSE").read_text(encoding="utf-8") == licences.APACHE_TEXT.read_text(encoding="utf-8")

@@ -335,6 +335,8 @@ KNOWN_TEXT_FILES = frozenset({
     "APACHE-2.0.txt",
     # The same licence text, packaged so `card` can add it to a model whose publisher ships none.
     "src/senbonzakura/data/licences/apache-2.0.txt",
+    # The Health AI Developer Foundations terms and use policy, packaged because MedGemma ships no licence file.
+    "src/senbonzakura/data/licences/health-ai-developer-foundations.txt",
     # THE SECRET SCANNER'S ALLOWLIST, added 2026-12-27. It holds gitleaks fingerprints, one per line:
     # a commit, a path, a rule and a line number, with the reason for each written as a comment above
     # it. It carries no prompt and no generation, and tests/test_gitleaks_allowlist_cannot_outlive_its_reason.py

@@ -1353,6 +1353,9 @@ def _check_facts(facts):
             f"the {under.title} asks a model made from it to have a name beginning with {under.name_prefix}, and "
             f"{edited_name(facts.base_id)} does not"
         )
+    wrong_base = licences.base_refusal(facts.base_id, licences.key_of(facts.licence, facts.licence_name))
+    if wrong_base:
+        raise CardRefused(wrong_base)
     if facts.licence == "other" and not facts.licence_name:
         raise CardRefused(
             f"the licence is other, which needs the licence's name from base-hub.json for {facts.base_id}"
