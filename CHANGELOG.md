@@ -31,6 +31,9 @@ surface it changed, and will carry a version heading when it ships.
 - Vision and audio models with no declared layout can now be edited, on their language model only.
 - GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
 - DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
+- DBRX models can now be edited.
+- Adapters, Mistral native folders and speculative draft heads are now refused with a sentence saying what they are.
+- A config that lists one expert count per modality no longer crashes the model map.
 
 ### Licence
 

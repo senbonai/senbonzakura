@@ -1562,7 +1562,12 @@ def _mlp_downprojs(mlp, *, for_writing=True):
     else:
         experts = getattr(mlp, "experts", None)
     if experts is not None:
-        if hasattr(experts, "down_proj"):                        # Qwen3-MoE fused single tensor
+        stacked = getattr(getattr(experts, "mlp", None), "w2", None)
+        if stacked is not None:                                  # DBRX: every expert in one [in, out] matrix
+            w = _owned_weight(experts.mlp, "w2", for_writing=for_writing)
+            w.sbz_conv1d = True                                  # edited through its transpose, like Conv1D
+            out.append(("dense", w))
+        elif hasattr(experts, "down_proj"):                      # Qwen3-MoE fused single tensor
             out.append(_fused_entry(experts, "down_proj", for_writing=for_writing))
         elif hasattr(experts, "w2"):                             # fused Mixtral-style single tensor
             out.append(_fused_entry(experts, "w2", for_writing=for_writing))
