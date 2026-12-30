@@ -18,6 +18,11 @@ surface it changed, and will carry a version heading when it ships.
 
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE and LFM3 models can now be unpacked, so they can be edited as well as measured.
+
+### Changed
+
+- A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.
 
 ### Fixed
 
