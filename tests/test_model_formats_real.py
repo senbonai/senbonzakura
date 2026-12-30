@@ -229,12 +229,16 @@ def test_the_attribution_hook_changes_the_forward_pass_on_this_format(loaded):
     assert torch.allclose(before, after, **close), f"{name}: the hook was not removed"
 
 
-def test_attribute_loads_it_and_records_the_provenance(loaded):
-    name, spec, _, _ = loaded
+@pytest.mark.parametrize("name", sorted(FORMATS))
+def test_attribute_loads_it_and_records_the_provenance(request, name):
+    """It loads for itself, so it doesn't take `loaded` and hold a second copy of the model while it does."""
+    spec = FORMATS[name]
+    _skip_unless_possible(request.config, spec)
     if "Qwen2.5-0.5B-Instruct-bnb" in spec["model"] and _device() == "cpu":
         pytest.skip("stored bitsandbytes weights need a card")
-    _model, _tok, identity = H.load(spec["model"], device=_device(), **spec["flags"],
-                                    **_precision_flags(spec, _device()))
+    _model, _tok, identity = _load_or_settle(
+        request.config, name, spec, _device(),
+        lambda model, log, **kwargs: H.load(model, **kwargs))
     assert identity["format"] == spec["fmt"], name
     assert identity["precision"]
     assert set(modelload.LEGACY) <= set(identity)

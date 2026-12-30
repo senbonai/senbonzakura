@@ -929,7 +929,10 @@ def test_a_hybrid_design_unpacks_to_the_model_it_came_from(name, tmp_path):
     case = CASES[name]
     model, found, out, record = _round_trip(case, tmp_path)
     _same_settings(_text(found.config), _text(model.config))
-    loaded, info = case.loader.from_pretrained(str(out), dtype=torch.float32, output_loading_info=True)
+    # The default vision tower a text GGUF's config describes is gigabytes; the test model's tiny one stands in.
+    tower = getattr(model.config, "vision_config", None)
+    stand_in = {"vision_config": tower} if tower is not None and record["absent"] else {}
+    loaded, info = case.loader.from_pretrained(str(out), dtype=torch.float32, output_loading_info=True, **stand_in)
     assert all(k.startswith(tuple(record["absent"])) for k in info["missing_keys"]), info
     assert not info["unexpected_keys"], info
     weights = {}
