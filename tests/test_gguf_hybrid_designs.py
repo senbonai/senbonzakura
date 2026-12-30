@@ -661,7 +661,7 @@ def _converted(case, model):
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
     if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
         on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
-    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM", "GlmMoeDsaForCausalLM", "HYV3ForCausalLM"):
+    if case.converter.startswith(("Glm5Next", "Glm4MoeLite", "GlmMoeDsa", "HYV3")):
         on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)

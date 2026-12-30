@@ -504,7 +504,10 @@ DESIGNS = {
             ("exp_probs_b", "mlp.e_score_correction_bias"),
             ("exp_probs_b.bias", "mlp.e_score_correction_bias"),
             ("ffn_gate_inp.weight", "mlp.gate.weight"),
-            *((f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+            *(
+                (f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight")
+                for leaf in ("gate", "up", "down")
+            ),
         ),
         settings=gguf_recipes.hy_v3,
     ),
