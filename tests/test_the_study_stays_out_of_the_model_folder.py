@@ -29,7 +29,8 @@ def _study(path, name="senbon-pareto"):
     return path
 
 
-@pytest.mark.parametrize("given", ["model", "model" + os.sep, os.path.join("a", "..", "model")])
+@pytest.mark.parametrize("given", ["model", "model" + os.sep, os.path.join("a", "..", "model")],
+                         ids=["bare", "trailing-separator", "through-a-parent"])
 def test_the_default_sits_beside_the_output_folder(given):
     assert crashsafe.study_beside(given) == f"model.{NAME}"
     assert crashsafe.study_db_path(None, False, "track", given) == f"model.{NAME}"
