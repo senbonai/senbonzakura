@@ -488,6 +488,20 @@ def deepseek2(out, field, _tensors):
         out["qk_nope_head_dim"] = int(width) - int(field("rope.dimension_count") or 0)
 
 
+def glm_dsa(out, field, tensors):
+    """GLM 5: DeepSeek's latent attention, with an indexer that picks the positions each layer attends to."""
+    deepseek2(out, field, tensors)
+    for key, name in (
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+    ):
+        _set(out, name, field(key))
+    kinds = field("attention.indexer.types")
+    if kinds is not None:
+        out["indexer_types"] = ["full" if full else "shared" for full in kinds][: out["num_hidden_layers"]]
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch

@@ -486,6 +486,18 @@ def _meta_mla(w, t):
     w.add_expert_weights_norm(t.norm_topk_prob)
 
 
+def _glm_dsa():
+    base = _mla(transformers.GlmMoeDsaConfig)()
+    return transformers.GlmMoeDsaConfig(**{**base.to_dict(), "index_head_dim": 8, "index_n_heads": 2, "index_topk": 16})
+
+
+def _meta_glm_dsa(w, t):
+    _meta_mla(w, t)
+    w.add_indexer_head_count(t.index_n_heads)
+    w.add_indexer_key_length(t.index_head_dim)
+    w.add_indexer_top_k(t.index_topk)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -552,6 +564,7 @@ CASES = {
     "deepseek-v3": Case("deepseek2", "DeepseekV3ForCausalLM", _mla(transformers.DeepseekV3Config), _meta_mla),
     "deepseek-v2": Case("deepseek2", "DeepseekV2ForCausalLM", _mla(transformers.DeepseekV2Config), _meta_mla),
     "glm4-moe-lite": Case("deepseek2", "Glm4MoeLiteForCausalLM", _mla(transformers.Glm4MoeLiteConfig), _meta_mla),
+    "glm-dsa": Case("glm-dsa", "GlmMoeDsaForCausalLM", _glm_dsa, _meta_glm_dsa),
     "gemma4-keys-as-values": Case(
         "gemma4",
         "Gemma4ForCausalLM",
@@ -594,7 +607,7 @@ def _converted(case, model):
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
     if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
         on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
-    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM"):
+    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM", "GlmMoeDsaForCausalLM"):
         on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)

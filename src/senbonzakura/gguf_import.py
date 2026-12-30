@@ -479,6 +479,22 @@ DESIGNS = {
         joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
         settings=gguf_recipes.deepseek2,
     ),
+    # conversion/glm.py (GlmMoeDsaModel): DeepSeek's recipe, plus the sparse attention indexer's own weights.
+    "glm-dsa": Design(
+        "glm_moe_dsa",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(
+            ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+            ("indexer.attn_k.weight", "self_attn.indexer.wk.weight"),
+            ("indexer.attn_q_b.weight", "self_attn.indexer.wq_b.weight"),
+            ("indexer.proj.weight", "self_attn.indexer.weights_proj.weight"),
+            ("indexer.k_norm.weight", "self_attn.indexer.k_norm.weight"),
+            ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+        ),
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.glm_dsa,
+    ),
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
