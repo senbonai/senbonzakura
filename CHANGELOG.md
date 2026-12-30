@@ -32,6 +32,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- On transformers 5.27, a model that ships its own code could lose what it had already read while writing a reply, so only the first word was right; it now keeps it.
 - The scan of a tar archive no longer misses a file placed after a link or folder entry that claims to have contents.
 - Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
