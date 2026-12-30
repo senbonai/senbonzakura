@@ -307,12 +307,20 @@ and `testpypi`.
    and that `check_wheel.py --release` passes on the REPAIRED wheel and on the universal one,
    and that it passes on the sdist. The unrepaired `dist/*.whl` is an intermediate and is
    published nowhere.
-4a. Fast-forward `main` **before** the PyPI step, for the documentation links. The docs site
+4a. A push to `dev` runs only the quick checks, so start the full runs on the commit you are about
+   to promote, and wait for both to pass:
+
+   ```sh
+   gh workflow run ci.yml --ref dev
+   gh workflow run full-suite.yml --ref dev
+   ```
+
+4b. Fast-forward `main` **before** the PyPI step, for the documentation links. The docs site
    deploys from `main` alone, so uploading to PyPI first publishes a project page whose links
    404 until `main` moves. The deploy workflow now fetches four of those URLs from the published
    site and fails if any is not a 200, so a wrong order is caught rather than met by a reader.
    The banner no longer depends on this step: it is pinned to a commit, per the section above.
-4b. **Check that the deploy actually ran**, and dispatch it if it did not:
+4c. **Check that the deploy actually ran**, and dispatch it if it did not:
 
    ```sh
    gh run list --workflow docs.yml --limit 3
