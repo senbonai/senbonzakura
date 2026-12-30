@@ -57,6 +57,9 @@ def _bare_converter(name, config, **attributes):
     me.block_count = config.num_hidden_layers
     me.tensor_map = gguf.get_tensor_name_map(cls.model_arch, me.block_count)
     me.is_mistral_format = False
+    me.fuse_gate_up_exps, me.fuse_qkv, me.rope_parameters = False, False, {}
+    me._experts_cache, me._merge_parts, me._fp8_e4m3_preserved, me._unfusable_gate_up_layers = {}, {}, set(), set()
+    me.hadamard_folded_names = set()
     me.__dict__.update(attributes)
     return me
 
@@ -221,3 +224,77 @@ def test_deepseek_v4_with_an_unknown_compression_ratio_is_refused(tmp_path):
     _write(path, "deepseek4", model.config, _v4_meta, tensors)
     with pytest.raises(G.GGUFImportError, match="compression ratios"):
         G.plan(str(path), fetch=None)
+
+
+# --------------------------------------------------------------------------- Ergo
+
+
+def _ergo_config():
+    return transformers.ErgoConfig(
+        **{k: v for k, v in TEXT.items() if k != "head_dim"},
+        num_hidden_layers=4,
+        num_key_value_heads=2,
+        first_dense_intermediate_size=48,
+        moe_intermediate_size=24,
+        shared_intermediate_size=40,
+        num_experts=4,
+        num_experts_per_tok=2,
+        sliding_window=8,
+        rope_parameters={"rope_type": "default", "rope_theta": 500000.0},
+    )
+
+
+def _ergo_meta(w, t):
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_key_length(t.hidden_size // t.num_attention_heads)
+    w.add_rope_freq_base(500000.0)
+    w.add_feed_forward_length(t.first_dense_intermediate_size)
+    w.add_leading_dense_block_count(t.num_dense_blocks)
+    w.add_expert_count(t.num_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_feed_forward_length(t.shared_intermediate_size)
+    w.add_expert_weights_scale(t.moe_routed_scaling_factor)
+    w.add_sliding_window(t.sliding_window)
+    w.add_int32("ergo.attention.global_period", t.global_attention_every_n_layers)
+
+
+def _ergo_tensors(model):
+    config = model.config
+    me = _bare_converter("ErgoForCausalLM", config, _gate_parts={}, _is_mxfp4=False)
+    return _modified(me, _on_disk(model))
+
+
+def test_ergo_unpacks_to_the_model_it_came_from(tmp_path):
+    model = _tiny_model(_ergo_config())
+    found, _record = _round_trip(tmp_path, "ergo", model.config, _ergo_meta, _ergo_tensors(model), model)
+    assert found.config.layer_types == model.config.layer_types
+
+
+def test_ergo_under_the_published_files_own_spellings_unpacks_too(tmp_path):
+    model = _tiny_model(_ergo_config())
+    spelt = {
+        "post_attention_norm": "post_attn_norm",
+        "post_ffw_norm": "post_ffn_norm",
+        "attn_resid_scale": "attn_residual",
+        "ffn_resid_scale": "ffn_residual",
+    }
+    tensors = {}
+    for name, value in _ergo_tensors(model).items():
+        parts = name.split(".")
+        if parts[0] == "blk":
+            parts[2] = spelt.get(parts[2], parts[2])
+        tensors[".".join(parts)] = value
+    _round_trip(tmp_path, "ergo", model.config, _ergo_meta, tensors, model)
+
+
+def test_an_ergo_residual_scale_no_gate_could_give_is_refused(tmp_path):
+    model = _tiny_model(_ergo_config())
+    tensors = _ergo_tensors(model)
+    tensors["blk.0.attn_resid_scale.weight"] = np.full(model.config.hidden_size, 1.5, dtype=np.float32)
+    path = tmp_path / "odd.gguf"
+    _write(path, "ergo", model.config, _ergo_meta, tensors)
+    found = G.plan(str(path), fetch=None)
+    with pytest.raises(G.GGUFImportError, match="residual gate"):
+        list(G.tensors(found))

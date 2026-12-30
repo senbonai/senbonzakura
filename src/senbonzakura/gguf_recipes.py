@@ -660,6 +660,38 @@ def deepseek4(out, field, tensors):
         out["swiglu_limit"] = float(_listed(limit, 1)[0])
 
 
+def ergo(out, field, _tensors):
+    layers = int(field("block_count") or 0)
+    dense = int(field("leading_dense_block_count") or 0)
+    out["num_dense_blocks"] = dense
+    out["mlp_layer_types"] = ["dense" if i < dense else "sparse" for i in range(layers)]
+    for key, name in (
+        ("feed_forward_length", "first_dense_intermediate_size"),
+        ("expert_count", "num_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_feed_forward_length", "shared_intermediate_size"),
+        ("expert_weights_scale", "moe_routed_scaling_factor"),
+        ("attention.sliding_window", "sliding_window"),
+        ("attention.global_period", "global_attention_every_n_layers"),
+    ):
+        _set(out, name, field(key))
+    out.pop("intermediate_size", None)
+
+
+def split_residual_gate(norm, merged):
+    """Ergo's post norm weight and residual gate, from what llama.cpp makes of them.
+
+    llama.cpp writes `norm * s` and `sqrt(1 - s^2)`, where `s` is the sigmoid of the gate's weight.
+    """
+    import torch
+
+    if not bool(((merged > 0) & (merged < 1)).all()):
+        raise ValueError("a residual scale outside nought to one can't have come from a residual gate")
+    branch = torch.sqrt(1.0 - merged.double() ** 2)
+    return (norm.double() / branch).float(), torch.logit(branch).float()
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch
