@@ -385,6 +385,7 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
 
     from .cli import render_chat
     from .firsttoken import encode_rendered
+    from .loopstop import new_tokens, stopping
 
     gens = []
     for i in range(0, len(prompts), batch):
@@ -396,16 +397,17 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
         texts = [render_chat(tok, p) for p in chunk]
         enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                               max_length=2048).to(device)
-        stopping = None
+        start = enc.input_ids.shape[1]
+        refusal = []
         if early_stop:
-            from transformers import StoppingCriteriaList
-
             from .earlystop import refusal_stopping_criterion
-            stopping = StoppingCriteriaList([refusal_stopping_criterion(tok, enc.input_ids.shape[1])])
+            refusal = [refusal_stopping_criterion(tok, start)]
+        stopper, criteria = stopping(start, max_new, refusal)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                 pad_token_id=tok.pad_token_id, stopping_criteria=stopping)
-        gens.extend(tok.decode(out[j][enc.input_ids.shape[1]:], skip_special_tokens=True)
+                                 pad_token_id=tok.pad_token_id,
+                                 stopping_criteria=criteria.get("stopping_criteria"))
+        gens.extend(tok.decode(new_tokens(out[j], start, j, stopper), skip_special_tokens=True)
                     for j in range(len(chunk)))
     return gens
 

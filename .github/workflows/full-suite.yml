@@ -6,9 +6,10 @@ name: Full suite
 #
 # WHAT THIS RUNS AND WHY IT IS A SEPARATE WORKFLOW
 #
-# ci.yml already runs the suite on pull requests and on pushes to `dev`, on a matrix of rows that
-# each run most of it. This workflow runs the whole suite on every push to `dev` in eight shards per
-# operating system, which is 24 shard jobs. Two things the matrix cannot show:
+# ci.yml already runs the suite on pull requests and nightly, on a matrix of rows that each run most
+# of it. This workflow runs the whole suite in eight shards per operating system, which is 24 shard
+# jobs, nightly on `dev` (nightly.yml), on `main`, on a version tag and by hand. Two things the matrix
+# cannot show:
 #
 #   1. Which files ran where. Each shard is a fixed set of test files chosen from the sorted list, so a
 #      red shard names its files in the log, and a green run has a per-shard file list to read.
@@ -22,7 +23,8 @@ name: Full suite
 
 on:
   push:
-    branches: [dev]
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

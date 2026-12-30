@@ -43,6 +43,16 @@ from ._lazyre import LazyPattern
 #: contents decide.
 ATTN_BLOCKS = ("self_attn", "attention", "self_attention", "attn", "mixer")
 
+#: Cross attention beside self attention, as in an encoder-decoder's text decoder (BART, Florence-2). Its
+#: output projection writes the residual stream too.
+CROSS_ATTN_BLOCKS = ("encoder_attn", "cross_attn", "crossattention")
+
+#: Fused expert stacks held by the decoder layer itself, with no MLP block around them (Gemma 4 MoE).
+LAYER_EXPERT_BLOCKS = ("experts",)
+
+#: Down projections that sit on the decoder layer itself with no MLP block around them (OPT, XGLM, BART).
+DIRECT_WRITERS = ("fc2",)
+
 #: Blocks that can sit in the attention position and write the residual stream through their own
 #: `out_proj`. The field has moved away from uniform attention stacks and this is the list that
 #: moves with it: LFM2 puts a short convolution there, Qwen3.5 puts a gated delta net. In every
@@ -61,7 +71,7 @@ ATTN_BLOCKS = ("self_attn", "attention", "self_attention", "attn", "mixer")
 #:     GraniteMoeHybrid   mamba.out_proj         [hidden, 2 x hidden]
 #:
 #: The inner width differs and does not matter: the projection contracts over the output axis.
-MIXER_BLOCKS = ("conv", "linear_attn", "mamba", "mixer")
+MIXER_BLOCKS = ("conv", "linear_attn", "mamba", "mixer", "mlstm_layer", "slstm_layer")
 
 #: Blocks that hold the MLP-position residual writer. One list, read by the editor AND by the
 #: guard, because two hand-kept copies of a set of names is exactly how the guard came to refuse
@@ -70,7 +80,10 @@ MIXER_BLOCKS = ("conv", "linear_attn", "mamba", "mixer")
 #: `shared_mlp` is GraniteMoeHybrid's always-on expert, whose writer is `output_linear`. It sits
 #: beside a routed `block_sparse_moe` and a `mamba` block in the same layer, so a layer there has
 #: three residual writers rather than two.
-MLP_BLOCKS = ("block_sparse_moe", "mlp", "feed_forward", "shared_mlp", "mixer")
+MLP_BLOCKS = ("block_sparse_moe", "mlp", "feed_forward", "shared_mlp", "mixer", "ffn")
+
+#: The names a dense down projection goes by, in the order the editor tries them on an MLP block.
+DOWN_PROJECTIONS = ("down_proj", "w2", "c_proj", "dense_4h_to_h", "fc2", "fc_out", "proj_down")
 
 #: Residual writers that sit BESIDE the MLP, directly on the decoder layer. Gemma 4's per-layer
 #: embedding block adds `per_layer_projection(gate(h) * per_layer_input)` into the residual stream
@@ -82,8 +95,23 @@ MLP_SIDE_WRITERS = ("per_layer_projection",)
 #: Terminal projection names that carry a residual write. Every one is read from where the
 #: editor reads it: `layer_attn_writers` tries `o_proj`, `out_proj` and `dense`;
 #: `_block_outproj_param` takes `out_proj` on a mixer; `_mlp_downprojs` takes `down_proj`, `w2`
-#: and `output_linear`, fused or per expert.
-WRITER_PROJECTIONS = ("o_proj", "out_proj", "dense", "down_proj", "w2", "output_linear")
+#: and `output_linear`, fused or per expert, and the other `DOWN_PROJECTIONS`.
+WRITER_PROJECTIONS = (
+    "o_proj", "out_proj", "dense", "o_b_proj", "output_linear", "fc2_latent_proj", *DOWN_PROJECTIONS)
+
+#: Orientation of the fused `down_proj` per expert module class, for classes whose family has no declaration.
+EXPERT_CLASS_LAYOUTS = {
+    "AriaExperts": "input_major",
+    "Llama4TextExperts": "input_major",
+    "DeepseekV4Experts": "output_major",
+    "DiffusionGemmaTextExperts": "output_major",
+    "Gemma4TextExperts": "output_major",
+    "NemotronHExperts": "output_major",
+    "PhimoeExperts": "output_major",
+}
+
+#: Families whose attention and MLP projections are transposed `Conv1D` weights, stored `[in, out]`.
+CONV1D_MODEL_TYPES = ("gpt2", "openai-gpt")
 
 
 #: The two orientations a fused expert stack `down_proj` can be stored in.
@@ -129,6 +157,9 @@ class FamilyLayout:
     decoder's declared layer count. None means the family has not declared one, so a writer-looking
     tensor there is refused. "skip" means the block is carried into the output unchanged and never
     edited, and an edit that asks for it is refused.
+
+    `config_slots` are text config keys that each add one slot to every layer when they are set, for a
+    family whose writers depend on the checkpoint (Gemma 4's per-layer input and its expert block).
     """
 
     model_type: str
@@ -140,6 +171,7 @@ class FamilyLayout:
     dense_layers: int = 0
     dense_writer_slots: int | None = None
     head_policy: str | None = None
+    config_slots: tuple = ()
 
     def __post_init__(self):
         if isinstance(self.dense_layers, bool) or not isinstance(self.dense_layers, int) or self.dense_layers < 0:
@@ -156,11 +188,14 @@ class FamilyLayout:
             raise ValueError(f"{self.model_type}: head_policy must be None or 'skip', not {self.head_policy!r}")
 
 
-def expected_writer_slots(family, layer):
-    """How many residual writer slots decoder layer `layer` of `family` must hold."""
+def expected_writer_slots(family, layer, cfg=None):
+    """How many residual writer slots decoder layer `layer` of `family` must hold, for this config."""
+    inner = cfg.get("text_config") if isinstance(cfg, dict) else None
+    text = inner if isinstance(inner, dict) else (cfg if isinstance(cfg, dict) else {})
+    extra = sum(1 for key in family.config_slots if text.get(key))
     if layer < family.dense_layers:
-        return family.dense_writer_slots
-    return family.writer_slots_per_layer
+        return family.dense_writer_slots + extra
+    return family.writer_slots_per_layer + extra
 
 
 #: Architectures whose residual writers are declared. A declaration is what both paths use to find a
@@ -189,8 +224,10 @@ FAMILY_LAYOUTS = {
         model_type="gemma4",
         expert_class=None,
         decoder_prefixes=("model.language_model.layers",),
-        # o_proj, the dense MLP down_proj, and the per-layer projection beside the MLP.
-        writer_slots_per_layer=3,
+        # o_proj and the dense MLP down_proj, plus the per-layer projection and the expert stack
+        # when the config turns them on.
+        writer_slots_per_layer=2,
+        config_slots=("hidden_size_per_layer_input", "enable_moe_block"),
     ),
     "qwen3": FamilyLayout(model_type="qwen3", expert_class=None,
                           decoder_prefixes=("model.layers",), writer_slots_per_layer=2),
@@ -371,6 +408,11 @@ def _is_declared_bias_writer(parts, family):
             and "down_proj" in family.bias_writers)
 
 
+def _on_the_layer(parts, names):
+    """Whether the module holding the leaf is one of `names`, sitting directly on an indexed layer."""
+    return len(parts) >= 3 and parts[-2] in names and parts[-3].isdigit()
+
+
 def is_writer_tensor(name, ablate_conv=True, family=None):
     """Does this tensor NAME look like a residual writer?
 
@@ -382,12 +424,12 @@ def is_writer_tensor(name, ablate_conv=True, family=None):
     """
     parts = name.split(".")
     if is_fused_expert_writer(name):
-        return any(p in MLP_BLOCKS for p in parts)
+        return any(p in MLP_BLOCKS for p in parts) or _on_the_layer(parts, LAYER_EXPERT_BLOCKS)
     if family is not None and _is_declared_bias_writer(parts, family):
         return True
     if parts[-1] != "weight":
         return False
-    blocks = set(ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS)
+    blocks = set(ATTN_BLOCKS) | set(CROSS_ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS)
     if not ablate_conv:
         # `--skip-conv-ablation` is the control arm: `layer_attn_writers` leaves the convolution
         # alone, so the snapshot is smaller and an estimate that counted it would refuse a run
@@ -397,6 +439,8 @@ def is_writer_tensor(name, ablate_conv=True, family=None):
         # name risks a spurious refusal only on architectures that use it.
         blocks -= set(MIXER_BLOCKS) - set(ATTN_BLOCKS) - set(MLP_BLOCKS)
     if any(p in MLP_SIDE_WRITERS for p in parts):
+        return True
+    if _on_the_layer(parts, DIRECT_WRITERS):
         return True
     return any(p in blocks for p in parts) and any(p in WRITER_PROJECTIONS for p in parts)
 
@@ -528,9 +572,9 @@ def classify_writer(name, family=None):
     leaf = _leaf(parts)
     if leaf == "o_proj" or any(p in _ATTENTION_NAMES for p in parts):
         return GROUP_ATTENTION
-    if leaf == "out_proj" or any(p in ("conv", "linear_attn", "mamba") for p in parts):
+    if leaf == "out_proj" or any(p in ("conv", "linear_attn", "mamba", "mlstm_layer", "slstm_layer") for p in parts):
         return GROUP_MIXER
-    if any(p in ("mlp", "feed_forward", "block_sparse_moe", "mixer") for p in parts):
+    if leaf == "fc2" or any(p in ("mlp", "feed_forward", "block_sparse_moe", "mixer", "ffn") for p in parts):
         return GROUP_DENSE
     return GROUP_OTHER
 
