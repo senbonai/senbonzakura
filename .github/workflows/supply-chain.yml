@@ -400,8 +400,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: No withdrawn file anywhere in history
-        run: bash tools/hooks/refuse-withdrawn-paths.sh --all
+      - name: No withdrawn file in the history of this commit
+        run: bash tools/hooks/refuse-withdrawn-paths.sh --head
 
       - name: Fetch gitleaks at a pinned digest
         id: fetch

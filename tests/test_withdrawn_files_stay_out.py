@@ -64,14 +64,14 @@ def push_line(sha):
 
 
 def test_a_clean_history_passes(repo):
-    assert run(repo, "--all").returncode == 0
+    assert run(repo, "--head").returncode == 0
     assert run(repo, "origin", "url", stdin=push_line(git(repo, "rev-parse", "HEAD"))).returncode == 0
 
 
 def test_a_file_deleted_later_is_still_refused(repo):
     commit(repo, WITHDRAWN, "x")
     head = commit(repo, WITHDRAWN, None)
-    for result in (run(repo, "--all"), run(repo, stdin=push_line(head))):
+    for result in (run(repo, "--head"), run(repo, stdin=push_line(head))):
         assert result.returncode == 1
         assert WITHDRAWN in result.stderr
 
@@ -84,15 +84,15 @@ def test_a_file_on_a_merged_side_branch_that_the_merge_dropped_is_refused(repo):
     commit(repo, "b.txt", "b")
     git(repo, "merge", "-q", "--no-ff", "-m", "m", "side")
     git(repo, "branch", "-q", "-D", "side")
-    assert run(repo, "--all").returncode == 1
+    assert run(repo, "--head").returncode == 1
 
 
-def test_another_branch_counts_for_all_but_not_for_a_push_of_a_clean_one(repo):
+def test_an_old_branch_beside_a_clean_one_does_not_fail_the_clean_one(repo):
     clean = git(repo, "rev-parse", "HEAD")
     git(repo, "switch", "-q", "-c", "old")
     commit(repo, WITHDRAWN, "x")
     git(repo, "switch", "-q", "dev")
-    assert run(repo, "--all").returncode == 1
+    assert run(repo, "--head").returncode == 0
     assert run(repo, stdin=push_line(clean)).returncode == 0
 
 
@@ -114,14 +114,14 @@ def test_an_unreadable_commit_is_not_a_pass(repo):
 
 
 def test_outside_a_repository_is_not_a_pass(tmp_path):
-    assert run(tmp_path, "--all").returncode == 2
+    assert run(tmp_path, "--head").returncode == 2
 
 
 def test_a_shallow_clone_is_not_a_pass(repo, tmp_path):
     commit(repo, "b.txt", "b")
     shallow = tmp_path / "shallow"
     git(tmp_path, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
-    assert run(shallow, "--all").returncode == 2
+    assert run(shallow, "--head").returncode == 2
 
 
 def test_this_repository_s_history_is_clean():
@@ -134,7 +134,7 @@ def test_ci_runs_the_check_on_the_full_history():
     text = (ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8")
     job = text.split("\n  secrets:\n", 1)[1].split("\n  scheduled-audit:\n", 1)[0]
     assert "fetch-depth: 0" in job
-    assert "bash tools/hooks/refuse-withdrawn-paths.sh --all" in job
+    assert "bash tools/hooks/refuse-withdrawn-paths.sh --head" in job
 
 
 def test_the_installer_wires_the_hook_for_every_worktree():

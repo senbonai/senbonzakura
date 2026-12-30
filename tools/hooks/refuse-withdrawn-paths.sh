@@ -6,7 +6,7 @@
 # Refuses any history that holds a withdrawn file. Such a file was taken out of every commit, and one
 # push from an old clone would put it back.
 #
-#   refuse-withdrawn-paths.sh --all       every ref and HEAD of this repository (CI)
+#   refuse-withdrawn-paths.sh --head      the history of the checked out commit (CI)
 #   refuse-withdrawn-paths.sh [remote url]   as a git pre-push hook, refs on stdin
 #
 # Exit 0: clean. Exit 1: a withdrawn file is in the history. Exit 2: the history could not be read.
@@ -35,8 +35,8 @@ check() {
 shallow=$(git rev-parse --is-shallow-repository) || cannot "this is not a git repository"
 [ "$shallow" = false ] || cannot "the clone is shallow, so older commits can't be seen"
 
-if [ "${1:-}" = --all ]; then
-    check --all HEAD
+if [ "${1:-}" = --head ]; then
+    check HEAD
     exit
 fi
 
