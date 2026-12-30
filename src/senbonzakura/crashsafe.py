@@ -153,9 +153,9 @@ def atomic_write(path, encoding="utf-8", binary=False):
             yield f
             f.flush()
             os.fsync(f.fileno())
-        if not binary:
-            _record_real_paths(tmp, encoding)
         try:
+            if not binary:
+                _record_real_paths(tmp, encoding)
             os.replace(tmp, path)
         except (FileNotFoundError, PermissionError) as e:
             # LOOKED AT, NOT ASSUMED. The message is built from what is on disk at this instant,
