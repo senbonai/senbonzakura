@@ -19,8 +19,8 @@ decision.
 
 The GPU pod locks used to stay on transformers 5.20.1 under an exemption, with a test that the exemption still
 matched a live pin. Q-1451 puts every pin, the pod locks included, on the approved release, so the exemption and
-its test were removed and the pod locks are held to the same check as every other file. Synthetic cases prove the scanner reports bad declarations, so a scanner that quietly
-finds nothing cannot pass.
+its test were removed and the pod locks are held to the same check as every other file. Synthetic cases prove
+the scanner reports bad declarations, so a scanner that quietly finds nothing cannot pass.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ import os
 import re
 from pathlib import Path
 
-import pytest
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from tomlread import tomllib
@@ -60,7 +59,9 @@ APPROVED_VERSION = APPROVAL["version"]
 #: Releases a declaration is probed against. The approved release is always added, and the kernel
 #: default line (5.25) is probed on both sides of it, so a range that stops short or runs past is
 #: caught. A specifier must admit the approved release and nothing else among these probes.
-PROBES = tuple(sorted({"5.10.1", "5.25.0rc1", "5.25.0", "5.25.1", "5.26.0", "5.27.0", "5.99.0", "6.0.0", APPROVED_VERSION}))
+PROBES = tuple(
+    sorted({"5.10.1", "5.25.0rc1", "5.25.0", "5.25.1", "5.26.0", "5.27.0", "5.99.0", "6.0.0", APPROVED_VERSION})
+)
 
 
 def _admitted_probes(specifier: str) -> set[str]:

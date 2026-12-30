@@ -41,8 +41,8 @@ import sys
 import threading
 
 #: The transformers versions this adapter was written against and tested on. Anything else: it does nothing.
-#: 5.26.0 and 5.27.1 were checked against their own source: each still expects a dict for the tied weights and still takes
-#: `inputs_embeds` with no `cache_position` in `create_causal_mask`, so both rewrites still apply.
+#: 5.26.0 and 5.27.1 were checked against their own source: each still expects a dict for the tied weights
+#: and still takes `inputs_embeds` with no `cache_position` in `create_causal_mask`, so both rewrites still apply.
 KNOWN_TRANSFORMERS = ("5.20.1", "5.21.0", "5.26.0", "5.27.1")
 
 #: How long a second load waits for the first to finish with the patches, in seconds.

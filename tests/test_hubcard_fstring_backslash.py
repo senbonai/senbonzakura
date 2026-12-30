@@ -12,10 +12,7 @@ tree, so it holds whichever interpreter runs it.
 from __future__ import annotations
 
 import ast
-import sys
 from pathlib import Path
-
-import pytest
 
 HUBCARD = Path(__file__).resolve().parents[1] / "src" / "senbonzakura" / "hubcard.py"
 
@@ -48,10 +45,5 @@ def test_the_checker_finds_a_backslash_in_a_field():
     """The check must be able to fail, or the test above is a pass that proves nothing."""
     bad = "x = f'<a>{g(\"\\u2192\")}</a>'\n"
     good = "x = f'<a>{g(ARROW)}</a>'\nARROW = '\\u2192'\n"
-    if sys.version_info < (3, 12):
-        # Before 3.12 the parser itself refuses the field, which is the fault the check exists to catch.
-        with pytest.raises(SyntaxError):
-            backslashed_fstring_expressions(bad)
-    else:
-        assert len(backslashed_fstring_expressions(bad)) == 1
+    assert len(backslashed_fstring_expressions(bad)) == 1
     assert backslashed_fstring_expressions(good) == []
