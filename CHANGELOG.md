@@ -17,6 +17,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
 
 ### Licence
 
