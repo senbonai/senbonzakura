@@ -859,9 +859,10 @@ def _graded_generation(capability, task, prompts, golds, items, model, tok, devi
     `tasks` says which task grades each item, for a set whose items are not all graded the same way; by default every
     item is graded by `task`. `answer_line` asks for the answer line stop, which applies to base models only.
     """
+    looped = []
     gens, truncated = capability.generate_with_truncation(model, tok, prompts, device, batch=batch, runtime=runtime,
                                                           max_new=max_new, log=log, model_path=model_path,
-                                                          answer_line=answer_line)
+                                                          answer_line=answer_line, looped=looped)
     item_tasks = tasks if tasks is not None else [task] * len(golds)
     verdicts = [capability.grade_one(g, s, cut, k)
                 for g, s, cut, k in zip(gens, golds, truncated, item_tasks, strict=True)]
@@ -872,6 +873,8 @@ def _graded_generation(capability, task, prompts, golds, items, model, tok, devi
            "indeterminate": verdicts.count("indeterminate"), "max_new": max_new,
            "acc": measure(right, graded) if graded else None,
            "per_item": per_item(items, [_MARKS[v] for v in verdicts])}
+    if looped:
+        out["loop_stopped"] = [items[i]["id"] for i in looped]
     wide = sum(k != task for k in item_tasks)
     if wide:
         out["read_wide"] = wide

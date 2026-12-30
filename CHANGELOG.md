@@ -25,6 +25,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
 - An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
 - An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
 - A layer with a block the editor knows but can't edit inside is now refused rather than partly edited.

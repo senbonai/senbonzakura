@@ -220,6 +220,7 @@ def generate_replies(model, tok, prompts, device, *, batch=16, max_new=DEFAULT_B
     import torch  # local: this module is import-light, see the note at the top
 
     from .firsttoken import _is_out_of_memory, _release, encode_rendered, render_chat
+    from .loopstop import new_tokens, stopping
 
     if not prompts:
         raise ThinkingError("there are no prompts to generate replies for.")
@@ -239,9 +240,11 @@ def generate_replies(model, tok, prompts, device, *, batch=16, max_new=DEFAULT_B
             try:
                 enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                                       max_length=2048).to(device)
+                start = enc.input_ids.shape[1]
+                stopper, criteria = stopping(start, max_new)
                 with torch.no_grad():
                     out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                         pad_token_id=tok.pad_token_id)
+                                         pad_token_id=tok.pad_token_id, **criteria)
             except Exception as e:
                 if width == 1 or not _is_out_of_memory(e):
                     raise
@@ -249,8 +252,7 @@ def generate_replies(model, tok, prompts, device, *, batch=16, max_new=DEFAULT_B
                 log(f"thinking: out of memory, halving the batch to {width} and retrying from prompt {i}")
                 _release()
                 continue
-            start = enc.input_ids.shape[1]
-            replies.extend(decode_reply(tok, out[j][start:]) for j in range(len(chunk)))
+            replies.extend(decode_reply(tok, new_tokens(out[j], start, j, stopper)) for j in range(len(chunk)))
             i += len(chunk)
     finally:
         if had is not None:

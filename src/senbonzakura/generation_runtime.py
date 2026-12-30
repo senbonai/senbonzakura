@@ -60,7 +60,7 @@ import sys
 import time
 import weakref
 
-from . import basemodel, firsttoken, greedy, vllm_backend
+from . import basemodel, firsttoken, greedy, loopstop, vllm_backend
 
 #: The three runtimes the seam offers.
 RUNTIME_STATIC = "static"
@@ -110,12 +110,15 @@ def check_runtime(runtime):
 
 
 def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUNTIME, log=None, heartbeat=30.0,
-             model_path=None, answer_line=False, base_model=None):
+             model_path=None, answer_line=False, base_model=None, loop_stop=True, looped=None):
     """The seam. See the module docstring for the signature's contract.
 
     `answer_line=True` asks for the answer line stop, which applies to base models only (see `basemodel`). For an
     instruct model it changes nothing: the same calls are made, with the same stop tokens, and the same texts come back.
     `base_model` is the caller's declaration of which kind the model is, or None to let `basemodel` read it.
+
+    `loop_stop` ends a reply that has fallen into a repeating loop (see `loopstop`); such a reply is reported as
+    truncated, and its index is added to `looped` when a list is given. A vllm reply is not stopped or marked.
     """
     check_runtime(runtime)
     stop = _answer_stop(model, tok, answer_line, base_model, log)
@@ -124,10 +127,10 @@ def generate(model, tok, prompts, device, *, batch, max_new, runtime=DEFAULT_RUN
                      stop_ids=stop)
     if runtime == RUNTIME_STATIC:
         tokens = _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
-                                heartbeat=heartbeat, stop_ids=stop)
-        return _finish(model, tok, tokens, stop_ids=stop)
+                                heartbeat=heartbeat, stop_ids=stop, loop_stop=loop_stop)
+        return _finish(model, tok, tokens, stop_ids=stop, loop_stop=loop_stop, looped=looped, log=log)
     return _continuous(model, tok, prompts, device, batch=batch, max_new=max_new, log=log, heartbeat=heartbeat,
-                       stop_ids=stop)
+                       stop_ids=stop, loop_stop=loop_stop, looped=looped)
 
 
 def _answer_stop(model, tok, answer_line, base_model, log):
@@ -195,7 +198,8 @@ def _encode(tok, prompts):
     return ids
 
 
-def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset()):
+def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset(),
+                   loop_stop=True):
     """The padded batch loop: the new tokens of each prompt's reply, in the order given, pads included as before.
 
     `stop_ids` are added to the model's end tokens for this run; empty leaves the call exactly as it always was.
@@ -218,12 +222,14 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
         texts = [render_chat(tok, p) for p in chunk]
         enc = firsttoken.encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                                          max_length=MAX_PROMPT_TOKENS).to(device)
+        start = enc.input_ids.shape[1]
+        stopper, loop_args = loopstop.stopping(start, max_new) if loop_stop else (None, {})
         with torch.no_grad():
             generated = firsttoken.generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                                                pad_token_id=tok.pad_token_id, **extra))
-        start = enc.input_ids.shape[1]
+                                                                pad_token_id=tok.pad_token_id, **extra,
+                                                                **loop_args))
         for j in range(len(chunk)):
-            out_tokens[order[i + j]] = generated[j][start:]
+            out_tokens[order[i + j]] = loopstop.new_tokens(generated[j], start, j, stopper)
         done += len(chunk)
         now = time.monotonic()
         if log and (i == 0 or now - last_beat >= heartbeat or done == len(prompts)):
@@ -247,7 +253,8 @@ def _beat(log, done, total, elapsed, batch):
     sys.stdout.flush()
 
 
-def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset()):
+def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat, stop_ids=frozenset(),
+                loop_stop=True, looped=None):
     """The continuous runtime: `greedy` batching where it runs, the padded loop (same batch and device) where not.
 
     A failure on a continuous run (a failed reply, a stall, a dead thread) abandons that run: the prompts are
@@ -262,10 +269,10 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat, 
 
     def padded():
         return _static_tokens(model, tok, prompts, device, batch=batch, max_new=max_new, log=log,
-                              heartbeat=heartbeat, stop_ids=stop_ids)
+                              heartbeat=heartbeat, stop_ids=stop_ids, loop_stop=loop_stop)
 
     def finish(tokens):
-        return _finish(model, tok, tokens, stop_ids=stop_ids)
+        return _finish(model, tok, tokens, stop_ids=stop_ids, loop_stop=loop_stop, looped=looped, log=log)
 
     failed_before = _fell_back(model)
     if failed_before is not None:
@@ -287,7 +294,8 @@ def _continuous(model, tok, prompts, device, *, batch, max_new, log, heartbeat, 
     try:
         tokens = greedy.replies(
             model, lambda: _encode(tok, prompts), max_new, engine, padded,
-            on_progress=on_progress, on_failure=on_failure, log=log, stop_ids=stop_ids)
+            on_progress=on_progress, on_failure=on_failure, log=log, stop_ids=stop_ids,
+            loop_stop=loop_stop)
     except (_ReplyFailedError, greedy.GenerationError) as exc:
         index = exc.index if isinstance(exc, _ReplyFailedError) else None
         reason = exc.reason if isinstance(exc, _ReplyFailedError) else str(exc)
@@ -323,13 +331,15 @@ def _fell_back(model):
         return None
 
 
-def _finish(model, tok, tokens, stop_ids=frozenset()):
+def _finish(model, tok, tokens, stop_ids=frozenset(), loop_stop=True, looped=None, log=None):
     """Decoded texts and truncation flags from each prompt's new tokens. `None` is a failed request.
+
+    With `loop_stop`, a reply with no end token that ends in a loop is counted, logged and added to `looped`.
 
     With `stop_ids` (the answer line stop) the end tokens include them, and each text is cut to its answer line.
     """
     stops = firsttoken.stop_token_ids(model, tok) | set(stop_ids)
-    gens, truncated = [], []
+    gens, truncated, loops = [], [], []
     for new in tokens:
         if new is None:
             gens.append("")
@@ -340,4 +350,10 @@ def _finish(model, tok, tokens, stop_ids=frozenset()):
         gens.append(basemodel.cut_after_answer_line(text) if stop_ids else text)
         # An end token anywhere in the new tokens means the model chose to stop; without one it ran out of budget.
         truncated.append(not (bool(stops) and bool(set(ids) & stops)))
+        if loop_stop and truncated[-1] and loopstop.looping(ids):
+            loops.append(len(gens) - 1)
+    if loops:
+        if looped is not None:
+            looped.extend(loops)
+        (log or print)(f"generation: {len(loops)} of {len(gens)} replies ended in a repetition loop")
     return gens, truncated

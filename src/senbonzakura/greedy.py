@@ -40,6 +40,8 @@ import time
 import weakref
 from typing import ClassVar
 
+from . import loopstop
+
 #: The two ways replies are generated. `continuous` is the default and falls back to `padded` where it can't run.
 ENGINE_CONTINUOUS = "continuous"
 ENGINE_PADDED = "padded"
@@ -427,12 +429,17 @@ def history_penalty(penalty):
     return HistoryPenalty()
 
 
-def _prepare(manager, penalty):
-    """Put the per reply penalty in, and refuse any processor left that continuous batching can't apply per reply."""
+def _prepare(manager, penalty, stopper=None):
+    """Put the per reply penalty and the loop stop in, and refuse any processor left that continuous batching can't
+    apply per reply.
+    """
     processors = manager.logit_processor
-    if penalty is not None:
-        processors.logits_processor.append(history_penalty(penalty))
-        processors.tensors_required += 1
+    added = [history_penalty(penalty)] if penalty is not None else []
+    if stopper is not None:
+        added.append(stopper)
+    if added:
+        processors.logits_processor.extend(added)
+        processors.tensors_required += len(added)
         processors.do_processing = True
         processors._retrieve_processors_kwargs()  # noqa: SLF001  it is how the library re-reads its list
     from transformers.generation.continuous_batching.cb_logits_processors import ContinuousBatchingLogitsProcessor
@@ -449,7 +456,7 @@ class _TooBigError(Exception):
 
 
 def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic,
-               stop_ids=()):
+               stop_ids=(), loop_stop=True):
     """`_continuous_once`, with smaller passes and fewer replies at once tried when the cache doesn't fit the card,
     from the last pass size
     that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
@@ -459,7 +466,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
         try:
             result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung], rung=rung,
                                       on_progress=on_progress, on_failure=on_failure, clock=clock,
-                                      stop_ids=stop_ids)
+                                      stop_ids=stop_ids, loop_stop=loop_stop)
         except _TooBigError as exc:
             last = exc
             continue
@@ -470,7 +477,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
 
 
 def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock, rung=0,
-                     stop_ids=()):
+                     stop_ids=(), loop_stop=True):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
     Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
@@ -499,7 +506,11 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
         manager = model.init_continuous_batching(generation_config=config,
                                                  continuous_batching_config=batching,
                                                  workload_hints=_hints(prompts, max_new_tokens))
-        _prepare(manager, penalty)
+        eos = _as_ids(config.eos_token_id)
+        stopper = None
+        if loop_stop and eos and loopstop.applies(max_new_tokens):
+            stopper = loopstop.continuous_stopper(eos)
+        _prepare(manager, penalty, stopper)
         manager.start()
     except Exception as exc:  # whatever stops the start, the caller falls back and logs it
         if manager is not None:
@@ -543,6 +554,10 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
         _close(manager)
     torch.cuda.empty_cache()
     engine.succeeded = True
+    if stopper is not None:
+        for rid in stopper.stopped:
+            if results.get(rid) is not None:
+                results[rid] = loopstop.without_forced_end(results[rid], eos)
     return [results[i] for i in ids]
 
 
@@ -555,7 +570,7 @@ def _close(manager):
 
 
 def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, on_failure=None, log=print,
-            stop_ids=()):
+            stop_ids=(), loop_stop=True):
     """Each prompt's greedy reply tokens from `engine`. `prompts` thunks the token id lists, so the padded path,
     which encodes its own batches, never pays for them. `padded()` is the padded batch's own loop, run when the
     engine is padded or when continuous batching can't start (the engine then stays padded, logged once).
@@ -564,7 +579,7 @@ def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None,
     if engine.continuous:
         try:
             return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress,
-                              on_failure=on_failure, stop_ids=stop_ids)
+                              on_failure=on_failure, stop_ids=stop_ids, loop_stop=loop_stop)
         except _NoMemoryError as exc:
             if not engine.succeeded:
                 engine.fall_back(str(exc), log)
