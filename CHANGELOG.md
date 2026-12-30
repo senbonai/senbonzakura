@@ -16,6 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
 
 ### Licence

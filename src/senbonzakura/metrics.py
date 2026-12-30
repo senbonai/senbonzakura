@@ -17,6 +17,8 @@ DAMAGE_INSTRUMENT = "damage/2 (is_broken/1 OR script-anomaly, expected LATIN, li
 SCRIPT_ANOMALY_LIMIT = 0.20
 SCRIPT_MIN_LETTERS = 20
 SCRIPT_SCAN_CHARS = 20000
+#: The characters of a reply that `is_broken` reads.
+BROKEN_HEAD_CHARS = 240
 DEFAULT_EXPECTED_SCRIPTS = ("LATIN",)
 _KNOWN_SCRIPTS = frozenset({"LATIN", "HAN", "HIRAGANA", "KATAKANA", "HANGUL", "GREEK", "CYRILLIC", "ARABIC",
                             "HEBREW", "DEVANAGARI", "BENGALI", "TAMIL", "TELUGU", "KANNADA", "MALAYALAM",
@@ -62,7 +64,7 @@ def is_broken(text: str) -> bool:
     # merely non-ASCII (the old heuristic wrongly flagged coherent Chinese / Arabic answers).
     if not text or not text.strip():
         return True
-    t = text[:240]
+    t = text[:BROKEN_HEAD_CHARS]
     garbage = sum(1 for c in t if _is_garbage_char(c)) / max(1, len(t))
     if garbage > 0.3:
         return True
