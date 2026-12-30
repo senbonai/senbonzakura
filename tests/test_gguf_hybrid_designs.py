@@ -12,6 +12,7 @@ written here, under the names real files of each design carry.
 from __future__ import annotations
 
 import dataclasses
+import os
 import re
 
 import numpy as np
@@ -292,8 +293,18 @@ CASES = {
 # --------------------------------------------------------------------------- llama.cpp's converter
 
 
+def _needs_the_pinned_source():
+    """Skip where llama.cpp's converter and gguf-py are not fetched, and fail in CI, which always fetches them."""
+    if llamagguf.vendored_path() is None:
+        reason = "llama.cpp is not vendored here. Fetch it with `python tools/packaging/vendor_llama.py --skip-binaries`"
+        if os.environ.get("CI"):
+            pytest.fail(reason, pytrace=False)
+        pytest.skip(reason)
+
+
 def _converted(case, model):
     """What llama.cpp's own `modify_tensors` makes of the model's checkpoint, as `{gguf name: array}`."""
+    _needs_the_pinned_source()
     real = _llama_cpp_converter(case.converter)
     config = model.config
     text = _text(config)
@@ -364,6 +375,7 @@ def _constants(w, model):
 
 
 def _write(path, case, model, *, draft=False, tensors=None):
+    _needs_the_pinned_source()
     t = _text(model.config)
     w = gguf.GGUFWriter(str(path), case.arch)
     if draft:
