@@ -1118,6 +1118,10 @@ def decoder_stack(model, *, paths=None, expect=None):
         if len(found) in (expect, expect + 1):
             return found, Resolved(value=path, source=path)
         first = first or (found, path, len(found))
+    if paths is None and expect is not None:
+        found, path = _text_decoder_stack(model, expect)
+        if found is not None:
+            return found, Resolved(value=path, source=f"{path}, on the model's own decoder")
     if first is not None:
         # Nothing matched the declared depth, so the best available answer is returned WITH the
         # disagreement attached rather than silently, because a stack that is not the declared
@@ -1131,6 +1135,30 @@ def decoder_stack(model, *, paths=None, expect=None):
         why=f"could not find the decoder layer stack on {type(model).__name__}; looked for "
             f"{', '.join(tried)}. Either this architecture arranges its modules some other way, "
             f"or the object passed in is not a causal language model.")
+
+
+#: The names a text decoder's own block list goes by, in the order they are tried.
+STACK_NAMES = ("layers", "blocks", "h", "block")
+
+
+def _text_decoder_stack(model, expect):
+    """The block list of the module the model itself calls its decoder, at the declared depth.
+
+    `get_decoder` is transformers' own name for the text half of a composite model, so a layout no path
+    list has met yet is still found by its role. Returns `(stack, dotted_path)` or `(None, None)`.
+    """
+    get = getattr(model, "get_decoder", None)
+    decoder = get() if callable(get) else None
+    if decoder is None:
+        return None, None
+    for name in STACK_NAMES:
+        stack = getattr(decoder, name, None)
+        if stack is None or not is_stack(stack) or len(stack) not in (expect, expect + 1):
+            continue
+        for path, module in model.named_modules():
+            if module is stack:
+                return stack, path
+    return None, None
 
 
 def stack_or_raise(model, *, paths=None, expect=None):
@@ -1443,7 +1471,7 @@ def block_kind(layer, *, count_mixers=True):
 
 
 #: The attention output projection's spellings, in the order the editor tries them.
-ATTENTION_PROJECTIONS = ("o_proj", "out_proj", "dense")
+ATTENTION_PROJECTIONS = ("o_proj", "out_proj", "dense", "o_b_proj", "c_proj")
 
 
 def attention_block(layer):
@@ -1478,15 +1506,26 @@ def attention_block(layer):
         block = getattr(layer, name, None)
         if block is None:
             continue
-        for projection in ATTENTION_PROJECTIONS:
-            found = getattr(block, projection, None)
-            weight = getattr(found, "weight", None) if found is not None else None
-            if weight is None or getattr(weight, "dim", None) is None or weight.dim() != 2:
-                continue
-            if name == "mixer" and projection != "o_proj":
-                continue
+        found = output_projection(block, ("o_proj",) if name == "mixer" else ATTENTION_PROJECTIONS)
+        if found is not None:
             return block, found
     return None, None
+
+
+def output_projection(block, projections=ATTENTION_PROJECTIONS):
+    """The first of `projections` on an attention block that carries a two-dimensional weight, or None.
+
+    GPT-Neo wraps the attention module one level down, as `attn.attention`, so that child is read too.
+    """
+    for holder in (block, getattr(block, "attention", None)):
+        if holder is None:
+            continue
+        for projection in projections:
+            found = getattr(holder, projection, None)
+            weight = getattr(found, "weight", None) if found is not None else None
+            if weight is not None and getattr(weight, "dim", None) is not None and weight.dim() == 2:
+                return found
+    return None
 
 
 def _is_attention(layer):

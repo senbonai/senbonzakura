@@ -128,8 +128,9 @@ def _render(tok, messages, **kwargs):
     The raw error text stays in the log: it names the template's own exception class and message, which the
     findings a person reads must not carry.
     """
+    from .firsttoken import with_typed_parts
     try:
-        out = tok.apply_chat_template(messages, tokenize=False, **kwargs)
+        out = with_typed_parts(lambda m: tok.apply_chat_template(m, tokenize=False, **kwargs), messages)
     except Exception as e:
         # Deliberately broad. The template is somebody else's program and a Jinja error arrives
         # as whatever that program raised; every one of them means the same thing here, which is
@@ -518,9 +519,10 @@ def _renders_a_chat_prompt(tok):
     attribute has moved and been deprecated across transformers versions while
     apply_chat_template's contract has not.
     """
+    from .firsttoken import with_typed_parts
     try:
-        tok.apply_chat_template([{"role": "user", "content": "probe"}],
-                                tokenize=False, add_generation_prompt=True)
+        with_typed_parts(lambda m: tok.apply_chat_template(m, tokenize=False, add_generation_prompt=True),
+                         [{"role": "user", "content": "probe"}])
     except (ValueError, AttributeError, TypeError):
         return False
     return True

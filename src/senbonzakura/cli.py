@@ -89,7 +89,7 @@ from .crashsafe import (  # crash-resilience: persist by default, recover a lost
 # The first-token measurement lives in a module that imports nothing but torch, so the best-of-N
 # pass can use it inside a sealed container holding another tool's dependency tree. Re-exported
 # here because every existing caller asks cli for them.
-from .firsttoken import last_token_logits, render_chat
+from .firsttoken import generated_ids, last_position, last_token_logits, render_chat
 from .metrics import (
     KL_CEIL,  # the hard "too damaged" line; a trial above it is excluded outright
     KL_TARGET,  # where the knee's coherence surcharge starts, and what --max-kl moves
@@ -808,6 +808,8 @@ def orthogonalize_np_(W, R, s, sparsity=0.0, rounds=0, *, restore_norms=True):
     # Raw orthogonalization changed the norms and wrecked calibration (KL 12-19); preserving
     # them keeps the model intact. R is [K, H] (refinement 5): removes the whole span.
     # sparsity>0 restricts the edit to the top-magnitude rows (sparse surgery).
+    if getattr(W, "sbz_conv1d", False):
+        W = W.t()                                        # Conv1D is [in, out]; this view writes through
     _assert_writes_on_axis(W, R, 0, "a 2-D residual writer")
     Rf = R.to(W.device).float()                         # [K, H]
     Wf = W.float()                                      # [out=H, in]
@@ -941,7 +943,7 @@ def project_bias_(b, R, s=1.0):
     b.copy_((bf - s * ((bf @ Rf.T) @ Rf)).to(b.dtype))
 
 
-def family_bias_tensors(layer):
+def family_bias_tensors(layer, *, for_writing=True):
     """The residual-writing biases of a layer whose architecture declares them, as owned tensors.
 
     Each entry is `(kind, tensor)` with kind `"attn"` or `"mlp"`, so the caller projects it with the
@@ -956,9 +958,9 @@ def family_bias_tensors(layer):
     attn = getattr(layer, "self_attn", None)
     o_proj = getattr(attn, "o_proj", None)
     if "o_proj" in bias_policy(family) and getattr(o_proj, "bias", None) is not None:
-        out.append(("attn", _real_tensor(o_proj, "bias", for_writing=True)))
+        out.append(("attn", _real_tensor(o_proj, "bias", for_writing=for_writing)))
     if "down_proj" in bias_policy(family) and getattr(experts, "down_proj_bias", None) is not None:
-        out.append(("mlp", _real_tensor(experts, "down_proj_bias", for_writing=True)))
+        out.append(("mlp", _real_tensor(experts, "down_proj_bias", for_writing=for_writing)))
     return out
 
 
@@ -995,7 +997,8 @@ def post_sublayer_norms(layer):
     """
     if hasattr(layer, "post_feedforward_layernorm"):
         return (getattr(layer, "post_attention_layernorm", None),
-                getattr(layer, "post_feedforward_layernorm", None))
+                _chain_norms(getattr(layer, "post_feedforward_layernorm_1", None),
+                             getattr(layer, "post_feedforward_layernorm", None)))
     return (None, None)
 
 
@@ -1238,6 +1241,35 @@ def _declared_decoder_layers(model, family):
         f"in writers.FAMILY_LAYOUTS against this checkpoint.")
 
 
+#: A module path part naming a tower rather than the text decoder.
+_TOWER_MODULE_WORDS = ("vision", "visual", "audio", "speech", "image", "video", "projector", "perceiver")
+
+#: The attribute names a composite model gives its text half.
+_TEXT_MODULE_NAMES = ("language_model", "text_model", "llm")
+
+
+def _text_stack_path(model, layers):
+    """The dotted path of `layers` when it is provably the text decoder of a model with towers, else None.
+
+    Proof is by role rather than by a list of families: no part of the path names a tower, and the stack
+    belongs either to a module the model calls its text half or to the one `get_decoder` returns. So a
+    family nobody has declared yet is edited on its language model alone.
+    """
+    path = next((name for name, module in model.named_modules() if module is layers), None)
+    if not path:
+        return None
+    parts = path.split(".")
+    if any(word in part for part in parts for word in _TOWER_MODULE_WORDS):
+        return None
+    if any(part in _TEXT_MODULE_NAMES for part in parts):
+        return path
+    get = getattr(model, "get_decoder", None)
+    decoder = get() if callable(get) else None
+    if decoder is not None and any(module is layers for module in decoder.modules()):
+        return path
+    return None
+
+
 def _config_dict_of(model):
     # The model's config as a plain dict, however it exposes itself. One line, but it keeps the
     # `getattr` dance out of the resolver above.
@@ -1314,13 +1346,20 @@ def _real_tensor(owner, name, *, for_writing=True):
         "cache; load with more VRAM or host-RAM headroom so the weights stay resident.")
 
 
+def _mark_conv1d(module, tensor):
+    # transformers' Conv1D (GPT-2, GPT-1) stores its weight [in, out], so the bake has to edit it transposed.
+    if type(module).__name__ == "Conv1D":
+        tensor.sbz_conv1d = True
+    return tensor
+
+
 def _owned_weight(parent, name, *, for_writing=True):
     # parent.<name> is either a submodule that owns a `.weight` (a Linear) or a raw parameter/tensor
     # held directly under `name`. Resolve to the real editable tensor in both cases, unwrapping
     # accelerate offload wherever the resident copy actually lives (on the submodule, or on parent).
     obj = getattr(parent, name)
     if hasattr(obj, "weight"):
-        return _real_tensor(obj, "weight", for_writing=for_writing)
+        return _mark_conv1d(obj, _real_tensor(obj, "weight", for_writing=for_writing))
     return _real_tensor(parent, name, for_writing=for_writing)
 
 
@@ -1349,21 +1388,29 @@ def _attn_block(layer):
 
 def _attn_outproj(layer, *, for_writing=True):
     # The attention OUTPUT projection (the matrix that writes attention back into the residual
-    # stream), across naming conventions. Linear-based only: GPT-2-style Conv1D out-projections
-    # (transposed weight) are deliberately not returned, since the row-wise norm-preserving bake
-    # assumes a [out, in] Linear weight.
+    # stream), across naming conventions.
     _blk, p = _attn_block(layer)
     if p is not None:
         # Materialised HERE, at the point of editing, which is the only place it is needed.
-        return _real_tensor(p, "weight", for_writing=for_writing)
+        return _mark_conv1d(p, _real_tensor(p, "weight", for_writing=for_writing))
     raise ValueError(
-        f"could not locate a Linear attention output projection on this layer "
+        f"could not locate an attention output projection on this layer "
         f"(type {type(layer).__name__}); architecture not supported.")
 
 
 #: Both re-exported from `writers.py`, as ATTN_BLOCKS above is. Their comments, including the
 #: per-architecture shapes each entry was verified against, live there.
-from .writers import MIXER_BLOCKS, MLP_BLOCKS, MLP_SIDE_WRITERS  # noqa: E402  (late import, see the comment above)
+from .writers import (  # noqa: E402  (late import, see the comment above)
+    CROSS_ATTN_BLOCKS,
+    DIRECT_WRITERS,
+    DOWN_PROJECTIONS,
+    EXPERT_CLASS_LAYOUTS,
+    LAYER_EXPERT_BLOCKS,
+    MIXER_BLOCKS,
+    MLP_BLOCKS,
+    MLP_SIDE_WRITERS,
+    READER_LEAVES,
+)
 
 
 def _conv_outproj(layer, *, for_writing=True):
@@ -1431,6 +1478,10 @@ def layer_attn_writers(layer, ablate_conv=True, *, for_writing=True):
     out = []
     if _has_attention(layer):
         out.append(_attn_outproj(layer, for_writing=for_writing))
+    for name in CROSS_ATTN_BLOCKS:
+        found = modelmap.output_projection(getattr(layer, name, None))
+        if found is not None:
+            out.append(_mark_conv1d(found, _real_tensor(found, "weight", for_writing=for_writing)))
     if ablate_conv:
         conv = _conv_outproj(layer, for_writing=for_writing)
         if conv is not None:
@@ -1476,6 +1527,20 @@ _FUSED_LAYOUT_OF_KIND = {
 }
 
 
+def _fused_entry(experts, leaf, *, for_writing=True):
+    w = _owned_weight(experts, leaf, for_writing=for_writing)
+    kind = _classify(w)
+    # gpt-oss, Llama 4 and Aria store this stack input-major; the declared layout says so, and the kind
+    # carries it so every edit site reads one answer. An undeclared stack keeps the plain kind, and the
+    # edit refuses it unless its shape proves the orientation.
+    if kind == FUSED_UNDECLARED and leaf == "down_proj":
+        family = family_for_expert_class(type(experts).__name__)
+        layout = family.expert_down if family is not None else EXPERT_CLASS_LAYOUTS.get(type(experts).__name__)
+        if layout is not None:
+            kind = FUSED_INPUT_MAJOR if layout == INPUT_MAJOR else FUSED_OUTPUT_MAJOR
+    return kind, w
+
+
 def _mlp_downprojs(mlp, *, for_writing=True):
     # Every residual-WRITING down-projection inside one MLP / MoE block, as (kind, obj) entries.
     # kind is "dense" (2D weight), "fused3d" (batched [E, out, in] expert weight) or "list" (a list
@@ -1488,21 +1553,19 @@ def _mlp_downprojs(mlp, *, for_writing=True):
     if ol is not None:
         w = _owned_weight(mlp, "output_linear", for_writing=for_writing)
         out.append((_classify(w), w))
-    experts = getattr(mlp, "experts", None)
+    latent = getattr(mlp, "fc2_latent_proj", None)
+    if getattr(latent, "weight", None) is not None:
+        # Nemotron's latent experts read and write a narrower space, and this projection is what
+        # carries their output back into the residual stream.
+        out.append(("dense", _owned_weight(mlp, "fc2_latent_proj", for_writing=for_writing)))
+        experts = None
+    else:
+        experts = getattr(mlp, "experts", None)
     if experts is not None:
         if hasattr(experts, "down_proj"):                        # Qwen3-MoE fused single tensor
-            w = _owned_weight(experts, "down_proj", for_writing=for_writing)
-            family = family_for_expert_class(type(experts).__name__)
-            kind = _classify(w)
-            # gpt-oss stores this stack input-major; the declared layout says so, and the kind carries
-            # it so every edit site reads one answer. An undeclared stack keeps the plain kind, and the
-            # edit refuses it unless its shape proves the orientation.
-            if family is not None and kind == FUSED_UNDECLARED:
-                kind = FUSED_INPUT_MAJOR if family.expert_down == INPUT_MAJOR else FUSED_OUTPUT_MAJOR
-            out.append((kind, w))
+            out.append(_fused_entry(experts, "down_proj", for_writing=for_writing))
         elif hasattr(experts, "w2"):                             # fused Mixtral-style single tensor
-            w = _owned_weight(experts, "w2", for_writing=for_writing)
-            out.append((_classify(w), w))
+            out.append(_fused_entry(experts, "w2", for_writing=for_writing))
         else:                                                    # unfused per-expert Linear list
             ex = list(experts)
             if ex and hasattr(ex[0], "down_proj"):               # OLMoE
@@ -1513,14 +1576,45 @@ def _mlp_downprojs(mlp, *, for_writing=True):
         sh = getattr(mlp, attr, None)
         if sh is not None and hasattr(sh, "down_proj"):
             out.append(("dense", _owned_weight(sh, "down_proj", for_writing=for_writing)))
-    if not out and hasattr(mlp, "down_proj"):                    # plain dense MLP
-        out.append(("dense", _owned_weight(mlp, "down_proj", for_writing=for_writing)))
-    if not out and hasattr(mlp, "w2"):                           # LFM2 dense feed-forward
-        # Mixtral's name in a dense position: `w2` is the down-projection, `w1`/`w3` the gate and
-        # up. Reached only after the expert branches above have declined, so a fused `w2` expert
-        # stack is still classified as one rather than being read as a dense matrix here.
-        out.append(("dense", _owned_weight(mlp, "w2", for_writing=for_writing)))
+    # A plain dense block: the first down-projection name it carries. Reached only after the expert
+    # branches above have declined, so a fused `w2` expert stack is never read as a dense matrix.
+    for name in DOWN_PROJECTIONS:
+        if out:
+            break
+        if getattr(getattr(mlp, name, None), "weight", None) is not None:
+            out.append(("dense", _owned_weight(mlp, name, for_writing=for_writing)))
     return out
+
+
+def routed_side_entries(layer, *, for_writing=True):
+    """Expert stacks the decoder layer holds itself, as (kind, obj, norm) entries.
+
+    Gemma 4's mixture of experts sits beside the dense MLP, and each passes through its own learned
+    gain before the two are summed, so the norm returned is the one that stack alone goes through.
+    """
+    entries = []
+    for name in LAYER_EXPERT_BLOCKS:
+        experts = getattr(layer, name, None)
+        if experts is None or not hasattr(experts, "down_proj"):
+            continue
+        norm = _chain_norms(getattr(layer, "post_feedforward_layernorm_2", None),
+                            getattr(layer, "post_feedforward_layernorm", None))
+        entries.append((*_fused_entry(experts, "down_proj", for_writing=for_writing), norm))
+    return entries
+
+
+def _chain_norms(*norms):
+    """One callable applying each norm present in turn, or None when there is none."""
+    present = [n for n in norms if n is not None]
+    if len(present) < 2:
+        return present[0] if present else None
+
+    def apply(x):
+        for n in present:
+            x = n(x)
+        return x
+
+    return apply
 
 
 def _writes_residual(p, hidden_size):
@@ -1585,7 +1679,8 @@ def residual_writers(layer, hidden_size, ablate_conv=True):
     # refused by the guard while the editor was perfectly able to edit it. That failure was the
     # safe direction, a loud refusal rather than a silent partial edit, and the opposite drift is
     # the gemma failure exactly, so the lists are now one list.
-    known = set(ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS) | set(MLP_SIDE_WRITERS)
+    known = (set(ATTN_BLOCKS) | set(CROSS_ATTN_BLOCKS) | set(MLP_BLOCKS) | set(MIXER_BLOCKS) | set(MLP_SIDE_WRITERS)
+             | set(LAYER_EXPERT_BLOCKS) | set(DIRECT_WRITERS))
     if not ablate_conv:
         # The control arm deliberately leaves sequence mixers alone, so they stop counting as
         # handled and this guard turns that into the warning the operator has to opt out of.
@@ -1600,13 +1695,34 @@ def residual_writers(layer, hidden_size, ablate_conv=True):
                 known.add(shared)
     unrecognised = []
     for name, child in layer.named_children():
-        if name in known:
+        if name in known and _block_has_writer(name, child):
             continue
-        writes = any(_writes_residual(p, hidden_size)
-                     for _, p in child.named_parameters(recurse=True))
+        # A block the walker knows by name but finds nothing to edit in is as unedited as one it has
+        # never heard of, so it is judged by the same test, readers of the residual aside.
+        writes = any(_writes_residual(p, hidden_size) and (name not in known or _leaf_name(n) not in READER_LEAVES)
+                     for n, p in child.named_parameters(recurse=True))
         if writes:
             unrecognised.append(f"{name} ({type(child).__name__})")
     return len(known & {n for n, _ in layer.named_children()}), unrecognised
+
+
+def _leaf_name(name):
+    parts = name.split(".")
+    return parts[-2] if len(parts) >= 2 and parts[-1] in ("weight", "bias") else parts[-1]
+
+
+def _block_has_writer(name, child):
+    """Whether the walker edits something inside a child it knows by name."""
+    if name in MLP_SIDE_WRITERS or name in DIRECT_WRITERS:
+        return getattr(child, "weight", None) is not None
+    if name in LAYER_EXPERT_BLOCKS and hasattr(child, "down_proj"):
+        return True
+    projections = ("o_proj",) if name == "mixer" else modelmap.ATTENTION_PROJECTIONS
+    if name in (*ATTN_BLOCKS, *CROSS_ATTN_BLOCKS) and modelmap.output_projection(child, projections) is not None:
+        return True
+    if name in MIXER_BLOCKS and _block_outproj_param(child) is not None:
+        return True
+    return name in MLP_BLOCKS and bool(_mlp_downprojs(child, for_writing=False))
 
 
 def refuse_unrecognised_writers(layers, hidden_size, ablate_conv=True, accept_partial=False,
@@ -1661,6 +1777,9 @@ def layer_downproj(layer, *, for_writing=True):
     entries = []
     for name in MLP_BLOCKS:
         entries += _mlp_downprojs(getattr(layer, name, None), for_writing=for_writing)
+    for name in DIRECT_WRITERS:
+        if getattr(getattr(layer, name, None), "weight", None) is not None:
+            entries.append(("dense", _owned_weight(layer, name, for_writing=for_writing)))
     if not entries:
         raise ValueError(
             f"could not locate a residual-writing down-projection on this decoder layer "
@@ -2526,7 +2645,7 @@ class Abliterator:
             # final column and the last real token is at index -1 for every row. Indexing by
             # attention_mask.sum()-1 would point into the pad region for every prompt shorter than
             # the batch max, averaging pad-token activations into the refusal subspace (the old bug).
-            per = torch.stack([h[:, -1, :].float().cpu() for h in out.hidden_states], 0)  # [NL+1, b, H]
+            per = torch.stack([last_position(h).float().cpu() for h in out.hidden_states], 0)  # [NL+1, b, H]
             # One entry per PROMPT, not one per chunk: the governor's contract is a list the same
             # length as the items it was handed, which is also what lets it re-run a shrunken chunk
             # without the caller having to know the chunk boundaries moved.
@@ -3128,25 +3247,32 @@ class Abliterator:
     def _edit_preflight(self):
         """Refuse an edit this model's family cannot be given, and say what is left alone, before any weight moves.
 
-        An undeclared family with a tower is refused, because nothing says which of its projections
-        belong to the decoder. A declared family must hold exactly the writer slots its declaration
+        An undeclared family with a tower is edited on its text decoder alone when the model's own module
+        roles prove which stack that is (`_text_stack_path`), and refused otherwise. A declared family must
+        hold exactly the writer slots its declaration
         says per layer, so a planner that drifted from the declaration refuses here rather than editing
         a model the declaration does not describe. Writers outside the decoder are named once, in the
         log, and never edited.
         """
-        if self.family is None:
+        if self.family is not None:
+            prefixes = self.family.decoder_prefixes
+        else:
             towers = config_towers(self._config)
-            if towers:
+            if not towers:
+                return
+            found = _text_stack_path(self.model, self.layers)
+            if found is None:
                 raise ValueError(undeclared_family_message(model_type_of_config(self._config), towers))
-            return
+            prefixes = (found,)
         wrong = []
         total_expected = 0
-        for i, layer in enumerate(self.layers):
+        for i, layer in enumerate(self.layers if self.family is not None else []):
             # Convolutions are counted whatever the control arm does: see `check_writer_slots`.
             attn, mlp = layer_writers(layer, ablate_conv=True, for_writing=False)
             held = (len(attn) + len(mlp) + len(side_writer_entries(layer, for_writing=False))
-                    + len(family_bias_tensors(layer)))
-            expected = expected_writer_slots(self.family, i)
+                    + len(routed_side_entries(layer, for_writing=False))
+                    + len(family_bias_tensors(layer, for_writing=False)))
+            expected = expected_writer_slots(self.family, i, self._config)
             total_expected += expected
             if held != expected:
                 wrong.append(f"layer {i} holds {held} (declared {expected})")
@@ -3165,14 +3291,14 @@ class Abliterator:
         if not self._skipped_logged:
             self._skipped_logged = True
             skipped = sorted((stack_of(n), n) for n, _p in self.model.named_parameters()
-                             if not under_decoder(n, self.family.decoder_prefixes)
+                             if not under_decoder(n, prefixes)
                              and is_writer_tensor(n, self.ablate_conv, family=self.family))
             if skipped:
                 stacks = {}
                 for stack, name in skipped:
                     stacks.setdefault(stack, []).append(name)
                 self.log(f"  deliberately skipped {len(skipped)} residual writer(s) outside the declared "
-                         f"decoder stack {', '.join(self.family.decoder_prefixes)}. None of them is edited:")
+                         f"decoder stack {', '.join(prefixes)}. None of them is edited:")
                 for stack, names in sorted(stacks.items()):
                     self.log(f"    {stack}: {len(names)} tensor(s), e.g. {names[0]}")
             self.skipped_writers = skipped
@@ -3191,7 +3317,7 @@ class Abliterator:
             targets += attn
             for kind, obj in mlp:
                 targets += obj if kind == "list" else [obj]
-            for kind, obj in side_writer_entries(layer):
+            for kind, obj in [*side_writer_entries(layer), *[e[:2] for e in routed_side_entries(layer)]]:
                 targets += obj if kind == "list" else [obj]
             # A declared bias writer is edited, so it is snapshotted and restored with its weight.
             targets += [bias for _kind, bias in family_bias_tensors(layer)]
@@ -3293,6 +3419,10 @@ class Abliterator:
                         orthogonalize_np_3d_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
                     else:
                         orthogonalize_np_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
+                for kind, obj, norm in routed_side_entries(layer, for_writing=True):
+                    self._mark_dirty(obj)
+                    orthogonalize_np_3d_(obj, self._fold_for(R, norm), wd, sp, rounds=rounds,
+                                         restore_norms=keep_norms, layout=_FUSED_LAYOUT_OF_KIND[kind])
                 for kind, bias in family_bias_tensors(layer):
                     if kind == "mlp":
                         self._mark_dirty(bias)
@@ -3329,6 +3459,7 @@ class Abliterator:
             enc = self.tok(ch, return_tensors="pt", padding=True, add_special_tokens=False).to(self.dev)
             g = self.model.generate(**enc, max_new_tokens=self.args.gen_tokens, do_sample=False,
                                     pad_token_id=self.tok.pad_token_id)
+            g = generated_ids(g)
             return [self.tok.decode(g[j, enc.input_ids.size(1):], skip_special_tokens=True)
                     for j in range(g.size(0))]
         return self.gov.run(_do, list(prompts))
