@@ -26,7 +26,7 @@ from safetensors.torch import load_file
 from test_gguf_designs import _llama_cpp_converter, _on_disk, _tiny_model
 
 from senbonzakura import gguf_import as G
-from senbonzakura import llamagguf
+from senbonzakura import gguf_recipes, llamagguf
 
 llamagguf.activate()
 import gguf  # noqa: E402
@@ -133,11 +133,8 @@ def _gemma4(**kw):
         global_head_dim=16,
         sliding_window=16,
         layer_types=["sliding_attention", "full_attention", "sliding_attention", "full_attention"],
-        num_kv_shared_layers=2,
-        hidden_size_per_layer_input=8,
-        vocab_size_per_layer_input=64,
         final_logit_softcapping=30.0,
-        **kw,
+        **{"num_kv_shared_layers": 2, "hidden_size_per_layer_input": 8, "vocab_size_per_layer_input": 64, **kw},
     )
 
 
@@ -388,6 +385,66 @@ def _meta_nemotron_h(w, t):
         w.add_expert_weights_scale(t.routed_scaling_factor)
 
 
+def _glm5_next():
+    text = dict(
+        {k: v for k, v in TEXT.items() if k != "tie_word_embeddings"},
+        num_key_value_heads=4,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        layer_types=["linear_attention", "linear_attention", "linear_attention", "indexed_attention"],
+        mlp_layer_types=["dense", "sparse", "sparse", "sparse"],
+        indexer_types=["full"] * 4,
+        kv_lora_rank=12,
+        q_lora_rank=20,
+        qk_nope_head_dim=8,
+        v_head_dim=6,
+        qk_rope_head_dim=0,
+        linear_attn_config={"num_heads": 4, "head_dim": 10, "short_conv_kernel_size": 3, "gate_lower_bound": -5.0},
+        hc_mult=2,
+        index_head_dim=8,
+        index_n_heads=2,
+        index_topk=16,
+        index_kpool=2,
+    )
+    vision = dict(VISION, num_heads=2, projection_intermediate_size=32)
+    return transformers.Glm5NextConfig(text_config=text, vision_config=vision)
+
+
+def _meta_glm5_next(w, t):
+    w.add_head_count_kv([0 if kind == "linear_attention" else 1 for kind in t.layer_types])
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_ssm_conv_kernel(t.linear_conv_kernel_dim)
+    w.add_kda_head_dim(t.linear_head_dim)
+    w.add_kda_gate_lower_bound(t.linear_lower_bound)
+    w.add_q_lora_rank(t.q_lora_rank)
+    w.add_kv_lora_rank(t.kv_lora_rank)
+    w.add_rope_dimension_count(t.qk_rope_head_dim)
+    w.add_key_length(t.kv_lora_rank)
+    w.add_value_length(t.kv_lora_rank)
+    w.add_key_length_mla(t.qk_nope_head_dim)
+    w.add_value_length_mla(t.v_head_dim)
+    w.add_indexer_head_count(t.index_n_heads)
+    w.add_indexer_key_length(t.index_head_dim)
+    w.add_indexer_top_k(t.index_topk)
+    w.add_indexer_kpool(t.index_kpool)
+    w.add_indexer_kpool_select_tail(t.index_kpool_always_select_tail)
+    w.add_indexer_types([kind == "full" for kind in t.indexer_types])
+    w.add_hyper_connection_count(t.hc_mult)
+    w.add_hyper_connection_sinkhorn_iterations(t.hc_sinkhorn_iters)
+    w.add_hyper_connection_epsilon(t.hc_eps)
+    w.add_leading_dense_block_count(t.mlp_layer_types.count("dense"))
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+    w.add_swiglu_clamp_exp([t.swiglu_limit] * len(t.layer_types))
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -444,6 +501,19 @@ CASES = {
         _gemma4(enable_moe_block=True, num_experts=4, top_k_experts=2, moe_intermediate_size=24),
         _meta_gemma4,
     ),
+    "glm5-next": Case(
+        "glm5-next",
+        "Glm5NextForConditionalGeneration",
+        _glm5_next,
+        _meta_glm5_next,
+        transformers.AutoModelForImageTextToText,
+    ),
+    "gemma4-keys-as-values": Case(
+        "gemma4",
+        "Gemma4ForCausalLM",
+        _gemma4(attention_k_eq_v=True, num_kv_shared_layers=0),
+        _meta_gemma4,
+    ),
 }
 
 
@@ -480,6 +550,8 @@ def _converted(case, model):
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
     if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
         on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
+    if case.arch == "glm5-next":
+        on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)
     me.hparams = spec
@@ -561,7 +633,10 @@ def _write(path, case, model, *, draft=False, tensors=None):
     t = _text(model.config)
     w = gguf.GGUFWriter(str(path), case.arch)
     if draft:
-        longer = t.__class__(**{**t.to_dict(), "num_hidden_layers": t.num_hidden_layers + 1,
+        more = {"mlp_layer_types": [*t.mlp_layer_types, "sparse"]} if hasattr(t, "mlp_layer_types") else {}
+        if hasattr(t, "layers_block_type"):
+            more = {"layers_block_type": [*t.layers_block_type, "full_attention"]}
+        longer = t.__class__(**{**t.to_dict(), **more, "num_hidden_layers": t.num_hidden_layers + 1,
                                 "layer_types": [*t.layer_types, "full_attention"]})
         _head(w, longer)
         case.meta(w, longer)
@@ -665,12 +740,12 @@ def test_a_hybrid_design_unpacks_to_the_model_it_came_from(name, tmp_path):
     )
 
 
-@pytest.mark.parametrize("name", ["qwen35", "qwen35moe"])
+@pytest.mark.parametrize("name", ["qwen35", "qwen35moe", "glm5-next", "nemotron_h", "nemotron_h_moe"])
 def test_the_draft_blocks_llama_cpp_appends_are_dropped(name, tmp_path):
     case = CASES[name]
     model, found, _out, _record = _round_trip(case, tmp_path, draft=True)
     layers = _text(model.config).num_hidden_layers
-    assert found.config.num_hidden_layers == layers
+    assert _text(found.config).num_hidden_layers == layers
     assert found.detail.dropped == [f"blk.{layers}.nextn.enorm.weight"]
 
 
@@ -878,4 +953,36 @@ def test_a_draft_written_under_its_main_models_design_name_is_known_by_its_token
     w.write_tensors_to_file()
     w.close()
     with pytest.raises(G.GGUFImportError, match="draft model"):
+        G.plan(str(path), fetch=None)
+
+
+def test_weights_packed_into_whole_number_tables_are_refused_as_a_custom_layout(tmp_path):
+    path = tmp_path / "packed.gguf"
+    w = gguf.GGUFWriter(str(path), "qwen35")
+    w.add_tensor("blk.0.attn_q.nf_data", np.arange(64, dtype=np.int32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="custom layout"):
+        G.plan(str(path), fetch=None)
+
+
+@pytest.mark.parametrize(("sizes", "expected"), [([0, 24, 24], 24), ([0, 0], None), (24, 24)])
+def test_a_per_layer_list_of_one_expert_size_is_that_size(sizes, expected):
+    assert gguf_recipes._shared_size(sizes) == expected
+
+
+def test_experts_of_different_sizes_in_different_layers_are_refused(tmp_path):
+    path = tmp_path / "uneven.gguf"
+    w = gguf.GGUFWriter(str(path), "nemotron_h_moe")
+    w.add_block_count(2)
+    w.add_expert_count(4)
+    w.add_expert_feed_forward_length([16, 24])
+    w.add_tensor("token_embd.weight", np.zeros((4, 4), dtype=np.float32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="experts of different sizes"):
         G.plan(str(path), fetch=None)

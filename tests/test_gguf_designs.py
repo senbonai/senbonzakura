@@ -902,7 +902,7 @@ def test_a_gguf_holding_only_half_of_a_gate_and_up_pair_is_refused(tmp_path):
     kept = {k: v for k, v in _gguf_tensors(case, model).items() if k != "blk.1.ffn_up_exps.weight"}
     path = _write(tmp_path / "half.gguf", case, model, kept)
     found = G.plan(str(path), fetch=None)
-    with pytest.raises(G.GGUFImportError, match="only half"):
+    with pytest.raises(G.GGUFImportError, match="only part"):
         list(G.tensors(found))
 
 

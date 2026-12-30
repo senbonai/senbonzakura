@@ -69,6 +69,7 @@ from .unpackers import Plan, UnpackError
 
 #: The GGUF types copied at full size. Every other type is quantised and is unpacked.
 FULL_TYPES = ("F32", "F16", "BF16")
+INTEGER_TYPES = frozenset({"I8", "I16", "I32", "I64"})
 
 #: Tensors llama.cpp computes from the settings rather than copying from the model. They carry nothing
 #: the settings don't, so they are dropped and named in the record.
@@ -246,6 +247,42 @@ _NEMOTRON_H = (
     ("ffn_latent_up.weight", "mixer.post_expert_proj.weight"),
 )
 
+#: Where GLM-5 Next keeps each tensor llama.cpp names, under a layer.
+_GLM5_NEXT = (
+    *((f"attn_{ours}.weight", f"self_attn.{theirs}_proj.weight") for ours, theirs in
+      (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))),
+    ("attn_norm.weight", "input_layernorm.weight"),
+    ("ffn_norm.weight", "post_attention_layernorm.weight"),
+    *((f"ffn_{leaf}.weight", f"mlp.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    *((f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    ("ffn_gate_inp.weight", "mlp.gate.weight"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    ("ssm_a", "self_attn.forget_gate.A_log"),
+    ("ssm_dt.bias", "self_attn.forget_gate.dt_bias"),
+    *((f"ssm_f_{leaf}.weight", f"self_attn.forget_gate.f_{leaf}_proj.weight") for leaf in ("a", "b")),
+    *((f"ssm_g_{leaf}.weight", f"self_attn.g_{leaf}_proj.weight") for leaf in ("a", "b")),
+    ("ssm_beta.weight", "self_attn.b_proj.weight"),
+    ("ssm_norm.weight", "self_attn.o_norm.weight"),
+    ("attn_q_a.weight", "self_attn.q_a_proj.weight"),
+    ("attn_q_a_norm.weight", "self_attn.q_a_layernorm.weight"),
+    ("attn_q_b.weight", "self_attn.q_b_proj.weight"),
+    ("attn_kv_a_mqa.weight", "self_attn.kv_a_proj_with_mqa.weight"),
+    ("attn_kv_a_norm.weight", "self_attn.kv_a_layernorm.weight"),
+    ("indexer.attn_k.weight", "self_attn.indexer.wk.weight"),
+    ("indexer.attn_q_b.weight", "self_attn.indexer.wq_b.weight"),
+    ("indexer.proj.weight", "self_attn.indexer.weights_proj.weight"),
+    ("indexer.k_norm.weight", "self_attn.indexer.k_norm.weight"),
+    ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+    ("indexer_compressor_ape.weight", "self_attn.indexer.index_kpool_compress_ape"),
+    ("indexer_compressor_gate.weight", "self_attn.indexer.index_kpool_compress_gate"),
+)
+
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
 DESIGNS = {
@@ -405,10 +442,29 @@ DESIGNS = {
             permute_qk=True,
             negexp=("ssm_a",),
             flattened=("ssm_norm",),
+            drop_draft=True,
             settings=gguf_recipes.nemotron_h,
         )
         for name in ("nemotron_h", "nemotron_h_moe")
     },
+    # conversion/glm.py (Glm5NextModel): the latent key and value projection is split, the three short convolutions of
+    # linear attention are kept apart, `-exp(A_log)`, and the draft block is appended after the model's own.
+    "glm5-next": Design(
+        "glm5_next",
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.visual.",),
+        fused_gate_up=True,
+        negexp=("ssm_a",),
+        drop_draft=True,
+        bare=_GLM5_NEXT,
+        joins=(
+            *(("ssm_conv1d_" + leaf, "self_attn.conv1d.weight", place) for place, leaf in enumerate("qkv")),
+            ("attn_k_b", "self_attn.kv_b_proj.weight", 0),
+            ("attn_v_b", "self_attn.kv_b_proj.weight", 1),
+        ),
+        settings=gguf_recipes.glm5_next,
+    ),
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
@@ -914,7 +970,10 @@ def build_config(reader, architecture, design, base=None):
     text = _settings(reader, architecture, design)
     if design.settings:
         header = {t.name: t for t in reader.tensors}
-        design.settings(text, lambda suffix: field(reader, f"{architecture}.{suffix}"), header)
+        try:
+            design.settings(text, lambda suffix: field(reader, f"{architecture}.{suffix}"), header)
+        except ValueError as exc:
+            raise GGUFImportError(f"this {architecture} GGUF can't be rebuilt: {exc}") from exc
     text.update(_synthesised_settings(reader, design, architecture))
     text.update(_presence_settings(reader, config_class, design))
     if base is not None:
@@ -1007,6 +1066,11 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     design = _variant(reader, architecture, design)
     types = [t.tensor_type.name for t in reader.tensors]
     missing = _unpackable(types)
+    if missing and set(missing) <= INTEGER_TYPES:
+        raise GGUFImportError(
+            f"{name} keeps weights packed into tables of whole numbers, a custom layout that only the tool which made "
+            f"the file can read. Use a GGUF of the same model at a standard quant type."
+        )
     if missing:
         raise GGUFImportError(
             f"the gguf reader this tool carries can't unpack the {', '.join(missing)} quant type, so "
@@ -1338,19 +1402,21 @@ def tensors(found, *, dtype=None, reader=None):
             continue
         pair = halves.setdefault(target, {})
         pair[place] = tensor
-        if len(pair) < 2:
+        if len(pair) < (sum(target.endswith(whole) for _, whole, _ in design.joins) or 2):
             continue
         del halves[target]
         if target.endswith("in_proj_qkvz.weight"):
             joined = gguf_recipes.interleave_qkvz(pair[0], pair[1], found.config)
+        elif target.endswith(".kv_b_proj.weight"):
+            joined = gguf_recipes.merge_mla_b(pair[0], pair[1])
         elif design.fused_gate_up and kind in _FUSED_KINDS:
             joined = torch.cat([pair[0], pair[1]], dim=1)
         else:
-            joined = torch.cat([pair[0], pair[1]], dim=0)
+            joined = torch.cat([pair[i] for i in range(len(pair))], dim=0)
         yield finish(target, joined, kind)
     if halves:
         raise GGUFImportError(
-            f"the GGUF holds only half of the gate and up weights for {', '.join(sorted(halves))}, so it isn't "
+            f"the GGUF holds only part of the weights that make up {', '.join(sorted(halves))}, so it isn't "
             f"one model"
         )
     if messages:

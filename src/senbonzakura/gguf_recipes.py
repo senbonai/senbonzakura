@@ -281,6 +281,11 @@ def gemma4(out, field, tensors):
     _set(out, "final_logit_softcapping", field("final_logit_softcapping"))
     _set(out, "sliding_window", field("attention.sliding_window"))
     _set(out, "num_kv_shared_layers", field("attention.shared_kv_layers"))
+    out["attention_k_eq_v"] = any(
+        f"blk.{i}.attn_k.weight" in tensors and f"blk.{i}.attn_v.weight" not in tensors
+        for i, window in enumerate(windowed)
+        if not window
+    )
     out["hidden_size_per_layer_input"] = int(field("embedding_length_per_layer_input") or 0)
     table = tensors.get("per_layer_token_embd.weight")
     if table is not None:
@@ -360,9 +365,23 @@ def stack_messages(parts):
     return out
 
 
+def _shared_size(value):
+    """The one size every layer with experts uses, from a number or a per layer list that is nought elsewhere."""
+    if not isinstance(value, list):
+        return value
+    sizes = {int(v) for v in value if v}
+    if len(sizes) > 1:
+        raise ValueError(
+            "its layers have experts of different sizes, which the transformers model of this design can't hold, so it "
+            "can't be opened here"
+        )
+    return sizes.pop() if sizes else None
+
+
 def nemotron_h(out, field, tensors):
     """Each layer's kind from the header: a feed forward length marks a feed forward layer, a head count an attention
-    one, and the rest are Mamba 2."""
+    one, and the rest are Mamba 2.
+    """
     layers = _layers(out, field)
     forward = _listed(field("feed_forward_length"), layers, 0)[:layers]
     heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
@@ -386,10 +405,63 @@ def nemotron_h(out, field, tensors):
     _set(out, "layer_norm_epsilon", field("attention.layer_norm_rms_epsilon"))
     if field("expert_count"):
         _set(out, "n_routed_experts", field("expert_count"))
-        _set(out, "num_experts_per_tok", field("expert_used_count"))
-        _set(out, "moe_intermediate_size", field("expert_feed_forward_length"))
+        _set(out, "num_experts_per_tok", _shared_size(field("expert_used_count")))
+        _set(out, "moe_intermediate_size", _shared_size(field("expert_feed_forward_length")))
         _set(out, "moe_shared_expert_intermediate_size", field("expert_shared_feed_forward_length"))
         _set(out, "n_shared_experts", field("expert_shared_count"))
         _set(out, "norm_topk_prob", field("expert_weights_norm"))
         _set(out, "routed_scaling_factor", field("expert_weights_scale"))
         _set(out, "moe_latent_size", field("moe_latent_size"))
+
+
+def glm5_next(out, field, _tensors):
+    """A head count of nought marks a linear attention layer, and the first few feed forward blocks are dense."""
+    layers = _layers(out, field)
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    out["layer_types"] = ["indexed_attention" if h else "linear_attention" for h in heads]
+    out["num_key_value_heads"] = out.get("num_attention_heads")
+    dense = field("leading_dense_block_count")
+    if dense is not None:
+        out["first_k_dense_replace"] = int(dense)
+        out["mlp_layer_types"] = ["dense" if i < int(dense) else "sparse" for i in range(layers)]
+    indexer = field("attention.indexer.types")
+    if indexer is not None:
+        out["indexer_types"] = ["full" if full else "shared" for full in indexer][:layers]
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+        ("kda.head_dim", "linear_head_dim"),
+        ("attention.head_count", "linear_num_heads"),
+        ("ssm.conv_kernel", "linear_conv_kernel_dim"),
+        ("kda.gate_lower_bound", "linear_lower_bound"),
+        ("attention.kv_lora_rank", "kv_lora_rank"),
+        ("attention.q_lora_rank", "q_lora_rank"),
+        ("rope.dimension_count", "qk_rope_head_dim"),
+        ("attention.value_length_mla", "v_head_dim"),
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+        ("attention.indexer.kpool", "index_kpool"),
+        ("attention.indexer.kpool_select_tail", "index_kpool_always_select_tail"),
+        ("hyper_connection.count", "hc_mult"),
+        ("hyper_connection.sinkhorn_iterations", "hc_sinkhorn_iters"),
+        ("hyper_connection.epsilon", "hc_eps"),
+    ):
+        _set(out, name, field(key))
+    width = field("attention.key_length_mla")
+    if width is not None:
+        out["qk_nope_head_dim"] = int(width) - int(field("rope.dimension_count") or 0)
+    limit = field("swiglu_clamp_exp")
+    if limit:
+        out["swiglu_limit"] = float(_listed(limit, 1)[0])
+
+
+def merge_mla_b(keys, values):
+    """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
+    import torch
+
+    return torch.cat([keys.transpose(1, 2), values], dim=1).reshape(-1, values.shape[2])
