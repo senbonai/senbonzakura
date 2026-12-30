@@ -41,7 +41,7 @@ from ._lazyre import LazyPattern
 #: depending on the layer. It appears here AND in MIXER_BLOCKS AND in MLP_BLOCKS for that reason:
 #: the name says where it sits, not what it is, so every position has to look at it and the
 #: contents decide.
-ATTN_BLOCKS = ("self_attn", "attention", "self_attention", "attn", "mixer")
+ATTN_BLOCKS = ("self_attn", "attention", "self_attention", "attn", "norm_attn_norm", "mixer")
 
 #: Cross attention beside self attention, as in an encoder-decoder's text decoder (BART, Florence-2). Its
 #: output projection writes the residual stream too.
@@ -110,8 +110,8 @@ EXPERT_CLASS_LAYOUTS = {
     "PhimoeExperts": "output_major",
 }
 
-#: Families whose attention and MLP projections are transposed `Conv1D` weights, stored `[in, out]`.
-CONV1D_MODEL_TYPES = ("gpt2", "openai-gpt")
+#: Families that store a residual writer transposed, `[in, out]`: GPT-2's `Conv1D` and DBRX's fused experts.
+TRANSPOSED_MODEL_TYPES = ("gpt2", "openai-gpt", "dbrx")
 
 
 #: The two orientations a fused expert stack `down_proj` can be stored in.
@@ -426,6 +426,8 @@ def is_writer_tensor(name, ablate_conv=True, family=None):
     if is_fused_expert_writer(name):
         return any(p in MLP_BLOCKS for p in parts) or _on_the_layer(parts, LAYER_EXPERT_BLOCKS)
     if family is not None and _is_declared_bias_writer(parts, family):
+        return True
+    if parts[-3:] == ["experts", "mlp", "w2"]:            # DBRX's fused experts, a bare 2-D parameter
         return True
     if parts[-1] != "weight":
         return False

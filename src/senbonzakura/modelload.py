@@ -35,6 +35,7 @@ import contextlib
 import hashlib
 import importlib.metadata
 import importlib.util
+import json
 import os
 import sys
 import threading
@@ -45,7 +46,7 @@ from pathlib import Path
 
 import torch
 
-from . import argresolve, checkpoint, hubmessage, legacyremote, loadreport, safeweights, unpackers
+from . import argresolve, checkpoint, hubmessage, legacyremote, loadreport, modelmap, safeweights, unpackers
 from ._prog import PROG
 from .chattemplate import ensure_chat_template
 
@@ -208,6 +209,12 @@ def _config_quantisation(source, revision):
     except (OSError, ValueError):
         return None
     qc = raw.get("quantization_config")
+    if isinstance(qc, dict) and qc.get("quant_method"):
+        return qc
+    from .expand import quant_block
+    found = quant_block(raw)
+    if found is not None and found[0] == "mlx":
+        return {"quant_method": "mlx", **found[1]}
     return qc if isinstance(qc, dict) else None
 
 
@@ -313,6 +320,8 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                 f"{PROG}: '{model_id}' is already stored quantised ({method}"
                 f"{f', {bits}-bit' if bits else ''}), so --load-in-4bit and --load-in-8bit "
                 f"can't apply. Drop the flag, or point at the unquantised original.")
+        if method in ("mlx", "modelopt", "modelopt_fp4", "modelopt_mixed"):
+            raise _packed_refusal(model_id, "MLX" if method == "mlx" else "NVIDIA ModelOpt")
         if not forward_only:
             if method == "mxfp4":
                 raise LoadRefusedError(
@@ -320,7 +329,8 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                     f"in place, so it needs a bfloat16 copy first. Write one with: "
                     f"python -m senbonzakura.mxfp4 <local folder of the model> <new folder>, then "
                     f"point the editor at the new folder.")
-            raise _editor_refusal(f"a {method} checkpoint")
+            raise _editor_refusal("a checkpoint quantised in a way its config doesn't name"
+                                  if method == "unknown" else f"a checkpoint quantised with {method}")
         if kind != "other":
             require_backend(kind)
         return Plan(source=model_id, kind=kind, method=method, bits=bits, quant_type=qtype)
@@ -332,6 +342,23 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                     bits=4 if load_in_4bit else 8, quant_type="nf4" if load_in_4bit else "int8",
                     on_the_fly=True)
     return Plan(source=model_id, kind="plain")
+
+
+def _packed_refusal(model_id, family):
+    """The refusal for MLX or ModelOpt weights, naming why one here can't be expanded when it can't."""
+    from .expand import plan_conversion
+    from .mxfp4 import Mxfp4Error
+    from .quantcommon import QuantFormatError
+    from .streaming import ShardError
+    start = f"{PROG}: '{model_id}' is stored as {family} packed weights"
+    if Path(model_id).is_dir():
+        try:
+            plan_conversion(model_id)
+        except (QuantFormatError, Mxfp4Error, ShardError) as e:
+            return LoadRefusedError(f"{start}, and they can't be expanded: {e}")
+    return LoadRefusedError(
+        f"{start}, which need a bfloat16 copy first. Write one with: "
+        f"python -m senbonzakura.expand <local folder of the model> <new folder>, then point at the new folder.")
 
 
 def _editor_refusal(what):
@@ -860,6 +887,51 @@ def _could_not_load(model_id, error):
             f"{advice}".rstrip("\n"))
 
 
+def _repo_file(source, name, *, revision=None, fetch=None):
+    """The path of one small file of a model, local or on the Hub, or None when it has no such file."""
+    try:
+        if Path(source).is_dir():
+            path = Path(source) / name
+            return path if path.is_file() else None
+        if _looks_like_a_local_path(source):
+            return None
+        if fetch is None:
+            from huggingface_hub import hf_hub_download
+
+            fetch = hf_hub_download
+        return Path(fetch(str(source), name, **({"revision": revision} if revision else {})))
+    except Exception:
+        # Missing, gated or offline: the loader that follows meets the same condition and says it.
+        return None
+
+
+def refuse_what_is_not_a_whole_model(source, *, revision=None, fetch=None):
+    """Refuse an adapter, a Mistral native folder or a draft head in plain words, before anything loads.
+
+    Each of these otherwise fails far from the cause: a missing `model_type`, a tokenizer package, or a
+    model that loads and edits and then can't be run.
+    """
+    config = _repo_file(source, "config.json", revision=revision, fetch=fetch)
+    if config is None:
+        if _repo_file(source, "adapter_config.json", revision=revision, fetch=fetch) is not None:
+            raise SystemExit(
+                f"{PROG}: '{source}' is an adapter (a LoRA or similar), not a whole model. Merge it into the "
+                f"base model that its adapter_config.json names, then point at the merged folder.")
+        if _repo_file(source, "params.json", revision=revision, fetch=fetch) is not None:
+            raise SystemExit(
+                f"{PROG}: '{source}' is in Mistral's native format (params.json with consolidated weights), "
+                f"which this tool doesn't read. Use the transformers format copy of the same model.")
+        return
+    try:
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if modelmap.is_draft_head(cfg):
+        raise SystemExit(
+            f"{PROG}: '{source}' is a speculative draft head. It proposes tokens for a base model and can't "
+            f"run on its own, so there's nothing to measure or edit. Point at the base model instead.")
+
+
 def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template=None,
                    needs_chat_template=True, revision=None, gguf_file=None):
     """The tokenizer half of the loader, on its own.
@@ -876,6 +948,8 @@ def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template
     # The tokenizer loads FIRST, so this is where a bad model reference actually surfaces, and
     # wrapping only the weight load left the traceback exactly as it was. Same treatment, same
     # reason: transformers' sentence is good, the frames around it are not.
+    if not gguf_file:
+        refuse_what_is_not_a_whole_model(model_id, revision=revision)
     AutoTokenizer = _auto_class("AutoTokenizer")
     try:
         tok = safeweights.load_pretrained_tokenizer(AutoTokenizer, model_id, trust_remote_code=trust_remote_code,
@@ -1260,6 +1334,8 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
     # bake rewrites tensors in place and needs full precision.
     _log = log or (lambda m: None)
     _refuse_without_the_checker()
+    if not gguf_file:
+        refuse_what_is_not_a_whole_model(model_id, revision=revision)
     # BEFORE accelerate SEES IT. `device_map` below routes placement through accelerate's
     # sharded-checkpoint loader, which takes shard names out of the index and opens them relative
     # to this directory without sanitising them (PYSEC-2026-3804, no fixed release). This is the

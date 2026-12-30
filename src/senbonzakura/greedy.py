@@ -432,6 +432,76 @@ def history_penalty(penalty):
     return HistoryPenalty()
 
 
+def forced_stop(stop, end_id):
+    """A continuous batching processor that ends a reply, by forcing `end_id` as its next token, once
+    `stop.due(request id, reply tokens so far)` says so. It reads only the reply's own tokens, so the same run
+    stops at the same token every time.
+    """
+    import torch
+    from transformers.generation.continuous_batching.cb_logits_processors import ContinuousBatchingLogitsProcessor
+
+    class ForcedStop(ContinuousBatchingLogitsProcessor):
+        supported_kwargs: ClassVar[dict] = {}
+        ignored_kwargs = ()
+
+        def __init__(self):
+            self.rows = []  # the rows of the current pass whose reply ends now
+
+        def fill_defaults(self, int32_tensor):
+            int32_tensor.zero_()
+
+        def prepare_tensor_args(self, requests_with_new_token):
+            self.rows = [row for row, r in enumerate(requests_with_new_token)
+                         if stop.due(r.state.request_id, _reply_so_far(r.state))]
+            return torch.zeros(len(requests_with_new_token), dtype=torch.int32)
+
+        def __call__(self, scores, _tensor_arg):
+            if not self.rows:
+                return scores
+            out = scores.float().clone()
+            rows = torch.tensor(self.rows, device=out.device)
+            out[rows] = float("-inf")
+            out[rows, end_id] = 0.0
+            return out
+
+    return ForcedStop()
+
+
+def _stopper(new_stop, config, log):
+    """The stop processor for one run, or None when no stop was asked for or the run has no end token to force."""
+    if new_stop is None:
+        return None
+    stop = new_stop()
+    end_id = _end_id(config, stop.tok)
+    if end_id is None:
+        log("generation: replies run to their budget, because this model has no end token that decoding drops")
+        return None
+    return forced_stop(stop, end_id)
+
+
+def _reply_so_far(state):
+    """The tokens generated for a request. The library moves them into the prompt tokens when it resets a request
+    to fit the cache, and records how many of those are the real prompt.
+    """
+    true_prompt = getattr(state, "_true_initial_tokens", 0)
+    moved = list(state.initial_tokens[true_prompt:]) if true_prompt else []
+    return moved + list(state.generated_tokens)
+
+
+def _end_id(config, tok):
+    """The end token to force: the lowest of the run's end tokens that decoding drops, or None when there is none."""
+    ids = _as_ids(config.eos_token_id) & set(getattr(tok, "all_special_ids", ()) or ())
+    return min(ids) if ids else None
+
+
+def _add_processor(processors, processor):
+    """Put one of our per reply processors into the library's list, after what it already holds."""
+    processors.logits_processor.append(processor)
+    processors.tensors_required += 1
+    processors.do_processing = True
+    processors._retrieve_processors_kwargs()  # noqa: SLF001  it is how the library re-reads its list
+
+
 def _prepare(manager, penalty, stopper=None):
     """Put the per reply penalty and the loop stop in, and refuse any processor left that continuous batching can't
     apply per reply.
@@ -459,7 +529,7 @@ class _TooBigError(Exception):
 
 
 def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_failure=None, clock=time.monotonic,
-               stop_ids=(), loop_stop=True):
+               stop_ids=(), loop_stop=True, new_stop=None, log=print):
     """`_continuous_once`, with smaller passes and fewer replies at once tried when the cache doesn't fit the card,
     from the last pass size
     that worked. A card with no pass size left that fits raises `_NoMemoryError`, which `replies` handles.
@@ -469,7 +539,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
         try:
             result = _continuous_once(model, prompts, max_new_tokens, engine, BATCH_TOKEN_RUNGS[rung], rung=rung,
                                       on_progress=on_progress, on_failure=on_failure, clock=clock,
-                                      stop_ids=stop_ids, loop_stop=loop_stop)
+                                      stop_ids=stop_ids, loop_stop=loop_stop, new_stop=new_stop, log=log)
         except _TooBigError as exc:
             last = exc
             continue
@@ -480,7 +550,7 @@ def continuous(model, prompts, max_new_tokens, engine, *, on_progress=None, on_f
 
 
 def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on_progress, on_failure, clock, rung=0,
-                     stop_ids=(), loop_stop=True):
+                     stop_ids=(), loop_stop=True, new_stop=None, log=print):
     """The new tokens of each prompt's greedy reply, in the order given, by continuous batching.
 
     Hooks the caller has on the model's blocks stay on for every forward pass here, as they do for `generate`.
@@ -514,6 +584,9 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
         if loop_stop and eos and loopstop.applies(max_new_tokens):
             stopper = loopstop.continuous_stopper(eos)
         _prepare(manager, penalty, stopper)
+        refusal = _stopper(new_stop, config, log)
+        if refusal is not None:
+            _add_processor(manager.logit_processor, refusal)
         manager.start()
     except Exception as exc:  # whatever stops the start, the caller falls back and logs it
         if manager is not None:
@@ -575,16 +648,19 @@ def _close(manager):
 
 
 def replies(model, prompts, max_new_tokens, engine, padded, *, on_progress=None, on_failure=None, log=print,
-            stop_ids=(), loop_stop=True):
+            stop_ids=(), loop_stop=True, new_stop=None):
     """Each prompt's greedy reply tokens from `engine`. `prompts` thunks the token id lists, so the padded path,
     which encodes its own batches, never pays for them. `padded()` is the padded batch's own loop, run when the
     engine is padded or when continuous batching can't start (the engine then stays padded, logged once).
     `on_failure` is passed to `continuous`: a failed reply is reported there and its slot is None.
+    `new_stop`, when given, makes one early stop per run (`earlystop.ReplyStop`) that ends replies on the continuous
+    engine; the padded loop keeps its own stopping criterion.
     """
     if engine.continuous:
         try:
             return continuous(model, prompts(), max_new_tokens, engine, on_progress=on_progress,
-                              on_failure=on_failure, stop_ids=stop_ids, loop_stop=loop_stop)
+                              on_failure=on_failure, stop_ids=stop_ids, loop_stop=loop_stop, new_stop=new_stop,
+                              log=log)
         except _NoMemoryError as exc:
             if not engine.succeeded:
                 engine.fall_back(str(exc), log)

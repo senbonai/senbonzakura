@@ -18,7 +18,7 @@ def _engine(kind):
 
 def _patch(monkeypatch, *, kind, rows, padded_out=("padded-reply",)):
     monkeypatch.setattr(greedy, "engine_for", lambda model, wanted, log=print: _engine(kind))
-    monkeypatch.setattr(greedy, "replies", lambda model, unpadded, max_new, engine, hb, log=print: rows)
+    monkeypatch.setattr(greedy, "replies", lambda model, unpadded, max_new, engine, hb, log=print, new_stop=None: rows)
     monkeypatch.setattr(score, "_padded_generate", lambda *a, **k: list(padded_out))
 
 

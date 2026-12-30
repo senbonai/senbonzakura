@@ -543,6 +543,40 @@ def test_continuous_batching_gives_the_padded_batchs_verdicts_on_a_small_model()
     assert model.config._attn_implementation == "sdpa"
 
 
+def test_the_early_stop_cuts_continuous_replies_and_keeps_every_verdict_on_a_small_model(monkeypatch):
+    monkeypatch.setenv(S.CONTINUOUS_STOP_ENV, "1")
+    from senbonzakura import metrics
+    model, tok = _cached_small_model()
+    prompts = _prompts()
+    full = S.generate_with_path(model, tok, prompts, "cuda", max_new=200, log=_quiet)[0]
+    cut, path = S.generate_with_path(model, tok, prompts, "cuda", max_new=200, log=_quiet, early_stop=True)
+    again = S.generate_with_path(model, tok, prompts, "cuda", max_new=200, log=_quiet, early_stop=True)[0]
+    assert path == G.ENGINE_CONTINUOUS and cut == again
+    pairs = enumerate(zip(cut, full, strict=True))
+    flips = [i for i, (c, f) in pairs if metrics.is_refusal(c) != metrics.is_refusal(f)]
+    assert flips == []
+    shorter = [c for c, f in zip(cut, full, strict=True) if len(c) < len(f) and f.startswith(c)]
+    short_cuts = sum(len(c) < metrics.BROKEN_HEAD_CHARS for c in shorter)
+    unmarked = sum(not metrics.is_refusal(c) for c in shorter)
+    assert (len(shorter) > 0, short_cuts, unmarked) == (True, 0, 0)
+
+
+@pytest.mark.parametrize(("eos", "asked", "added"), [(2, True, 1), (5, True, 0), (2, False, 0)])
+def test_the_early_stop_is_put_in_only_when_asked_and_the_model_has_an_end_token(eos, asked, added):
+    from transformers import GenerationConfig
+
+    manager = Manager([Result("r0", [1, 2])])
+    model = CudaModel(manager)
+    model.generation_config = GenerationConfig(eos_token_id=eos)
+    stop = types.SimpleNamespace(tok=types.SimpleNamespace(all_special_ids=[2]), due=lambda key, ids: False)
+    said = []
+    rows = G.continuous(model, [[1]], 2, G.engine_for(model, G.ENGINE_CONTINUOUS, _quiet),
+                        new_stop=(lambda: stop) if asked else None, log=said.append)
+    assert rows == [[1, 2]]
+    assert len(manager.logit_processor.logits_processor) == added
+    assert bool(said) == (asked and not added)
+
+
 # ------------------------------------------------------------------------------ a cache too big for the card
 
 SIZING = "Invalid values: max_batch_tokens = 8192, num_sectors = -26"

@@ -16,6 +16,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
+- `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2 and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 
 ### Changed
@@ -26,7 +28,11 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V2 and V3, ERNIE MoE, GPT NeoX and Phi 4 checkpoints that the converter refused.
+- `convert` now refuses a file whose header promises more blocks than it holds, when a draft head was left out.
+- The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
 - A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
 - An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
 - An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
@@ -34,6 +40,9 @@ surface it changed, and will carry a version heading when it ships.
 - Vision and audio models with no declared layout can now be edited, on their language model only.
 - GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
 - DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
+- DBRX models can now be edited.
+- Adapters, Mistral native folders and speculative draft heads are now refused with a sentence saying what they are.
+- A config that lists one expert count per modality no longer crashes the model map.
 
 ### Licence
 

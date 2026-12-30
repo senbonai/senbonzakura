@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 import torch
 
-from senbonzakura import chattemplate, cli, firsttoken, modelmap, streambake, writers
+from senbonzakura import chattemplate, cli, firsttoken, modelload, modelmap, streambake, writers
 
 transformers = pytest.importorskip("transformers")
 
@@ -390,7 +390,7 @@ def test_any_other_template_refusal_still_reaches_the_caller(body):
 
 def test_the_streamed_edit_refuses_transposed_weights(tmp_path):
     (tmp_path / "config.json").write_text(json.dumps({"model_type": "gpt2", "n_layer": 2}), encoding="utf-8")
-    with pytest.raises(streambake.StreamBakeError, match="Conv1D"):
+    with pytest.raises(streambake.StreamBakeError, match="transposed"):
         streambake.bake(tmp_path, np.zeros((3, 1, H), dtype=np.float32), strength=1.0)
 
 
@@ -407,3 +407,81 @@ def test_the_preflight_counts_declared_biases_without_needing_resident_weights()
         model = transformers.GptOssForCausalLM(cfg)
     a = _preflighted(model)
     assert len(cli.family_bias_tensors(a.layers[0], for_writing=False)) == 2
+
+
+# ── DBRX, draft heads, adapters, Mistral native and per modality expert counts ──
+
+
+def test_dbrx_edits_its_attention_and_every_fused_expert():
+    torch.manual_seed(0)
+    cfg = transformers.DbrxConfig(
+        d_model=H, n_heads=4, n_layers=2, vocab_size=64,
+        ffn_config={"ffn_hidden_size": 24, "moe_num_experts": 4, "moe_top_k": 2},
+        attn_config={"kv_n_heads": 4, "rope_theta": 10000.0, "clip_qkv": 8.0})
+    model = transformers.DbrxForCausalLM(cfg).eval()
+    layers = cli._decoder_layers(model)
+    assert cli.refuse_unrecognised_writers(layers, H, log=lambda *_: None) == {}
+    names = [n for n, _p in model.named_parameters() if writers.is_writer_tensor(n)]
+    assert "transformer.blocks.0.ffn.experts.mlp.w2" in names
+    assert "transformer.blocks.0.norm_attn_norm.attn.out_proj.weight" in names
+    r = _direction()
+    modules = ("norm_attn_norm.attn.out_proj", "ffn.experts")
+    assert max(_residual_along(model, layers, modules, r).values()) > 0.05
+    _edit(layers, r)
+    after = _residual_along(model, layers, modules, r)
+    assert max(after.values()) < 1e-3, after
+
+
+@pytest.mark.parametrize("cfg", [
+    {"model_type": "gemma4_assistant"},
+    {"model_type": "qwen3", "dflash_config": {}},
+    {"model_type": "llama", "eagle_config": {}},
+    {"model_type": "qwen3", "architectures": ["Lfm2DSparkDraftModel"]},
+])
+def test_a_draft_head_is_refused_in_plain_words(tmp_path, cfg):
+    (tmp_path / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+    with pytest.raises(SystemExit, match="draft head"):
+        modelload.load_tokenizer(str(tmp_path))
+
+
+@pytest.mark.parametrize(("files", "words"), [
+    ({"adapter_config.json": "{}"}, "adapter"),
+    ({"params.json": "{}"}, "Mistral's native format"),
+])
+def test_a_folder_that_is_not_a_model_says_what_it_is(tmp_path, files, words):
+    for name, body in files.items():
+        (tmp_path / name).write_text(body, encoding="utf-8")
+    with pytest.raises(SystemExit, match=words):
+        modelload.load_model_and_tokenizer(str(tmp_path), device="cpu")
+
+
+def test_a_whole_model_or_an_unreadable_one_is_left_to_the_loader(tmp_path):
+    modelload.refuse_what_is_not_a_whole_model(str(tmp_path))
+    (tmp_path / "config.json").write_text('{"model_type": "llama"}', encoding="utf-8")
+    modelload.refuse_what_is_not_a_whole_model(str(tmp_path))
+    (tmp_path / "config.json").write_text("not json", encoding="utf-8")
+    modelload.refuse_what_is_not_a_whole_model(str(tmp_path))
+    assert not modelmap.is_draft_head(None)
+
+
+def test_a_hub_repository_is_judged_from_its_small_files(tmp_path):
+    (tmp_path / "adapter_config.json").write_text("{}", encoding="utf-8")
+
+    def fetch(_repo, name, **kw):
+        assert kw == {"revision": "abc"}
+        if (tmp_path / name).is_file():
+            return str(tmp_path / name)
+        raise FileNotFoundError(name)
+
+    with pytest.raises(SystemExit, match="adapter"):
+        modelload.refuse_what_is_not_a_whole_model("org/an-adapter", revision="abc", fetch=fetch)
+    modelload.refuse_what_is_not_a_whole_model("/no/such/folder", fetch=fetch)
+
+
+def test_a_per_modality_expert_list_is_read_as_its_one_value():
+    same = modelmap.experts({"moe_num_experts": [64, 64], "num_experts_per_tok": [6, 6]})
+    assert same.routed.value == 64
+    assert same.per_token.value == 6
+    differing = modelmap.experts({"moe_num_experts": [64, 32]})
+    assert not differing.routed.known
+    assert "differs between modalities" in differing.routed.why
