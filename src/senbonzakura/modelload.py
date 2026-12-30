@@ -900,7 +900,7 @@ def load_tokenizer(model_id, *, trust_remote_code=False, log=None, chat_template
         raise SystemExit(gguf_tokenizer_refusal(model_id, gguf_file, e)) from e
     tok.padding_side = "left"
     if tok.pad_token is None:
-        tok.pad_token = tok.eos_token
+        tok.pad_token = tok.eos_token or tok.unk_token   # GPT 1 names neither pad nor end of text
     # Validated here, at the single boundary every entry point passes through, rather than
     # in each of the three. The provenance rides on the tokenizer so callers can put it in
     # their result files without the loader having to change what it returns.

@@ -331,7 +331,7 @@ def plan_edits(index, *, ablate_conv=True, prediction_head="skip", family=None):
     return plan
 
 
-def check_writer_slots(index, plan, family):
+def check_writer_slots(index, plan, family, config=None):
     """Refuse when the planner's full topology does not hold the slots the family declares, before anything is written.
 
     Each decoder layer must hold the slots the family declares for it (`expected_writer_slots`), so the
@@ -349,7 +349,7 @@ def check_writer_slots(index, plan, family):
     for name, i in plan.items():
         if name in index.layers[i]:
             slots[i].add(writer_slot(name))
-    expected = {i: expected_writer_slots(family, i) for i in range(index.count)}
+    expected = {i: expected_writer_slots(family, i, config) for i in range(index.count)}
     wrong = [(i, len(found), expected[i]) for i, found in sorted(slots.items()) if len(found) != expected[i]]
     total = sum(len(found) for found in slots.values())
     if wrong:
@@ -1033,6 +1033,7 @@ def bake(
     import numpy as np
 
     from .writers import (
+        CONV1D_MODEL_TYPES,
         bias_policy,
         config_towers,
         family_for_config,
@@ -1050,6 +1051,11 @@ def bake(
     # and its layer count is still checked against the config by `index_layers`.
     config = streaming.top_config(out)
     family = family_for_config(config)
+    if model_type_of_config(config) in CONV1D_MODEL_TYPES:
+        raise StreamBakeError(
+            f"{out}: model_type {model_type_of_config(config)!r} stores its projections as transposed Conv1D "
+            f"weights, which this streamed edit reads the wrong way round. Nothing was edited. Run it without "
+            f"streaming, which handles them.")
     towers = config_towers(config)
     if family is None and towers:
         raise StreamBakeError(
@@ -1074,7 +1080,7 @@ def bake(
     _report_coverage(coverage, log)
     skipped = []
     if family is not None:
-        check_writer_slots(index, topology, family)
+        check_writer_slots(index, topology, family, config)
         skipped = skipped_writers(index, ablate_conv=ablate_conv, family=family)
         _report_skipped(skipped, family, log)
     if index.head_indices:
