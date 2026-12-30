@@ -674,7 +674,11 @@ def test_a_design_unpacks_to_the_model_it_came_from(name, tmp_path):
     model, found, out, record = _unpack(case, tmp_path)
     assert found.config.model_type == (case.model_type or model.config.model_type)
     assert record["format"] == "gguf" and record["quant"] == "F32"
-    loaded, info = case.loader.from_pretrained(str(out), dtype=torch.float32, output_loading_info=True)
+    # A text GGUF holds no vision tower, so the unpacked config describes the default one, which is gigabytes of
+    # random weights to load. The test model's own tiny tower stands in for it.
+    tower = getattr(model.config, "vision_config", None)
+    stand_in = {"vision_config": tower} if tower is not None and record["absent"] else {}
+    loaded, info = case.loader.from_pretrained(str(out), dtype=torch.float32, output_loading_info=True, **stand_in)
     assert all(k.startswith(tuple(record["absent"])) for k in info["missing_keys"]), info
     assert not info["unexpected_keys"], info
     assert tuple(record["absent"]) == tuple(G.DESIGNS[case.arch].absent)
