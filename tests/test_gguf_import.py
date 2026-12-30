@@ -414,11 +414,11 @@ def _gemma4_header(path, shared_layers=None):
     return path
 
 
-def test_a_gemma4_gguf_whose_layers_share_keys_and_values_is_refused_before_any_weight(tmp_path):
+def test_a_gemma4_gguf_whose_layers_share_keys_and_values_is_planned_like_any_other(tmp_path):
     path = _gemma4_header(_model_dir(tmp_path) / "shared.gguf", shared_layers=18)
-    with pytest.raises(GGUFImportError, match="18 of its layers reuse another layer's keys and values") as refusal:
+    with pytest.raises(GGUFImportError, match="doesn't hold every tensor") as refusal:
         G.plan(str(path), fetch=None)
-    assert "random numbers" in str(refusal.value) and "llama.cpp route" in str(refusal.value)
+    assert "reuse another layer" not in str(refusal.value)
 
 
 def test_a_gemma4_gguf_with_no_shared_layers_is_not_refused_as_sharing(tmp_path):
@@ -444,8 +444,9 @@ def test_only_the_listed_designs_share_keys_and_a_value_that_is_not_a_whole_numb
     assert G.shares_kv(architecture, shared) is sharing
 
 
-def test_a_gemma4_header_that_shares_layers_is_not_supported_and_one_that_does_not_is_still_native():
-    assert G.supported("gemma4", {"gemma4.attention.shared_kv_layers": 18}) is False
+def test_a_gemma4_header_that_shares_layers_is_unpacked_here_and_one_that_does_not_is_still_native():
+    shared = {"gemma4.attention.shared_kv_layers": 18}
+    assert G.supported("gemma4", shared) is True and G.native("gemma4", shared) is False
     assert G.supported("gemma4", {"gemma4.attention.shared_kv_layers": 0}) is True
     assert G.supported("gemma4", None) is True and G.supported("gemma4") is True
 
