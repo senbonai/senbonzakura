@@ -5,7 +5,8 @@
 
 The launcher binds `/dev/null` at `safeweights.WALL_MARKER` for every research child. Outside the wall that path
 does not exist, so the check is false. A regular file at the path, which a model could write, is not the wall
-either, because only the device numbers of a `/dev/null` bind count.
+either, because only the device numbers of a `/dev/null` bind count. Root in a rented container can make such a
+device, so the process must also be in a user namespace of its own, which only the wall gives it.
 """
 
 import os
@@ -85,11 +86,69 @@ def test_a_character_device_with_other_numbers_is_not_the_wall():
 @pytest.mark.skipif(not sys.platform.startswith("linux"),
                     reason="the wall is a Linux sandbox and it recognises the Linux device numbers 1:3 for /dev/null; "
                            "macOS numbers its /dev/null 3:2, and Windows has no such device")
-def test_a_dev_null_bind_is_the_wall():
+def test_a_dev_null_bind_in_a_namespace_of_its_own_is_the_wall(tmp_path):
+    assert safeweights.inside_wall(_dev_null(), _map(tmp_path, "      1000       1000          1\n")) is True
+
+
+LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"),
+                                reason="the user namespace map and the device numbers 1:3 are Linux's")
+
+
+def _dev_null():
     null = "/dev/null"
     if not os.path.exists(null) or not stat.S_ISCHR(os.stat(null).st_mode):
         pytest.skip("this system has no /dev/null character device")
-    assert safeweights.inside_wall(null) is True
+    return null
+
+
+def _map(tmp_path, text, name="uid_map"):
+    path = tmp_path / name
+    path.write_bytes(text.encode("latin-1"))
+    return str(path)
+
+
+IDENTITY = "         0          0 4294967295\n"
+
+
+@LINUX_ONLY
+def test_a_device_made_by_root_outside_a_namespace_is_not_the_wall(tmp_path):
+    assert safeweights.inside_wall(_dev_null(), _map(tmp_path, IDENTITY)) is False
+
+
+@LINUX_ONLY
+def test_this_test_process_is_refused_even_where_a_1_3_device_exists():
+    with open(safeweights.UID_MAP, encoding="ascii") as handle:
+        if handle.read().split() != list(safeweights.IDENTITY_UID_MAP):
+            pytest.skip("this test process already runs in a user namespace of its own")
+    assert safeweights.inside_wall(_dev_null()) is False
+
+
+@LINUX_ONLY
+@pytest.mark.parametrize("text", ["", "\n\n"])
+def test_an_empty_map_is_not_the_wall(tmp_path, text):
+    assert safeweights.inside_wall(_dev_null(), _map(tmp_path, text)) is False
+
+
+@LINUX_ONLY
+def test_a_map_that_cannot_be_read_is_not_the_wall_and_says_why(tmp_path, caplog):
+    assert safeweights.inside_wall(_dev_null(), str(tmp_path / "absent")) is False
+    assert "could not be read" in caplog.text
+
+
+@LINUX_ONLY
+def test_a_map_that_is_not_text_is_not_the_wall(tmp_path, caplog):
+    assert safeweights.inside_wall(_dev_null(), _map(tmp_path, "0 0 \xff\n")) is False
+    assert "could not be read" in caplog.text
+
+
+@LINUX_ONLY
+def test_a_map_with_more_than_the_identity_row_is_a_namespace_of_its_own(tmp_path):
+    assert safeweights.inside_wall(_dev_null(), _map(tmp_path, IDENTITY + "1 2 3\n")) is True
+
+
+@LINUX_ONLY
+def test_the_namespace_map_alone_is_not_the_wall(tmp_path):
+    assert safeweights.inside_wall(str(tmp_path / "absent"), _map(tmp_path, "1000 1000 1\n")) is False
 
 
 def test_outside_the_wall_a_request_for_remote_code_is_refused(monkeypatch):

@@ -57,6 +57,7 @@ surface it changed, and will carry a version heading when it ships.
 - Every model card now carries a badge with the transformers version its runs used, and `card` refuses results that record none.
 - A GGUF card now says which rule held back an unpublished build: the ceiling on its refusal rate, or its interval.
 - A GGUF card can also name a build held back because it lies too far from the full precision model.
+- On Linux, an administrator account can no longer let a model's own code run by hand making the file that marks the protected process it is meant to run in.
 
 ### Licence
 

@@ -132,6 +132,13 @@ REMOTE_CODE_REFUSAL = "This model runs its own code, which isn't allowed here."
 #: never has this path, so an in-process load can't satisfy the check.
 WALL_MARKER = "/senbonzakura-wall"
 
+#: This process's user id map. The wall's child reads its own namespace's map here.
+UID_MAP = "/proc/self/uid_map"
+#: The map of the initial user namespace: every id maps to itself.
+IDENTITY_UID_MAP = ("0", "0", "4294967295")
+#: The most of the map that is read. The kernel allows 340 rows of three numbers.
+MAX_UID_MAP_BYTES = 16384
+
 #: What transformers says when a repository wants its own Python run. It gives no other signal, so the
 #: message is the only thing this module can match on.
 _REMOTE_CODE_MARKERS = ("trust_remote_code", "custom code", "execute the configuration file")
@@ -152,15 +159,34 @@ def _inside_windows_wall() -> bool:
         return False
 
 
-def inside_wall(path=WALL_MARKER) -> bool:
+def _own_user_namespace(uid_map=UID_MAP) -> bool:
+    """True when `uid_map` is a user namespace's own map, not the initial namespace's identity map.
+
+    The initial namespace maps every id to itself (`0 0 4294967295`), and so does a container that shares it. The
+    wall starts its child in a new user namespace that maps only the ids it was given. A map that can't be read
+    counts as the initial one.
+    """
+    try:
+        with open(uid_map, encoding="ascii") as handle:
+            rows = [line.split() for line in handle.read(MAX_UID_MAP_BYTES).splitlines() if line.strip()]
+    except (OSError, UnicodeDecodeError) as exc:
+        logger.warning("the user namespace map %s could not be read (%s), so this is not the wall", uid_map, exc)
+        return False
+    return bool(rows) and rows != [list(IDENTITY_UID_MAP)]
+
+
+def inside_wall(path=WALL_MARKER, uid_map=UID_MAP) -> bool:
     """True only inside the wall that runs a model's own code.
 
-    On Windows that is a process holding the launcher's own capability, and `path` is not read. Elsewhere it is
-    true only when `path` is the character device the launcher binds into a research child.
+    On Windows that is a process holding the launcher's own capability, and neither path is read. Elsewhere both
+    must hold: `path` is the character device the launcher binds into a research child, and `uid_map` shows the
+    process is in a user namespace of its own.
 
     A bind of `/dev/null` has device numbers 1:3. Anything else at the path, a regular file a model wrote
-    or a missing path on the host, is not the wall. Only a process inside the wall can have it, because
-    the launcher binds it read-only and a model cannot `mknod` a device.
+    or a missing path on the host, is not the wall. A model inside the wall cannot replace the marker, because
+    the launcher binds it read-only and a model cannot `mknod` a device. Root in the initial user namespace can
+    `mknod` one, which is the case in a rented container, so the device alone is not enough: such a process
+    still has the identity map and is refused.
     """
     if sys.platform == "win32":
         return _inside_windows_wall()
@@ -168,7 +194,8 @@ def inside_wall(path=WALL_MARKER) -> bool:
         info = os.stat(path)
     except OSError:
         return False
-    return stat.S_ISCHR(info.st_mode) and os.major(info.st_rdev) == 1 and os.minor(info.st_rdev) == 3
+    device = stat.S_ISCHR(info.st_mode) and os.major(info.st_rdev) == 1 and os.minor(info.st_rdev) == 3
+    return device and _own_user_namespace(uid_map)
 
 
 def _refuse_remote_code(kwargs):
