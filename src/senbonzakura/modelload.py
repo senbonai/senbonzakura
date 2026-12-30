@@ -903,7 +903,9 @@ def refuse_what_is_not_a_whole_model(source, *, revision=None, fetch=None):
         if _repo_file(source, "params.json", revision=revision, fetch=fetch) is not None:
             raise SystemExit(
                 f"{PROG}: '{source}' is in Mistral's native format (params.json with consolidated weights), "
-                f"which this tool doesn't read. Use the transformers format copy of the same model.")
+                f"which can't be loaded as it is. With safetensors weights, write a copy that can with: "
+                f"python -m senbonzakura.mistralnative <local folder of the model> <new folder>, then point at "
+                f"the new folder. Or use the transformers format copy of the same model.")
         return
     try:
         cfg = json.loads(config.read_text(encoding="utf-8"))
