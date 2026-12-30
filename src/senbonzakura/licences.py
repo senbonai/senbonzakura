@@ -62,7 +62,7 @@ _LLAMA = Licence(
 #: LFM Open License v1.0, section 4: give recipients "a copy of this License" (a), and "cause any modified files to
 #: carry prominent notices stating that You changed the files" (b). Section 5: Commercial Use is conditioned on "not
 #: exceeding the Threshold", "annual revenue of 10 million United States dollars ($10,000,000) or more", and 5(c) the
-#: Threshold "shall not apply to a Qualified Non-Profit Organization's use ... for Non-Commercial or Research Purposes".
+#: Threshold does not apply to a qualified non profit body's use "for Non-Commercial or Research Purposes".
 _LFM = Licence(
     id="lfm1.0",
     title="LFM Open License v1.0",
