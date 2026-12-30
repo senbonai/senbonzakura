@@ -14,6 +14,11 @@ tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
 surface it changed, and will carry a version heading when it ships.
 
+### Added
+
+- `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
+
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
