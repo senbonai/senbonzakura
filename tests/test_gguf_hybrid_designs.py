@@ -296,7 +296,8 @@ CASES = {
 def _needs_the_pinned_source():
     """Skip where llama.cpp's converter and gguf-py are not fetched, and fail in CI, which always fetches them."""
     if llamagguf.vendored_path() is None:
-        reason = "llama.cpp is not vendored here. Fetch it with `python tools/packaging/vendor_llama.py --skip-binaries`"
+        reason = ("llama.cpp is not vendored here. "
+                  "Fetch it with `python tools/packaging/vendor_llama.py --skip-binaries`")
         if os.environ.get("CI"):
             pytest.fail(reason, pytrace=False)
         pytest.skip(reason)
