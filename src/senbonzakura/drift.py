@@ -46,7 +46,7 @@ import shutil
 # THE METRIC VOCABULARY LIVES IN THE CHECKER, because both the writers and the reader need it.
 from senbonzakura.checker import measurement
 
-from . import argresolve, stamps
+from . import argresolve, heldpath, stamps
 from ._prog import PROG
 from .crashsafe import atomic_write, provenance
 
@@ -485,7 +485,7 @@ def main(argv=None):
     tok = load_tokenizer(a.model, trust_remote_code=a.trust_remote_code,
                          chat_template=a.chat_template)
     template = getattr(tok, "chat_template", None) or ""
-    fp = fingerprint(a.base, prompts, template)
+    fp = fingerprint(heldpath.real(a.base), prompts, template)
 
     base_lp = load_base_logprobs(a, prompts, fp)
     if base_lp.shape[0] != len(prompts):

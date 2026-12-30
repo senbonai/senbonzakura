@@ -34,6 +34,8 @@ import os
 import sys
 import time
 
+from . import heldpath
+
 #: Bumped when a consumer would have to change. New optional fields do not bump it; a renamed or
 #: removed field, or a changed meaning, does.
 SCHEMA = "senbonzakura-events/1"
@@ -108,7 +110,7 @@ class EventLog:
         if not self.enabled:
             return
         try:
-            self._fh.write(json.dumps(rec, default=_stringify) + "\n")
+            self._fh.write(heldpath.restore(json.dumps(rec, default=_stringify)) + "\n")
         except (OSError, ValueError) as e:
             self._broken = True
             self._log(f"  json-events: the destination stopped accepting writes ({e}); "

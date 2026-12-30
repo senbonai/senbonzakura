@@ -46,7 +46,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import argresolve, checkpoint, convertrepair, gguf_io, safeweights, say, vendored
+from . import argresolve, checkpoint, convertrepair, gguf_io, heldpath, safeweights, say, vendored
 from ._prog import PROG
 from ._version import __version__
 from .crashsafe import atomic_write, digest_for_the_record, free_bytes_for, provenance
@@ -814,7 +814,7 @@ def without_tied_head(model_dir, workdir, shard, log=print):
     for p in src.iterdir():
         if not p.is_file() or p.name in (shard.name, index_name):
             continue
-        (work / p.name).symlink_to(p.resolve())
+        (work / p.name).symlink_to(heldpath.link_target(p))
 
     dropped = copy_shard_without(shard, work / shard.name, TIED_HEAD)
     log(f"  dropped {TIED_HEAD} {tuple(dropped['shape'])}: the config declares tied embeddings "

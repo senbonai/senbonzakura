@@ -18,6 +18,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import heldpath
 from ._prog import PROG
 
 #: The torch this package refuses to start below. It must agree with the floor `pyproject.toml`
@@ -101,6 +102,18 @@ def replace_failure_reason(path, tmp, exc):
             f"{path.name} open. Fix that and run it again.")
 
 
+def _record_real_paths(tmp, encoding):
+    """Rewrite a text about to be published so it names a model read from held files by its real path."""
+    with open(tmp, encoding=encoding, newline="") as f:
+        written = f.read()
+    restored = heldpath.restore(written)
+    if restored != written:
+        with open(tmp, "w", encoding=encoding, newline="") as f:
+            f.write(restored)
+            f.flush()
+            os.fsync(f.fileno())
+
+
 @contextlib.contextmanager
 def atomic_write(path, encoding="utf-8", binary=False):
     """Open `path` for writing so that it is never observed half-written.
@@ -140,6 +153,8 @@ def atomic_write(path, encoding="utf-8", binary=False):
             yield f
             f.flush()
             os.fsync(f.fileno())
+        if not binary:
+            _record_real_paths(tmp, encoding)
         try:
             os.replace(tmp, path)
         except (FileNotFoundError, PermissionError) as e:

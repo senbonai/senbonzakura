@@ -17,6 +17,10 @@
 //! 3. A chain of links is followed hop by hop, every hop must stay inside the model or the shared folder,
 //!    and a chain longer than `MAX_LINKS` hops, or one that comes back to a link it has already passed,
 //!    is refused.
+//! 4. A held link is followed as it stands. A process that opened a model's files can hand a reader a
+//!    folder of links to its open handles, `<anywhere>/.senbonzakura-held<real model folder>/<file>`, each
+//!    pointing at `/proc/<pid>/fd/<n>`. Only the reading process and its own parents may be named, so a
+//!    folder someone else made cannot use the rule to reach a file another program has open. Linux only.
 //!
 //! This crate answers the question. It does not open files: a reader that needs the bytes opens the path
 //! this crate returned and then checks that the path still names the same file, because a check that is
@@ -125,11 +129,62 @@ pub fn resolve_within_on<D: Disk>(
     shortcuts_refused: bool,
 ) -> Result<String, LinkRefused> {
     let name = display_name(path);
+    if !WINDOWS && is_held(disk, path, root) {
+        return Ok(path.to_string());
+    }
     match walk(disk, path, root, shortcuts_refused, &name) {
         Ok(real) => Ok(real),
         Err(Failure::Refused(refused)) => Err(refused),
         Err(Failure::Disk) => Err(refuse(&name, UNCHECKED)),
     }
+}
+
+/// The folder that marks a set of held files, and how far up the process tree a holder is looked for.
+const HELD_MARKER: &str = "/.senbonzakura-held/";
+const MAX_ANCESTORS: usize = 64;
+
+/// True for a held link (rule 4) under the model folder of `root`.
+fn is_held<D: Disk>(disk: &D, path: &str, root: &str) -> bool {
+    if !path.contains(HELD_MARKER)
+        || path.split('/').any(|part| part == "..")
+        || !inside(path, &model_folder_on(root))
+        || !disk.is_symlink(path)
+    {
+        return false;
+    }
+    let Ok(target) = disk.read_link(path) else {
+        return false;
+    };
+    holder(&target).is_some_and(|pid| is_ancestor(disk, pid, std::process::id()))
+}
+
+/// The process named by a link to an open handle, `/proc/<pid>/fd/<n>`, and nothing else.
+fn holder(target: &str) -> Option<u32> {
+    let (pid, number) = target.strip_prefix("/proc/")?.split_once("/fd/")?;
+    number.parse::<u32>().ok()?;
+    pid.parse().ok()
+}
+
+/// True when `pid` is `from` or one of the processes that started it.
+fn is_ancestor<D: Disk>(disk: &D, pid: u32, from: u32) -> bool {
+    let mut current = from;
+    for _step in 0..MAX_ANCESTORS {
+        if current == pid {
+            return true;
+        }
+        let Ok(stat) = disk.read_capped(&format!("/proc/{current}/stat"), MAX_RECORD_BYTES) else {
+            return false;
+        };
+        // `<pid> (<name>) <state> <parent> ...`, and the name may itself hold spaces and brackets.
+        let parent = String::from_utf8_lossy(&stat)
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok());
+        match parent {
+            Some(parent) if parent > 0 => current = parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn refuse(name: &str, text: &str) -> LinkRefused {

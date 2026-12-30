@@ -38,6 +38,7 @@ from __future__ import annotations
 import importlib
 import sys
 
+from . import heldpath
 from ._prog import PROG
 from ._version import __version__
 
@@ -664,6 +665,7 @@ def main(argv=None):
 
 def _main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    heldpath.restore_output(argv)
 
     # Decoration only, and structurally unable to reach a result: it prints nothing unless stdout
     # is a terminal, so a redirected run, a spec's captured log and every `stdout-contains` check

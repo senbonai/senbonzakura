@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import heldpath
+
 CONFIG = "config.json"
 TOKENIZER = "tokenizer.json"
 TOKENIZER_CONFIG = "tokenizer_config.json"
@@ -121,7 +123,7 @@ def view(source, parent, files):
     work.mkdir(parents=True)
     for p in src.iterdir():
         if p.name not in files:
-            (work / p.name).symlink_to(p.resolve())
+            (work / p.name).symlink_to(heldpath.link_target(p))
     for name, text in files.items():
         (work / name).write_text(text, encoding="utf-8")
     return work

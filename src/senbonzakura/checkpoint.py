@@ -47,6 +47,8 @@ import os
 import posixpath
 from pathlib import Path
 
+from . import heldpath
+
 #: The index files a checkpoint can carry. Both shapes exist in the wild: safetensors is the
 #: modern one and `pytorch_model.bin.index.json` is still published by older repositories, and a
 #: guard that read one of them would be the same defect this project keeps finding.
@@ -168,7 +170,8 @@ def link_refusals(model_dir):
     cache_real = cache.resolve() if cache else None
     out = []
     for link in sorted(d.iterdir()):
-        if not link.is_symlink():
+        # A held link leads to a file the caller already opened and compared, not to a name in the folder.
+        if not link.is_symlink() or heldpath.is_held(link):
             continue
         raw = os.readlink(link)
         try:

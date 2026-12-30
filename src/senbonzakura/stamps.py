@@ -27,6 +27,7 @@ import hashlib
 import os
 from pathlib import Path
 
+from senbonzakura import heldpath
 from senbonzakura.checker import measurement
 from senbonzakura.checker.measurement import normalise_seeds
 
@@ -194,8 +195,8 @@ def model_identity(model, given, *, hub_id=None, hub_revision=None):
     config = getattr(model, "config", None)
     loaded = getattr(config, "_name_or_path", None)
     return {
-        "given": given,
-        "id": hub_id if hub_id is not None else loaded,
+        "given": heldpath.real(given),
+        "id": hub_id if hub_id is not None else heldpath.real(loaded),
         "revision": hub_revision if hub_revision is not None else _loaded_commit(model),
     }
 

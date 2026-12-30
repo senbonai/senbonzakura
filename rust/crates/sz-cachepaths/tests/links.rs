@@ -929,3 +929,158 @@ fn a_missing_name_that_is_not_a_target_stays_unchecked() {
     let text = refusal_text(resolve_within_on(&disk, &missing, &s(&folder), true));
     assert_eq!(text, "missing.bin could not be checked, so it wasn't read.");
 }
+
+// -- Held links (rule 4) ------------------------------------------------------------------------
+
+/// `<tmp>/.senbonzakura-held<model>`, and an open file whose handle a link there may name.
+#[cfg(target_os = "linux")]
+fn held(tmp: &Path) -> (PathBuf, fs::File) {
+    let folder = tmp.join(".senbonzakura-held/models/one");
+    fs::create_dir_all(&folder).expect("held folder");
+    fs::write(tmp.join("blob"), b"weights").expect("blob");
+    let file = fs::File::open(tmp.join("blob")).expect("open");
+    (folder, file)
+}
+
+#[cfg(target_os = "linux")]
+fn handle(pid: u32, file: &fs::File) -> PathBuf {
+    use std::os::fd::AsRawFd;
+    PathBuf::from(format!("/proc/{pid}/fd/{}", file.as_raw_fd()))
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_link_to_a_handle_this_process_holds_is_followed_as_it_stands() {
+    let scratch = Scratch::new();
+    let (folder, file) = held(scratch.path());
+    let link = folder.join("model.safetensors");
+    link_file(&handle(std::process::id(), &file), &link);
+    assert_eq!(resolve_within(&s(&link), &s(&folder)), Ok(s(&link)));
+    assert_eq!(fs::read(&link).expect("read"), b"weights");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_handle_held_by_a_parent_process_is_followed() {
+    let scratch = Scratch::new();
+    let (folder, file) = held(scratch.path());
+    let link = folder.join("model.safetensors");
+    let parent = std::os::unix::process::parent_id();
+    link_file(&handle(parent, &file), &link);
+    assert_eq!(resolve_within(&s(&link), &s(&folder)), Ok(s(&link)));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_handle_of_a_process_that_did_not_start_this_one_is_refused() {
+    let scratch = Scratch::new();
+    let (folder, file) = held(scratch.path());
+    let mut other = std::process::Command::new("sleep")
+        .arg("30")
+        .stdin(fs::File::open(scratch.path().join("blob")).expect("stdin"))
+        .spawn()
+        .expect("another process");
+    let link = folder.join("model.safetensors");
+    link_file(Path::new(&format!("/proc/{}/fd/0", other.id())), &link);
+    let answer = resolve_within(&s(&link), &s(&folder));
+    other.kill().expect("stop");
+    other.wait().expect("reap");
+    drop(file);
+    assert!(refusal_text(answer).contains("outside the model's folder"));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn only_a_marked_folder_under_the_root_and_only_a_handle_are_held_links() {
+    let scratch = Scratch::new();
+    let (folder, file) = held(scratch.path());
+    let pid = std::process::id();
+    let good = handle(pid, &file);
+
+    let unmarked = scratch.path().join("plain");
+    fs::create_dir_all(&unmarked).expect("plain");
+    link_file(&good, &unmarked.join("w"));
+    assert!(resolve_within(&s(&unmarked.join("w")), &s(&unmarked)).is_err());
+
+    let link = folder.join("w");
+    link_file(&good, &link);
+    assert!(
+        resolve_within(&s(&link), &s(&unmarked)).is_err(),
+        "outside the root"
+    );
+    let climbing = folder.join("..").join("one").join("w");
+    assert!(
+        resolve_within(&s(&climbing), &s(&folder)).is_err(),
+        "a path that climbs"
+    );
+
+    for (name, target) in [
+        ("a", "/proc/self/fd/0".to_string()),
+        ("b", format!("/proc/{pid}/environ")),
+        ("c", format!("/proc/{pid}/fd/../environ")),
+        ("d", s(&scratch.path().join("blob"))),
+    ] {
+        link_file(Path::new(&target), &folder.join(name));
+        assert!(
+            resolve_within(&s(&folder.join(name)), &s(&folder)).is_err(),
+            "{target}"
+        );
+    }
+    let ordinary = folder.join("file");
+    fs::write(&ordinary, b"x").expect("file");
+    assert_eq!(
+        resolve_within(&s(&ordinary), &s(&folder)),
+        Ok(real(&ordinary))
+    );
+}
+
+/// The real disk, except that one file cannot be read, or reads as the given text.
+struct Stat(Option<&'static [u8]>);
+
+impl Disk for Stat {
+    fn is_symlink(&self, path: &str) -> bool {
+        OsDisk.is_symlink(path)
+    }
+    fn is_dir(&self, path: &str) -> bool {
+        OsDisk.is_dir(path)
+    }
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        OsDisk.read_link(path)
+    }
+    fn canonicalize(&self, path: &str) -> io::Result<String> {
+        OsDisk.canonicalize(path)
+    }
+    fn has_reparse_attribute(&self, path: &str) -> io::Result<bool> {
+        OsDisk.has_reparse_attribute(path)
+    }
+    fn is_file_link(&self, path: &str) -> bool {
+        OsDisk.is_file_link(path)
+    }
+    fn read_capped(&self, path: &str, cap: usize) -> io::Result<Vec<u8>> {
+        match (path.ends_with("/stat"), self.0) {
+            (true, Some(text)) => Ok(text.to_vec()),
+            (true, None) => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            (false, _) => OsDisk.read_capped(path, cap),
+        }
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_process_tree_that_cannot_be_walked_to_the_holder_refuses_the_link() {
+    let scratch = Scratch::new();
+    let (folder, file) = held(scratch.path());
+    let link = folder.join("w");
+    link_file(&handle(std::os::unix::process::parent_id(), &file), &link);
+    for stat in [
+        None,
+        Some(&b"no brackets"[..]),
+        Some(&b"1 (a) S x"[..]),
+        Some(&b"1 (a) S 0"[..]),
+        // A parent that is never the holder, so the walk stops at its limit.
+        Some(&b"9 (a ) b) S 4000000000"[..]),
+    ] {
+        let answer = resolve_within_on(&Stat(stat), &s(&link), &s(&folder), false);
+        assert!(answer.is_err(), "{stat:?}");
+    }
+}

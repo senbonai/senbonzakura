@@ -55,6 +55,7 @@ import torch.nn.functional as F
 from . import (
     argresolve,
     dataset,  # every accepted way of saying "the prompts are here"
+    heldpath,  # names a model read from held files by its real path
     hubmessage,  # what to say when the Hub will not hand over a model, in one place for every caller
     marker,  # what a saved checkpoint says it is; NOT crashsafe.provenance
     modelmap,  # the one description of every architecture: stack paths, base module, final norm
@@ -2422,7 +2423,7 @@ class Abliterator:
         self.log = log
         self.dev = args.device
         if model is None or tok is None:
-            log(f"loading {args.model} on {self.dev}")
+            log(f"loading {heldpath.real(args.model)} on {self.dev}")
             model, tok = load_model_and_tokenizer(
                 args.model, device=self.dev,
                 load_in_4bit=args.load_in_4bit,

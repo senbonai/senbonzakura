@@ -29,7 +29,7 @@ import torch
 
 from . import attribution as A
 from . import attribution_wavefront as W
-from . import greedy, metrics, modelmap, safeweights
+from . import greedy, heldpath, metrics, modelmap, safeweights
 from .chattemplate import uses_date
 from .firsttoken import check_template_date, last_token_logits, render_chat
 
@@ -399,7 +399,7 @@ def load(
         except modelload.LoadRefusedError as e:
             raise A.AttributionError(str(e)) from e
     identity = {
-        "id": model_id,
+        "id": heldpath.real(model_id),
         "revision": getattr(model.config, "_commit_hash", None) or revision,
         "transformers": transformers.__version__,
         "torch": torch.__version__,
