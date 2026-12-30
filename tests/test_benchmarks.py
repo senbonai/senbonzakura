@@ -538,6 +538,33 @@ def test_run_refusal_hands_the_arm_to_score(cat, tmp_path, monkeypatch):
     assert "synthetic" not in " ".join(logs)
 
 
+@pytest.mark.parametrize(("batch", "handed"), [(None, None), (4, "4")])
+def test_run_refusal_hands_on_a_batch_only_when_one_was_given(cat, tmp_path, monkeypatch, batch, handed):
+    monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
+    got = []
+    B.run_refusal("xstest", ns(catalogue=str(cat), arm="attack", out="o.json", batch=batch),
+                  log=lambda m: None, score_main=got.extend)
+    assert (got[got.index("--batch") + 1] if "--batch" in got else None) == handed
+
+
+@pytest.mark.parametrize(("batch", "runtime", "used"), [(None, "continuous", None), (None, "static", 16),
+                                                        (4, "continuous", 4)])
+def test_a_generated_set_is_auto_sized_only_when_no_batch_is_given(cat, tmp_path, monkeypatch, batch, runtime, used):
+    from senbonzakura import capability
+
+    monkeypatch.setenv("SENBONZAKURA_BENCH_DIR", str(tmp_path / "cache"))
+    seen = []
+
+    def generate(*_args, **kwargs):
+        seen.append(kwargs["batch"])
+        return ["2"], [False]
+
+    monkeypatch.setattr(capability, "generate_with_truncation", generate)
+    B.run_set("gsm8k", ns(catalogue=str(cat), batch=batch, runtime=runtime), log=lambda m: None,
+              model_loader=lambda a: (None, None))
+    assert seen == [used]
+
+
 def test_run_refusal_defaults_to_the_real_score_main(cat, tmp_path, monkeypatch):
     from senbonzakura import score
 

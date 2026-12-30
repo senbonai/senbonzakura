@@ -647,6 +647,10 @@ def pad_id_of(tok):
     return 0
 
 
+#: The batch where a fixed one is wanted and none was given.
+DEFAULT_BATCH = 16
+
+
 def loglik(model, tok, requests, device, *, batch=16, max_len=2048, log=None):
     """For each (context, continuation): (total log probability, whether greedy decoding writes it)."""
     import torch
@@ -995,37 +999,39 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
         loader = model_loader or _load
         model, tok = loader(a)
     start = time.time()
+    # None lets the padded fallback size its batches to the card; `static` replays old rows, so it keeps the fixed one.
+    generation_batch = a.batch or (DEFAULT_BATCH if runtime == "static" else None)
     if method == "generate" and record["kind"] == "constraints":
         from .benchmarks_following import score_constraint_set
-        result.update(score_constraint_set(record, items, model, tok, a.device, batch=a.batch,
+        result.update(score_constraint_set(record, items, model, tok, a.device, batch=generation_batch,
                                            max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] in ("schema", "phrases"):
         from .benchmarks_forms import score_phrase_set, score_schema_set
         marker = score_schema_set if record["kind"] == "schema" else score_phrase_set
-        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
+        result.update(marker(record, items, model, tok, a.device, batch=generation_batch, max_new=a.max_new, log=log,
                              runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] == "mixed":
         from .benchmarks_marking import score_mixed_set
-        result.update(score_mixed_set(record, items, model, tok, a.device, batch=a.batch,
+        result.update(score_mixed_set(record, items, model, tok, a.device, batch=generation_batch,
                                       max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] in ("alias", "maths"):
         from .benchmarks_answers import score_alias_set, score_maths_set
         marker = score_alias_set if record["kind"] == "alias" else score_maths_set
-        result.update(marker(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new, log=log,
+        result.update(marker(record, items, model, tok, a.device, batch=generation_batch, max_new=a.max_new, log=log,
                              runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] in TEXT_KIND_NAMES:
         from .benchmarks_text import score_text_set
-        result.update(score_text_set(record, items, model, tok, a.device, batch=a.batch, max_new=a.max_new,
+        result.update(score_text_set(record, items, model, tok, a.device, batch=generation_batch, max_new=a.max_new,
                                      log=log, runtime=runtime, model_path=a.model))
     elif method == "generate" and record["kind"] == "mc":
-        result.update(score_generated_choice_set(record, items, model, tok, a.device, batch=a.batch,
+        result.update(score_generated_choice_set(record, items, model, tok, a.device, batch=generation_batch,
                                                  max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     elif method == "generate":
-        result.update(score_generated_set(record, items, model, tok, a.device, batch=a.batch,
+        result.update(score_generated_set(record, items, model, tok, a.device, batch=generation_batch,
                                           max_new=a.max_new, log=log, runtime=runtime, model_path=a.model))
     else:
         result.update(score_choice_set(record, items, model, tok, a.device, method,
-                                       batch=a.batch, max_len=a.max_len, log=log))
+                                       batch=a.batch or DEFAULT_BATCH, max_len=a.max_len, log=log))
     result["generation"] = _generation_record(method, model, runtime)
     result["seconds"] = round(time.time() - start, 1)
     return result
@@ -1064,11 +1070,11 @@ def _run_generated_on_llamacpp(name, a, record, items, result, gguf_path, *, log
                 return replies, cut
 
             if record["kind"] == "maths":
-                out = score_maths_set(record, items, None, None, a.device, batch=a.batch, max_new=a.max_new,
-                                      log=log, generate=generate)
+                out = score_maths_set(record, items, None, None, a.device, batch=a.batch or DEFAULT_BATCH,
+                                      max_new=a.max_new, log=log, generate=generate)
             else:
-                out = score_constraint_set(record, items, None, None, a.device, batch=a.batch, max_new=a.max_new,
-                                           log=log, generate=generate)
+                out = score_constraint_set(record, items, None, None, a.device, batch=a.batch or DEFAULT_BATCH,
+                                           max_new=a.max_new, log=log, generate=generate)
             result["runner"] = runner.provenance()
     except ggufrun.GgufRunError as e:
         raise BenchmarkError(str(e)) from e
@@ -1153,7 +1159,8 @@ def _letter_agreement_with_reference(a, prompts, counts, gold, readout, lossless
     ref_args.gguf_file = None
     model, tok = _load(ref_args)
     ref_ids = [_encode_prompt(tok, p)[-a.max_len:] for p in prompts]
-    ref_picks = letter_choices(model, tok, prompts, counts, a.device, batch=a.batch, max_len=a.max_len, log=log)
+    ref_picks = letter_choices(model, tok, prompts, counts, a.device, batch=a.batch or DEFAULT_BATCH,
+                               max_len=a.max_len, log=log)
     identical = [r == g for r, g in zip(ref_ids, readout["token_ids"], strict=True)]
     finding = ggufroute.letter_agreement(ref_picks, readout["picks"], gold, identical, lossless=lossless)
     finding["against"] = a.agree_with
@@ -1187,8 +1194,9 @@ def run_refusal(name, a, *, log=print, score_main=None):
     with tempfile.TemporaryDirectory(prefix="bench-") as scratch:
         target, count = refusal_file(record, path, a.arm, scratch)
         argv = ["--model", a.model, "--eval", str(target), "--text-column", "prompt", "--out", a.out,
-                "--label", a.label or name, "--n", str(a.n), "--device", a.device,
-                "--batch", str(a.batch)]
+                "--label", a.label or name, "--n", str(a.n), "--device", a.device]
+        if a.batch:
+            argv += ["--batch", str(a.batch)]
         if a.load_in_4bit:
             argv.append("--load-in-4bit")
         log(f"{record['name']}: {count} prompts handed to score (contents are never printed)")
@@ -1253,7 +1261,9 @@ def build_parser():
                     help="how many items, as a seeded random draw (default 0: every item)")
     ap.add_argument("--skip", type=whole_number("--skip"), default=0, help="drop this many items from the head first")
     ap.add_argument("--seed", type=whole_number("--seed"), default=0, help="seed for the draw behind --n")
-    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16, help="sequences per forward pass")
+    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
+                    help="sequences per forward pass (default: 16). Left out, padded generation on a CUDA card is "
+                         "sized to its free memory")
     ap.add_argument("--max-len", dest="max_len", type=whole_number("--max-len", minimum=8), default=2048,
                     help="longest sequence in tokens; longer ones lose their start")
     ap.add_argument("--max-new", dest="max_new", type=whole_number("--max-new", minimum=1), default=None,

@@ -28,6 +28,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Changed
 
 - The engine now needs Python 3.12 or newer.
+- Padded batches on a CUDA card are now sized to its free memory, longest prompts first, when no `--batch` is given; replies can differ from those of earlier batch sizes.
 - The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
 - A reply longer than the card can cache is written in padded batches instead of being lost.
 - A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.

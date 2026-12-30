@@ -1665,10 +1665,9 @@ def build_parser():
                     help="token budget per answer (default 512). A worked solution is long, and "
                          "a budget that truncates most of them measures the budget rather than "
                          "the model. Truncated items are reported as indeterminate, never wrong")
-    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=8,
-                    help="prompts per generation batch (default: 8). Lower than the other "
-                         "commands because graded answers are longer; lower it further if the "
-                         "card runs out of memory")
+    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
+                    help="prompts per generation batch. Left out, batches on a CUDA card are sized to its "
+                         "free memory, longest prompts first; elsewhere it is 16")
     ap.add_argument("--compare-to", dest="compare_to", default="",
                     help="a previous run's output, typically the stock model. Adds the PAIRED "
                          "change with its interval, which is much tighter than comparing two "

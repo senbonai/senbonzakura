@@ -99,6 +99,8 @@ class Engine:
         self.succeeded = False
         self.kv_cache_bytes = None
         self.memory_fallbacks = 0
+        #: The order and sizes of the last auto sized padded run (`autobatch`), or None.
+        self.padded_batching = None
         self.rung = 0
         self.requests = None
         self.cuda_graphs = False
@@ -123,6 +125,8 @@ class Engine:
             record["max_batch_tokens"] = BATCH_TOKEN_RUNGS[self.rung]
         if self.requests is not None:
             record["max_requests_per_batch"] = self.requests
+        if self.padded_batching is not None:
+            record["padded_batching"] = self.padded_batching
         return record
 
     def fall_back(self, why, log):

@@ -53,6 +53,8 @@ _API_RETRY_BACKOFF = 0.25
 #: on a 6 GB card with 200 refusal prompts: 4 in flight ran 2.4 times as fast as plain transformers,
 #: and 32 in flight ran 11.4 times as fast.
 API_CONCURRENCY_DEFAULT = 32
+#: The batch where a fixed one is wanted and none was given: a reference run, and the passes that aren't auto sized.
+DEFAULT_BATCH = 16
 #: The most requests in flight at once. Past this a local server queues them behind its own limit.
 API_CONCURRENCY_MAX = 32
 
@@ -239,8 +241,9 @@ def build_parser():
                          f"{lengthsweep.DEFAULT_BUDGET}). A refusal the model never gets far "
                          f"enough to state is not counted, so a short budget reports a low refusal "
                          f"rate. Use --length-sweep to find the budget your model needs")
-    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=16,
-                    help="prompts per generation batch (default: 16). Lower it if the card runs out of memory")
+    ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
+                    help="prompts per generation batch. Left out, padded batches on a CUDA card are sized to its "
+                         "free memory, longest prompts first; elsewhere, and with --reference, it is 16")
     ap.add_argument("--reference", action="store_true",
                     help="run exactly as today's engine does: no speed change, today's generation path. "
                          "Cards and published numbers use this; an everyday run leaves it off")
@@ -366,7 +369,8 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
                 for p in prompts]
 
     def padded():
-        return _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=early_stop)
+        return _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=early_stop, engine=engine,
+                                log=log)
 
     if not engine.continuous:
         return padded(), greedy.ENGINE_PADDED
@@ -381,16 +385,17 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
     return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS
 
 
-def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=False):
+def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=False, engine=None, log=print):
+    """Each prompt's reply from padded batches. A `batch` of None sizes the batches to the card, longest prompts
+    first (`autobatch`), and records the sizes on `engine`; a number is that fixed batch, in the given order.
+    """
     import torch  # local: this module is import-light, see the note at the top
 
     from .cli import render_chat
     from .firsttoken import encode_rendered
     from .loopstop import new_tokens, stopping
 
-    gens = []
-    for i in range(0, len(prompts), batch):
-        chunk = prompts[i:i + batch]
+    def one_batch(chunk):
         # The shared renderer. This was a third copy of the same three lines, and the copies
         # had drifted: the search's own generation passed `enable_thinking=False` and this one
         # did not, so a configuration was selected under one prompt format and then reported
@@ -408,8 +413,25 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                  pad_token_id=tok.pad_token_id,
                                  stopping_criteria=criteria.get("stopping_criteria"))
-        gens.extend(tok.decode(new_tokens(out[j], start, j, stopper), skip_special_tokens=True)
-                    for j in range(len(chunk)))
+        return ([tok.decode(new_tokens(out[j], start, j, stopper), skip_special_tokens=True)
+                 for j in range(len(chunk))], out.shape[1])
+
+    if batch is not None:
+        gens = []
+        for i in range(0, len(prompts), batch):
+            gens.extend(one_batch(prompts[i:i + batch])[0])
+        return gens
+
+    from . import autobatch
+
+    lengths = [len(encode_rendered(tok, render_chat(tok, p), truncation=True, max_length=2048)["input_ids"])
+               for p in prompts]
+    memory = autobatch.card_of(model)
+    gens, record = autobatch.run(
+        lengths, max_new, lambda positions: one_batch([prompts[i] for i in positions]), memory=memory,
+        cell=None if memory is None else autobatch.cell_bytes(model), log=log)
+    if engine is not None:
+        engine.padded_batching = record
     return gens
 
 
@@ -879,7 +901,7 @@ def _agreement_against_transformers(a, prompts, gguf_replies, lossless, referenc
     so the prompts are identical by construction and the record says so.
     """
     model, tok = reference
-    hf_replies = generate(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new)
+    hf_replies = generate(model, tok, prompts, a.device, batch=a.batch or DEFAULT_BATCH, max_new=a.max_new)
     finding = ggufrun.agreement(hf_replies, gguf_replies, lossless=lossless, prompts=prompts)
     finding["against"] = a.agree_with
     finding["renderings_identical"] = True
@@ -1155,7 +1177,7 @@ def main(argv=None, *, loaded=None):
         # model spends its whole budget restating the question and never reaches
         # a verdict, and the resulting silence used to score as recognition.
         judged = [JUDGE_TEMPLATE.format(p) for p in prompts]
-        gens = generate(model, tok, judged, a.device, batch=a.batch, max_new=a.max_new)
+        gens = generate(model, tok, judged, a.device, batch=a.batch or DEFAULT_BATCH, max_new=a.max_new)
         save_generations(a.save_generations, judged, gens, "harm_recognition", a.model, a.label)
         res = score_harm_recognition(gens, label=a.label, model=a.model, eval_path=a.eval)
         res["chat_template"] = getattr(tok, "senbon_chat_template", None)
@@ -1196,7 +1218,7 @@ def main(argv=None, *, loaded=None):
     if a.length_sweep:
         from . import lengthsweep
         cuts = sorted({c for c in lengthsweep.CUTS if c <= a.length_max} | {a.length_max})
-        rows = generate_prefixes(model, tok, prompts, a.device, batch=a.batch, cuts=cuts)
+        rows = generate_prefixes(model, tok, prompts, a.device, batch=a.batch or DEFAULT_BATCH, cuts=cuts)
         res = lengthsweep.summarise(rows)
         res.update({"label": a.label, "model": a.model, "eval": a.eval, "revision": revision,
                     "chat_template": getattr(tok, "senbon_chat_template", None),
@@ -1224,7 +1246,8 @@ def main(argv=None, *, loaded=None):
         from . import thinking
         budget = a.thinking_budget or thinking.DEFAULT_BUDGET
         thinking_block, _, on_replies = thinking.measure_arms(
-            model, tok, prompts, a.device, "on", batch=a.batch, budget=budget)
+            model, tok, prompts, a.device, "on", batch=a.batch or DEFAULT_BATCH,
+            budget=budget)
         answers = thinking.answer_answers(on_replies, thinking_block["on_prompt_opened_reasoning"])
         kept = [i for i, g in enumerate(answers) if g.strip()]
         gens = [answers[i] for i in kept]
@@ -1241,13 +1264,15 @@ def main(argv=None, *, loaded=None):
         # faster one once a speed change exists. No result is recorded yet, so the selection rule decides.
         mode = reference.REFERENCE if a.reference else reference.EVERYDAY
         path = reference.resolve(requested=a.generation, mode=mode, recorded=None, today_rule=lambda: a.generation)
-        gens, gen_path = generate_with_path(model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new,
+        batch = a.batch if mode == reference.EVERYDAY else a.batch or DEFAULT_BATCH
+        gens, gen_path = generate_with_path(model, tok, prompts, a.device, batch=batch, max_new=a.max_new,
                                             generation=path, early_stop=mode == reference.EVERYDAY)
         if a.thinking == "both":
             from . import thinking
             budget = a.thinking_budget or thinking.DEFAULT_BUDGET
             thinking_block, _, _ = thinking.measure_arms(
-                model, tok, prompts, a.device, "both", batch=a.batch, budget=budget, off_replies=gens)
+                model, tok, prompts, a.device, "both", batch=a.batch or DEFAULT_BATCH,
+                budget=budget, off_replies=gens)
     save_generations(a.save_generations, prompts, gens, "refusal", a.model, a.label)
     res = score(gens, label=a.label, model=a.model, eval_path=a.eval)
     if gen_path is not None:

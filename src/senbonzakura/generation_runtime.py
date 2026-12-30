@@ -19,7 +19,8 @@ bools, one per prompt, in the order the prompts were given. `truncated[i]` is Tr
 `max_new` budget without a stop token (or when its request failed, so the item is indeterminate). Every runtime
 renders the chat template with `cli.render_chat`, encodes with `firsttoken.encode_rendered` (one start token,
 the 2048 token prompt limit), stops on `firsttoken.stop_token_ids`, and grades nothing. `batch` is used by the
-static runtime and ignored by the continuous one, whose concurrency the library sets.
+static runtime and by the
+padded fallback, where None sizes the batches to the card (`autobatch`); the continuous engine ignores it.
 
 `model_path` is the path the model was loaded from, for a runtime that loads the weights itself (vllm). The static and
 continuous runtimes ignore it, and a runtime that needs it and is not given it must say so plainly.
@@ -60,7 +61,7 @@ import sys
 import time
 import weakref
 
-from . import basemodel, firsttoken, greedy, loopstop, vllm_backend
+from . import autobatch, basemodel, firsttoken, greedy, loopstop, vllm_backend
 
 #: The three runtimes the seam offers.
 RUNTIME_STATIC = "static"
@@ -202,6 +203,8 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
                    loop_stop=True):
     """The padded batch loop: the new tokens of each prompt's reply, in the order given, pads included as before.
 
+    A `batch` of None sizes the batches to the card, longest prompts first in tokens (`autobatch`).
+
     `stop_ids` are added to the model's end tokens for this run; empty leaves the call exactly as it always was.
     """
     import torch
@@ -212,13 +215,11 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
     if stop_ids:
         extra["eos_token_id"] = sorted(firsttoken.stop_token_ids(model, tok) | set(stop_ids))
 
-    # Bucketed by length before the chunking, so each padded batch holds prompts of one size. Restored below.
-    order, ordered = _in_length_order(prompts)
-    out_tokens = [None] * len(prompts)
     started = last_beat = time.monotonic()
     done = 0
-    for i in range(0, len(ordered), batch):
-        chunk = ordered[i:i + batch]
+
+    def one_batch(chunk):
+        nonlocal done, last_beat
         texts = [render_chat(tok, p) for p in chunk]
         enc = firsttoken.encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                                          max_length=MAX_PROMPT_TOKENS).to(device)
@@ -228,13 +229,29 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
             generated = firsttoken.generated_ids(model.generate(**enc, max_new_tokens=max_new, do_sample=False,
                                                                 pad_token_id=tok.pad_token_id, **extra,
                                                                 **loop_args))
-        for j in range(len(chunk)):
-            out_tokens[order[i + j]] = loopstop.new_tokens(generated[j], start, j, stopper)
         done += len(chunk)
         now = time.monotonic()
-        if log and (i == 0 or now - last_beat >= heartbeat or done == len(prompts)):
+        if log and (done == len(chunk) or now - last_beat >= heartbeat or done == len(prompts)):
             last_beat = now
             _beat(log, done, len(prompts), now - started, batch)
+        return ([loopstop.new_tokens(generated[j], start, j, stopper).cpu() for j in range(len(chunk))],
+                generated.shape[1])
+
+    if batch is None:
+        lengths = [len(ids) for ids in _encode(tok, prompts)]
+        memory = autobatch.card_of(model)
+        out_tokens, record = autobatch.run(
+            lengths, max_new, lambda positions: one_batch([prompts[i] for i in positions]), memory=memory,
+            cell=None if memory is None else autobatch.cell_bytes(model), log=log or print)
+        greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).padded_batching = record
+        return out_tokens
+
+    # Bucketed by length before the chunking, so each padded batch holds prompts of one size. Restored below.
+    order, ordered = _in_length_order(prompts)
+    out_tokens = [None] * len(prompts)
+    for i in range(0, len(ordered), batch):
+        for j, new in enumerate(one_batch(ordered[i:i + batch])[0]):
+            out_tokens[order[i + j]] = new
     return out_tokens
 
 
@@ -246,7 +263,7 @@ def _in_length_order(prompts):
 
 def _beat(log, done, total, elapsed, batch):
     rest = (elapsed / done) * (total - done) if done else 0.0
-    eta = f", about {rest:.0f}s left" if done < total and done > batch else ""
+    eta = f", about {rest:.0f}s left" if done < total and done > (batch or 0) else ""
     log(f"  capability probe: {done}/{total} items, {elapsed:.0f}s elapsed{eta}")
     # A heartbeat exists for someone watching the run. Redirected to a file, stdout is block buffered,
     # so every line arrived at the end: a 21 minute run looked hung until it had finished.

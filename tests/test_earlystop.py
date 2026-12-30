@@ -207,7 +207,7 @@ def test_a_continuous_run_that_falls_back_to_padded_keeps_the_padded_stop(monkey
     given = {}
     monkeypatch.setattr(score, "_padded_generate", lambda *a, **k: given.update(k) or ["padded reply"])
     replies, path = score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, early_stop=True)
-    assert replies == ["padded reply"] and path == "padded" and given == {"early_stop": True}
+    assert replies == ["padded reply"] and path == "padded" and given["early_stop"] is True
 
 
 # ------------------------------------------------------------------------------ the continuous processor
