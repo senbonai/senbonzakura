@@ -132,6 +132,7 @@ class Design:
     padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
     flattened: GGUF tensor kinds llama.cpp writes split into groups, flattened back.
     unbiased: the model type of a file whose routers have no score correction bias (DeepSeek V2).
+    integers: GGUF tensor kinds that hold whole numbers, such as a routing table, copied as they are.
     """
 
     model_type: str
@@ -161,6 +162,7 @@ class Design:
     padded_output: bool = False
     bare: tuple = ()
     unbiased: str | None = None
+    integers: tuple = ()
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -301,6 +303,48 @@ _MAMBA2 = (
 def _mamba_under(block):
     return tuple((ours, f"{block}.{theirs}") for ours, theirs in _MAMBA2)
 
+
+#: Where DeepSeek V4 keeps each tensor, under a layer.
+_DEEPSEEK4 = (
+    *(
+        (f"{kind}.weight", f"{name}.weight")
+        for kind, name in (
+            ("attn_q_a", "self_attn.q_a_proj"),
+            ("attn_q_a_norm", "self_attn.q_a_norm"),
+            ("attn_q_b", "self_attn.q_b_proj"),
+            ("attn_kv", "self_attn.kv_proj"),
+            ("attn_kv_a_norm", "self_attn.kv_norm"),
+            ("attn_output_a", "self_attn.o_a_proj"),
+            ("attn_output_b", "self_attn.o_b_proj"),
+            ("attn_compressor_kv", "self_attn.compressor.kv_proj"),
+            ("attn_compressor_gate", "self_attn.compressor.gate_proj"),
+            ("attn_compressor_norm", "self_attn.compressor.kv_norm"),
+            ("indexer.attn_q_b", "self_attn.compressor.indexer.q_b_proj"),
+            ("indexer.proj", "self_attn.compressor.indexer.scorer.weights_proj"),
+            ("indexer_compressor_kv", "self_attn.compressor.indexer.kv_proj"),
+            ("indexer_compressor_gate", "self_attn.compressor.indexer.gate_proj"),
+            ("indexer_compressor_norm", "self_attn.compressor.indexer.kv_norm"),
+            ("attn_norm", "input_layernorm"),
+            ("ffn_norm", "post_attention_layernorm"),
+            ("ffn_gate_inp", "mlp.gate"),
+            ("ffn_gate_shexp", "mlp.shared_experts.gate_proj"),
+            ("ffn_down_shexp", "mlp.shared_experts.down_proj"),
+            ("ffn_up_shexp", "mlp.shared_experts.up_proj"),
+        )
+    ),
+    ("attn_sinks.weight", "self_attn.sinks"),
+    ("attn_compressor_ape.weight", "self_attn.compressor.position_bias"),
+    ("indexer_compressor_ape.weight", "self_attn.compressor.indexer.position_bias"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    ("ffn_gate_tid2eid.weight", "mlp.gate.tid2eid"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    *((f"output_hc_{leaf}.weight", f"model.hc_head.hc_{leaf}") for leaf in ("fn", "base", "scale")),
+)
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -587,6 +631,15 @@ DESIGNS = {
             ("ffn_up_shexp", "shared_mlp.input_linear.weight", 1),
         ),
         settings=gguf_recipes.granitehybrid,
+    ),
+    # conversion/deepseek.py (DeepseekV4Model): the experts are stacked and the hash routing table is kept as whole
+    # numbers. Every other tensor is copied.
+    "deepseek4": Design(
+        "deepseek_v4",
+        fused_gate_up=True,
+        bare=_DEEPSEEK4,
+        integers=("ffn_gate_tid2eid",),
+        settings=gguf_recipes.deepseek4,
     ),
     "gemma4": Design(
         "gemma4_text",
@@ -1191,7 +1244,7 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     if design is None:
         raise GGUFImportError(unsupported_reason(architecture))
     design = _variant(reader, architecture, design)
-    types = [t.tensor_type.name for t in reader.tensors]
+    types = [t.tensor_type.name for t in reader.tensors if _kind(_split(t.name)[0]) not in design.integers]
     missing = _unpackable(types)
     if missing and set(missing) <= INTEGER_TYPES:
         raise GGUFImportError(
@@ -1431,6 +1484,14 @@ def _unpack(item, dtype, shift=0.0):
     return out
 
 
+def _whole_numbers(item):
+    """A tensor of whole numbers, such as a routing table, as the 64 bit integers the model keeps."""
+    import numpy as np
+    import torch
+
+    return torch.from_numpy(np.array(item.data, dtype=np.int64, copy=True))
+
+
 def _squeeze_leading(tensor, want):
     """Drop the leading size 1 dimensions some GGUF writers pad a shape with, as in [1, 1, rows, cols]."""
     extra = tensor.dim() - len(want)
@@ -1498,6 +1559,9 @@ def tensors(found, *, dtype=None, reader=None):
             messages[int(name.split("#")[1])] = _unpack(item, dtype)
             continue
         target = name.split("#")[0]
+        if kind in design.integers:
+            yield finish(target, _whole_numbers(item), kind)
+            continue
         if kind in design.negexp:
             tensor = torch.log(-_unpack(item, torch.float32)).to(dtype)
         else:

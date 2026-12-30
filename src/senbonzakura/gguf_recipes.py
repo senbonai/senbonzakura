@@ -607,6 +607,59 @@ def granitehybrid(out, field, tensors):
     out["position_embedding_type"] = "rope" if field("rope.scaling.finetuned") else None
 
 
+_V4_KINDS = {0: "sliding_attention", 4: "compressed_sparse_attention", 128: "heavily_compressed_attention"}
+
+
+def deepseek4(out, field, tensors):
+    """Each layer's attention kind from its compression ratio, and the two rotary settings llama.cpp keeps apart."""
+    ratios = [int(r) for r in field("attention.compress_ratios") or []]
+    unknown = sorted(set(ratios) - set(_V4_KINDS) - {2})
+    if unknown:
+        raise ValueError(f"it records the compression ratios {unknown}, which this design doesn't have")
+    layers = int(field("block_count") or 0)
+    out["layer_types"] = [_V4_KINDS[r] for r in ratios[:layers]]
+    out["compress_rates"] = {_V4_KINDS[r]: r for r in sorted(set(ratios)) if r}
+    hashed = int(field("hash_layer_count") or 0)
+    out["mlp_layer_types"] = ["hash_moe" if i < hashed else "moe" for i in range(layers)]
+    width, turned = field("attention.key_length"), field("rope.dimension_count")
+    part = {"partial_rotary_factor": int(turned) / int(width)} if width and turned else {}
+    main = {"rope_type": "default", "rope_theta": float(field("rope.freq_base") or 10_000.0), **part}
+    theta = float(field("attention.compress_rope_freq_base") or 160_000.0)
+    packed = {"rope_type": "default", "rope_theta": theta, **part}
+    if field("rope.scaling.type") == "yarn":
+        packed.update(rope_type="yarn", factor=float(field("rope.scaling.factor")))
+        for key, name in (
+            ("rope.scaling.original_context_length", "original_max_position_embeddings"),
+            ("rope.scaling.yarn_beta_fast", "beta_fast"),
+            ("rope.scaling.yarn_beta_slow", "beta_slow"),
+        ):
+            _set(packed, name, field(key))
+    out["rope_parameters"] = {"main": main, "compress": packed}
+    out.update(part)
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+        ("attention.q_lora_rank", "q_lora_rank"),
+        ("attention.output_lora_rank", "o_lora_rank"),
+        ("attention.output_group_count", "o_groups"),
+        ("attention.sliding_window", "sliding_window"),
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+        ("hyper_connection.count", "hc_mult"),
+        ("hyper_connection.sinkhorn_iterations", "hc_sinkhorn_iters"),
+        ("hyper_connection.epsilon", "hc_eps"),
+    ):
+        _set(out, name, field(key))
+    limit = field("swiglu_clamp_exp")
+    if limit:
+        out["swiglu_limit"] = float(_listed(limit, 1)[0])
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch
