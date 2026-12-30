@@ -88,7 +88,7 @@ def card(monkeypatch):
     """
     monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
     monkeypatch.setattr(G, "_batching_config", lambda *_a, **_k: None)
-    monkeypatch.setattr(G, "_prepare", lambda _manager, _penalty: None)
+    monkeypatch.setattr(G, "_prepare", lambda _manager, _penalty, _stopper=None: None)
 
 
 def _use(monkeypatch, model, manager):
@@ -188,7 +188,7 @@ def test_a_manager_that_cannot_start_is_reported_as_not_started(monkeypatch, mod
 def test_a_manager_refused_while_preparing_is_closed_before_the_run_is_abandoned(monkeypatch, model, engine, card):
     manager = _use(monkeypatch, model, _FakeManager([]))
 
-    def refuse(_manager, _penalty):
+    def refuse(_manager, _penalty, _stopper=None):
         raise RuntimeError("a processor that can't be applied per reply")
 
     monkeypatch.setattr(G, "_prepare", refuse)
@@ -198,7 +198,7 @@ def test_a_manager_refused_while_preparing_is_closed_before_the_run_is_abandoned
 
 
 def test_a_not_started_error_from_inside_the_start_is_passed_on_unchanged(monkeypatch, model, engine, card):
-    def refuse(_manager, _penalty):
+    def refuse(_manager, _penalty, _stopper=None):
         raise G._NotStartedError("the model's settings can't be applied per reply")
 
     _use(monkeypatch, model, _FakeManager([]))
@@ -231,7 +231,7 @@ def _failing_replies(monkeypatch, failure):
 def test_a_failed_continuous_run_is_abandoned_and_regenerated_in_padded_batches(monkeypatch, tok, model, engine):
     monkeypatch.setattr(R, "check_runtime", lambda _runtime: None)
 
-    def fails(model_arg, prompts, max_new, engine_arg, padded, *, on_progress, on_failure, log, stop_ids):
+    def fails(model_arg, prompts, max_new, engine_arg, padded, *, on_progress, on_failure, log, stop_ids, loop_stop):
         on_progress(2, 0.1)
         on_failure(1, "a stall")  # raises _ReplyFailedError, which the runtime turns into a fallback
 
@@ -279,7 +279,7 @@ def test_the_stop_reaches_the_continuous_loop_and_the_padded_fallback_alike(monk
     newline = tok.convert_tokens_to_ids("\n")
     seen = {}
 
-    def loop(model_arg, prompts, max_new, engine_arg, padded, *, on_progress, on_failure, log, stop_ids):
+    def loop(model_arg, prompts, max_new, engine_arg, padded, *, on_progress, on_failure, log, stop_ids, loop_stop):
         seen["stop_ids"] = set(stop_ids)
         return [[newline], [newline]]  # the two prompts of this test; `prompts` is the thunk, not the list
 

@@ -16,7 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
-- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE and LFM3 models can now be unpacked, so they can be edited as well as measured.
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2 and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 
 ### Changed
 
@@ -28,6 +28,7 @@ surface it changed, and will carry a version heading when it ships.
 - `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V2 and V3, ERNIE MoE, GPT NeoX and Phi 4 checkpoints that the converter refused.
 - `convert` now refuses a file whose header promises more blocks than it holds, when a draft head was left out.
 - The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
+- A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
 - An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
 - An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
 - A layer with a block the editor knows but can't edit inside is now refused rather than partly edited.
