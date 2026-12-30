@@ -140,12 +140,12 @@ class _PlatformAwareWheel(bdist_wheel):
         self.root_is_pure = False
 
     def get_tag(self):
-        """`cp311-abi3-<platform>`: one wheel for CPython 3.11 and every release after it.
+        """`cp312-abi3-<platform>`: one wheel for CPython 3.12 and every release after it.
 
-        The minimum matches the `abi3-py311` feature in `rust/Cargo.toml`.
+        The minimum matches the `abi3-py312` feature in `rust/Cargo.toml`.
         """
         _python, _abi, plat = super().get_tag()
-        return "cp311", "abi3", plat
+        return "cp312", "abi3", plat
 
 
 class _BinaryDistribution(Distribution):

@@ -24,6 +24,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Changed
 
+- The engine now needs Python 3.12 or newer.
 - The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
 - A reply longer than the card can cache is written in padded batches instead of being lost.
 - A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.
@@ -174,7 +175,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Other
 - Bug fixes and improvements.
-- The engine's tests now run on Windows, Linux and Mac: every Python from 3.11 to 3.14 on Linux, and 3.14 on Windows and Mac as well, because the desktop app bundles 3.14. Python 3.13 is listed as supported again.
+- The engine's tests now run on Windows, Linux and Mac: every Python from 3.12 to 3.14 on Linux, and 3.14 on Windows and Mac as well, because the desktop app bundles 3.14. Python 3.13 is listed as supported again.
 
 ## [0.5.1] "Kuchiki", 2026-10-13
 

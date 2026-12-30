@@ -259,12 +259,10 @@ jobs:
         # Read these off the job logs. Two floors were wrong today because I measured one
         # configuration and wrote "the weakest" beside it.
         include:
-          # 3.11 and 3.14 DO NOT fetch the corpora and the vendored binaries; only 3.12 does, so
+          # 3.14 does NOT fetch the corpora and the vendored binaries; only 3.12 does, so
           # that the other rows keep proving the suite runs with no network at all. That makes
           # them a different measurement, and they carried 95 anyway. Measured on 2026-09-25 from
           # three green runs: 94.58% and 94.74% on 3.10, against 96.02% on the row that fetches.
-          # The 3.10 row became 3.11 under Q-514; its floor was measured on 3.10 and is kept until
-          # the row is measured again.
           #
           # They were not failing, because `fail_under` compared a rounded total until `precision`
           # was set in pyproject.toml in the same change. They printed "FAIL Required test coverage
@@ -274,10 +272,9 @@ jobs:
           # row below: never above what the configuration actually reports. The honest way to put
           # these back to 95 is to let them fetch the artefacts too, which costs the network-free
           # property they are here to prove.
-          - {os: ubuntu-latest, python: "3.11", floor: "94"}
           - {os: ubuntu-latest, python: "3.12", floor: "95"}
-          # 3.13 sits between 3.12 and 3.14 so that every version from 3.11 to 3.14 runs on Linux.
-          # It does not fetch the artefacts, so it takes the same measured 94 as 3.11 and 3.14.
+          # 3.13 sits between 3.12 and 3.14 so that every version from 3.12 to 3.14 runs on Linux.
+          # It does not fetch the artefacts, so it takes the same measured 94 as 3.14.
           - {os: ubuntu-latest, python: "3.13", floor: "94"}
           - {os: ubuntu-latest, python: "3.14", floor: "94"}
           # 94, from the measured figure rather than nudged: the 2026-09-11 run reported 94% on
@@ -866,7 +863,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -897,7 +894,7 @@ jobs:
       # only place the declared floor was ever installed, so it was the only place that could
       # see it, and it did. The `hub` extra now declares `datasets>=5.0.1`.
       #
-      # Python 3.11 here is load-bearing for a second reason: a cp311 wheel has to exist for
+      # Python 3.12 here is load-bearing for a second reason: a cp312 wheel has to exist for
       # every pin in floors.txt, or pip falls back to building from source. That bit once
       # already, with `pyarrow==14` on 3.14, and it is why every pin in that file is exact rather
       # than "whatever is newest". The pyarrow pin is 23.0.1 since 2026-10-06, raised for
@@ -914,7 +911,7 @@ jobs:
           # that nothing declares, and it was right to.
           uv pip install --system --upgrade "setuptools>=83.0.0"
           uv pip install --system pip-audit==2.10.1
-          python tools/ci/audit_env.py --label "declared floors (constraints/floors.txt, python 3.11)" --min-packages 40 --required "$AUDIT_REQUIRED"
+          python tools/ci/audit_env.py --label "declared floors (constraints/floors.txt, python 3.12)" --min-packages 40 --required "$AUDIT_REQUIRED"
       - name: The tool starts and reports its version
         run: |
           python -c "import senbonzakura, torch; print(senbonzakura.__version__, torch.__version__)"
@@ -926,7 +923,7 @@ jobs:
       - name: Test
         # THE ONE JOB WITH ITS OWN FLOOR, and the number is measured rather than chosen.
         #
-        # It installs the LOWEST version every declared dependency permits, on Python 3.11, and
+        # It installs the LOWEST version every declared dependency permits, on Python 3.12, and
         # an older library takes different branches: code guarded on a newer API is unreachable,
         # and code that only runs on the old path is reached here and nowhere else. Measured on
         # this configuration on 2026-09-11: 94.71%, against 95.73% on the same commit with

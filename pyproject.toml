@@ -23,7 +23,7 @@ name = "senbonzakura"
 dynamic = ["version"]
 description = "The world's top open-weight AI model workshop. This is its open core: the research code behind the app, published to read and learn from."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-4.0"
 # THIRD-PARTY-NOTICES.md carries the notices for the third-party code and data this wheel ships
 # (llama.cpp, ggml and the bundled corpora). Listing it here is what puts it INSIDE the wheel,
@@ -39,14 +39,9 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
   # ONE ROW PER VERSION CI ACTUALLY RUNS, and `tests/test_declared_python_versions.py` enforces
-  # it. 3.11 and 3.13 were claimed here until 2026-09-21 with no job running either. Both have
-  # rows now: the Linux sweep is every version from 3.11 to 3.14, and Windows and macOS also run
-  # 3.14, the version the desktop app bundles.
-  #
-  # `requires-python = ">=3.11"` is what pip enforces. It moved from 3.10 under Q-514, because
-  # transformers 5.26 needs 3.11 and 3.10 is past end of life. Restoring a claim means adding its
-  # matrix row, in the same commit, and the guard will say so.
-  "Programming Language :: Python :: 3.11",
+  # it. The Linux sweep is every version from 3.12 to 3.14, and Windows and macOS also run 3.14.
+  # `requires-python` is what pip enforces. Restoring a claim means adding its matrix row, in the
+  # same commit, and the guard will say so.
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
