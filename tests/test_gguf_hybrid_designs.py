@@ -26,7 +26,7 @@ from safetensors.torch import load_file
 from test_gguf_designs import _llama_cpp_converter, _on_disk, _tiny_model
 
 from senbonzakura import gguf_import as G
-from senbonzakura import llamagguf
+from senbonzakura import gguf_recipes, llamagguf
 
 llamagguf.activate()
 import gguf  # noqa: E402
@@ -133,11 +133,8 @@ def _gemma4(**kw):
         global_head_dim=16,
         sliding_window=16,
         layer_types=["sliding_attention", "full_attention", "sliding_attention", "full_attention"],
-        num_kv_shared_layers=2,
-        hidden_size_per_layer_input=8,
-        vocab_size_per_layer_input=64,
         final_logit_softcapping=30.0,
-        **kw,
+        **{"num_kv_shared_layers": 2, "hidden_size_per_layer_input": 8, "vocab_size_per_layer_input": 64, **kw},
     )
 
 
@@ -163,6 +160,28 @@ def _inkling2():
     )
 
 
+def _nemotron_h(moe=False):
+    experts = dict(
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        moe_intermediate_size=24,
+        moe_shared_expert_intermediate_size=40,
+        n_shared_experts=1,
+    )
+    feed = "moe" if moe else "mlp"
+    return lambda: transformers.NemotronHConfig(
+        **{k: v for k, v in TEXT.items() if k != "head_dim"},
+        head_dim=8,
+        layers_block_type=["mamba", feed, "attention", feed],
+        ssm_state_size=16,
+        mamba_num_heads=8,
+        mamba_head_dim=8,
+        n_groups=2,
+        conv_kernel=4,
+        **(experts if moe else {}),
+    )
+
+
 def _text(config):
     return config.get_text_config()
 
@@ -172,9 +191,9 @@ def _text(config):
 
 def _head(w, t):
     w.add_block_count(t.num_hidden_layers)
-    w.add_context_length(t.max_position_embeddings)
+    w.add_context_length(getattr(t, "max_position_embeddings", 1024))
     w.add_embedding_length(t.hidden_size)
-    if t.model_type != "inkling2_loop_text":  # written per layer by its own header
+    if t.model_type not in ("inkling2_loop_text", "mamba2"):  # per layer in its own header, or none at all
         w.add_head_count(t.num_attention_heads)
     w.add_pad_token_id(0)
     w.add_bos_token_id(1)
@@ -341,6 +360,282 @@ def _meta_inkling2(w, t):
     w.add_loop_gate_rank(t.loop_gate_rank)
 
 
+def _meta_nemotron_h(w, t):
+    kinds = t.layers_block_type
+    feed = t.moe_intermediate_size if "moe" in kinds else t.intermediate_size
+    w.add_feed_forward_length([feed if k in ("mlp", "moe") else 0 for k in kinds])
+    w.add_head_count_kv([t.num_key_value_heads if k == "full_attention" else 0 for k in kinds])
+    w.add_layer_norm_rms_eps(t.layer_norm_epsilon)
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_rope_freq_base(10_000.0)
+    w.add_rope_dimension_count(t.head_dim)
+    w.add_ssm_conv_kernel(t.conv_kernel)
+    w.add_ssm_state_size(t.ssm_state_size)
+    w.add_ssm_group_count(t.n_groups)
+    w.add_ssm_time_step_rank(t.mamba_num_heads)
+    w.add_ssm_inner_size(t.mamba_num_heads * t.mamba_head_dim)
+    if "moe" in kinds:
+        w.add_expert_count(t.n_routed_experts)
+        w.add_expert_used_count(t.num_experts_per_tok)
+        w.add_expert_feed_forward_length(t.moe_intermediate_size)
+        w.add_expert_shared_feed_forward_length(t.moe_shared_expert_intermediate_size)
+        w.add_expert_shared_count(t.n_shared_experts)
+        w.add_expert_weights_norm(t.norm_topk_prob)
+        w.add_expert_weights_scale(t.routed_scaling_factor)
+
+
+def _glm5_next():
+    text = dict(
+        {k: v for k, v in TEXT.items() if k != "tie_word_embeddings"},
+        num_key_value_heads=4,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        layer_types=["linear_attention", "linear_attention", "linear_attention", "indexed_attention"],
+        mlp_layer_types=["dense", "sparse", "sparse", "sparse"],
+        indexer_types=["full"] * 4,
+        kv_lora_rank=12,
+        q_lora_rank=20,
+        qk_nope_head_dim=8,
+        v_head_dim=6,
+        qk_rope_head_dim=0,
+        linear_attn_config={"num_heads": 4, "head_dim": 10, "short_conv_kernel_size": 3, "gate_lower_bound": -5.0},
+        hc_mult=2,
+        index_head_dim=8,
+        index_n_heads=2,
+        index_topk=16,
+        index_kpool=2,
+    )
+    vision = dict(VISION, num_heads=2, projection_intermediate_size=32)
+    return transformers.Glm5NextConfig(text_config=text, vision_config=vision)
+
+
+def _meta_glm5_next(w, t):
+    w.add_head_count_kv([0 if kind == "linear_attention" else 1 for kind in t.layer_types])
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_ssm_conv_kernel(t.linear_conv_kernel_dim)
+    w.add_kda_head_dim(t.linear_head_dim)
+    w.add_kda_gate_lower_bound(t.linear_lower_bound)
+    w.add_q_lora_rank(t.q_lora_rank)
+    w.add_kv_lora_rank(t.kv_lora_rank)
+    w.add_rope_dimension_count(t.qk_rope_head_dim)
+    w.add_key_length(t.kv_lora_rank)
+    w.add_value_length(t.kv_lora_rank)
+    w.add_key_length_mla(t.qk_nope_head_dim)
+    w.add_value_length_mla(t.v_head_dim)
+    w.add_indexer_head_count(t.index_n_heads)
+    w.add_indexer_key_length(t.index_head_dim)
+    w.add_indexer_top_k(t.index_topk)
+    w.add_indexer_kpool(t.index_kpool)
+    w.add_indexer_kpool_select_tail(t.index_kpool_always_select_tail)
+    w.add_indexer_types([kind == "full" for kind in t.indexer_types])
+    w.add_hyper_connection_count(t.hc_mult)
+    w.add_hyper_connection_sinkhorn_iterations(t.hc_sinkhorn_iters)
+    w.add_hyper_connection_epsilon(t.hc_eps)
+    w.add_leading_dense_block_count(t.mlp_layer_types.count("dense"))
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+    w.add_swiglu_clamp_exp([t.swiglu_limit] * len(t.layer_types))
+
+
+def _mla(cls):
+    return lambda: cls(
+        **{k: v for k, v in TEXT.items() if k not in ("num_key_value_heads", "head_dim", "intermediate_size")},
+        num_key_value_heads=4,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_shared_experts=1,
+        first_k_dense_replace=1,
+        kv_lora_rank=12,
+        q_lora_rank=20,
+        qk_nope_head_dim=8,
+        qk_rope_head_dim=4,
+        v_head_dim=6,
+        n_group=1,
+        topk_group=1,
+    )
+
+
+def _meta_mla(w, t):
+    w.add_head_count_kv(1)
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_leading_dense_block_count(t.first_k_dense_replace)
+    w.add_q_lora_rank(t.q_lora_rank)
+    w.add_kv_lora_rank(t.kv_lora_rank)
+    w.add_key_length(t.kv_lora_rank + t.qk_rope_head_dim)
+    w.add_value_length(t.kv_lora_rank)
+    w.add_key_length_mla(t.qk_nope_head_dim + t.qk_rope_head_dim)
+    w.add_value_length_mla(t.v_head_dim)
+    w.add_rope_dimension_count(t.qk_rope_head_dim)
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+
+
+def _glm_dsa():
+    base = _mla(transformers.GlmMoeDsaConfig)()
+    return transformers.GlmMoeDsaConfig(**{**base.to_dict(), "index_head_dim": 8, "index_n_heads": 2, "index_topk": 16})
+
+
+def _meta_glm_dsa(w, t):
+    _meta_mla(w, t)
+    w.add_indexer_head_count(t.index_n_heads)
+    w.add_indexer_key_length(t.index_head_dim)
+    w.add_indexer_top_k(t.index_topk)
+
+
+def _hy_v3():
+    return transformers.HYV3Config(
+        **{k: v for k, v in TEXT.items() if k != "intermediate_size"},
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        num_experts=4,
+        num_experts_per_tok=2,
+        num_shared_experts=1,
+    )
+
+
+def _meta_hy_v3(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_expert_count(t.num_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_feed_forward_length(t.moe_intermediate_size * t.num_shared_experts)
+    w.add_expert_weights_scale(t.router_scaling_factor)
+
+
+def _minicpm5_moe():
+    return transformers.MiniCPM5MoeConfig(
+        **{k: v for k, v in TEXT.items() if k != "intermediate_size"},
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_shared_experts=1,
+    )
+
+
+def _meta_minicpm5_moe(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_rope_dimension_count(t.head_dim)
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+
+
+def _falcon_h1():
+    return transformers.FalconH1Config(
+        **{**TEXT, "intermediate_size": 48},
+        mamba_d_ssm=64,
+        mamba_n_heads=4,
+        mamba_d_head=16,
+        mamba_d_state=8,
+        mamba_rms_norm=True,
+        mamba_norm_before_gate=False,
+        attention_in_multiplier=1.5,
+        attention_out_multiplier=0.5,
+        ssm_in_multiplier=0.75,
+        ssm_out_multiplier=1.25,
+        key_multiplier=0.25,
+        lm_head_multiplier=0.125,
+        embedding_multiplier=3.0,
+        mlp_multipliers=[0.5, 2.0],
+        ssm_multipliers=[1.0, 0.5, 0.25, 2.0, 1.5],
+    )
+
+
+def _meta_falcon_h1(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    _meta_state(w, t.mamba_d_conv, t.mamba_d_state, t.mamba_n_groups, t.mamba_n_heads, t.mamba_d_ssm)
+
+
+def _meta_state(w, kernel, state, groups, heads, inner):
+    w.add_ssm_conv_kernel(kernel)
+    w.add_ssm_state_size(state)
+    w.add_ssm_group_count(groups)
+    w.add_ssm_time_step_rank(heads)
+    w.add_ssm_inner_size(inner)
+
+
+def _mamba2():
+    return transformers.Mamba2Config(
+        vocab_size=64, hidden_size=32, num_hidden_layers=4, num_heads=4, head_dim=16, expand=2, state_size=8,
+        n_groups=1,
+        pad_token_id=0, bos_token_id=1, eos_token_id=2,
+    )
+
+
+def _meta_mamba2(w, t):
+    w.add_layer_norm_rms_eps(t.layer_norm_epsilon)
+    w.add_feed_forward_length(0)
+    _meta_state(w, t.conv_kernel, t.state_size, t.n_groups, t.num_heads, t.expand * t.hidden_size)
+
+
+def _granitehybrid():
+    return transformers.GraniteMoeHybridConfig(
+        **{**TEXT, "intermediate_size": 24},
+        mamba_n_heads=4,
+        mamba_d_head=16,
+        mamba_d_state=8,
+        num_local_experts=4,
+        num_experts_per_tok=2,
+        shared_intermediate_size=40,
+        layer_types=["mamba", "attention", "mamba", "attention"],
+        attention_multiplier=0.25,
+        embedding_multiplier=3.0,
+        residual_multiplier=0.5,
+        logits_scaling=2.0,
+    )
+
+
+def _meta_granitehybrid(w, t):
+    _rms(w, t)
+    w.add_head_count_kv([t.num_key_value_heads if k == "full_attention" else 0 for k in t.layer_types])
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]) if t.rope_parameters else 10_000.0)
+    w.add_expert_count(t.num_local_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_shared_feed_forward_length(t.shared_intermediate_size)
+    w.add_attention_scale(t.attention_multiplier)
+    w.add_embedding_scale(t.embedding_multiplier)
+    w.add_residual_scale(t.residual_multiplier)
+    w.add_logit_scale(t.logits_scaling)
+    w.add_rope_scaling_finetuned(t.position_embedding_type == "rope")
+    _meta_state(w, t.mamba_d_conv, t.mamba_d_state, t.mamba_n_groups, t.mamba_n_heads, t.mamba_n_heads * t.mamba_d_head)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -348,6 +643,7 @@ class Case:
     config: object
     meta: object
     loader: object = transformers.AutoModelForCausalLM
+    scales_folded: bool = False  # llama.cpp multiplies scale factors into the weights, so only the output matches
 
 
 CASES = {
@@ -389,10 +685,34 @@ CASES = {
     "lfm3": Case("lfm3", "Lfm3ForCausalLM", _lfm3, _meta_lfm3),
     "gemma4": Case("gemma4", "Gemma4ForCausalLM", _gemma4(), _meta_gemma4),
     "inkling2_loop": Case("inkling2_loop", "Inkling2LoopForCausalLM", _inkling2, _meta_inkling2),
+    "nemotron_h": Case("nemotron_h", "NemotronHForCausalLM", _nemotron_h(), _meta_nemotron_h),
+    "nemotron_h_moe": Case("nemotron_h_moe", "NemotronHForCausalLM", _nemotron_h(moe=True), _meta_nemotron_h),
     "gemma4-moe": Case(
         "gemma4",
         "Gemma4ForCausalLM",
         _gemma4(enable_moe_block=True, num_experts=4, top_k_experts=2, moe_intermediate_size=24),
+        _meta_gemma4,
+    ),
+    "glm5-next": Case(
+        "glm5-next",
+        "Glm5NextForConditionalGeneration",
+        _glm5_next,
+        _meta_glm5_next,
+        transformers.AutoModelForImageTextToText,
+    ),
+    "deepseek-v3": Case("deepseek2", "DeepseekV3ForCausalLM", _mla(transformers.DeepseekV3Config), _meta_mla),
+    "deepseek-v2": Case("deepseek2", "DeepseekV2ForCausalLM", _mla(transformers.DeepseekV2Config), _meta_mla),
+    "glm4-moe-lite": Case("deepseek2", "Glm4MoeLiteForCausalLM", _mla(transformers.Glm4MoeLiteConfig), _meta_mla),
+    "glm-dsa": Case("glm-dsa", "GlmMoeDsaForCausalLM", _glm_dsa, _meta_glm_dsa),
+    "hy_v3": Case("hy_v3", "HYV3ForCausalLM", _hy_v3, _meta_hy_v3),
+    "minicpm5_moe": Case("minicpm5_moe", "MiniCPM5MoeForCausalLM", _minicpm5_moe, _meta_minicpm5_moe),
+    "falcon-h1": Case("falcon-h1", "FalconH1ForCausalLM", _falcon_h1, _meta_falcon_h1, scales_folded=True),
+    "mamba2": Case("mamba2", "Mamba2ForCausalLM", _mamba2, _meta_mamba2),
+    "granitehybrid": Case("granitehybrid", "GraniteMoeHybridForCausalLM", _granitehybrid, _meta_granitehybrid),
+    "gemma4-keys-as-values": Case(
+        "gemma4",
+        "Gemma4ForCausalLM",
+        _gemma4(attention_k_eq_v=True, num_kv_shared_layers=0),
         _meta_gemma4,
     ),
 }
@@ -422,13 +742,17 @@ def _vocabulary(size):
 def _converted(case, model):
     """What llama.cpp's own `modify_tensors` makes of the model's checkpoint, as `{gguf name: array}`."""
     _needs_the_pinned_source()
-    real = _llama_cpp_converter(case.converter)
+    real = _llama_cpp_converter(case.converter.replace("MiniCPM5Moe", "MiniCPM5MoE"))
     config = model.config
     text = _text(config)
     spec = config.to_dict()
     spec.update(text.to_dict())
     # What the converter's constructor and tensor index set on the class before any tensor is filtered.
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
+    if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
+        on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
+    if case.converter.startswith(("Glm5Next", "Glm4MoeLite", "GlmMoeDsa", "HYV3")):
+        on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)
     me.hparams = spec
@@ -437,10 +761,31 @@ def _converted(case, model):
     me.rope_parameters = spec.get("rope_parameters") or {}
     me.hf_arch = case.converter
     me.dir_model = _vocabulary(text.vocab_size)
+    if case.arch.startswith("nemotron_h"):  # what the converter's constructor works out from the config
+        kinds = text.layers_block_type
+        me.hparam_prefixes, me._experts, me._tok_embd, me._mtp_bid = ["mamba"], None, None, None
+        me._ssm_layers = [i for i, kind in enumerate(kinds) if kind == "linear_attention"]
+        me._mlp_layers = [i for i, kind in enumerate(kinds) if kind in ("mlp", "moe")]
+        me._attn_layers = [i for i, kind in enumerate(kinds) if kind == "full_attention"]
+        me.d_model, me.n_group = text.mamba_head_dim, text.n_groups
+        me.d_inner, me.is_moe = text.mamba_num_heads * text.mamba_head_dim, case.arch.endswith("_moe")
+    if case.arch == "falcon-h1":
+        me.n_group, me.d_inner, me.hparam_prefixes = text.mamba_n_groups, text.mamba_d_ssm, ["mamba"]
+        for name in ("attention_in", "attention_out", "ssm_in", "ssm_out", "key"):
+            setattr(me, f"{name}_multiplier", getattr(text, f"{name}_multiplier"))
+        me.mlp_multipliers = text.mlp_multipliers
+    if case.arch == "mamba2":
+        me.d_model, me.expand, me.n_group = text.hidden_size, text.expand, text.n_groups
+        me.d_inner = text.expand * text.hidden_size
+    if case.arch == "granitehybrid":
+        me.hparam_prefixes, me.n_group, me.d_model = ["mamba"], text.mamba_n_groups, text.mamba_d_head
+        me.d_inner = text.mamba_n_heads * text.mamba_d_head
+        me._attn_layers = [i for i, kind in enumerate(text.layer_types) if kind == "full_attention"]
+        me._ssm_layers = [i for i, kind in enumerate(text.layer_types) if kind == "linear_attention"]
     me.is_mistral_format = False
     me.fuse_gate_up_exps = False
     me.fuse_qkv = False
-    me._experts = None
+    me._experts = [{} for _ in range(me.block_count)] if case.arch == "minicpm5_moe" else None
     me._experts_cache = {}
     me._native_experts, me._packed_experts, me._queries = {}, {}, {}
     me.loop = spec.get("loop_config") or {
@@ -502,7 +847,10 @@ def _write(path, case, model, *, draft=False, tensors=None):
     t = _text(model.config)
     w = gguf.GGUFWriter(str(path), case.arch)
     if draft:
-        longer = t.__class__(**{**t.to_dict(), "num_hidden_layers": t.num_hidden_layers + 1,
+        more = {"mlp_layer_types": [*t.mlp_layer_types, "sparse"]} if hasattr(t, "mlp_layer_types") else {}
+        if hasattr(t, "layers_block_type"):
+            more = {"layers_block_type": [*t.layers_block_type, "full_attention"]}
+        longer = t.__class__(**{**t.to_dict(), **more, "num_hidden_layers": t.num_hidden_layers + 1,
                                 "layer_types": [*t.layer_types, "full_attention"]})
         _head(w, longer)
         case.meta(w, longer)
@@ -598,7 +946,7 @@ def test_a_hybrid_design_unpacks_to_the_model_it_came_from(name, tmp_path):
         assert tuple(weights[key].shape) == tuple(value.shape), key
         if value.dtype == torch.int64:
             assert torch.equal(weights[key], value), key
-        else:
+        elif not case.scales_folded:
             assert torch.allclose(weights[key].float(), value.float(), rtol=1e-2, atol=1e-6), f"{key} did not come back"
     model.float()
     assert torch.allclose(_logits(loaded), _logits(model), atol=1e-3), (
@@ -606,12 +954,12 @@ def test_a_hybrid_design_unpacks_to_the_model_it_came_from(name, tmp_path):
     )
 
 
-@pytest.mark.parametrize("name", ["qwen35", "qwen35moe"])
+@pytest.mark.parametrize("name", ["qwen35", "qwen35moe", "glm5-next", "nemotron_h", "nemotron_h_moe"])
 def test_the_draft_blocks_llama_cpp_appends_are_dropped(name, tmp_path):
     case = CASES[name]
     model, found, _out, _record = _round_trip(case, tmp_path, draft=True)
     layers = _text(model.config).num_hidden_layers
-    assert found.config.num_hidden_layers == layers
+    assert _text(found.config).num_hidden_layers == layers
     assert found.detail.dropped == [f"blk.{layers}.nextn.enorm.weight"]
 
 
@@ -808,3 +1156,56 @@ def test_an_experts_scale_kept_apart_is_multiplied_back_in(tmp_path):
         weights.update(load_file(str(shard)))
     want = model.state_dict()["model.layers.0.mlp.experts.down_proj"]
     assert torch.allclose(weights["model.layers.0.mlp.experts.down_proj"].float(), want.float(), rtol=1e-2, atol=1e-6)
+
+
+def test_a_draft_written_under_its_main_models_design_name_is_known_by_its_token_map(tmp_path):
+    path = tmp_path / "fastmtp.gguf"
+    w = gguf.GGUFWriter(str(path), "qwen35")
+    w.add_tensor("d2t", np.arange(4, dtype=np.int32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="draft model"):
+        G.plan(str(path), fetch=None)
+
+
+def test_weights_packed_into_whole_number_tables_are_refused_as_a_custom_layout(tmp_path):
+    path = tmp_path / "packed.gguf"
+    w = gguf.GGUFWriter(str(path), "qwen35")
+    w.add_tensor("blk.0.attn_q.nf_data", np.arange(64, dtype=np.int32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="custom layout"):
+        G.plan(str(path), fetch=None)
+
+
+@pytest.mark.parametrize(("sizes", "expected"), [([0, 24, 24], 24), ([0, 0], None), (24, 24)])
+def test_a_per_layer_list_of_one_expert_size_is_that_size(sizes, expected):
+    assert gguf_recipes._shared_size(sizes) == expected
+
+
+def test_experts_of_different_sizes_in_different_layers_are_refused(tmp_path):
+    path = tmp_path / "uneven.gguf"
+    w = gguf.GGUFWriter(str(path), "nemotron_h_moe")
+    w.add_block_count(2)
+    w.add_expert_count(4)
+    w.add_expert_feed_forward_length([16, 24])
+    w.add_tensor("token_embd.weight", np.zeros((4, 4), dtype=np.float32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="experts of different sizes"):
+        G.plan(str(path), fetch=None)
+
+
+@pytest.mark.parametrize("name", ["glm4-moe-lite", "deepseek-v3"])
+def test_the_base_models_config_picks_which_of_the_look_alike_classes_is_built(tmp_path, name):
+    case = CASES[name]
+    model = _model(case)
+    path = _write(tmp_path / "tiny.gguf", case, model)
+    found = G.plan(str(path), base_config=model.config.to_dict(), fetch=None)
+    assert found.model_class == case.converter

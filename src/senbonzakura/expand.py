@@ -29,6 +29,7 @@ import torch
 
 from . import fp4quant, mlxquant, modelmap, mxfp4, safeweights, streaming
 from ._prog import PROG
+from .crashsafe import atomic_write
 from .mxfp4 import (
     _bf16_bytes,
     _catalogue,
@@ -43,6 +44,8 @@ from .quantcommon import Item, QuantFormatError
 
 MARKER_NAME = "senbonzakura-expand.json"
 MARKER_SCHEMA = 1
+#: A partial copy left untouched this long belongs to a run that is gone.
+ABANDONED_AFTER_S = 24 * 60 * 60
 MAX_CONFIG_BYTES = 32 << 20
 MAX_TENSORS = 2_000_000
 
@@ -338,21 +341,17 @@ def _cut(item, cut):
 
 # ----------------------------------------------------------------------------- the plan
 
-def plan_conversion(src, *, shapes=expected_shapes):
-    """What `convert` will write, from the headers alone: the items, their shards and byte counts."""
-    src = Path(src)
-    if not src.is_dir():
-        raise QuantFormatError(f"{src} is not a folder; give the local directory that holds the checkpoint")
-    config = read_config(src)
+def plan_items(config, catalogue, *, shapes=expected_shapes):
+    """What a packed checkpoint expands to, from its config and `{name: (dtype, shape)}` alone.
+
+    Returns the kind, one `(item, dtype, bytes)` per output tensor, and a note or None.
+    """
     found_block = quant_block(config)
     if found_block is None:
-        raise QuantFormatError(f"{src} is not an MLX or NVIDIA Model Optimizer quantised checkpoint")
+        raise QuantFormatError("not an MLX or NVIDIA Model Optimizer quantised checkpoint")
     kind, block = found_block
-    names = _shards(src)
-    found, _ = _catalogue(src, names)
-    if len(found) > MAX_TENSORS:
-        raise QuantFormatError(f"{len(found)} tensors, and at most {MAX_TENSORS} are read")
-    catalogue = {name: (t.dtype, list(t.shape)) for name, (_, t) in found.items()}
+    if len(catalogue) > MAX_TENSORS:
+        raise QuantFormatError(f"{len(catalogue)} tensors, and at most {MAX_TENSORS} are read")
     note = None
     if kind == "mlx":
         items = mlxquant.read(catalogue, block)
@@ -364,18 +363,33 @@ def plan_conversion(src, *, shapes=expected_shapes):
             items = trim_padding(items, shapes(config)[0])
         except QuantFormatError as e:
             note = f"padding was not checked against the model: {e}"
-    shards = {shard: [] for shard in names}
-    total = 0
+    sized = []
     for item in items:
-        shard, entry = found[item.inputs[0]]
-        dtype = "BF16" if item.decode else entry.dtype
+        dtype = "BF16" if item.decode else catalogue[item.inputs[0]][0]
         if dtype not in streaming.DTYPE_BYTES:
             raise QuantFormatError(f"{item.name}: dtype {dtype} can't be written")
-        nbytes = torch.Size(item.shape).numel() * streaming.DTYPE_BYTES[dtype]
-        shards[shard].append((item, dtype, nbytes))
-        total += nbytes
-    return {"kind": kind, "config": config, "found": found, "shards": shards, "bytes": total,
-            "expanded": sum(1 for i in items if i.decode), "note": note}
+        sized.append((item, dtype, torch.Size(item.shape).numel() * streaming.DTYPE_BYTES[dtype]))
+    return kind, sized, note
+
+
+def plan_conversion(src, *, shapes=expected_shapes):
+    """What `convert` will write, from the headers alone: the items, their shards and byte counts."""
+    src = Path(src)
+    if not src.is_dir():
+        raise QuantFormatError(f"{src} is not a folder; give the local directory that holds the checkpoint")
+    config = read_config(src)
+    if quant_block(config) is None:
+        raise QuantFormatError(f"{src} is not an MLX or NVIDIA Model Optimizer quantised checkpoint")
+    names = _shards(src)
+    found, _ = _catalogue(src, names)
+    catalogue = {name: (t.dtype, list(t.shape)) for name, (_, t) in found.items()}
+    kind, sized, note = plan_items(config, catalogue, shapes=shapes)
+    shards = {shard: [] for shard in names}
+    for item, dtype, nbytes in sized:
+        shards[found[item.inputs[0]][0]].append((item, dtype, nbytes))
+    return {"kind": kind, "config": config, "found": found, "shards": shards,
+            "bytes": sum(nbytes for _, _, nbytes in sized),
+            "expanded": sum(1 for i, _, _ in sized if i.decode), "note": note}
 
 
 # ----------------------------------------------------------------------------- writing
@@ -421,8 +435,8 @@ def _companions(src):
     """The files copied unchanged, in name order. Hidden entries (download caches) are left out."""
     files = []
     for entry in sorted(src.iterdir()):
-        if (entry.name.startswith(".") or entry.name in ("config.json", "model.safetensors.index.json",
-                                                         *_LEFT_BEHIND) or entry.suffix == ".safetensors"):
+        if entry.is_dir() or entry.name.startswith(".") or entry.suffix == ".safetensors" or entry.name in (
+                "config.json", "model.safetensors.index.json", *_LEFT_BEHIND):
             continue
         if not entry.is_file():
             raise QuantFormatError(f"{entry.name} is not a plain file, so it can't be copied")
@@ -438,35 +452,76 @@ def _fingerprint(src, shards):
     return h.hexdigest()
 
 
-def _marker_matches(out, fingerprint):
+def read_marker(out):
+    """The record a finished expansion keeps in its folder, or None when `out` isn't one."""
     try:
-        doc = json.loads((out / MARKER_NAME).read_text(encoding="utf-8"))
-        return doc.get("schema") == MARKER_SCHEMA and doc.get("source_fingerprint") == fingerprint
-    except (OSError, ValueError, AttributeError):
-        return False
+        doc = json.loads((Path(out) / MARKER_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and doc.get("schema") == MARKER_SCHEMA else None
 
 
-def convert(src, out, *, log=print, shapes=expected_shapes):
-    """Write a bfloat16 copy of the packed checkpoint `src` at `out`, and return a summary."""
+def _stats(src, shards):
+    paths = (src / "config.json", *(src / s for s in shards), *_companions(src))
+    return [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in paths]
+
+
+def matching_copy(src, out):
+    """The marker of the expanded copy at `out` when it was made from exactly this source, else None.
+
+    Unchanged sizes and times are taken as unchanged files; anything else is settled by hashing.
+    """
+    src, out = Path(src), Path(out)
+    marker = read_marker(out)
+    if marker is None:
+        return None
+    shards = _shards(src)
+    stats = _stats(src, shards)
+    if marker.get("source_stat") == stats:
+        return marker
+    if marker.get("source_fingerprint") != _fingerprint(src, shards):
+        return None
+    marker["source_stat"] = stats
+    with atomic_write(out / MARKER_NAME) as fh:
+        fh.write(json.dumps(marker, indent=2) + "\n")
+    return marker
+
+
+def _remove_abandoned(out):
+    """Remove partial copies of `out` that nothing has written to for a day."""
+    for path in out.parent.glob(out.name + mxfp4.PARTIAL_SUFFIX + "*"):
+        newest = max(p.stat().st_mtime for p in (path, *path.iterdir()))
+        if time.time() - newest > ABANDONED_AFTER_S:
+            shutil.rmtree(path)
+
+
+def convert(src, out, *, log=print, shapes=expected_shapes, replace_stale=False):
+    """Write a bfloat16 copy of the packed checkpoint `src` at `out`, and return a summary.
+
+    A copy of exactly this source is left as it is. With `replace_stale`, an expanded copy of an
+    older source is replaced; anything else already at `out` is refused.
+    """
     src, out = Path(src), Path(out)
     started = time.monotonic()
-    plan = plan_conversion(src, shapes=shapes)
-    fingerprint = _fingerprint(src, plan["shards"])
     if out.exists():
-        if _marker_matches(out, fingerprint):
+        marker = matching_copy(src, out)
+        if marker:
             log(f"  {out} already holds this conversion of this exact source, so nothing was written")
-            return {"out": str(out), "reused": True, "tensors_expanded": plan["expanded"]}
-        raise QuantFormatError(f"{out} already exists and is not a conversion of this exact source. "
-                               f"Choose another output, or remove {out} yourself.")
+            return {"out": str(out), "reused": True, "tensors_expanded": marker["tensors_expanded"]}
+        if not (replace_stale and read_marker(out)):
+            raise QuantFormatError(f"{out} already exists and is not a conversion of this exact source. "
+                                   f"Choose another output, or remove {out} yourself.")
+    plan = plan_conversion(src, shapes=shapes)
+    stats = _stats(src, plan["shards"])
+    fingerprint = _fingerprint(src, plan["shards"])
     log(f"expanding {src.name} to bfloat16: {plan['expanded']} packed tensor(s), "
         f"{plan['bytes'] / 1e9:.2f} GB written")
     if plan["note"]:
         log(f"  {plan['note']}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _remove_abandoned(out)
     _free_space_check(out, plan["bytes"], log)
-    partial = out.with_name(out.name + mxfp4.PARTIAL_SUFFIX)
-    if partial.exists():
-        shutil.rmtree(partial)
-    partial.mkdir(parents=True)
+    partial = Path(tempfile.mkdtemp(prefix=out.name + mxfp4.PARTIAL_SUFFIX + "-", dir=out.parent))
     try:
         source = _Source(src, plan["found"])
         written = {}
@@ -483,9 +538,17 @@ def convert(src, out, *, log=print, shapes=expected_shapes):
         for entry in _companions(src):
             shutil.copy2(entry, partial / entry.name)
         marker = {"schema": MARKER_SCHEMA, "format": plan["kind"], "source_fingerprint": fingerprint,
-                  "tensors_expanded": plan["expanded"], "bytes": plan["bytes"]}
+                  "source_stat": stats, "tensors_expanded": plan["expanded"], "bytes": plan["bytes"]}
         (partial / MARKER_NAME).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
-        os.replace(partial, out)
+        if replace_stale and out.exists() and matching_copy(src, out) is None and read_marker(out):
+            shutil.rmtree(out)
+        try:
+            os.replace(partial, out)
+        except OSError:
+            if not (out.is_dir() and matching_copy(src, out)):
+                raise
+            log(f"  another run finished the same copy first, so that one is kept ({out})")
+            shutil.rmtree(partial)
     except BaseException as primary:
         _discard_partial(partial, primary, log)
         raise

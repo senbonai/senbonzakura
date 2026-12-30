@@ -281,6 +281,11 @@ def gemma4(out, field, tensors):
     _set(out, "final_logit_softcapping", field("final_logit_softcapping"))
     _set(out, "sliding_window", field("attention.sliding_window"))
     _set(out, "num_kv_shared_layers", field("attention.shared_kv_layers"))
+    out["attention_k_eq_v"] = any(
+        f"blk.{i}.attn_k.weight" in tensors and f"blk.{i}.attn_v.weight" not in tensors
+        for i, window in enumerate(windowed)
+        if not window
+    )
     out["hidden_size_per_layer_input"] = int(field("embedding_length_per_layer_input") or 0)
     table = tensors.get("per_layer_token_embd.weight")
     if table is not None:
@@ -358,3 +363,252 @@ def stack_messages(parts):
     for i, four in enumerate(parts):
         out[0, 2 * i], out[1, 2 * i], out[1, 2 * i + 1], out[0, 2 * i + 1] = four[0], four[1], four[2], four[3]
     return out
+
+
+def _shared_size(value):
+    """The one size every layer with experts uses, from a number or a per layer list that is nought elsewhere."""
+    if not isinstance(value, list):
+        return value
+    sizes = {int(v) for v in value if v}
+    if len(sizes) > 1:
+        raise ValueError(
+            "its layers have experts of different sizes, which the transformers model of this design can't hold, so it "
+            "can't be opened here"
+        )
+    return sizes.pop() if sizes else None
+
+
+def nemotron_h(out, field, tensors):
+    """Each layer's kind from the header: a feed forward length marks a feed forward layer, a head count an attention
+    one, and the rest are Mamba 2.
+    """
+    layers = _layers(out, field)
+    forward = _listed(field("feed_forward_length"), layers, 0)[:layers]
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    wide = "moe" if field("expert_count") else "mlp"
+    out["layers_block_type"] = [
+        wide if f else "full_attention" if h else "linear_attention" for f, h in zip(forward, heads, strict=False)
+    ]
+    if any(forward):
+        out["intermediate_size"] = int(max(forward))
+    out.pop("num_key_value_heads", None)
+    if any(heads):
+        out["num_key_value_heads"] = int(max(heads))
+    _set(out, "conv_kernel", field("ssm.conv_kernel"))
+    _set(out, "ssm_state_size", field("ssm.state_size"))
+    _set(out, "n_groups", field("ssm.group_count"))
+    rank, inner = field("ssm.time_step_rank"), field("ssm.inner_size")
+    if rank and inner:
+        out["mamba_num_heads"] = int(rank)
+        out["mamba_head_dim"] = int(inner) // int(rank)
+    _set(out, "use_conv_bias", "blk.0.ssm_conv1d.bias" in tensors or None)
+    _set(out, "layer_norm_epsilon", field("attention.layer_norm_rms_epsilon"))
+    if field("expert_count"):
+        _set(out, "n_routed_experts", field("expert_count"))
+        _set(out, "num_experts_per_tok", _shared_size(field("expert_used_count")))
+        _set(out, "moe_intermediate_size", _shared_size(field("expert_feed_forward_length")))
+        _set(out, "moe_shared_expert_intermediate_size", field("expert_shared_feed_forward_length"))
+        _set(out, "n_shared_experts", field("expert_shared_count"))
+        _set(out, "norm_topk_prob", field("expert_weights_norm"))
+        _set(out, "routed_scaling_factor", field("expert_weights_scale"))
+        _set(out, "moe_latent_size", field("moe_latent_size"))
+
+
+def glm5_next(out, field, _tensors):
+    """A head count of nought marks a linear attention layer, and the first few feed forward blocks are dense."""
+    layers = _layers(out, field)
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    out["layer_types"] = ["indexed_attention" if h else "linear_attention" for h in heads]
+    out["num_key_value_heads"] = out.get("num_attention_heads")
+    dense = field("leading_dense_block_count")
+    if dense is not None:
+        out["first_k_dense_replace"] = int(dense)
+        out["mlp_layer_types"] = ["dense" if i < int(dense) else "sparse" for i in range(layers)]
+    indexer = field("attention.indexer.types")
+    if indexer is not None:
+        out["indexer_types"] = ["full" if full else "shared" for full in indexer][:layers]
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+        ("kda.head_dim", "linear_head_dim"),
+        ("attention.head_count", "linear_num_heads"),
+        ("ssm.conv_kernel", "linear_conv_kernel_dim"),
+        ("kda.gate_lower_bound", "linear_lower_bound"),
+        ("attention.kv_lora_rank", "kv_lora_rank"),
+        ("attention.q_lora_rank", "q_lora_rank"),
+        ("rope.dimension_count", "qk_rope_head_dim"),
+        ("attention.value_length_mla", "v_head_dim"),
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+        ("attention.indexer.kpool", "index_kpool"),
+        ("attention.indexer.kpool_select_tail", "index_kpool_always_select_tail"),
+        ("hyper_connection.count", "hc_mult"),
+        ("hyper_connection.sinkhorn_iterations", "hc_sinkhorn_iters"),
+        ("hyper_connection.epsilon", "hc_eps"),
+    ):
+        _set(out, name, field(key))
+    width = field("attention.key_length_mla")
+    if width is not None:
+        out["qk_nope_head_dim"] = int(width) - int(field("rope.dimension_count") or 0)
+    limit = field("swiglu_clamp_exp")
+    if limit:
+        out["swiglu_limit"] = float(_listed(limit, 1)[0])
+
+
+def deepseek2(out, field, _tensors):
+    """Multi head latent attention: llama.cpp records one key value head, so the model's own count is its head count."""
+    layers = _layers(out, field)
+    out["num_key_value_heads"] = out.get("num_attention_heads")
+    dense = field("leading_dense_block_count")
+    if dense is not None:
+        out["first_k_dense_replace"] = min(int(dense), layers)
+    out["q_lora_rank"] = field("attention.q_lora_rank")
+    _set(out, "head_dim", field("rope.dimension_count"))
+    out["n_group"] = int(field("expert_group_count") or 1)
+    out["topk_group"] = int(field("expert_group_used_count") or 1)
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+        ("attention.kv_lora_rank", "kv_lora_rank"),
+        ("rope.dimension_count", "qk_rope_head_dim"),
+        ("attention.value_length_mla", "v_head_dim"),
+    ):
+        _set(out, name, field(key))
+    width = field("attention.key_length_mla")
+    if width is not None:
+        out["qk_nope_head_dim"] = int(width) - int(field("rope.dimension_count") or 0)
+
+
+def glm_dsa(out, field, tensors):
+    """GLM 5: DeepSeek's latent attention, with an indexer that picks the positions each layer attends to."""
+    deepseek2(out, field, tensors)
+    for key, name in (
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+    ):
+        _set(out, name, field(key))
+    kinds = field("attention.indexer.types")
+    if kinds is not None:
+        out["indexer_types"] = ["full" if full else "shared" for full in kinds][: out["num_hidden_layers"]]
+
+
+def _dense_blocks(tensors, layers):
+    """Which feed forward blocks are dense, from the blocks that hold a plain down weight."""
+    return ["dense" if f"blk.{i}.ffn_down.weight" in tensors else "sparse" for i in range(layers)]
+
+
+def hy_v3(out, field, tensors):
+    layers = _layers(out, field)
+    out["mlp_layer_types"] = _dense_blocks(tensors, layers)
+    _set(out, "num_experts", field("expert_count"))
+    _set(out, "num_experts_per_tok", field("expert_used_count"))
+    size = field("expert_feed_forward_length")
+    _set(out, "moe_intermediate_size", size)
+    shared = field("expert_shared_feed_forward_length")
+    if size and shared:
+        out["num_shared_experts"] = int(shared) // int(size)
+    _set(out, "router_scaling_factor", field("expert_weights_scale"))
+
+
+def minicpm5_moe(out, field, tensors):
+    layers = _layers(out, field)
+    out["mlp_layer_types"] = _dense_blocks(tensors, layers)
+    _set(out, "n_group", field("expert_group_count"))
+    _set(out, "topk_group", field("expert_group_used_count"))
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+    ):
+        _set(out, name, field(key))
+
+
+def interleave_gate(query, gate, config):
+    """MiniCPM5's `q_gate_proj` keeps each head's query rows and then its gate rows; llama.cpp keeps them apart."""
+    import torch
+
+    heads = int(config.get_text_config().num_attention_heads)
+    width = query.shape[1]
+    return torch.cat([query.reshape(heads, -1, width), gate.reshape(heads, -1, width)], dim=1).reshape(-1, width)
+
+
+def _state_space(out, field, tensors, names):
+    """The Mamba 2 settings, under the names one design's config gives them."""
+    for key, name in (("ssm.conv_kernel", "kernel"), ("ssm.state_size", "state"), ("ssm.group_count", "groups")):
+        if name in names:
+            _set(out, names[name], field(key))
+    rank, inner = field("ssm.time_step_rank"), field("ssm.inner_size")
+    if rank and inner:
+        out[names["heads"]] = int(rank)
+        out[names["head_dim"]] = int(inner) // int(rank)
+    out[names["conv_bias"]] = "blk.0.ssm_conv1d.bias" in tensors
+
+
+def falcon_h1(out, field, tensors):
+    """llama.cpp multiplies every one of Falcon H1's scale factors into the weights, so the rebuilt model has none."""
+    _layers(out, field)
+    _state_space(out, field, tensors, {
+        "kernel": "mamba_d_conv", "state": "mamba_d_state", "groups": "mamba_n_groups", "heads": "mamba_n_heads",
+        "head_dim": "mamba_d_head", "conv_bias": "mamba_conv_bias",
+    })
+    _set(out, "mamba_d_ssm", field("ssm.inner_size"))
+    out["mamba_rms_norm"] = "blk.0.ssm_norm.weight" in tensors
+    out["mamba_norm_before_gate"] = False
+    for name in ("attention_in", "attention_out", "ssm_in", "ssm_out", "key", "lm_head", "embedding"):
+        out[f"{name}_multiplier"] = 1.0
+    out["mlp_multipliers"] = [1.0, 1.0]
+    out["ssm_multipliers"] = [1.0] * 5
+
+
+def mamba2(out, field, tensors):
+    _layers(out, field)
+    out.pop("num_attention_heads", None)
+    out.pop("num_key_value_heads", None)
+    _state_space(out, field, tensors, {
+        "kernel": "conv_kernel", "state": "state_size", "groups": "n_groups", "heads": "num_heads",
+        "head_dim": "head_dim", "conv_bias": "use_conv_bias",
+    })
+    inner = field("ssm.inner_size")
+    if inner and out.get("hidden_size"):
+        out["expand"] = int(inner) // int(out["hidden_size"])
+    _set(out, "layer_norm_epsilon", field("attention.layer_norm_rms_epsilon"))
+
+
+def granitehybrid(out, field, tensors):
+    """A head count marks an attention layer and every other one is Mamba 2; both kinds have a feed forward block."""
+    layers = _layers(out, field)
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    out["layer_types"] = ["attention" if h else "mamba" for h in heads]
+    out.pop("num_key_value_heads", None)
+    if any(heads):
+        out["num_key_value_heads"] = int(max(heads))
+    _state_space(out, field, tensors, {
+        "kernel": "mamba_d_conv", "state": "mamba_d_state", "groups": "mamba_n_groups", "heads": "mamba_n_heads",
+        "head_dim": "mamba_d_head", "conv_bias": "mamba_conv_bias",
+    })
+    inner = field("ssm.inner_size")
+    if inner and out.get("hidden_size"):
+        out["mamba_expand"] = int(inner) // int(out["hidden_size"])
+    out["num_local_experts"] = int(field("expert_count") or 0)
+    _set(out, "shared_intermediate_size", field("expert_shared_feed_forward_length"))
+    out["position_embedding_type"] = "rope" if field("rope.scaling.finetuned") else None
+
+
+def merge_mla_b(keys, values):
+    """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
+    import torch
+
+    return torch.cat([keys.transpose(1, 2), values], dim=1).reshape(-1, values.shape[2])

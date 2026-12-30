@@ -112,7 +112,7 @@ class Plan:
 
     @property
     def dequantised(self):
-        return self.kind == "gguf"
+        return self.kind == "gguf" or self.dequantised_from is not None
 
 
 def _installed(import_name):
@@ -321,7 +321,7 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                 f"{f', {bits}-bit' if bits else ''}), so --load-in-4bit and --load-in-8bit "
                 f"can't apply. Drop the flag, or point at the unquantised original.")
         if method in ("mlx", "modelopt", "modelopt_fp4", "modelopt_mixed"):
-            raise _packed_refusal(model_id, "MLX" if method == "mlx" else "NVIDIA ModelOpt")
+            return Plan(source=model_id, kind="packed", method=method)
         if not forward_only:
             if method == "mxfp4":
                 raise LoadRefusedError(
@@ -342,23 +342,6 @@ def plan(model_id, *, load_in_4bit=False, load_in_8bit=False, gguf_file=None, re
                     bits=4 if load_in_4bit else 8, quant_type="nf4" if load_in_4bit else "int8",
                     on_the_fly=True)
     return Plan(source=model_id, kind="plain")
-
-
-def _packed_refusal(model_id, family):
-    """The refusal for MLX or ModelOpt weights, naming why one here can't be expanded when it can't."""
-    from .expand import plan_conversion
-    from .mxfp4 import Mxfp4Error
-    from .quantcommon import QuantFormatError
-    from .streaming import ShardError
-    start = f"{PROG}: '{model_id}' is stored as {family} packed weights"
-    if Path(model_id).is_dir():
-        try:
-            plan_conversion(model_id)
-        except (QuantFormatError, Mxfp4Error, ShardError) as e:
-            return LoadRefusedError(f"{start}, and they can't be expanded: {e}")
-    return LoadRefusedError(
-        f"{start}, which need a bfloat16 copy first. Write one with: "
-        f"python -m senbonzakura.expand <local folder of the model> <new folder>, then point at the new folder.")
 
 
 def _editor_refusal(what):
@@ -391,7 +374,7 @@ def dtype_for(p, torch_module):
 
 def precision_label(p, dtype_name):
     if p.kind == "plain":
-        return dtype_name
+        return f"{dtype_name} dequantised from {p.dequantised_from}" if p.dequantised_from else dtype_name
     if p.kind == "bnb":
         return p.quant_type or f"int{p.bits}"
     if p.kind in ("gptq", "awq"):
@@ -1378,6 +1361,17 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
     # able to stand in front of a security one. The weights are still downstream of this line, so
     # the cost it exists to save is still saved.
     argresolve.refuse_unusable_device(device, offload_dir=offload_dir)
+    expansion = None
+    if chosen.kind == "packed":
+        from .autoexpand import ExpandRefusedError, expand_on_load
+        try:
+            expansion = expand_on_load(model_id, revision=revision, trust_remote_code=trust_remote_code,
+                                       log=log or (lambda m: print(m, file=sys.stderr, flush=True)))
+        except ExpandRefusedError as e:
+            raise SystemExit(f"{PROG}: {e}") from e
+        source = model_id = expansion["folder"]
+        revision = None
+        chosen = Plan(source=source, kind="plain", dequantised_from=expansion["format"])
     load_step("tokenizer")
     tok = load_tokenizer(source, trust_remote_code=trust_remote_code, log=log,
                          chat_template=chat_template, needs_chat_template=needs_chat_template,
@@ -1543,5 +1537,7 @@ def _load_model_and_tokenizer(model_id, device="cuda", load_in_4bit=False,
     loaded = attach(model, chosen, str(dtype).removeprefix("torch."))
     # The live list: an adaptation that first acts later (a mask call during a forward pass) lands in it too.
     loaded["remote_code_adapters"] = legacy.applied
+    if expansion is not None:
+        model.senbon_expansion = expansion
     legacyremote.note_if_not_adapted(model, legacy, _log)
     return model, tok
