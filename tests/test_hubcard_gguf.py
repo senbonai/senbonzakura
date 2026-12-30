@@ -338,7 +338,14 @@ def _held_folder(tmp_path, held, shipped="Q8_0"):
     return source, gguf
 
 
-def test_a_held_back_file_is_named_on_the_card_with_the_reason(tmp_path):
+@pytest.mark.parametrize(("held", "says"), [
+    ({"rate": 0.065, "n": 200, "limit": 0.06, "rule": "ceiling"},
+     "it refused 6.5% of 200 harmful prompts, over the 6.0% ceiling for a release."),
+    ({"rate": 0.058, "n": 3000, "limit": 0.05, "rule": "interval"},
+     ("it refused 5.8% of 3000 harmful prompts, and the whole 95% Wilson interval of that rate is above the "
+      "5.0% limit for a release.")),
+])
+def test_a_held_back_file_is_named_on_the_card_with_the_rule_that_held_it(tmp_path, held, says):
     source = tmp_path / "edited"
     shutil.copytree(FIXTURES / "lfm3-1.7b", source)
     body = json.dumps({"weight": {"dtype": "BF16", "shape": [1_700_000_000], "data_offsets": [0, 3_500_000_000]}})
@@ -348,12 +355,10 @@ def test_a_held_back_file_is_named_on_the_card_with_the_reason(tmp_path):
     gguf.mkdir()
     write_gguf(gguf, "LFM3-1.7B-Senbonzakura-Abliterated-F16.gguf", b"fixture stand-in for the F16 file")
     shutil.copy(FIXTURES / "lfm3-1.7b-gguf-measured" / hubcard.REFUSAL_CHECKS_FILE, gguf / hubcard.REFUSAL_CHECKS_FILE)
-    held = {"Q4_K_M": {"rate": 0.055, "n": 200, "limit": 0.05}}
-    (gguf / hubcard.HELD_BACK_FILE).write_text(json.dumps(held), encoding="utf-8")
+    (gguf / hubcard.HELD_BACK_FILE).write_text(json.dumps({"Q4_K_M": held}), encoding="utf-8")
     text = hubcard.write_gguf_folder(gguf, source, "other").read_text(encoding="utf-8")
     assert "## Builds not published" in text
-    assert ("- The Q4_K_M build isn't published: it refused 5.5% of 200 harmful prompts, "
-            "over the 5.0% limit for a release.") in text
+    assert f"- The Q4_K_M build isn't published: {says}\n" in text
 
 
 def test_a_card_with_every_build_published_says_nothing_about_held_files(tmp_path):
@@ -366,6 +371,8 @@ def test_a_card_with_every_build_published_says_nothing_about_held_files(tmp_pat
 
 @pytest.mark.parametrize(("held", "says"), [
     ({"Q8_0": {"rate": 0.1, "n": 200, "limit": 0.05}}, "which is among the GGUF files"),
+    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05}}, "rule as ceiling or interval"),
+    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05, "rule": "other"}}, "rule as ceiling or interval"),
     ({"Q4_K_M": {"rate": 0.05, "n": 200, "limit": 0.05}}, "rate over its limit"),
     ({"Q4_K_M": {"rate": 0.1, "n": 200}}, "rate over its limit"),
     ({"Q4_K_M": "high"}, "rate over its limit"),

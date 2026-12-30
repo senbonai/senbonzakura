@@ -192,6 +192,7 @@ def test_topics_need_the_harmful_row_and_the_drift():
 REMOVALS = [
     ("the logo", f'<img src="{hubcard.LOGO}"', '<img src="x"'),
     ("the refusal, KL and licence badges", 'alt="KL from original: ', 'alt="KL: '),
+    ("the transformers version badge", 'alt="transformers: ', 'alt="tf: '),
     ("the Made with row", "\U0001f338 <strong>Made with", "\U0001f338 <strong>Made by"),
     ("the Measure row", "\U0001f4cf <strong>Measure a model you already have", "\U0001f4cf <strong>Measure one"),
     ("the blockquote", "> This is the abliterated build", "> This is the build"),

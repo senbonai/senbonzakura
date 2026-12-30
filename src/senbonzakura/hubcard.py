@@ -186,8 +186,14 @@ REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 FIDELITY_CHECKS_FILE = "gguf-fidelity.json"
 
 #: The GGUF files that were built and not published, keyed by quantisation: the `rate` and `n` of the refusal check
-#: that held each back, and the `limit` it was over. The card says which and why.
+#: that held each back, the `limit` it was over, and the `rule` that held it. The card says which and why.
 HELD_BACK_FILE = "gguf-held-back.json"
+#: What the card says for each rule that holds a file back: a measured rate above the ceiling, or a Wilson interval
+#: lying wholly above the limit.
+HELD_BACK_RULES = {
+    "ceiling": "over the {limit} ceiling for a release.",
+    "interval": "and the whole 95% Wilson interval of that rate is above the {limit} limit for a release.",
+}
 
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
@@ -459,6 +465,8 @@ class Facts:
     fidelity_checks: tuple = ()
     #: The GGUF files built and not published, as (quantisation, refusal rate, prompts, limit). Empty when none.
     held_back: tuple = ()
+    #: The transformers releases the measuring runs recorded, sorted. Empty when `results.json` records none.
+    transformers_versions: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -922,8 +930,28 @@ def _row_by_key(facts, key):
     return None
 
 
+_RELEASE = LazyPattern(r"\d+(?:\.\d+)+(?:\.?(?:a|b|rc|dev|post)\d+)*(?:\+[a-z0-9.]+)?")
+
+
+def is_release(version):
+    """Whether `version` is text shaped as a release number."""
+    return isinstance(version, str) and _RELEASE.fullmatch(version) is not None
+
+
+def _transformers_recorded(results, path):
+    """The transformers releases `results.json` records for the run, or none."""
+    recorded = results.get("transformers_versions") if results is not None else None
+    if recorded is None:
+        return ()
+    if not isinstance(recorded, list) or not recorded or not all(is_release(item) for item in recorded):
+        raise CardRefused(f"{path} needs transformers_versions as a list of release numbers")
+    return tuple(recorded)
+
+
 def badges_html(facts):
-    """The badge line: the refusal change, the drift and the licence. Shown only for what was measured."""
+    """The badge line: the refusal change, the drift, the licence and the transformers release the run used.
+    Shown only for what was measured or recorded.
+    """
     badges = []
     harmful = _row_by_key(facts, "harmful")
     if harmful is not None:
@@ -931,6 +959,8 @@ def badges_html(facts):
     if facts.drift is not None:
         badges.append(_badge("KL from original", f"{facts.drift.nats:.3f} nats", "2ea44f"))
     badges.append(_badge("licence", licence_name(facts), "555555"))
+    if facts.transformers_versions:
+        badges.append(_badge("transformers", " and ".join(facts.transformers_versions), "0b6bcb"))
     return ['<p align="center">', *badges, "</p>"]
 
 
@@ -1710,6 +1740,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         collection=collection,
         topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
         rehearsal=rehearsal,
+        transformers_versions=_transformers_recorded(results, folder / "results.json"),
     )
     _check_facts(facts)
     return facts
@@ -1791,6 +1822,7 @@ def _missing_parts(text, gguf, image_file):
     checks = [
         ("the logo", f'<img src="{LOGO}"' in text),
         ("the refusal, KL and licence badges", all(badge in text for badge in _BADGES)),
+        ("the transformers version badge", 'alt="transformers: ' in text),
         ("the Made with row", "\U0001f338 <strong>Made with" in text),
         ("the Measure row", "\U0001f4cf <strong>Measure a model you already have</strong>" in text),
         ("the blockquote", blockquote in text),
@@ -2639,9 +2671,9 @@ def _held_back_lines(facts):
         "## Builds not published",
         "",
         *(
-            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, over the "
-            f"{limit:.1%} limit for a release."
-            for quant, rate, n, limit in facts.held_back
+            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, "
+            + HELD_BACK_RULES[rule].format(limit=f"{limit:.1%}")
+            for quant, rate, n, limit, rule in facts.held_back
         ),
         "",
     ]
@@ -2859,7 +2891,10 @@ def read_held_back(folder, quants):
         values = [item.get(key) for key in ("rate", "n", "limit")] if isinstance(item, dict) else []
         if not values or not all(_number(value) for value in values) or values[0] <= values[2]:
             raise CardRefused(f"{path} needs a rate over its limit, n and limit for {quant}")
-        held.append((quant, *values))
+        rule = item.get("rule")
+        if rule not in HELD_BACK_RULES:
+            raise CardRefused(f"{path} needs rule as ceiling or interval for {quant}. Run the GGUF check again")
+        held.append((quant, *values, rule))
     return tuple(held)
 
 

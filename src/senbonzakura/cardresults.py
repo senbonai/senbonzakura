@@ -37,6 +37,7 @@ from .hubcard import (
     THINKING_SETTINGS,
     TOPICS,
     CardRefused,
+    is_release,
 )
 from .reference import ReferenceRefusedError, require_reference
 from .refusal_instruments import REFUSAL_INSTRUMENT, estimator_for_doc
@@ -274,6 +275,10 @@ def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path,
         if section_rows:
             sections.append({"title": title, "rows": section_rows})
     document = {"thinking": thinking, "prompt_set_version": prompt_set, "sections": sections}
+    used = [Path(side) / f"{row['key']}.json" for row in rows for side in (base_dir, ablit_dir)]
+    versions = _transformers_versions(used + ([Path(drift_path)] if drift_path is not None else []))
+    if versions:
+        document["transformers_versions"] = versions
     if drift_path is not None:
         document["drift"] = drift_block(Path(drift_path))
     if topics is not None:
@@ -281,6 +286,21 @@ def build_results(base_dir, ablit_dir, thinking, drift_path=None, *, track_path,
         check_topic_totals(rows, topic_table)
         document["topics"] = topic_table
     return document
+
+
+def _transformers_versions(paths):
+    """Each transformers release the result files' provenance records, sorted. A file with none adds nothing."""
+    found = set()
+    for path in paths:
+        provenance = _read(path).get("provenance")
+        packages = provenance.get("packages") if isinstance(provenance, dict) else None
+        version = packages.get("transformers") if isinstance(packages, dict) else None
+        if version is None:
+            continue
+        if not is_release(version):
+            raise CardRefused(f"{path} records the transformers version {version!r}, which is not a release number")
+        found.add(version)
+    return sorted(found)
 
 
 def check_topic_totals(rows, topic_table):

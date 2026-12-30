@@ -51,6 +51,8 @@ surface it changed, and will carry a version heading when it ships.
 - `card` now writes cards for base models under the MIT, Llama 3.2 and LFM licences with what each asks for, and adds the Apache 2.0 text when the base ships none; Gemma 3 is refused, because its use policy bans it.
 - `card` now writes cards for MedGemma models under Google's Health AI Developer Foundations terms, with the licence text, the notice file and the use restrictions.
 - `card` now accepts the GGUF refusal check for Gemma 4, Granite 4.1, LFM2.5, Llama 3.2, Ministral 3, Phi 4 mini and SmolLM3 bases.
+- Every model card now carries a badge with the transformers version its runs used, and `card` refuses results that record none.
+- A GGUF card now says which rule held back an unpublished build: the ceiling on its refusal rate, or its interval.
 
 ### Licence
 

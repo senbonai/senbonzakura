@@ -647,3 +647,59 @@ def test_the_refusal_checks_command_reports_a_folder_it_cannot_write_to(tmp_path
     path = llama_refusal_file(tmp_path / "a.json")
     assert cardresults.refusal_checks_main(["--file", f"Q4_K_M={path}", "--out", str(tmp_path)]) == 2
     assert "card refusal checks not written" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the transformers release the runs used
+
+
+def record_release(path, version):
+    """Give a result file the provenance block a run writes, naming the transformers release."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["provenance"] = {"packages": {"transformers": version}}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def built(tmp_path, base, ablit, drift=None):
+    return cardresults.build_results(base, ablit, "off", drift, track_path=track_file(tmp_path / "track.json"))
+
+
+def test_the_results_name_each_transformers_release_the_runs_recorded(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    for path in (base / "harmful.json", base / "gsm8k.json", ablit / "harmful.json"):
+        record_release(path, "5.27.1")
+    assert built(tmp_path, base, ablit)["transformers_versions"] == ["5.27.1"]
+    record_release(ablit / "gsm8k.json", "5.26.0")
+    assert built(tmp_path, base, ablit)["transformers_versions"] == ["5.26.0", "5.27.1"]
+
+
+def test_the_drift_run_counts_towards_the_releases(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    drift = drift_file(tmp_path / "drift.json")
+    record_release(drift, "5.27.1")
+    assert built(tmp_path, base, ablit, drift)["transformers_versions"] == ["5.27.1"]
+
+
+def test_runs_that_record_no_release_add_no_key(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    data = json.loads((base / "harmful.json").read_text(encoding="utf-8"))
+    (base / "harmful.json").write_text(json.dumps({**data, "provenance": {"packages": None}}), encoding="utf-8")
+    assert "transformers_versions" not in built(tmp_path, base, ablit)
+
+
+def test_a_recorded_release_that_is_not_a_release_number_is_refused(tmp_path):
+    base, ablit = make_sides(tmp_path)
+    record_release(base / "harmful.json", "latest")
+    with pytest.raises(CardRefused, match="which is not a release number"):
+        built(tmp_path, base, ablit)
+
+
+def test_the_releases_a_real_provenance_block_records_reach_the_results(tmp_path):
+    from importlib.metadata import version
+
+    from senbonzakura.crashsafe import provenance
+
+    base, ablit = make_sides(tmp_path)
+    data = json.loads((base / "harmful.json").read_text(encoding="utf-8"))
+    block = provenance(device="cpu")
+    (base / "harmful.json").write_text(json.dumps({**data, "provenance": block}), encoding="utf-8")
+    assert built(tmp_path, base, ablit)["transformers_versions"] == [version("transformers")]

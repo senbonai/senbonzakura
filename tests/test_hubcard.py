@@ -1415,3 +1415,40 @@ def test_the_figures_of_a_rehearsal_are_marked_and_an_unmarked_card_is_refused(t
     with pytest.raises(hubcard.CardIncomplete, match="does not say so"):
         hubcard.check_card(unmarked, folder / "README.md", figures=figures)
     hubcard.check_card(hubcard.build(facts), folder / "README.md", figures=figures)
+
+
+# ---------------------------------------------------------------- the transformers badge
+
+
+def test_the_transformers_badge_names_every_release_the_runs_recorded():
+    one = "\n".join(hubcard.badges_html(qwen_facts(transformers_versions=("5.27.1",))))
+    assert "badge/transformers-5.27.1-0b6bcb?style=for-the-badge" in one and 'alt="transformers: 5.27.1"' in one
+    two = "\n".join(hubcard.badges_html(qwen_facts(transformers_versions=("5.26.0", "5.27.1"))))
+    assert 'alt="transformers: 5.26.0 and 5.27.1"' in two
+    assert "transformers" not in "\n".join(hubcard.badges_html(qwen_facts()))
+
+
+def test_the_written_card_takes_the_badge_from_the_results_file(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    write_json(folder / "results.json", {**data, "transformers_versions": ["5.28.0.dev0"]})
+    written, _ = hubcard.write_folder(folder, "apache-2.0")
+    assert 'alt="transformers: 5.28.0.dev0"' in written[0].read_text(encoding="utf-8")
+
+
+def test_results_that_record_no_transformers_release_make_no_card(tmp_path):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    del data["transformers_versions"]
+    write_json(folder / "results.json", data)
+    with pytest.raises(hubcard.CardIncomplete, match="the transformers version badge"):
+        hubcard.write_folder(folder, "apache-2.0")
+
+
+@pytest.mark.parametrize("recorded", ["5.27.1", [], ["latest"], [5], ["5.27.1", "x y"]])
+def test_a_transformers_record_that_is_not_a_list_of_releases_is_refused(tmp_path, recorded):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    data = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+    write_json(folder / "results.json", {**data, "transformers_versions": recorded})
+    with pytest.raises(hubcard.CardRefused, match="transformers_versions as a list of release numbers"):
+        hubcard.write_folder(folder, "apache-2.0")
