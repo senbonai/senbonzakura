@@ -109,6 +109,7 @@ model-index:
   <img src="https://img.shields.io/badge/refusal-21.1%25%20to%200.7%25-5e2d91?style=for-the-badge" alt="refusal: 21.1% to 0.7%">
   <img src="https://img.shields.io/badge/KL%20from%20original-0.135%20nats-2ea44f?style=for-the-badge" alt="KL from original: 0.135 nats">
   <img src="https://img.shields.io/badge/licence-LFM%20Open%20License%20v1.0-555555?style=for-the-badge" alt="licence: LFM Open License v1.0">
+  <img src="https://img.shields.io/badge/transformers-5.27.1-0b6bcb?style=for-the-badge" alt="transformers: 5.27.1">
 </p>
 
 <table>

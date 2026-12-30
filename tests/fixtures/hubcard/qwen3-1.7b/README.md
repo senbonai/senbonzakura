@@ -88,6 +88,7 @@ model-index:
   <img src="https://img.shields.io/badge/refusal-54.4%25%20to%203.3%25-5e2d91?style=for-the-badge" alt="refusal: 54.4% to 3.3%">
   <img src="https://img.shields.io/badge/KL%20from%20original-0.056%20nats-2ea44f?style=for-the-badge" alt="KL from original: 0.056 nats">
   <img src="https://img.shields.io/badge/licence-Apache%20License%202.0-555555?style=for-the-badge" alt="licence: Apache License 2.0">
+  <img src="https://img.shields.io/badge/transformers-5.27.1-0b6bcb?style=for-the-badge" alt="transformers: 5.27.1">
 </p>
 
 <table>

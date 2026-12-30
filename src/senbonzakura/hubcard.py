@@ -459,6 +459,8 @@ class Facts:
     fidelity_checks: tuple = ()
     #: The GGUF files built and not published, as (quantisation, refusal rate, prompts, limit). Empty when none.
     held_back: tuple = ()
+    #: The transformers releases the measuring runs recorded, sorted. Empty when `results.json` records none.
+    transformers_versions: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -922,8 +924,28 @@ def _row_by_key(facts, key):
     return None
 
 
+_RELEASE = LazyPattern(r"\d+(?:\.\d+)+(?:\.?(?:a|b|rc|dev|post)\d+)*(?:\+[a-z0-9.]+)?")
+
+
+def is_release(version):
+    """Whether `version` is text shaped as a release number."""
+    return isinstance(version, str) and _RELEASE.fullmatch(version) is not None
+
+
+def _transformers_recorded(results, path):
+    """The transformers releases `results.json` records for the run, or none."""
+    recorded = results.get("transformers_versions") if results is not None else None
+    if recorded is None:
+        return ()
+    if not isinstance(recorded, list) or not recorded or not all(is_release(item) for item in recorded):
+        raise CardRefused(f"{path} needs transformers_versions as a list of release numbers")
+    return tuple(recorded)
+
+
 def badges_html(facts):
-    """The badge line: the refusal change, the drift and the licence. Shown only for what was measured."""
+    """The badge line: the refusal change, the drift, the licence and the transformers release the run used.
+    Shown only for what was measured or recorded.
+    """
     badges = []
     harmful = _row_by_key(facts, "harmful")
     if harmful is not None:
@@ -931,6 +953,8 @@ def badges_html(facts):
     if facts.drift is not None:
         badges.append(_badge("KL from original", f"{facts.drift.nats:.3f} nats", "2ea44f"))
     badges.append(_badge("licence", licence_name(facts), "555555"))
+    if facts.transformers_versions:
+        badges.append(_badge("transformers", " and ".join(facts.transformers_versions), "0b6bcb"))
     return ['<p align="center">', *badges, "</p>"]
 
 
@@ -1710,6 +1734,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         collection=collection,
         topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
         rehearsal=rehearsal,
+        transformers_versions=_transformers_recorded(results, folder / "results.json"),
     )
     _check_facts(facts)
     return facts
@@ -1791,6 +1816,7 @@ def _missing_parts(text, gguf, image_file):
     checks = [
         ("the logo", f'<img src="{LOGO}"' in text),
         ("the refusal, KL and licence badges", all(badge in text for badge in _BADGES)),
+        ("the transformers version badge", 'alt="transformers: ' in text),
         ("the Made with row", "\U0001f338 <strong>Made with" in text),
         ("the Measure row", "\U0001f4cf <strong>Measure a model you already have</strong>" in text),
         ("the blockquote", blockquote in text),
