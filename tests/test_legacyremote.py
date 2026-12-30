@@ -333,17 +333,17 @@ def test_the_version_this_was_written_against_is_on_the_list():
     )
 
 
-def test_5_26_still_needs_the_adapter_and_the_adapter_applies_to_it():
-    """5.26.0 is listed because its own source still has both shapes the adapter rewrites.
+def test_5_27_still_needs_the_adapter_and_the_adapter_applies_to_it():
+    """5.27.1 is listed because its own source still has both shapes the adapter rewrites.
 
     The check reads the installed transformers, not only its version string: if a later release drops
     the dict form for tied weights or the `cache_position` argument, this fails and the version can be
     taken off the list on purpose. On any other transformers the source facts are not what is pinned,
     so the check is skipped there rather than passed by accident.
     """
-    assert "5.26.0" in L.KNOWN_TRANSFORMERS
-    if transformers.__version__ != "5.26.0":
-        pytest.skip("the 5.26 source facts are only checked when 5.26.0 is installed")
+    assert "5.27.1" in L.KNOWN_TRANSFORMERS
+    if transformers.__version__ != "5.27.1":
+        pytest.skip("the 5.27 source facts are only checked when 5.27.1 is installed")
     params = inspect.signature(masks.create_causal_mask).parameters
     assert "inputs_embeds" in params and "cache_position" not in params
     assert "dict" in str(PreTrainedModel.__annotations__["_tied_weights_keys"])

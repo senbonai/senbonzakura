@@ -1,8 +1,10 @@
 # Pinned, hashed dependencies for the vLLM worker environment (see docs/guide/vllm-worker.md).
 # Compiled from vllm==0.35.0 with an index cut at 2026-12-18, so every pinned version was at least
 # seven days old when it was chosen. Regenerate with:
-#   uv pip compile in.txt --generate-hashes --python-version 3.12 \
-#     --python-platform x86_64-manylinux_2_28 --exclude-newer 2026-12-18T00:00:00Z -o tools/vllm/requirements.txt
+# transformers is overridden to the approved release (Q-1451), past the range vLLM 0.35.0 declares; vLLM 0.36.0
+# declares it, and can be adopted once it is seven days old, on 1 January 2027.
+#   uv pip compile in.txt --override over.txt --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --exclude-newer 2026-12-18T00:00:00Z --exclude-newer-package transformers=false -o tools/vllm/requirements.txt
 #
 agent-detector==2.0.0 \
     --hash=sha256:19c8ae185dbdca23c24abdcd8ac2cf58b8e84dc284c6f6db536656601f9ffc3f \
@@ -4851,10 +4853,11 @@ tqdm==4.70.2 \
     #   tilelang
     #   transformers
     #   vllm
-transformers==5.26.0 \
-    --hash=sha256:0465a77e99685ac4770c6d5d1eb259556378f3a48ad9a59726e4dd148d65d666 \
-    --hash=sha256:2d004b7a9b721d2ce91cacdedc938215cdf5627a1cb4bf86a0e9c3d314a62dd1
+transformers==5.27.1 \
+    --hash=sha256:856be8089a0902c0f5e4fdeadd1b45ce214d91b1a4ade4fb7ad99d262e4e0c4f \
+    --hash=sha256:fa82934c056b7cbec8f5db14b2a9ed6ea80ca9e61594f35e434ce208ed5f3ca8
     # via
+    #   --override over.txt
     #   compressed-tensors
     #   vllm
     #   xgrammar

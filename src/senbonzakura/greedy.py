@@ -59,7 +59,10 @@ MEMORY_CAP_BYTES = 2 * 2**30
 BATCH_TOKEN_RUNGS = (None, 4096, 2048, 1024, 512, 256)
 #: What the library says when it can't fit a cache, as it comes back on a failed reply.
 SIZING_WORDS = ("Invalid values", "Memory footprint", "out of memory", "OutOfMemory", "not initialized",
-                "No requests can be scheduled")
+                "No requests can be scheduled", "Not enough memory")
+#: What the library says of a reply longer than the whole cache can hold. The card has no room for that reply here,
+#: so the call is written in padded batches.
+OUTGREW_WORDS = "KV cache holds at most"
 #: Seconds with no finished reply before a generation is declared stuck and stopped.
 STALL_SECONDS = 600.0
 #: Seconds the generation thread is given to stop once the replies are in.
@@ -612,6 +615,8 @@ def _continuous_once(model, prompts, max_new_tokens, engine, batch_tokens, *, on
             if result.error is not None:
                 if not results and any(w in str(result.error) for w in SIZING_WORDS):
                     raise _TooBigError(str(result.error))
+                if OUTGREW_WORDS in str(result.error):
+                    raise _NoMemoryError(f"a reply outgrew the cache this card has room for ({result.error})")
                 if on_failure is None:
                     raise GenerationError(f"a reply failed: {result.error}")
                 on_failure(position[result.request_id], str(result.error))

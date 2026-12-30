@@ -1033,7 +1033,7 @@ def bake(
     import numpy as np
 
     from .writers import (
-        CONV1D_MODEL_TYPES,
+        TRANSPOSED_MODEL_TYPES,
         bias_policy,
         config_towers,
         family_for_config,
@@ -1051,10 +1051,10 @@ def bake(
     # and its layer count is still checked against the config by `index_layers`.
     config = streaming.top_config(out)
     family = family_for_config(config)
-    if model_type_of_config(config) in CONV1D_MODEL_TYPES:
+    if model_type_of_config(config) in TRANSPOSED_MODEL_TYPES:
         raise StreamBakeError(
-            f"{out}: model_type {model_type_of_config(config)!r} stores its projections as transposed Conv1D "
-            f"weights, which this streamed edit reads the wrong way round. Nothing was edited. Run it without "
+            f"{out}: model_type {model_type_of_config(config)!r} stores some projections transposed, "
+            f"and this streamed edit would read them the wrong way round. Nothing was edited. Run it without "
             f"streaming, which handles them.")
     towers = config_towers(config)
     if family is None and towers:

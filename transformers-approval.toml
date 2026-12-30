@@ -9,10 +9,10 @@
 
 # Exact release, not a range. Must match the pins in open/uv.lock, workbench/uv.lock and the
 # declarations in open/pyproject.toml and workbench/pyproject.toml.
-version = "5.26.0"
+version = "5.27.1"
 
 # The decision-log number that approved this version and kernel setting.
-decision = "Q-514"
+decision = "Q-1451"
 
 # transformers enables its kernels by default from 5.25. Every model load passes use_kernels=False
 # (see open/src/senbonzakura/safeweights.py), and the provenance records it.

@@ -851,6 +851,20 @@ def gguf_config(metadata):
     return cfg
 
 
+def _one_value(value, key, differing):
+    """A per modality list (`moe_num_experts: [64, 64]`) as its one value.
+
+    When the modalities differ there is no single number to report, so the value is unknown and the
+    reason is appended to `differing`.
+    """
+    if not isinstance(value, (list, tuple)):
+        return value, key
+    if value and len({str(v) for v in value}) == 1:
+        return value[0], key
+    differing.append(f"{key} holds {list(value)}, which differs between modalities, so there is no one value")
+    return None, None
+
+
 def experts(cfg):
     """Routed and shared experts, with the key behind every number.
 
@@ -859,10 +873,11 @@ def experts(cfg):
     experts, so `shared_count` stays unknown with a reason when only the width is declared.
     """
     scope, _ = decoder_scope(cfg)
-    count, count_key = _first(scope, EXPERT_COUNT_KEYS)
-    topk, topk_key = _first(scope, EXPERT_TOPK_KEYS)
-    shared, shared_key = _first(scope, SHARED_EXPERT_COUNT_KEYS)
-    width, width_key = _first(scope, SHARED_EXPERT_WIDTH_KEYS)
+    per_modality = []
+    count, count_key = _one_value(*_first(scope, EXPERT_COUNT_KEYS), per_modality)
+    topk, topk_key = _one_value(*_first(scope, EXPERT_TOPK_KEYS), per_modality)
+    shared, shared_key = _one_value(*_first(scope, SHARED_EXPERT_COUNT_KEYS), per_modality)
+    width, width_key = _one_value(*_first(scope, SHARED_EXPERT_WIDTH_KEYS), per_modality)
     nulls = tuple(sorted(k for k in EXPERT_COUNT_KEYS
                          if isinstance(scope, dict) and k in scope and scope[k] is None))
 
@@ -884,7 +899,8 @@ def experts(cfg):
                              f"{DENSE_INDEX_KEY} (a list of dense block indices) is present")
 
     if count is None:
-        why = (f"no expert count is declared under any of {list(EXPERT_COUNT_KEYS)}"
+        why = per_modality[0] if per_modality else (
+               f"no expert count is declared under any of {list(EXPERT_COUNT_KEYS)}"
                + (f", though {list(nulls)} is present with a null value, which means this "
                   f"architecture supports experts and this checkpoint configures none"
                   if nulls else ""))
@@ -1515,9 +1531,10 @@ def attention_block(layer):
 def output_projection(block, projections=ATTENTION_PROJECTIONS):
     """The first of `projections` on an attention block that carries a two-dimensional weight, or None.
 
-    GPT-Neo wraps the attention module one level down, as `attn.attention`, so that child is read too.
+    GPT-Neo wraps the attention module one level down, as `attn.attention`, and DBRX as
+    `norm_attn_norm.attn`, so those children are read too.
     """
-    for holder in (block, getattr(block, "attention", None)):
+    for holder in (block, getattr(block, "attention", None), getattr(block, "attn", None)):
         if holder is None:
             continue
         for projection in projections:
@@ -1779,3 +1796,21 @@ def summarise(mapping):
     lines.extend(f"MAP_NOTE {why}" for why in mapping.disagreements)
     lines.append(f"MAP_NOT_MEASURED {mapping.residual_path_why}")
     return lines
+
+
+#: Config keys only a speculative decoding draft head carries.
+DRAFT_CONFIG_KEYS = ("dflash_config", "eagle_config", "draft_vocab_size", "speculators_config")
+
+
+def is_draft_head(cfg):
+    """Whether a config describes a speculative decoding draft head rather than a whole model.
+
+    A draft proposes tokens for a base model and borrows that model's states or embeddings, so it can't
+    be run, measured or edited on its own. Gemma 4 names them `*_assistant`, and the DFlash, DSpark and
+    Eagle drafts carry their own config keys or a `Draft` class name.
+    """
+    if not isinstance(cfg, dict):
+        return False
+    if str(cfg.get("model_type") or "").endswith("_assistant") or any(k in cfg for k in DRAFT_CONFIG_KEYS):
+        return True
+    return any("Draft" in str(a) or "DSpark" in str(a) for a in cfg.get("architectures") or ())

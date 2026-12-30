@@ -160,11 +160,11 @@ dependencies = [
   "torch>=2.7; python_version < '3.13'",
   "torch>=2.7; python_version == '3.13'",
   "torch>=2.9; python_version >= '3.14'",
-  # Admits only the approved release in transformers-approval.toml (Q-514). transformers turns its
-  # kernels on by default from 5.25, so loads opt out (see safeweights.kernel_opt_out), and the range
-  # is the second layer: an install cannot land on a release nobody has measured. Moving it is a
-  # decision and a rebaseline of every published figure, never a routine version bump.
-  "transformers>=5.26.0,<5.27",
+  # Admits only the approved release in transformers-approval.toml (Q-1451): the latest release, checked
+  # daily. transformers turns its kernels on by default from 5.25, so loads opt out (see
+  # safeweights.kernel_opt_out), and the range is the second layer: an install cannot land on a release
+  # nobody has checked.
+  "transformers>=5.27.1,<5.28",
   # 1.1.0 is the first release the approved transformers accepts as accelerate. transformers 5.26
   # reads a GGUF file only when `is_accelerate_available()` says yes, and that check wants 1.1.0 or
   # newer, so below it the load fails with "accelerate is required when loading a GGUF file" even
@@ -436,6 +436,8 @@ required-version = "==0.11.28"
 # The cutoff every lock in this repository is made against. A re-lock without it resolves against
 # today's index and can move torch, the CUDA wheels and everything else in one step.
 exclude-newer = "2026-12-10T00:00:00Z"
+# transformers alone follows the latest release (Q-1451); the daily transformers watch checks each one before it lands.
+exclude-newer-package = { transformers = false }
 # The torch pin that held 2.14.1 here is gone on purpose. The operator ruled on 2026-12-17 that torch,
 # Python and transformers move to the latest release together (recorded beside Q-528), so the lock
 # takes the newest torch the indexes carry rather than a constraint.

@@ -17,9 +17,13 @@ surface it changed, and will carry a version heading when it ships.
 ### Added
 
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2 and V3 (and models built like them, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
+- `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
 
 ### Changed
 
+- The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
+- A reply longer than the card can cache is written in padded batches instead of being lost.
 - A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.
 
 ### Fixed
@@ -36,6 +40,9 @@ surface it changed, and will carry a version heading when it ships.
 - Vision and audio models with no declared layout can now be edited, on their language model only.
 - GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
 - DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
+- DBRX models can now be edited.
+- Adapters, Mistral native folders and speculative draft heads are now refused with a sentence saying what they are.
+- A config that lists one expert count per modality no longer crashes the model map.
 
 ### Licence
 
