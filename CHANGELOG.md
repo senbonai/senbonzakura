@@ -28,6 +28,12 @@ surface it changed, and will carry a version heading when it ships.
 - `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V2 and V3, ERNIE MoE, GPT NeoX and Phi 4 checkpoints that the converter refused.
 - `convert` now refuses a file whose header promises more blocks than it holds, when a draft head was left out.
 - The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
+- An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
+- An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
+- A layer with a block the editor knows but can't edit inside is now refused rather than partly edited.
+- Vision and audio models with no declared layout can now be edited, on their language model only.
+- GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
+- DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
 
 ### Licence
 
