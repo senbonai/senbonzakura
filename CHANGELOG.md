@@ -14,6 +14,14 @@ tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
 surface it changed, and will carry a version heading when it ships.
 
+### Added
+
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE and LFM3 models can now be unpacked, so they can be edited as well as measured.
+
+### Changed
+
+- A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.
+
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.

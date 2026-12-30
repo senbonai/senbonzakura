@@ -66,6 +66,8 @@ def _tensor(*values):
 @pytest.fixture
 def registry(monkeypatch):
     """An empty registry, so a test sees only the formats it registers."""
+    # The built-in formats register once, on first import; importing them into the empty stand-in would lose them.
+    U._load_builtin()
     monkeypatch.setattr(U, "UNPACKERS", {})
     return U.UNPACKERS
 
