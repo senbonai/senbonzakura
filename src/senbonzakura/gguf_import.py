@@ -63,7 +63,7 @@ import json
 import os
 import shutil
 
-from . import gguf_split, unpackers
+from . import gguf_recipes, gguf_split, unpackers
 from .modelmap import GGUF_METADATA_SPELLINGS, gguf_suffix
 from .unpackers import Plan, UnpackError
 
@@ -87,6 +87,7 @@ class Detail:
     design: object
     mapping: dict
     dropped: list
+    generated: dict = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,6 +114,15 @@ class Design:
       names the table gives, for a model whose parameters the table spells differently (granitemoe's `output_linear`).
     fused_gate_up: the Hugging Face model keeps every expert's gate and up weights in one `gate_up_proj` tensor,
       and llama.cpp stores them as two stacked tensors (`ffn_gate_exps`, `ffn_up_exps`); they are joined again.
+    unshifted: Hugging Face name suffixes a `shift` suffix also matches but llama.cpp did not shift.
+    negexp: GGUF tensor kinds stored as `-exp(x)`, put back to `x`.
+    splits: (GGUF tensor kind, Hugging Face names under a layer) pairs, for weights llama.cpp concatenated by rows.
+    joins: (GGUF tensor kind, Hugging Face name under a layer, place) triples, for one Hugging Face weight llama.cpp
+        stores as several tensors; the places are put together in order.
+    drop_draft: drop the draft (MTP) blocks llama.cpp appends after the model's own, which the text model never holds.
+    value_order: the gated delta net's value heads are tiled in the GGUF and grouped in Hugging Face.
+    settings: a `gguf_recipes` function that reads the design's own settings.
+    alternates: other model types with the same text model, used when the base model's config is one of them.
     """
 
     model_type: str
@@ -127,7 +137,43 @@ class Design:
     variants: tuple = ()
     fused_gate_up: bool = False
     renames: tuple = ()
+    unshifted: tuple = ()
+    negexp: tuple = ()
+    splits: tuple = ()
+    joins: tuple = ()
+    drop_draft: bool = False
+    value_order: bool = False
+    settings: object = None
+    alternates: tuple = ()
 
+
+#: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
+#: `-exp(A_log)`, and `dt_bias` named as a bias of `dt_proj`.
+_GATED_DELTA = {
+    "shift": (("norm.weight", 1.0),),
+    "unshifted": ("linear_attn.norm.weight",),
+    "negexp": ("ssm_a",),
+    "renames": (("linear_attn.dt_proj", "linear_attn.dt_bias"),),
+    "drop_draft": True,
+}
+
+_SHARED_INPUTS = (
+    ("attn_qkv_gate", ("linear_attn.in_proj_qkv.weight", "linear_attn.in_proj_z.weight")),
+    ("ssm_beta_alpha", ("linear_attn.in_proj_b.weight", "linear_attn.in_proj_a.weight")),
+)
+
+_HYPER_INPUTS = tuple(
+    (
+        f"hc_{ours}_down_inject",
+        (
+            f"{theirs}_hyper_connection.input_mix_weight_down.weight",
+            f"{theirs}_hyper_connection.block_inject_weight.weight",
+        ),
+    )
+    for ours, theirs in (("attn", "attn"), ("ffn", "mlp"))
+)
+
+_INDEXER_QK = "self_attn.indexer.index_qk_proj.weight"
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -201,6 +247,71 @@ DESIGNS = {
         fused_gate_up=True,
         renames=(("block_sparse_moe.output_linear", "block_sparse_moe.experts.down_proj"),),
     ),
+    # conversion/qwen.py: the text models of Qwen3.5 and Qwen3.6. The vision tower goes to a separate mmproj file, so
+    # the text model is what is rebuilt.
+    "qwen35": Design(
+        "qwen3_5_text", splits=_SHARED_INPUTS, value_order=True, settings=gguf_recipes.qwen35, **_GATED_DELTA
+    ),
+    "qwen35moe": Design(
+        "qwen3_5_moe_text",
+        splits=_SHARED_INPUTS,
+        value_order=True,
+        fused_gate_up=True,
+        settings=gguf_recipes.qwen35,
+        **_GATED_DELTA,
+    ),
+    # conversion/qwen.py (Qwen3NextModel): the gate is split off the fused attention input and the heads regrouped.
+    "qwen3next": Design(
+        "qwen3_next",
+        fused_gate_up=True,
+        joins=(
+            ("attn_qkv", "linear_attn.in_proj_qkvz.weight", 0),
+            ("attn_gate", "linear_attn.in_proj_qkvz.weight", 1),
+        ),
+        settings=gguf_recipes.qwen3next,
+        **_GATED_DELTA,
+    ),
+    # conversion/qwen4exp.py: the Qwen3.5 recipe, plus hyper connections, the sparse attention indexer (its query and
+    # key projection split in two) and the n-gram embeddings (its hash constants in the header).
+    "qwen4exp": Design(
+        "qwen4_exp_text",
+        splits=_SHARED_INPUTS + _HYPER_INPUTS,
+        joins=(("indexer.q_proj", _INDEXER_QK, 0), ("indexer.k_proj", _INDEXER_QK, 1)),
+        shift=(("norm.weight", 1.0), *((f"ple.norm_{n}.weight", 1.0) for n in ("key", "query", "conv"))),
+        value_order=True,
+        fused_gate_up=True,
+        settings=gguf_recipes.qwen4exp,
+        **{k: v for k, v in _GATED_DELTA.items() if k != "shift"},
+    ),
+    # conversion/qwen.py (Qwen3VLTextModel): the text model is Qwen3's with rotary sections; no text only class exists,
+    # so the multimodal one is rebuilt without its vision tower.
+    "qwen3vl": Design(
+        "qwen3_vl",
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.visual.",),
+        settings=gguf_recipes.deepstack,
+    ),
+    "qwen3vlmoe": Design(
+        "qwen3_vl_moe",
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.visual.",),
+        fused_gate_up=True,
+        settings=gguf_recipes.deepstack,
+    ),
+    # conversion/qwenvl.py: Qwen2-VL and Qwen2.5-VL share one name, and their text models are the same.
+    "qwen2vl": Design(
+        "qwen2_5_vl",
+        alternates=("qwen2_vl",),
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.visual.",),
+        settings=gguf_recipes.qwen_vl,
+    ),
+    # conversion/lfm2.py and lfm3.py: the convolution kernel is squeezed, and each layer's head count says its kind.
+    "lfm2moe": Design("lfm2_moe", fused_gate_up=True, settings=gguf_recipes.lfm2moe),
+    "lfm3": Design("lfm3", settings=gguf_recipes.lfm3),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -306,15 +417,28 @@ def quant_type(reader):
     return gguf_io.FILE_TYPES.get(value) if isinstance(value, int) else None
 
 
+#: Small models that only help another model write faster (speculative decoding), and steering vectors: neither is a
+#: model that answers on its own.
+DRAFT_ARCHITECTURES = frozenset({"dflash", "eagle3", "gemma4-assistant", "deepseek4-dspark"})
+VECTOR_ARCHITECTURES = frozenset({"controlvector"})
+
+
+def _other_kind(architecture):
+    """`draft` or `vector` for a file of one of those designs, else `model`."""
+    if architecture in DRAFT_ARCHITECTURES:
+        return "draft"
+    return "vector" if architecture in VECTOR_ARCHITECTURES else "model"
+
+
 def kind_of(reader):
-    """`model`, `adapter` (a LoRA) or `mmproj` (a vision tower on its own)."""
+    """`model`, `adapter` (a LoRA), `mmproj` (a vision tower on its own), `draft` or `vector` (a steering vector)."""
     declared = str(field(reader, "general.type", "model") or "model").lower()
     architecture = str(field(reader, "general.architecture", "") or "")
     if declared == "adapter" or field(reader, "adapter.type") is not None:
         return "adapter"
     if declared in ("mmproj", "clip-vision") or architecture == "clip":
         return "mmproj"
-    return "model"
+    return _other_kind(architecture)
 
 
 def refusal_for_kind(name, kind):
@@ -328,6 +452,16 @@ def refusal_for_kind(name, kind):
         return (
             f"{name} holds only the vision add on of a model (an mmproj file), not the model itself. Measuring reads "
             f"text, so open the model's main GGUF file instead."
+        )
+    if kind == "draft":
+        return (
+            f"{name} is a draft model: a small helper that makes another model write faster, not a model that answers "
+            f"on its own. Open the main model's GGUF file instead."
+        )
+    if kind == "vector":
+        return (
+            f"{name} is a steering vector: a change applied to another model, not a model, so it can't be measured by "
+            f"itself. Open the model it was made for instead."
         )
     return None
 
@@ -493,9 +627,8 @@ def hf_name(gguf_name, inverse, design, expected):
             candidate = candidate.replace(old, new)
         placed = design.text_prefix + candidate[len("model.") :] if candidate.startswith("model.") else candidate
         tries = (placed + suffix, candidate + suffix)
-        if design.fused_gate_up:
-            # A stacked expert tensor is a bare parameter in the Hugging Face model: `experts.down_proj`, no `.weight`.
-            tries += (placed, candidate)
+        # A stacked expert tensor or `A_log` is a bare parameter in the Hugging Face model, with no `.weight`.
+        tries += (placed, candidate)
         for name in tries:
             if name in expected:
                 found.add(name)
@@ -682,8 +815,17 @@ def build_config(reader, architecture, design, base=None):
     except KeyError as exc:
         raise GGUFImportError(f"this transformers has no {design.model_type} model; update transformers") from exc
     text = _settings(reader, architecture, design)
+    if design.settings:
+        header = {t.name: t for t in reader.tensors}
+        design.settings(text, lambda suffix: field(reader, f"{architecture}.{suffix}"), header)
     text.update(_synthesised_settings(reader, design, architecture))
     text.update(_presence_settings(reader, config_class, design))
+    if base is not None:
+        inner = base.get("text_config") or {}
+        if not design.text_config and inner.get("model_type") == design.model_type:
+            base = inner
+        elif base.get("model_type") in design.alternates:
+            design = dataclasses.replace(design, model_type=base["model_type"])
     if base is not None and base.get("model_type") != design.model_type:
         notes.append(
             f"the base model's config is for {base.get('model_type')!r}, not {design.model_type!r}, so it wasn't used"
@@ -696,6 +838,7 @@ def build_config(reader, architecture, design, base=None):
             notes.append(f"{key} is {value!r} in the GGUF and {target[key]!r} in the base config; the GGUF's is used")
         target[key] = value
     if design.text_config:
+        whole["tie_word_embeddings"] = text["tie_word_embeddings"]
         target.setdefault("model_type", f"{design.model_type}_text")
     whole.pop("architectures", None)
     whole.pop("quantization_config", None)
@@ -802,30 +945,31 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     absent = unpackers.check_absent(design.absent)
     blocks = int(field(reader, f"{architecture}.block_count", 0) or 0)
     inverse = inverse_names(architecture, blocks)
+    kept = int(config.get_text_config().num_hidden_layers) if design.drop_draft else blocks
+    generated = _ple_buffers(reader, architecture, config, design)
     mapping, dropped = {}, []
     for tensor in reader.tensors:
         base, _suffix = _split(tensor.name)
         kind = _kind(base)
-        if kind in design.synthesised or kind in DERIVED:
+        if kind in design.synthesised or kind in DERIVED or _layer(tensor.name) >= kept:
             dropped.append(tensor.name)
             continue
-        mapping[tensor.name] = hf_name(tensor.name, inverse, design, expected)
-    targets = list(mapping.values())
+        mapping[tensor.name] = _place(tensor.name, inverse, design, config, expected)
+    targets = []
+    for names in mapping.values():
+        targets += list(names) if isinstance(names, tuple) else [names]
     twice = sorted({t for t in targets if targets.count(t) > 1})
     if twice:
         raise GGUFImportError(f"{twice[0]} is held twice in the GGUF, so the file isn't one model")
+    _check_sizes(reader, mapping, design, expected)
     needed = {k for k in expected if not k.startswith(absent)}
-    left = sorted(needed - set(targets))
+    left = sorted(needed - {t.split("#")[0] for t in targets} - set(generated))
     if left:
         more_words = f" and {len(left) - 5} more" if len(left) > 5 else ""
         raise GGUFImportError("the GGUF doesn't hold every tensor the model needs: " + ", ".join(left[:5]) + more_words)
     counts = [_count(tensor.shape) for tensor in reader.tensors]
-    # A fused design holds a gate half until its up half arrives and joins them, so the joined tensor is the largest.
-    joined = [
-        c * 2 if design.fused_gate_up and _kind(_split(t.name)[0]) in _FUSED_KINDS else c
-        for c, t in zip(counts, reader.tensors, strict=True)
-    ]
-    largest = max(joined or [0])
+    # A fused or joined weight holds its first part until the rest arrive, so the joined tensor is the largest.
+    largest = max([_count(expected[t.split("#")[0]]) for t in targets] + [0])
     squeezed = sorted({t for t in types if t not in FULL_TYPES})
     return Plan(
         path=path,
@@ -840,8 +984,77 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
         largest=largest,
         notes=notes,
         base_model=repo,
-        detail=Detail(architecture=architecture, design=design, mapping=mapping, dropped=sorted(dropped)),
+        detail=Detail(
+            architecture=architecture, design=design, mapping=mapping, dropped=sorted(dropped), generated=generated
+        ),
     )
+
+
+def _check_sizes(reader, mapping, design, expected):
+    """Each GGUF tensor holds as many numbers as what it becomes, so a wrong file is refused before any is read."""
+    for tensor in reader.tensors:
+        names = mapping.get(tensor.name)
+        if names is None:
+            continue
+        if isinstance(names, tuple):
+            want = sum(_count(expected[n]) for n in names)
+        elif "#" in names and not names.endswith(UP_HALF):
+            continue
+        else:
+            gate_up = design.fused_gate_up and _kind(_split(tensor.name)[0]) in _FUSED_KINDS
+            want = _count(expected[names.removesuffix(UP_HALF)])
+            want = want // 2 if gate_up else want
+        if _count(tensor.shape) != want:
+            what = ", ".join(names) if isinstance(names, tuple) else names
+            raise GGUFImportError(
+                f"the GGUF tensor {tensor.name} holds {_count(tensor.shape)} numbers, and {what} needs {want}, so the "
+                f"file isn't the design it says it is"
+            )
+
+
+def _layer(name):
+    """The decoder layer a GGUF tensor name sits in, or -1 for a tensor outside the layers."""
+    parts = name.split(".")
+    return int(parts[1]) if parts[0] == "blk" and len(parts) > 2 and parts[1].isdigit() else -1
+
+
+def _place(gguf_name, inverse, design, config, expected):
+    """Where one GGUF tensor goes.
+
+    A Hugging Face name, `name#part` for one part of a joined weight, or a tuple of names for a tensor llama.cpp
+    concatenated.
+    """
+    base, _suffix = _split(gguf_name)
+    kind, layer = _kind(base), _layer(gguf_name)
+    under = f"{design.text_prefix}layers.{layer}."
+    for merged, names in design.splits:
+        if kind == merged:
+            found = tuple(under + name for name in names)
+            if any(name not in expected for name in found):
+                raise GGUFImportError(f"the GGUF tensor {gguf_name} has no place in the Hugging Face model")
+            return found
+    for part, name, place in design.joins:
+        if kind == part and under + name in expected:
+            return f"{under}{name}#{place}"
+    if gguf_name == "per_layer_token_embd.weight":
+        layers = getattr(config.get_text_config(), "ple_layer_ids", None) or []
+        name = f"{design.text_prefix}layers.{(layers or [0])[0] - 1}.ple.ple_embedding.ngram_embedding.weight"
+        if len(layers) == 1 and name in expected:
+            return name
+    return hf_name(gguf_name, inverse, design, expected)
+
+
+def _ple_buffers(reader, architecture, config, design):
+    """Qwen4's n-gram hash constants, which llama.cpp keeps in the header: Hugging Face name -> the numbers."""
+    text = config.get_text_config()
+    out = {}
+    for layer in getattr(text, "ple_layer_ids", None) or []:
+        for buffer, key in gguf_recipes.PLE_BUFFERS:
+            value = field(reader, f"{architecture}.{key}")
+            if value is None:
+                raise GGUFImportError(f"the GGUF has no {architecture}.{key}, which its n-gram table needs")
+            out[f"{design.text_prefix}layers.{layer - 1}.ple.ple_embedding.{buffer}"] = [int(v) for v in value]
+    return out
 
 
 def _count(shape):
@@ -950,38 +1163,78 @@ def tensors(found, *, dtype=None, reader=None):
     design = detail.design
     heads, kv_heads = _heads(found.config)
     halves = {}
-    for item in reader.tensors:
-        base, _suffix = _split(item.name)
-        kind = _kind(base)
-        if kind in DERIVED:
-            continue
-        if kind in design.synthesised:
-            _check_synthesised(kind, _unpack(item, torch.float32), found.config)
-            continue
-        name = detail.mapping[item.name]
-        shift = sum(amount for suffix, amount in design.shift if name.endswith(suffix))
-        tensor = _squeeze_leading(_unpack(item, dtype, shift), found.expected[name.removesuffix(UP_HALF)])
-        if design.fused_gate_up and kind in _FUSED_KINDS:
-            target = name.removesuffix(UP_HALF)
-            pair = halves.setdefault(target, {})
-            pair["up" if name.endswith(UP_HALF) else "gate"] = tensor
-            if len(pair) < 2:
-                continue
-            tensor, name = torch.cat([pair["gate"], pair["up"]], dim=1), target
-            del halves[target]
+
+    def finish(name, tensor, kind):
         if design.permute_qk and kind in ("attn_q", "attn_k"):
             tensor = unpermute(tensor, heads if kind == "attn_q" else kv_heads)
         if design.qkv_per_head and kind == "attn_qkv":
             tensor = _per_head_qkv(tensor, heads)
+        if design.value_order:
+            tensor = gguf_recipes.undo_value_order(name, tensor, found.config)
         want = found.expected[name]
         if tuple(tensor.shape) != want:
             raise GGUFImportError(f"{name} came out as {list(tensor.shape)}, and the model needs {list(want)}")
-        yield name, tensor
+        return name, tensor
+
+    kept = set(detail.mapping)
+    for item in reader.tensors:
+        base, _suffix = _split(item.name)
+        kind = _kind(base)
+        if kind in design.synthesised:
+            _check_synthesised(kind, _unpack(item, torch.float32), found.config)
+            continue
+        if item.name not in kept:
+            continue
+        name = detail.mapping[item.name]
+        if isinstance(name, tuple):
+            whole = _unpack(item, dtype)
+            rows = [found.expected[part][0] for part in name]
+            if sum(rows) != whole.shape[0]:
+                raise GGUFImportError(f"{item.name} has {whole.shape[0]} rows, and the model needs {sum(rows)}")
+            for part, piece in zip(name, whole.split(rows), strict=True):
+                yield finish(part, piece.contiguous(), kind)
+            continue
+        target = name.split("#")[0]
+        if kind in design.negexp:
+            tensor = torch.log(-_unpack(item, torch.float32)).to(dtype)
+        else:
+            shift = sum(amount for suffix, amount in design.shift if target.endswith(suffix))
+            if target.endswith(design.unshifted or ("\0",)):
+                shift = 0.0
+            tensor = _unpack(item, dtype, shift)
+        tensor = _squeeze_leading(tensor, found.expected[target])
+        if design.fused_gate_up and kind in _FUSED_KINDS:
+            place = 1 if name.endswith(UP_HALF) else 0
+        elif "#" in name:
+            place = int(name.split("#")[1])
+        else:
+            if _narrow(tensor.shape) == _narrow(found.expected[target]):
+                tensor = tensor.reshape(found.expected[target])
+            yield finish(target, tensor, kind)
+            continue
+        pair = halves.setdefault(target, {})
+        pair[place] = tensor
+        if len(pair) < 2:
+            continue
+        del halves[target]
+        if target.endswith("in_proj_qkvz.weight"):
+            joined = gguf_recipes.interleave_qkvz(pair[0], pair[1], found.config)
+        elif design.fused_gate_up and kind in _FUSED_KINDS:
+            joined = torch.cat([pair[0], pair[1]], dim=1)
+        else:
+            joined = torch.cat([pair[0], pair[1]], dim=0)
+        yield finish(target, joined, kind)
     if halves:
         raise GGUFImportError(
             f"the GGUF holds only half of the gate and up weights for {', '.join(sorted(halves))}, so it isn't "
             f"one model"
         )
+    for name, values in detail.generated.items():
+        yield finish(name, torch.tensor(values, dtype=torch.int64), "")
+
+
+def _narrow(shape):
+    return [int(d) for d in shape if int(d) != 1]
 
 
 # ----------------------------------------------------------------------------- the folder
@@ -1040,7 +1293,7 @@ def gguf_files(folder):
 
 
 def header_kind(path):
-    """`model`, `adapter` or `mmproj` for one GGUF, from its header alone; `model` when the header can't say."""
+    """The kind of one GGUF as `kind_of` gives it, from its header alone; `model` when the header can't say."""
     from . import gguf_io
 
     try:
@@ -1052,7 +1305,7 @@ def header_kind(path):
         return "adapter"
     if declared in ("mmproj", "clip-vision") or metadata.get("general.architecture") == "clip":
         return "mmproj"
-    return "model"
+    return _other_kind(str(metadata.get("general.architecture") or ""))
 
 
 def find(folder):
