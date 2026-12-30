@@ -1,0 +1,58 @@
+# Where versions.toml is repeated in this repository. The format is described in tools/xtask/src/versions.rs.
+
+pin :: pyproject.toml :: "transformers>={transformers},<{transformers.next-minor}"
+pin :: pyproject.toml :: ["torch=={torch}"]
+pin :: pyproject.toml :: required-version = "=={uv}"
+pin :: pyproject.toml :: exclude-newer = "{cutoff}T00:00:00Z"
+pin :: transformers-approval.toml :: {ws}version = "{transformers}"
+
+check :: constraints.txt :: {ws}transformers=={transformers}
+check :: constraints.txt :: {ws}torch=={torch}
+check :: constraints.txt :: {ws}tokenizers=={tokenizers}
+check :: constraints.txt :: {ws}safetensors=={safetensors}
+check :: constraints.txt :: {ws}accelerate=={accelerate}
+check :: constraints.txt :: {ws}gguf=={gguf}
+check :: constraints.txt :: {ws}huggingface-hub=={huggingface-hub}
+check :: constraints/ci.txt :: {ws}transformers=={transformers}
+check :: constraints/ci.txt :: {ws}torch=={torch}
+check :: constraints/ci.txt :: {ws}tokenizers=={tokenizers}
+check :: constraints/ci.txt :: {ws}safetensors=={safetensors}
+check :: constraints/ci.txt :: {ws}accelerate=={accelerate}
+check :: constraints/ci.txt :: {ws}gguf=={gguf}
+check :: constraints/ci.txt :: {ws}huggingface-hub=={huggingface-hub}
+pin :: constraints/floors.txt :: {ws}transformers=={transformers}
+
+locked :: constraints.txt :: uv.lock
+locked :: constraints/ci.txt :: uv.lock
+
+pin :: .github/workflows/ci.yml :: {ws}version: "{uv}"
+pin :: .github/workflows/ci.yml :: torch=={torch} :: except=torch-floor
+pin :: .github/workflows/full-suite.yml :: {ws}version: "{uv}"
+pin :: .github/workflows/full-suite.yml :: torch=={torch}
+pin :: .github/workflows/supply-chain.yml :: {ws}version: "{uv}"
+pin :: .github/workflows/supply-chain.yml :: torch=={torch}
+pin :: .github/workflows/fast-movers.yml :: {ws}version: "{uv}"
+pin :: .github/workflows/fast-movers.yml :: --uv {uv}
+pin :: .github/workflows/fresh-install.yml :: "uv=={uv}"
+pin :: tools/packaging/regenerate_lock.sh :: Install uv {uv} from
+
+check :: src/senbonzakura/vendor/pins.json :: "tag": "{llama-cpp-binaries}" :: except=llama-cpp-conversion
+check :: src/senbonzakura/vendor/pins.json :: "tag": "{llama-cpp-conversion}" :: except=llama-cpp-binaries
+
+check :: uv.lock :: name = "transformers"\nversion = "{transformers}
+check :: uv.lock :: name = "torch"\nversion = "{torch}
+check :: uv.lock :: name = "tokenizers"\nversion = "{tokenizers}
+check :: uv.lock :: name = "safetensors"\nversion = "{safetensors}
+check :: uv.lock :: name = "accelerate"\nversion = "{accelerate}
+check :: uv.lock :: name = "gguf"\nversion = "{gguf}
+check :: uv.lock :: name = "huggingface-hub"\nversion = "{huggingface-hub}
+check :: uv.lock :: name = "hf-xet"\nversion = "{hf-xet}
+check :: requirements.lock :: {ws}transformers=={transformers}
+check :: requirements.lock :: {ws}torch=={torch}
+check :: tools/vllm/requirements.txt :: {ws}transformers=={transformers}
+check :: tools/vllm/requirements.txt :: {ws}torch=={torch-vllm}
+
+run :: . :: uv lock --upgrade-package transformers=={transformers} --upgrade-package tokenizers=={tokenizers} --upgrade-package safetensors=={safetensors} --upgrade-package accelerate=={accelerate} --upgrade-package gguf=={gguf} --upgrade-package huggingface-hub=={huggingface-hub} --upgrade-package hf-xet=={hf-xet}
+export :: constraints.txt :: uv export --frozen --no-hashes --extra cpu --no-emit-project --no-header --no-annotate
+export :: constraints/ci.txt :: uv export --frozen --no-hashes --extra cpu --extra dev --no-emit-project --no-header --no-annotate
+run :: . :: bash tools/packaging/regenerate_lock.sh

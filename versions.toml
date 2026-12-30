@@ -1,0 +1,34 @@
+# Every package version this project states in more than one place. Change it here and nowhere else:
+#
+#   cargo run --locked --manifest-path tools/xtask/Cargo.toml -- versions set NAME VERSION
+#
+# That rewrites every derived file, runs the lock tools and checks the result. CI runs `versions check`, which
+# refuses any file that disagrees with this one. versions-targets.in lists the derived places.
+
+transformers = "5.27.1"
+torch = "2.15.0"
+torchvision = "0.29.1"
+# PyPI carries a newer torchvision than the PyTorch indexes; macOS and the unpinned lane lock it.
+torchvision-pypi = "0.29.2"
+tokenizers = "0.23.3"
+safetensors = "0.8.0"
+accelerate = "1.16.0"
+gguf = "0.19.0"
+huggingface-hub = "2.6.0"
+hf-xet = "1.8.2"
+
+# llama.cpp: the binaries and the conversion package move separately, because not every tag ships every archive.
+llama-cpp-binaries = "b13171"
+llama-cpp-conversion = "b13638"
+
+# uv for the locks and CI, and the uv that is handed to users.
+uv = "0.11.28"
+uv-app = "0.13.12"
+
+# No release younger than this date enters a lock. transformers is exempt (Q-1451).
+cutoff = "2026-12-10"
+
+# Held on purpose, each on its own lane.
+torch-floor = "2.7.0"
+torch-legacy = "2.8.0"
+torch-vllm = "2.14.0"
