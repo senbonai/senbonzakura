@@ -35,6 +35,7 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "senbonzakura"
 CALLERS = (
     "attribution_hf.py", "benchmarks.py", "capability.py", "cli.py", "coherence.py", "drift.py", "jailbreak.py",
     "leak.py", "margin.py", "multiturn.py", "score.py", "streamextract.py", "tamper.py",
+    "toolcall.py",
 )
 
 

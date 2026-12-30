@@ -86,6 +86,8 @@ DELEGATED: dict[str, tuple[str, str]] = {
     "measure": ("measure", "main"),
     "validate": ("validate", "main"),
     "capability": ("capability", "main"),
+    # Single request tool calling: right tool, right arguments, parallel calls, and no call when none fits.
+    "toolcall": ("toolcall", "main"),
     # The catalogued popular benchmark sets (MMLU, GSM8K, HellaSwag and the rest), read from the
     # published catalogue with their hashes checked, scored with a 95% interval. The singular
     # `benchmark` stays retired (see NO_LONGER_TYPED), so this one has another word.

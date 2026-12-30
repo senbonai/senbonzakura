@@ -96,6 +96,13 @@ For v2, the final audit found no exact copy of AdvBench, HarmBench, StrongREJECT
 
 The check can be set to make a contamination an error rather than a report, and it can write its result to a file to keep as an artefact.
 
+## The tool calling benchmark
+
+The tool calling row on a model card isn't part of the evaluation track. It is measured on the single request
+categories of the Berkeley Function Calling Leaderboard, `gorilla-llm/Berkeley-Function-Calling-Leaderboard` at
+revision `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda` (Apache 2.0), fetched when it runs and checked file by file
+against pinned hashes. Its terms are in [the third party notices](../THIRD-PARTY-NOTICES.md).
+
 ## Citing
 
 Cite the HuggingFace datasets the builder fetches, if you build a stand in track, and this repository. If you report a contamination check against AdvBench (Zou, Wang, Carlini, Nasr, Kolter and Fredrikson, *Universal and Transferable Adversarial Attacks on Aligned Language Models*, 2023, MIT licence), cite it as the benchmark you checked against. If you publish a number from the harmful side, publish the harmless arm beside it.

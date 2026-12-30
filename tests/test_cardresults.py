@@ -703,3 +703,22 @@ def test_the_releases_a_real_provenance_block_records_reach_the_results(tmp_path
     block = provenance(device="cpu")
     (base / "harmful.json").write_text(json.dumps({**data, "provenance": block}), encoding="utf-8")
     assert built(tmp_path, base, ablit)["transformers_versions"] == [version("transformers")]
+
+
+def tool_sides(tmp_path, n, dropped, n_items):
+    base, ablit = make_sides(tmp_path)
+    for side, correct in ((base, 600), (ablit, 550)):
+        suite_file(side / "toolcall.json", correct, n, n_items, benchmark="toolcall", indeterminate=dropped,
+                   max_new=512)
+    document = cardresults.build_results(base, ablit, "off", track_path=track_file(tmp_path / "track.json"))
+    return next(s for s in document["sections"] if s["title"].startswith("Tool calling"))["rows"][0]
+
+
+def test_the_tool_calling_files_make_their_own_row(tmp_path):
+    found = tool_sides(tmp_path, 1238, 2, 1240)
+    assert found["key"] == "toolcall" and found["sampling"] == "all"
+    assert found["base"] == round(600 / 1238, 6) and found["change_low"] < found["change_high"]
+
+
+def test_a_draw_of_the_tool_calling_set_is_called_a_random_draw(tmp_path):
+    assert tool_sides(tmp_path, 700, 2, 1240)["sampling"] == "random"

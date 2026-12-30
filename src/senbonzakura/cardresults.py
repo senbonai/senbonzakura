@@ -175,6 +175,9 @@ def _pair(key, base_dir, ablit_dir, prompt_set):
     _change, low, high = newcombe(k_base, n_base, k_ablit, n_ablit)
     title = next(title for name, _section, title, _sampling in BENCHMARKS if name == key).format(prompt_set=prompt_set)
     sampling = next(sampling for name, _section, _title, sampling in BENCHMARKS if name == key)
+    # The tool calling figure may be a draw across its categories when the card's budget does not fit them all.
+    if key == "toolcall" and n_base + dropped_base < set_base:
+        sampling = "random"
     return {
         "key": key,
         "benchmark": title,

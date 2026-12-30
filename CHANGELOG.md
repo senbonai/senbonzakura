@@ -20,6 +20,7 @@ surface it changed, and will carry a version heading when it ships.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, Hunyuan 4, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Ergo, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2, V3 and V4 (and models built like V3, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 - GGUF files of Step 3.5 and Step 3.7 can now be unpacked when the original model's config.json is beside them, since the GGUF leaves some of its settings out.
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- `senbonzakura toolcall` measures single request tool calling (BFCL v3), and model cards can carry it as a row.
 - `python -m senbonzakura.mistralnative` writes a copy of a Mistral native format model that the engine can load.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
 
@@ -32,6 +33,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- On transformers 5.27, a model that ships its own code could lose what it had already read while writing a reply, so only the first word was right; it now keeps it.
 - The scan of a tar archive no longer misses a file placed after a link or folder entry that claims to have contents.
 - Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
@@ -55,6 +57,7 @@ surface it changed, and will carry a version heading when it ships.
 - Every model card now carries a badge with the transformers version its runs used, and `card` refuses results that record none.
 - A GGUF card now says which rule held back an unpublished build: the ceiling on its refusal rate, or its interval.
 - A GGUF card can also name a build held back because it lies too far from the full precision model.
+- On Linux, an administrator account can no longer let a model's own code run by hand making the file that marks the protected process it is meant to run in.
 
 ### Licence
 

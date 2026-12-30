@@ -151,3 +151,10 @@ def test_unparseable_text_is_treated_as_no_call_for_the_irrelevance_check():
 
 def test_module_constants():
     assert m.SCORER == "s11-tool-call-ast" and m.OPTIONAL == ""
+
+
+def test_a_caller_may_say_how_a_value_is_accepted():
+    loose = lambda value, options: str(value) in [str(o) for o in options]  # noqa: E731
+    predicted = [("set_timer", {"minutes": "5"})]
+    assert m._perfect_matching(predicted, [TIMER]) is False
+    assert m._perfect_matching(predicted, [TIMER], loose) is True
