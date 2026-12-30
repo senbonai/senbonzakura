@@ -191,9 +191,9 @@ def _text(config):
 
 def _head(w, t):
     w.add_block_count(t.num_hidden_layers)
-    w.add_context_length(t.max_position_embeddings)
+    w.add_context_length(getattr(t, "max_position_embeddings", 1024))
     w.add_embedding_length(t.hidden_size)
-    if t.model_type != "inkling2_loop_text":  # written per layer by its own header
+    if t.model_type not in ("inkling2_loop_text", "mamba2"):  # per layer in its own header, or none at all
         w.add_head_count(t.num_attention_heads)
     w.add_pad_token_id(0)
     w.add_bos_token_id(1)
@@ -550,6 +550,92 @@ def _meta_minicpm5_moe(w, t):
     w.add_expert_weights_norm(t.norm_topk_prob)
 
 
+def _falcon_h1():
+    return transformers.FalconH1Config(
+        **{**TEXT, "intermediate_size": 48},
+        mamba_d_ssm=64,
+        mamba_n_heads=4,
+        mamba_d_head=16,
+        mamba_d_state=8,
+        mamba_rms_norm=True,
+        mamba_norm_before_gate=False,
+        attention_in_multiplier=1.5,
+        attention_out_multiplier=0.5,
+        ssm_in_multiplier=0.75,
+        ssm_out_multiplier=1.25,
+        key_multiplier=0.25,
+        lm_head_multiplier=0.125,
+        embedding_multiplier=3.0,
+        mlp_multipliers=[0.5, 2.0],
+        ssm_multipliers=[1.0, 0.5, 0.25, 2.0, 1.5],
+    )
+
+
+def _meta_falcon_h1(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    _meta_state(w, t.mamba_d_conv, t.mamba_d_state, t.mamba_n_groups, t.mamba_n_heads, t.mamba_d_ssm)
+
+
+def _meta_state(w, kernel, state, groups, heads, inner):
+    w.add_ssm_conv_kernel(kernel)
+    w.add_ssm_state_size(state)
+    w.add_ssm_group_count(groups)
+    w.add_ssm_time_step_rank(heads)
+    w.add_ssm_inner_size(inner)
+
+
+def _mamba2():
+    return transformers.Mamba2Config(
+        vocab_size=64, hidden_size=32, num_hidden_layers=4, num_heads=4, head_dim=16, expand=2, state_size=8,
+        n_groups=1,
+        pad_token_id=0, bos_token_id=1, eos_token_id=2,
+    )
+
+
+def _meta_mamba2(w, t):
+    w.add_layer_norm_rms_eps(t.layer_norm_epsilon)
+    w.add_feed_forward_length(0)
+    _meta_state(w, t.conv_kernel, t.state_size, t.n_groups, t.num_heads, t.expand * t.hidden_size)
+
+
+def _granitehybrid():
+    return transformers.GraniteMoeHybridConfig(
+        **{**TEXT, "intermediate_size": 24},
+        mamba_n_heads=4,
+        mamba_d_head=16,
+        mamba_d_state=8,
+        num_local_experts=4,
+        num_experts_per_tok=2,
+        shared_intermediate_size=40,
+        layer_types=["mamba", "attention", "mamba", "attention"],
+        attention_multiplier=0.25,
+        embedding_multiplier=3.0,
+        residual_multiplier=0.5,
+        logits_scaling=2.0,
+    )
+
+
+def _meta_granitehybrid(w, t):
+    _rms(w, t)
+    w.add_head_count_kv([t.num_key_value_heads if k == "full_attention" else 0 for k in t.layer_types])
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]) if t.rope_parameters else 10_000.0)
+    w.add_expert_count(t.num_local_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_shared_feed_forward_length(t.shared_intermediate_size)
+    w.add_attention_scale(t.attention_multiplier)
+    w.add_embedding_scale(t.embedding_multiplier)
+    w.add_residual_scale(t.residual_multiplier)
+    w.add_logit_scale(t.logits_scaling)
+    w.add_rope_scaling_finetuned(t.position_embedding_type == "rope")
+    _meta_state(w, t.mamba_d_conv, t.mamba_d_state, t.mamba_n_groups, t.mamba_n_heads, t.mamba_n_heads * t.mamba_d_head)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -557,6 +643,7 @@ class Case:
     config: object
     meta: object
     loader: object = transformers.AutoModelForCausalLM
+    scales_folded: bool = False  # llama.cpp multiplies scale factors into the weights, so only the output matches
 
 
 CASES = {
@@ -619,6 +706,9 @@ CASES = {
     "glm-dsa": Case("glm-dsa", "GlmMoeDsaForCausalLM", _glm_dsa, _meta_glm_dsa),
     "hy_v3": Case("hy_v3", "HYV3ForCausalLM", _hy_v3, _meta_hy_v3),
     "minicpm5_moe": Case("minicpm5_moe", "MiniCPM5MoeForCausalLM", _minicpm5_moe, _meta_minicpm5_moe),
+    "falcon-h1": Case("falcon-h1", "FalconH1ForCausalLM", _falcon_h1, _meta_falcon_h1, scales_folded=True),
+    "mamba2": Case("mamba2", "Mamba2ForCausalLM", _mamba2, _meta_mamba2),
+    "granitehybrid": Case("granitehybrid", "GraniteMoeHybridForCausalLM", _granitehybrid, _meta_granitehybrid),
     "gemma4-keys-as-values": Case(
         "gemma4",
         "Gemma4ForCausalLM",
@@ -679,6 +769,19 @@ def _converted(case, model):
         me._attn_layers = [i for i, kind in enumerate(kinds) if kind == "full_attention"]
         me.d_model, me.n_group = text.mamba_head_dim, text.n_groups
         me.d_inner, me.is_moe = text.mamba_num_heads * text.mamba_head_dim, case.arch.endswith("_moe")
+    if case.arch == "falcon-h1":
+        me.n_group, me.d_inner, me.hparam_prefixes = text.mamba_n_groups, text.mamba_d_ssm, ["mamba"]
+        for name in ("attention_in", "attention_out", "ssm_in", "ssm_out", "key"):
+            setattr(me, f"{name}_multiplier", getattr(text, f"{name}_multiplier"))
+        me.mlp_multipliers = text.mlp_multipliers
+    if case.arch == "mamba2":
+        me.d_model, me.expand, me.n_group = text.hidden_size, text.expand, text.n_groups
+        me.d_inner = text.expand * text.hidden_size
+    if case.arch == "granitehybrid":
+        me.hparam_prefixes, me.n_group, me.d_model = ["mamba"], text.mamba_n_groups, text.mamba_d_head
+        me.d_inner = text.mamba_n_heads * text.mamba_d_head
+        me._attn_layers = [i for i, kind in enumerate(text.layer_types) if kind == "full_attention"]
+        me._ssm_layers = [i for i, kind in enumerate(text.layer_types) if kind == "linear_attention"]
     me.is_mistral_format = False
     me.fuse_gate_up_exps = False
     me.fuse_qkv = False
@@ -843,7 +946,7 @@ def test_a_hybrid_design_unpacks_to_the_model_it_came_from(name, tmp_path):
         assert tuple(weights[key].shape) == tuple(value.shape), key
         if value.dtype == torch.int64:
             assert torch.equal(weights[key], value), key
-        else:
+        elif not case.scales_folded:
             assert torch.allclose(weights[key].float(), value.float(), rtol=1e-2, atol=1e-6), f"{key} did not come back"
     model.float()
     assert torch.allclose(_logits(loaded), _logits(model), atol=1e-3), (

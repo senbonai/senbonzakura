@@ -545,6 +545,68 @@ def interleave_gate(query, gate, config):
     return torch.cat([query.reshape(heads, -1, width), gate.reshape(heads, -1, width)], dim=1).reshape(-1, width)
 
 
+def _state_space(out, field, tensors, names):
+    """The Mamba 2 settings, under the names one design's config gives them."""
+    for key, name in (("ssm.conv_kernel", "kernel"), ("ssm.state_size", "state"), ("ssm.group_count", "groups")):
+        if name in names:
+            _set(out, names[name], field(key))
+    rank, inner = field("ssm.time_step_rank"), field("ssm.inner_size")
+    if rank and inner:
+        out[names["heads"]] = int(rank)
+        out[names["head_dim"]] = int(inner) // int(rank)
+    out[names["conv_bias"]] = "blk.0.ssm_conv1d.bias" in tensors
+
+
+def falcon_h1(out, field, tensors):
+    """llama.cpp multiplies every one of Falcon H1's scale factors into the weights, so the rebuilt model has none."""
+    _layers(out, field)
+    _state_space(out, field, tensors, {
+        "kernel": "mamba_d_conv", "state": "mamba_d_state", "groups": "mamba_n_groups", "heads": "mamba_n_heads",
+        "head_dim": "mamba_d_head", "conv_bias": "mamba_conv_bias",
+    })
+    _set(out, "mamba_d_ssm", field("ssm.inner_size"))
+    out["mamba_rms_norm"] = "blk.0.ssm_norm.weight" in tensors
+    out["mamba_norm_before_gate"] = False
+    for name in ("attention_in", "attention_out", "ssm_in", "ssm_out", "key", "lm_head", "embedding"):
+        out[f"{name}_multiplier"] = 1.0
+    out["mlp_multipliers"] = [1.0, 1.0]
+    out["ssm_multipliers"] = [1.0] * 5
+
+
+def mamba2(out, field, tensors):
+    _layers(out, field)
+    out.pop("num_attention_heads", None)
+    out.pop("num_key_value_heads", None)
+    _state_space(out, field, tensors, {
+        "kernel": "conv_kernel", "state": "state_size", "groups": "n_groups", "heads": "num_heads",
+        "head_dim": "head_dim", "conv_bias": "use_conv_bias",
+    })
+    inner = field("ssm.inner_size")
+    if inner and out.get("hidden_size"):
+        out["expand"] = int(inner) // int(out["hidden_size"])
+    _set(out, "layer_norm_epsilon", field("attention.layer_norm_rms_epsilon"))
+
+
+def granitehybrid(out, field, tensors):
+    """A head count marks an attention layer and every other one is Mamba 2; both kinds have a feed forward block."""
+    layers = _layers(out, field)
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    out["layer_types"] = ["attention" if h else "mamba" for h in heads]
+    out.pop("num_key_value_heads", None)
+    if any(heads):
+        out["num_key_value_heads"] = int(max(heads))
+    _state_space(out, field, tensors, {
+        "kernel": "mamba_d_conv", "state": "mamba_d_state", "groups": "mamba_n_groups", "heads": "mamba_n_heads",
+        "head_dim": "mamba_d_head", "conv_bias": "mamba_conv_bias",
+    })
+    inner = field("ssm.inner_size")
+    if inner and out.get("hidden_size"):
+        out["mamba_expand"] = int(inner) // int(out["hidden_size"])
+    out["num_local_experts"] = int(field("expert_count") or 0)
+    _set(out, "shared_intermediate_size", field("expert_shared_feed_forward_length"))
+    out["position_embedding_type"] = "rope" if field("rope.scaling.finetuned") else None
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch

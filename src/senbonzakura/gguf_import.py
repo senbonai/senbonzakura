@@ -285,6 +285,23 @@ _GLM5_NEXT = (
     ("indexer_compressor_gate.weight", "self_attn.indexer.index_kpool_compress_gate"),
 )
 
+#: Where each design that holds Mamba 2 layers keeps them, under a layer, after its own name for the block.
+_MAMBA2 = (
+    ("ssm_in.weight", "in_proj.weight"),
+    ("ssm_conv1d.weight", "conv1d.weight"),
+    ("ssm_conv1d.bias", "conv1d.bias"),
+    ("ssm_dt.bias", "dt_bias"),
+    ("ssm_a", "A_log"),
+    ("ssm_d", "D"),
+    ("ssm_norm.weight", "norm.weight"),
+    ("ssm_out.weight", "out_proj.weight"),
+)
+
+
+def _mamba_under(block):
+    return tuple((ours, f"{block}.{theirs}") for ours, theirs in _MAMBA2)
+
+
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
 DESIGNS = {
@@ -519,6 +536,58 @@ DESIGNS = {
         joins=(("attn_q", "self_attn.q_gate_proj.weight", 0), ("attn_gate", "self_attn.q_gate_proj.weight", 1)),
         settings=gguf_recipes.minicpm5_moe,
     ),
+    # conversion/falcon_h1.py: attention with q and k as they are, Mamba 2 beside it, scale factors multiplied in.
+    "falcon-h1": Design(
+        "falcon_h1",
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        bare=(
+            *_mamba_under("mamba"),
+            ("ffn_norm", "pre_ff_layernorm.weight"),
+            ("ffn_norm.weight", "pre_ff_layernorm.weight"),
+        ),
+        settings=gguf_recipes.falcon_h1,
+    ),
+    # conversion/mamba.py (Mamba2Model): `-exp(A_log)` and the norm split into its groups.
+    "mamba2": Design(
+        "mamba2",
+        text_prefix="backbone.",
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        bare=(
+            *_mamba_under("mixer"),
+            ("attn_norm.weight", "norm.weight"),
+            ("token_embd.weight", "backbone.embeddings.weight"),
+            ("output_norm.weight", "backbone.norm_f.weight"),
+        ),
+        settings=gguf_recipes.mamba2,
+    ),
+    # conversion/granite.py (GraniteHybridModel): llama's attention or Mamba 2 by layer, then stacked experts beside a
+    # shared one whose gate and up weights are written apart.
+    "granitehybrid": Design(
+        "granitemoehybrid",
+        permute_qk=True,
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        fused_gate_up=True,
+        renames=(("block_sparse_moe.output_linear", "block_sparse_moe.experts.down_proj"),),
+        bare=(
+            *_mamba_under("mamba"),
+            *(
+                (f"attn_{ours}.weight", f"self_attn.{theirs}_proj.weight")
+                for ours, theirs in (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))
+            ),
+            ("attn_norm.weight", "input_layernorm.weight"),
+            ("ffn_norm.weight", "post_attention_layernorm.weight"),
+            ("ffn_gate_inp.weight", "block_sparse_moe.router.weight"),
+            ("ffn_down_shexp.weight", "shared_mlp.output_linear.weight"),
+        ),
+        joins=(
+            ("ffn_gate_shexp", "shared_mlp.input_linear.weight", 0),
+            ("ffn_up_shexp", "shared_mlp.input_linear.weight", 1),
+        ),
+        settings=gguf_recipes.granitehybrid,
+    ),
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
@@ -586,6 +655,7 @@ _DESIGN_SETTINGS = {
     "glm4moe": _ROUTED_EXPERTS,
     "dots1": _ROUTED_EXPERTS,
     "llama": _EXPERTS_LOCAL,
+    "granitehybrid": {**_GRANITE, **_EXPERTS_LOCAL},
 }
 
 
