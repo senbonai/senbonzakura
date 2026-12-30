@@ -14,7 +14,7 @@
 # When a floor in pyproject changes, change it here in the same commit. A
 # mismatch means the job is testing a version nothing declares.
 
-transformers==5.26.0
+transformers==5.27.1
 # 1.1.0 and not 0.32.0: transformers 5.26 loads a GGUF file only when its own accelerate check
 # passes, and that check wants 1.1.0 or newer. At 0.32.0 every GGUF load in the suite failed with
 # "accelerate is required when loading a GGUF file". 0.32.0 had itself been raised from 0.26 because

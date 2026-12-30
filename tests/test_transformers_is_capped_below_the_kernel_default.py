@@ -15,7 +15,11 @@ This test reads every declaration of transformers in the three packages (pyproje
 files, and pinned requirement and constraint files) and fails if any of them admits a release other
 than the approved one. It also fails if the approval file has no decision reference or does not
 record the kernel opt-out, so moving the version or the kernel setting cannot happen without a new
-decision. Synthetic cases prove the scanner reports bad declarations, so a scanner that quietly
+decision.
+
+The GPU pod locks used to stay on transformers 5.20.1 under an exemption, with a test that the exemption still
+matched a live pin. Q-1451 puts every pin, the pod locks included, on the approved release, so the exemption and
+its test were removed and the pod locks are held to the same check as every other file. Synthetic cases prove the scanner reports bad declarations, so a scanner that quietly
 finds nothing cannot pass.
 """
 
@@ -56,7 +60,7 @@ APPROVED_VERSION = APPROVAL["version"]
 #: Releases a declaration is probed against. The approved release is always added, and the kernel
 #: default line (5.25) is probed on both sides of it, so a range that stops short or runs past is
 #: caught. A specifier must admit the approved release and nothing else among these probes.
-PROBES = tuple(sorted({"5.10.1", "5.25.0rc1", "5.25.0", "5.25.1", "5.27.0", "5.99.0", "6.0.0", APPROVED_VERSION}))
+PROBES = tuple(sorted({"5.10.1", "5.25.0rc1", "5.25.0", "5.25.1", "5.26.0", "5.27.0", "5.99.0", "6.0.0", APPROVED_VERSION}))
 
 
 def _admitted_probes(specifier: str) -> set[str]:
@@ -139,24 +143,6 @@ def _declaration_files():
                     yield path, relative
 
 
-#: GPU pod experiment locks that stay on an older release on purpose. transformers 5.20.1 is the one named
-#: exception to the pod lock's upload-age rule (Q-174.2). The pod runs are resolved at that release, and
-#: the release predates the kernel default, so kernels are off for them without any opt-out. The kernel risk
-#: this file guards against does not reach them. The exemption is kept until those pod runs are re-measured
-#: on the approved stack, which is recorded in private/plans/2026-12-17-rebaseline-inventory.md, section 1.
-#: A pin is exempt only while it is exactly the release named here, and
-#: `test_a_pod_exemption_is_still_needed_and_still_predates_the_kernel_default` fails the moment the file
-#: moves on or the release stops predating the default.
-PRE_KERNEL_PINS = {
-    "workbench/tools/experiments/pod/lock-cu126.txt": "5.20.1",
-    "workbench/tools/experiments/pod/lock-cu128.txt": "5.20.1",
-}
-
-
-def _is_exempt(relative: str, spec: str) -> bool:
-    return relative in PRE_KERNEL_PINS and spec == f"=={PRE_KERNEL_PINS[relative]}"
-
-
 def _wrong(path: Path, text: str) -> list[str]:
     return [spec for spec in declarations_in(path, text) if _is_wrong_release(spec)]
 
@@ -170,7 +156,7 @@ def test_every_declaration_of_transformers_admits_exactly_the_approved_release()
         relative = name.as_posix()
         if found:
             checked[relative] = found
-        bad = [spec for spec in found if _is_wrong_release(spec) and not _is_exempt(relative, spec)]
+        bad = [spec for spec in found if _is_wrong_release(spec)]
         if bad:
             violations[relative] = bad
     assert "pyproject.toml" in checked, "the scanner found no transformers declaration in the engine"
@@ -199,13 +185,13 @@ def test_the_old_cap_below_the_kernel_default_is_reported_once_the_release_is_ap
 
 
 def test_a_range_admitting_only_the_approved_release_is_accepted():
-    text = '[project]\ndependencies = ["transformers>=5.26.0,<5.27"]\n'
+    text = '[project]\ndependencies = ["transformers>=5.27.1,<5.28"]\n'
     assert _wrong(Path("pyproject.toml"), text) == []
 
 
 def test_a_range_that_runs_past_the_approved_release_is_reported():
-    text = '[project]\ndependencies = ["transformers>=5.26.0"]\n'
-    assert _wrong(Path("pyproject.toml"), text) == [">=5.26.0"]
+    text = '[project]\ndependencies = ["transformers>=5.27.1"]\n'
+    assert _wrong(Path("pyproject.toml"), text) == [">=5.27.1"]
 
 
 def test_an_optional_extra_with_a_bare_floor_is_reported():
@@ -242,7 +228,7 @@ def test_a_locked_resolution_of_an_unapproved_release_is_reported():
 def test_a_locked_resolution_of_the_approved_release_is_accepted():
     text = (
         f'[[package]]\nname = "transformers"\nversion = "{APPROVED_VERSION}"\n'
-        f'metadata = {{ requires-dist = [{{ name = "transformers", specifier = ">={APPROVED_VERSION},<5.27" }}] }}\n'
+        f'metadata = {{ requires-dist = [{{ name = "transformers", specifier = ">={APPROVED_VERSION},<5.28" }}] }}\n'
     )
     assert _wrong(Path("uv.lock"), text) == []
 
@@ -252,17 +238,3 @@ def test_a_comment_mentioning_transformers_is_not_a_declaration():
     assert _text_declarations(text) == []
 
 
-def test_a_pod_exemption_is_still_needed_and_still_predates_the_kernel_default():
-    """An exemption is an allowance. It must still match a live pin and must still be safe to allow."""
-    if CLOSED is None:
-        pytest.skip("the pod locks are on the closed side, which this checkout does not have")
-    for relative, version in PRE_KERNEL_PINS.items():
-        assert (CLOSED / relative).is_file(), f"{relative} is exempt but no longer exists"
-        found = declarations_in(CLOSED / relative, (CLOSED / relative).read_text(encoding="utf-8"))
-        assert found == [f"=={version}"], f"{relative} no longer pins exactly {version}: {found}"
-        assert _release_tuple_of(version) < (5, 25), (
-            f"{version} is at or past the kernel default, so it cannot be exempt")
-
-
-def _release_tuple_of(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split(".")[:2])

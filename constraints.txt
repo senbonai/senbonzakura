@@ -75,7 +75,7 @@ tomlkit==0.15.3
 torch==2.15.0 ; sys_platform == 'darwin'
 torch==2.15.0+cpu ; sys_platform != 'darwin'
 tqdm==4.70.1
-transformers==5.26.0
+transformers==5.27.1
 truststore==0.10.5 ; sys_platform != 'emscripten'
 typer==0.27.3
 typing-extensions==4.16.0

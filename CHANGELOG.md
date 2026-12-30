@@ -14,6 +14,10 @@ tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
 surface it changed, and will carry a version heading when it ships.
 
+### Changed
+
+- The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
+
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
