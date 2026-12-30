@@ -36,7 +36,12 @@ extern "system" {
     fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
     fn GetFileType(handle: *mut c_void) -> u32;
+    fn LoadLibraryW(name: *const u16) -> *mut c_void;
+    fn GetLastError() -> u32;
 }
+
+/// The libraries Python's `_ctypes` needs that must reach the window station to start.
+const SCREEN_LIBRARIES: [&str; 4] = ["user32.dll", "gdi32.dll", "ole32.dll", "shell32.dll"];
 
 /// Whether the process with `pid` is gone, waiting up to `within` for it to be.
 fn process_is_gone(pid: u32, within: Duration) -> bool {
@@ -228,6 +233,20 @@ fn child_probe() {
             std::hint::black_box(0u64.wrapping_add(1));
         },
         "sleep" => std::thread::sleep(Duration::from_secs(300)),
+        "libraries" => {
+            for name in SCREEN_LIBRARIES {
+                let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+                // SAFETY: `wide` is a live, NUL ended buffer; GetLastError reads this thread's own value.
+                let loaded = unsafe {
+                    if LoadLibraryW(wide.as_ptr()).is_null() {
+                        format!("denied:Windows error {}", GetLastError())
+                    } else {
+                        "ok".to_string()
+                    }
+                };
+                say(name, loaded);
+            }
+        }
         "fill" => {
             let block = vec![7u8; 1 << 20];
             let mut index = 0;
@@ -427,6 +446,18 @@ fn mentions_a_container(text: &str) -> bool {
 #[test]
 fn the_wall_can_be_set_up_on_this_computer() {
     assert!(crate::cage::Backend::check_wall(&crate::cage::windows::WindowsAppContainer).is_ok());
+}
+
+// Run from a remote shell or a service, where the window station admits no AppContainer of its own accord, this
+// fails without the launcher's entry. On a signed in person's station it passes either way.
+#[test]
+fn the_child_can_start_the_libraries_that_need_the_window_station() {
+    let rig = Rig::new("libraries", "libraries", "");
+    let mut child = rig.start();
+    let said = probes(&mut child, Duration::from_secs(60));
+    for name in SCREEN_LIBRARIES {
+        assert!(ok(&said, name), "{name}: {said:?}");
+    }
 }
 
 #[test]
@@ -775,6 +806,15 @@ fn the_runs_own_entries_are_on_the_folders_during_the_run_and_gone_after() {
         acl_text(&rig.model.0)
     );
     assert!(!mentions_a_container(&acl_text(&rig.scratch.0)));
+}
+
+#[test]
+fn a_scratch_folder_that_cannot_be_laid_out_is_refused_before_anything_is_granted() {
+    let rig = Rig::new("layout", "sleep", "");
+    fs::write(rig.scratch.0.join("home"), b"in the way").expect("the file is written");
+    let refusal = spawn(&rig.spec()).err().expect("it must refuse");
+    assert_eq!(refusal.reason, REASON_FOLDER_UNSAFE);
+    assert!(!mentions_a_container(&acl_text(&rig.model.0)));
 }
 
 #[test]

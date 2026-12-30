@@ -10,7 +10,8 @@
 //!
 //! ORDER OF A LAUNCH. Make this run's AppContainer profile; make the app's program folders readable to
 //! the runtime capability if they are not already; write the run's own read entry on the model folder and
-//! modify entry on the scratch folder; make the job; start the child suspended inside the AppContainer
+//! modify entry on the scratch folder; where the window station does not admit AppContainers, write the
+//! run's own entry on it and on the desktop; make the job; start the child suspended inside the AppContainer
 //! with only its three pipe ends and the null device inherited; put it in the job; let it run. Anything that fails on the way
 //! unwinds what was done: the entries are removed, the profile is deleted, a started child is ended.
 
@@ -89,6 +90,12 @@ const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
 const JOB_OBJECT_UILIMIT_ALL: u32 = 0xFF;
 const WAIT_OBJECT_0: u32 = 0;
 const SE_FILE_OBJECT: u32 = 1;
+const SE_WINDOW_OBJECT: u32 = 7;
+const UOI_NAME: i32 = 2;
+/// Read the attributes and the desktop list, use the atom table and read the access list of a window station.
+const STATION_MASK: u32 = 0x0002_0023;
+/// Read, create and write objects on a desktop, list them and read its access list.
+const DESKTOP_MASK: u32 = 0x0002_00C7;
 const DACL_SECURITY_INFORMATION: u32 = 4;
 const SET_ACCESS: u32 = 2;
 const REVOKE_ACCESS: u32 = 4;
@@ -283,6 +290,25 @@ extern "system" {
         dacl: *mut c_void,
         sacl: *mut c_void,
     ) -> u32;
+    fn GetSecurityInfo(
+        handle: HANDLE,
+        object_type: u32,
+        info: u32,
+        owner: *mut PSID,
+        group: *mut PSID,
+        dacl: *mut *mut c_void,
+        sacl: *mut *mut c_void,
+        descriptor: *mut *mut c_void,
+    ) -> u32;
+    fn SetSecurityInfo(
+        handle: HANDLE,
+        object_type: u32,
+        info: u32,
+        owner: PSID,
+        group: PSID,
+        dacl: *mut c_void,
+        sacl: *mut c_void,
+    ) -> u32;
     fn SetEntriesInAclW(
         count: u32,
         entries: *const EXPLICIT_ACCESS_W,
@@ -312,6 +338,7 @@ extern "system" {
     fn GetProcAddress(module: HANDLE, name: *const u8) -> *const c_void;
     fn GetLastError() -> u32;
     fn GetCurrentProcess() -> HANDLE;
+    fn GetCurrentThreadId() -> u32;
     fn LocalFree(mem: *mut c_void) -> *mut c_void;
     fn CloseHandle(h: HANDLE) -> BOOL;
     fn CreateNamedPipeW(
@@ -839,15 +866,179 @@ fn edit_dacl(path: &Path, sid: PSID, mode: u32, mask: u32) -> Result<(), String>
     result
 }
 
+type GetStation = unsafe extern "system" fn() -> HANDLE;
+type GetDesktop = unsafe extern "system" fn(u32) -> HANDLE;
+type GetName = unsafe extern "system" fn(HANDLE, i32, *mut c_void, u32, *mut u32) -> BOOL;
+
+/// The address of a `user32` call. It is looked up when first needed, so that importing this library never loads
+/// `user32` in the walled child.
+fn user32(name: &[u8]) -> Result<*const c_void, String> {
+    static MODULE: OnceLock<usize> = OnceLock::new();
+    let module = *MODULE.get_or_init(|| {
+        let library = wide("user32.dll");
+        // SAFETY: `library` is a live, NUL ended buffer.
+        unsafe { LoadLibraryW(library.as_ptr()) as usize }
+    });
+    if module == 0 {
+        return Err("user32.dll could not be loaded".to_string());
+    }
+    // SAFETY: `module` is a loaded library and every caller passes a NUL ended name.
+    let address = unsafe { GetProcAddress(module as HANDLE, name.as_ptr()) };
+    if address.is_null() {
+        return Err(format!(
+            "user32.dll has no {}",
+            String::from_utf8_lossy(&name[..name.len().saturating_sub(1)])
+        ));
+    }
+    Ok(address)
+}
+
+/// The window station and the desktop a child started now would connect to, when it needs an entry to do so.
+///
+/// `WinSta0`, the station of a signed in person, already admits AppContainers. The station of a service or a
+/// remote shell does not, and there `user32` fails to start in the child, which takes `ole32` and so Python's
+/// `_ctypes` with it. These handles belong to the process and are never closed.
+pub(crate) fn closed_screen() -> Result<Option<[HANDLE; 2]>, String> {
+    // SAFETY: the three names are the calls of these signatures.
+    let (station_of, desktop_of, name_of) = unsafe {
+        (
+            std::mem::transmute::<*const c_void, GetStation>(user32(b"GetProcessWindowStation\0")?),
+            std::mem::transmute::<*const c_void, GetDesktop>(user32(b"GetThreadDesktop\0")?),
+            std::mem::transmute::<*const c_void, GetName>(user32(b"GetUserObjectInformationW\0")?),
+        )
+    };
+    // SAFETY: the call takes nothing and returns this process's own station.
+    let station = unsafe { station_of() };
+    let mut name = [0u16; 128];
+    let mut needed = 0u32;
+    // SAFETY: the buffer is live and its size in bytes is the one passed.
+    check(
+        unsafe {
+            name_of(
+                station,
+                UOI_NAME,
+                name.as_mut_ptr().cast(),
+                size_of::<[u16; 128]>() as u32,
+                &mut needed,
+            )
+        },
+        "GetUserObjectInformationW (station name)",
+    )?;
+    let length = name
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(name.len());
+    if String::from_utf16_lossy(&name[..length]).eq_ignore_ascii_case("WinSta0") {
+        return Ok(None);
+    }
+    // SAFETY: both calls take plain numbers and return this thread's own desktop.
+    let desktop = unsafe { desktop_of(GetCurrentThreadId()) };
+    Ok(Some([station, desktop]))
+}
+
+/// The access list of a window station or desktop and the descriptor that holds it.
+fn read_window_dacl(object: HANDLE) -> Result<(*mut c_void, *mut c_void), String> {
+    let mut dacl: *mut c_void = null_mut();
+    let mut descriptor: *mut c_void = null_mut();
+    // SAFETY: the handle is live and the out values are live locals.
+    check_status(
+        unsafe {
+            GetSecurityInfo(
+                object,
+                SE_WINDOW_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                null_mut(),
+                null_mut(),
+                &mut dacl,
+                null_mut(),
+                &mut descriptor,
+            )
+        },
+        "reading the access list of a window object",
+    )?;
+    if dacl.is_null() {
+        // SAFETY: the descriptor was allocated by the call for this caller to release.
+        unsafe {
+            LocalFree(descriptor);
+        }
+        return Err("a window object has no access list to add to".to_string());
+    }
+    Ok((dacl, descriptor))
+}
+
+/// Adds or removes `sid`'s entry on a window station or desktop. One run at a time, because the list is read,
+/// changed and written back.
+fn edit_window_dacl(object: HANDLE, sid: PSID, mode: u32, mask: u32) -> Result<(), String> {
+    static EDITING: Mutex<()> = Mutex::new(());
+    let _editing = lock(&EDITING);
+    let (dacl, descriptor) = read_window_dacl(object)?;
+    let entry = EXPLICIT_ACCESS_W {
+        grfAccessPermissions: mask,
+        grfAccessMode: mode,
+        grfInheritance: 0,
+        Trustee: trustee(sid),
+    };
+    let mut changed: *mut c_void = null_mut();
+    // SAFETY: one live entry, the object's own list kept alive by `descriptor`, and a live out value.
+    let made = check_status(
+        unsafe { SetEntriesInAclW(1, &entry, dacl, &mut changed) },
+        "SetEntriesInAclW",
+    );
+    let result = made.and_then(|()| {
+        // SAFETY: the handle is live and `changed` is the list just made.
+        check_status(
+            unsafe {
+                SetSecurityInfo(
+                    object,
+                    SE_WINDOW_OBJECT,
+                    DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    changed,
+                    null_mut(),
+                )
+            },
+            "writing the access list of a window object",
+        )
+    });
+    // SAFETY: both were allocated by the calls above for this caller to release.
+    unsafe {
+        if !changed.is_null() {
+            LocalFree(changed);
+        }
+        LocalFree(descriptor);
+    }
+    result
+}
+
 /// The entries one run holds on the model and scratch folders, and its profile. Removing them and
 /// deleting the profile happens once, whoever gets there first.
 struct Cleanup {
     granted: Vec<PathBuf>,
+    /// Whether this run may hold entries on the window station and desktop.
+    screen: bool,
     profile: Profile,
 }
 
 impl Cleanup {
+    /// Gives this run's AppContainer its entry on a window station and desktop that do not admit it already.
+    fn grant_screen(&mut self) -> Result<(), String> {
+        if let Some([station, desktop]) = closed_screen()? {
+            // Recorded before the writes, so a half done one is still undone.
+            self.screen = true;
+            let sid = self.profile.sid.raw();
+            edit_window_dacl(station, sid, SET_ACCESS, STATION_MASK)?;
+            edit_window_dacl(desktop, sid, SET_ACCESS, DESKTOP_MASK)?;
+        }
+        Ok(())
+    }
+
     fn run(&mut self) {
+        if std::mem::take(&mut self.screen) {
+            if let Err(err) = revoke_screen(self.profile.sid.raw()) {
+                eprintln!("senbonzakura-cage: an entry could not be removed: {err}");
+            }
+        }
         for path in self.granted.drain(..) {
             if let Err(err) = edit_dacl(&path, self.profile.sid.raw(), REVOKE_ACCESS, 0) {
                 if path.exists() {
@@ -856,6 +1047,13 @@ impl Cleanup {
             }
         }
     }
+}
+
+fn revoke_screen(sid: PSID) -> Result<(), String> {
+    for object in closed_screen()?.into_iter().flatten() {
+        edit_window_dacl(object, sid, REVOKE_ACCESS, 0)?;
+    }
+    Ok(())
 }
 
 impl Drop for Cleanup {
@@ -1317,6 +1515,7 @@ impl Backend for WindowsAppContainer {
         })?;
         let mut cleanup = Cleanup {
             granted: Vec::new(),
+            screen: false,
             profile,
         };
         for (folder, mask) in [
@@ -1327,6 +1526,7 @@ impl Backend for WindowsAppContainer {
             cleanup.granted.push(folder.clone());
             edit_dacl(folder, cleanup.profile.sid.raw(), SET_ACCESS, mask).map_err(setup)?;
         }
+        cleanup.grant_screen().map_err(setup)?;
         let start_failed = |detail: String| CageRefusal::new(REASON_START_FAILED, detail);
         let null_device = open_null_device().map_err(setup)?;
         let mut vars = child_environment(&real, &system_root());
@@ -1710,5 +1910,82 @@ pub fn wait_pipe_readable(handle: RawHandle, timeout: Duration) -> io::Result<bo
             return Ok(false);
         }
         thread::sleep(left.min(PEEK_POLL));
+    }
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::*;
+
+    /// What `sid` may do on the station and on the desktop, by their access lists.
+    fn rights(screen: [HANDLE; 2], sid: PSID) -> [u32; 2] {
+        screen.map(|object| {
+            let (dacl, descriptor) = read_window_dacl(object).expect("the list is read");
+            let who = trustee(sid);
+            let mut granted = 0u32;
+            // SAFETY: `dacl` is kept alive by `descriptor`; `who` and `granted` are live locals.
+            let status = unsafe { GetEffectiveRightsFromAclW(dacl, &who, &mut granted) };
+            // SAFETY: the descriptor was allocated by the read for this caller to release.
+            unsafe {
+                LocalFree(descriptor);
+            }
+            check_status(status, "reading the rights").expect("the rights are read");
+            granted
+        })
+    }
+
+    #[test]
+    fn a_window_call_or_object_that_is_not_there_is_an_error_with_its_name() {
+        let missing = user32(b"NoSuchCall\0").expect_err("no such call");
+        assert_eq!(missing, "user32.dll has no NoSuchCall");
+        let unread = read_window_dacl(null_mut()).expect_err("no object");
+        assert!(
+            unread.starts_with("reading the access list of a window object failed"),
+            "{unread}"
+        );
+        let sid = all_application_packages().expect("the group").raw();
+        assert!(edit_window_dacl(null_mut(), sid, SET_ACCESS, DESKTOP_MASK).is_err());
+    }
+
+    #[test]
+    fn a_failed_call_says_which_and_why() {
+        assert_eq!(
+            check_hr(-2147024891, "a call"),
+            Err("a call failed, HRESULT 0x80070005".to_string())
+        );
+        let why = io_failure(
+            "the watchdog could not start",
+            &io::Error::other("no threads"),
+        );
+        assert!(
+            why.contains("the watchdog could not start") && why.contains("no threads"),
+            "{why}"
+        );
+        assert_eq!(Backend::name(&WindowsAppContainer), "windows-appcontainer");
+    }
+
+    #[test]
+    fn a_run_holds_its_entry_on_a_closed_station_and_desktop_only_while_it_lasts() {
+        let Some(screen) = closed_screen().expect("the station is read") else {
+            eprintln!("a signed in person's station admits AppContainers already, so there is no entry to check");
+            return;
+        };
+        let mut cleanup = Cleanup {
+            granted: Vec::new(),
+            screen: false,
+            profile: Profile::create().expect("a profile"),
+        };
+        let sid = Sid {
+            ptr: cleanup.profile.sid.ptr,
+            free: SidFree::FreeSid,
+        };
+        let sid = std::mem::ManuallyDrop::new(sid);
+        assert_eq!(rights(screen, sid.raw()), [0, 0]);
+        cleanup.grant_screen().expect("granted");
+        let during = rights(screen, sid.raw());
+        assert_eq!(during[0] & STATION_MASK, STATION_MASK, "{during:?}");
+        assert_eq!(during[1] & DESKTOP_MASK, DESKTOP_MASK, "{during:?}");
+        cleanup.run();
+        assert_eq!(rights(screen, sid.raw()), [0, 0]);
     }
 }
