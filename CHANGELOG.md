@@ -17,6 +17,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
 
 ### Licence
 

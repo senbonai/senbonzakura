@@ -35,6 +35,7 @@ use pyo3::types::{PyDict, PyList};
 pub mod bind;
 pub mod cage;
 pub mod hostmem;
+pub mod loopstop;
 pub mod modeldiff;
 pub mod timeline;
 
@@ -132,6 +133,17 @@ fn host_available_bytes() -> Option<u64> {
     hostmem::available_bytes()
 }
 
+/// The period of the loop the tokens end in, or None. See `loopstop::repeating_period`.
+#[pyfunction]
+fn repeating_period(
+    tokens: Vec<i64>,
+    max_period: usize,
+    min_repeats: usize,
+    min_span: usize,
+) -> Option<usize> {
+    loopstop::repeating_period(&tokens, max_period, min_repeats, min_span)
+}
+
 /// RFC 3339 to seconds since the epoch, or None. Exposed because the Python side needs the same
 /// answer the signatures were computed with, and two parsers would be two answers.
 #[pyfunction]
@@ -222,6 +234,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diff_accumulate, m)?)?;
     m.add_function(wrap_pyfunction!(diff_has_non_finite, m)?)?;
     m.add_function(wrap_pyfunction!(host_available_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(repeating_period, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_plan, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_spawn, m)?)?;
     m.add_function(wrap_pyfunction!(cage::python::cage_check_wall, m)?)?;
