@@ -804,3 +804,15 @@ def test_the_editor_refusal_reads_as_a_sentence(monkeypatch, method, message):
     monkeypatch.setattr(modelload, "_config_quantisation", lambda *a: qc)
     with pytest.raises(LoadRefusedError, match=message):
         plan("someone/model", forward_only=False)
+
+
+def test_shapes_are_built_without_ever_reaching_repository_code(monkeypatch):
+    seen = []
+    monkeypatch.setattr("builtins.input", lambda *a: seen.append(a) or "y")
+    elsewhere = {"AutoConfig": "someone/repo--configuration_x.XConfig",
+                 "AutoModelForCausalLM": "someone/repo--modeling_x.XForCausalLM"}
+    known = {**tiny_qwen3().to_dict(), "auto_map": elsewhere}
+    assert "model.embed_tokens.weight" in expand.expected_shapes(known)[0]
+    with pytest.raises(QuantFormatError, match="can't build"):
+        expand.expected_shapes({"model_type": "tinyremote", "auto_map": elsewhere})
+    assert not seen

@@ -27,7 +27,7 @@ from pathlib import Path
 
 import torch
 
-from . import fp4quant, mlxquant, modelmap, mxfp4, streaming
+from . import fp4quant, mlxquant, modelmap, mxfp4, safeweights, streaming
 from ._prog import PROG
 from .mxfp4 import (
     _bf16_bytes,
@@ -149,8 +149,9 @@ def expected_shapes(config):
 
     try:
         with tempfile.TemporaryDirectory(prefix="senbon-shapes-") as folder:
-            Path(folder, "config.json").write_text(json.dumps(plain_config(config)), encoding="utf-8")
-            cfg = transformers.AutoConfig.from_pretrained(folder, trust_remote_code=False)
+            built_in = {k: v for k, v in plain_config(config).items() if k != "auto_map"}
+            Path(folder, "config.json").write_text(json.dumps(built_in), encoding="utf-8")
+            cfg = safeweights.load_pretrained_config(transformers.AutoConfig, folder)
         named = next(iter(config.get("architectures") or ()), None)
         model_class = getattr(transformers, named, None) if isinstance(named, str) else None
         with torch.device("meta"):
@@ -159,7 +160,7 @@ def expected_shapes(config):
             else:
                 causal = type(cfg) in modeling_auto.MODEL_FOR_CAUSAL_LM_MAPPING
                 auto = transformers.AutoModelForCausalLM if causal else transformers.AutoModelForImageTextToText
-                model = auto.from_config(cfg)
+                model = auto.from_config(cfg, trust_remote_code=False)
     except (KeyError, ValueError, TypeError, AttributeError, RuntimeError, NotImplementedError, OSError) as e:
         raise QuantFormatError(
             f"transformers can't build a {config.get('model_type')!r} model, so the MLX tensor layout "
