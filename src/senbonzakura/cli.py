@@ -3910,9 +3910,15 @@ class Abliterator:
     def _local_source_dir(self):
         """The folder the model was loaded from, on this disk, so its prediction head can be copied from it.
 
-        A local folder is used as given. A Hub id is resolved from the cache only, with no network call,
-        and a miss is refused with the reason rather than saving a model that has lost its head.
+        A packed model was expanded on load, so its bfloat16 copy is that folder. A local folder is used
+        as given. A Hub id is resolved from the cache only, with no network call, and a miss is refused
+        with the reason rather than saving a model that has lost its head.
         """
+        from .expand import MARKER_NAME
+
+        loaded = getattr(getattr(getattr(self, "model", None), "config", None), "_name_or_path", None)
+        if loaded and os.path.isfile(os.path.join(loaded, MARKER_NAME)):
+            return loaded
         src = str(self.args.model)
         if os.path.isdir(src):
             return src

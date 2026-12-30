@@ -16,7 +16,7 @@ import pytest
 import torch
 from test_expand import affine_module, mlx_checkpoint, tiny_qwen3, words_of, write
 
-from senbonzakura import autoexpand, expand, modelload
+from senbonzakura import autoexpand, cli, expand, modelload, streambake
 from senbonzakura.autoexpand import ExpandRefusedError
 from senbonzakura.quantcommon import QuantFormatError
 
@@ -330,3 +330,39 @@ def test_the_room_check_counts_the_files_still_to_be_fetched(repo, monkeypatch):
     with pytest.raises(ExpandRefusedError, match="GB free at"):
         autoexpand.expand_on_load(REPO, log=lambda m: None)
     assert not repo.asked
+
+
+# ----------------------------------------------------------------------------- what saves an edit
+
+def test_a_save_copies_from_the_expanded_folder_not_the_packed_one(tmp_path):
+    src, _ = mlx_checkpoint(tmp_path / "src")
+    folder = autoexpand.expand_on_load(str(src), log=lambda m: None)["folder"]
+    model = SimpleNamespace(config=SimpleNamespace(_name_or_path=folder))
+    holder = SimpleNamespace(model=model, args=SimpleNamespace(model=str(src)))
+    assert cli.Abliterator._local_source_dir(holder) == folder
+    model.config._name_or_path = str(src)
+    assert cli.Abliterator._local_source_dir(holder) == str(src)
+
+
+def test_stream_bake_expands_a_packed_model_first(tmp_path):
+    src, _ = mlx_checkpoint(tmp_path / "src")
+    folder = streambake._expanded_if_packed(str(src))
+    assert folder != str(src)
+    assert streambake.EXPAND_MARKER == expand.MARKER_NAME
+    out = streambake.prepare_output(folder, str(tmp_path / "out"), log=lambda m: None)
+    assert not (out / expand.MARKER_NAME).exists()
+    assert (out / "model.safetensors").exists()
+    assert streambake._expanded_if_packed(folder) == folder
+    assert streambake._expanded_if_packed(str(tmp_path / "nothing")) == str(tmp_path / "nothing")
+    with pytest.raises(streambake.StreamBakeError, match="can't build"):
+        streambake._expanded_if_packed(str(broken(tmp_path / "bad")))
+
+
+def test_the_stream_bake_command_names_why_a_packed_model_is_refused(tmp_path):
+    np = pytest.importorskip("numpy")
+    stored = {streambake.DIRECTIONS_KEY: np.zeros((2, 1, 32), dtype="float32")}
+    pytest.importorskip("safetensors.numpy").save_file(stored, str(tmp_path / "d.safetensors"))
+    with pytest.raises(SystemExit, match="stream-bake:"):
+        streambake.main(["--model", str(broken(tmp_path / "bad")), "--directions", str(tmp_path / "d.safetensors"),
+                         "--out", str(tmp_path / "out")])
+    assert not (tmp_path / "out").exists()
