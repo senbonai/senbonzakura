@@ -47,6 +47,7 @@ pub enum WalkError {
 #[derive(Default)]
 struct Pax {
     path: Option<String>,
+    link: Option<String>,
     size: Option<u64>,
 }
 
@@ -77,15 +78,15 @@ impl Pull for Body<'_> {
 impl Body<'_> {
     /// Skips what the visitor left unread, so the next header is found where it should be.
     fn drain(&mut self, scratch: &mut [u8]) -> Result<(), WalkError> {
-        while self.left > 0 {
-            let want = (scratch.len() as u64).min(self.left) as usize;
-            match self.inner.pull(&mut scratch[..want]) {
-                Ok(0) => {
-                    self.cut = true;
-                    return Err(WalkError::Tar(TarError::Truncated));
-                }
-                Ok(read) => self.left -= read as u64,
-                Err(failure) => return Err(WalkError::Stream(failure)),
+        if self.left > 0 {
+            let skipped = self
+                .inner
+                .skip(self.left, scratch)
+                .map_err(WalkError::Stream)?;
+            self.left -= skipped;
+            if self.left > 0 {
+                self.cut = true;
+                return Err(WalkError::Tar(TarError::Truncated));
             }
         }
         if self.cut {
@@ -100,10 +101,36 @@ impl Body<'_> {
 pub type MemberVisitor<'v> =
     dyn FnMut(&str, bool, u64, &mut dyn Pull) -> Result<(), WalkError> + 'v;
 
+/// One member's header, as `walk_entries` gives it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TarEntry<'a> {
+    /// The name as `tarfile` lists it: the header's prefix joined whatever the magic says, and no
+    /// trailing slash on a directory.
+    pub name: &'a str,
+    /// The name as `walk` gives it: the prefix joined only for the POSIX magic.
+    pub stored_name: &'a str,
+    /// The target of a hard or symbolic link, and `None` for every other member.
+    pub link: Option<&'a str>,
+    pub regular: bool,
+    /// The size the header declares. A link, device, directory or pipe has no data whatever it says.
+    pub size: u64,
+}
+
+/// The callback `walk_entries` makes for each member.
+pub type EntryVisitor<'v> = dyn FnMut(&TarEntry<'_>, &mut dyn Pull) -> Result<(), WalkError> + 'v;
+
 /// Walks the archive `input` yields, calling `visit` for every member with its name, whether it is a
 /// regular file, its size, and a stream of its bytes. The visitor's error ends the walk.
 pub fn walk(input: &mut dyn Pull, visit: &mut MemberVisitor<'_>) -> Result<(), WalkError> {
+    walk_entries(input, &mut |entry, body| {
+        visit(entry.stored_name, entry.regular, entry.size, body)
+    })
+}
+
+/// `walk`, with each member's link target as well.
+pub fn walk_entries(input: &mut dyn Pull, visit: &mut EntryVisitor<'_>) -> Result<(), WalkError> {
     let mut long_name: Option<String> = None;
+    let mut long_link: Option<String> = None;
     let mut pax = Pax::default();
     let mut scratch = vec![0u8; COPY_CHUNK];
     loop {
@@ -138,34 +165,59 @@ pub fn walk(input: &mut dyn Pull, visit: &mut MemberVisitor<'_>) -> Result<(), W
                 let names_path_or_size = pax_records(&body)
                     .map_err(WalkError::Tar)?
                     .iter()
-                    .any(|(key, _)| key == "path" || key == "size");
+                    .any(|(key, _)| key == "path" || key == "size" || key == "linkpath");
                 if names_path_or_size {
                     return Err(WalkError::Tar(TarError::Unsupported));
                 }
                 continue;
             }
             b'K' => {
-                metadata(input, size)?;
+                long_link = Some(text(&metadata(input, size)?));
                 continue;
             }
             b'S' => return Err(WalkError::Tar(TarError::Unsupported)),
             _ => {}
         }
+        let long = long_name.is_some() || pax.path.is_some();
+        let from_pax = long_name.is_none() && pax.path.is_some();
         let name = long_name
             .take()
             .or_else(|| pax.path.take())
             .unwrap_or_else(|| header_name(&header));
-        let regular = matches!(typeflag, b'0' | 0 | b'7') && !name.ends_with('/');
+        // `tarfile` calls a member a directory by its header name only for the old type 0; a type '0'
+        // member whose name ends in a slash is still a file.
+        let old_directory = typeflag == 0 && text(&header[0..100]).ends_with('/');
+        let regular = matches!(typeflag, b'0' | 0 | b'7') && !old_directory;
+        let link_name = long_link.take().or_else(|| pax.link.take());
+        let link = matches!(typeflag, b'1' | b'2')
+            .then(|| link_name.unwrap_or_else(|| text(&header[157..257])));
+        // `tarfile` reads no data after a link, device, directory or pipe, whatever size its header
+        // declares, so the next block is the next header. Skipping the declared size would hide it.
+        let data = if matches!(typeflag, b'1'..=b'6') || old_directory {
+            0
+        } else {
+            size
+        };
         {
             let mut body = Body {
                 inner: &mut *input,
-                left: size,
+                left: data,
                 cut: false,
             };
-            visit(&name, regular, size, &mut body)?;
+            // `tarfile` also drops the trailing slash of any name a PAX record gave.
+            let bare = typeflag == b'5' || old_directory || from_pax;
+            let listed = listed_name(&header, &name, bare, long);
+            let entry = TarEntry {
+                name: &listed,
+                stored_name: &name,
+                link: link.as_deref(),
+                regular,
+                size,
+            };
+            visit(&entry, &mut body)?;
             body.drain(&mut scratch)?;
         }
-        skip_padding(input, size, &mut scratch).map_err(WalkError::Stream)?;
+        skip_padding(input, data, &mut scratch).map_err(WalkError::Stream)?;
     }
 }
 
@@ -214,6 +266,7 @@ fn apply_pax(pax: &mut Pax, body: &[u8]) -> Result<(), TarError> {
     for (key, value) in pax_records(body)? {
         match key.as_str() {
             "path" => pax.path = Some(value),
+            "linkpath" => pax.link = Some(value),
             "size" => {
                 pax.size = Some(value.parse::<u64>().map_err(|_| TarError::BadHeader)?);
             }
@@ -284,6 +337,21 @@ fn header_name(header: &[u8]) -> String {
         }
     }
     name
+}
+
+/// `TarEntry::name`. `long` says the name came from a long name or PAX record, which no prefix joins.
+fn listed_name(header: &[u8], name: &str, bare: bool, long: bool) -> String {
+    let prefix = text(&header[345..500]);
+    let joined = if long || &header[257..265] == POSIX_MAGIC || prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}/{name}")
+    };
+    if bare {
+        joined.trim_end_matches('/').to_owned()
+    } else {
+        joined
+    }
 }
 
 /// PAX records: `"<length> <key>=<value>\n"`, where the length counts the whole record.
@@ -380,6 +448,151 @@ mod tests {
             WalkError::Stream(_) => TarError::Truncated,
         })?;
         Ok(out)
+    }
+
+    /// A header of `typeflag` with a link target, declaring `size` bytes of data.
+    fn linked(name: &str, typeflag: u8, target: &str, size: usize) -> Vec<u8> {
+        let mut block = header(name, typeflag, size);
+        block[157..157 + target.len()].copy_from_slice(target.as_bytes());
+        set_checksum(&mut block);
+        block
+    }
+
+    fn entries(data: &[u8]) -> Vec<(String, Option<String>, u64)> {
+        let mut input = ReadPull {
+            src: Box::new(data),
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        let mut out = Vec::new();
+        walk_entries(&mut input, &mut |entry, _| {
+            let link = entry.link.map(str::to_owned);
+            out.push((entry.name.to_owned(), link, entry.size));
+            Ok(())
+        })
+        .unwrap();
+        out
+    }
+
+    #[test]
+    fn a_link_or_directory_that_declares_a_size_does_not_hide_the_member_after_it() {
+        for typeflag in *b"123456" {
+            let data = archive(&[linked("l", typeflag, "t", 512), member("hidden", b"x")]);
+            let names: Vec<_> = entries(&data).into_iter().map(|e| e.0).collect();
+            assert_eq!(names, ["l", "hidden"], "type {}", char::from(typeflag));
+        }
+        let data = archive(&[linked("old/", 0, "", 512), member("hidden", b"x")]);
+        assert_eq!(entries(&data)[1].0, "hidden");
+    }
+
+    #[test]
+    fn a_link_gives_its_target_from_the_header_the_long_record_or_the_pax_record() {
+        let long = "../".repeat(50);
+        let mut gnu = header("././@LongLink", b'K', long.len());
+        gnu.extend_from_slice(long.as_bytes());
+        gnu.resize(gnu.len().div_ceil(BLOCK) * BLOCK, 0);
+        let mut pax = header("pax", b'x', 17);
+        pax.extend_from_slice(b"17 linkpath=/etc\n");
+        pax.resize(pax.len().div_ceil(BLOCK) * BLOCK, 0);
+        let data = archive(&[
+            linked("a", b'2', "../up", 0),
+            gnu,
+            linked("b", b'1', "short", 0),
+            pax,
+            linked("c", b'2', "short", 0),
+            linked("d", b'0', "ignored", 0),
+        ]);
+        let links: Vec<_> = entries(&data).into_iter().map(|e| e.1).collect();
+        let want = [Some("../up"), Some(long.as_str()), Some("/etc"), None];
+        assert_eq!(links, want.map(|l| l.map(str::to_owned)));
+    }
+
+    #[test]
+    fn a_listed_name_follows_tarfile_and_the_walked_name_is_left_as_it_was() {
+        let mut gnu = header("n", b'0', 0);
+        gnu[257..265].copy_from_slice(b"ustar  \0");
+        gnu[345..347].copy_from_slice(b"..");
+        set_checksum(&mut gnu);
+        let data = archive(&[
+            gnu,
+            member("file/", b""),
+            linked("d/", b'5', "", 0),
+            linked("old/", 0, "", 0),
+        ]);
+        let mut input = ReadPull {
+            src: Box::new(&data[..]),
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        let mut seen = Vec::new();
+        walk_entries(&mut input, &mut |e, _| {
+            seen.push((e.name.to_owned(), e.stored_name.to_owned(), e.regular));
+            Ok(())
+        })
+        .unwrap();
+        let want = [
+            ("../n", "n", true),
+            ("file/", "file/", true),
+            ("d", "d/", false),
+            ("old", "old/", false),
+        ];
+        assert_eq!(seen, want.map(|(a, b, r)| (a.to_owned(), b.to_owned(), r)));
+        assert_eq!(
+            listed_name(&header("n", b'0', 0), "long", false, true),
+            "long"
+        );
+    }
+
+    #[test]
+    fn a_pax_path_loses_its_trailing_slash_and_a_long_name_keeps_it_on_a_file() {
+        let mut pax = header("pax", b'x', 11);
+        pax.extend_from_slice(b"11 path=p/\n");
+        pax.resize(pax.len().div_ceil(BLOCK) * BLOCK, 0);
+        let mut gnu = header("././@LongLink", b'L', 3);
+        gnu.extend_from_slice(b"g/\0");
+        gnu.resize(gnu.len().div_ceil(BLOCK) * BLOCK, 0);
+        let data = archive(&[pax, member("x", b""), gnu, member("y", b"")]);
+        let names: Vec<_> = entries(&data).into_iter().map(|e| e.0).collect();
+        assert_eq!(names, ["p", "g/"]);
+    }
+
+    #[test]
+    fn a_global_link_path_is_unsupported() {
+        let mut data = header("g", b'g', 17);
+        data.extend_from_slice(b"17 linkpath=/etc\n");
+        data.resize(data.len().div_ceil(BLOCK) * BLOCK, 0);
+        assert_eq!(all(&archive(&[data])), Err(TarError::Unsupported));
+    }
+
+    #[test]
+    fn a_long_name_takes_no_prefix() {
+        let mut block = header("n", b'0', 0);
+        block[257..265].copy_from_slice(b"ustar  \0");
+        block[345..347].copy_from_slice(b"..");
+        set_checksum(&mut block);
+        assert_eq!(listed_name(&block, "long", false, true), "long");
+        assert_eq!(listed_name(&block, "n", false, false), "../n");
+    }
+
+    #[test]
+    fn a_member_one_byte_short_is_truncated() {
+        let data = header("a", b'0', 1);
+        let mut input = ReadPull {
+            src: Box::new(&data[..]),
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        assert_eq!(
+            walk(&mut input, &mut |_, _, _, _| Ok(())),
+            Err(WalkError::Tar(TarError::Truncated))
+        );
+    }
+
+    #[test]
+    fn a_skip_past_the_end_says_how_far_it_got() {
+        let mut input = ReadPull {
+            src: Box::new(&[0u8; 10][..]),
+            deadline: Instant::now() + Duration::from_secs(60),
+        };
+        assert_eq!(input.skip(4, &mut [0u8; 3]), Ok(4));
+        assert_eq!(input.skip(40, &mut [0u8; 3]), Ok(6));
     }
 
     #[test]

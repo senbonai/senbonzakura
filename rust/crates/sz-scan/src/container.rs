@@ -163,6 +163,20 @@ pub struct Budget {
 /// failure is an `Err`, and the source must not be pulled again after one.
 pub trait Pull {
     fn pull(&mut self, out: &mut [u8]) -> Result<usize, Failure>;
+
+    /// Moves past up to `count` bytes and says how many it moved. Fewer means the output ended. A source
+    /// that can seek overrides this, so a member nobody reads costs nothing.
+    fn skip(&mut self, count: u64, scratch: &mut [u8]) -> Result<u64, Failure> {
+        let mut left = count;
+        while left > 0 {
+            let want = (scratch.len() as u64).min(left) as usize;
+            match self.pull(&mut scratch[..want])? {
+                0 => break,
+                read => left -= read as u64,
+            }
+        }
+        Ok(count - left)
+    }
 }
 
 /// One compressed stream, decoded as it is pulled. The cap and the shared budget are checked on
