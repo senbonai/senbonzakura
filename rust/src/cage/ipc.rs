@@ -16,7 +16,8 @@
 //! CAPS (the same figures as `ipc.py`):
 //!   - one frame body: 64 MiB
 //!   - nesting: 64 levels (a value at depth 65 is refused, scalars included)
-//!   - one string or field name: 4096 characters
+//!   - one string or field name: 4096 characters, except the object's own `text` field, which carries
+//!     chat and may hold 400,000
 //!   - one list or object: 2,000,000 entries (an object counts its distinct field names)
 //!   - one integer literal: 4300 digits, the limit CPython puts on integer conversion
 //!
@@ -32,6 +33,10 @@ pub const FRAME_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_JSON_DEPTH: usize = 64;
 /// The most characters one string or field name may hold (`MAX_TEXT_CHARS`).
 pub const MAX_TEXT_CHARS: usize = 4096;
+/// The most characters the object's own `text` field may hold: a chat message or a model's reply.
+pub const MAX_LONG_TEXT_CHARS: usize = 400_000;
+/// The field of a frame's own object that may hold up to `MAX_LONG_TEXT_CHARS`.
+pub const LONG_TEXT_FIELD: &str = "text";
 /// The most entries one list or object may hold (`MAX_LIST_ITEMS`).
 pub const MAX_LIST_ITEMS: usize = 2_000_000;
 /// The most digits one integer literal may carry, the CPython default for converting text to an integer.
@@ -118,7 +123,7 @@ impl Scanner<'_> {
         match self.peek() {
             Some(b'{') => self.object(depth),
             Some(b'[') => self.array(depth),
-            Some(b'"') => Ok(Node::Str(self.text_value()?)),
+            Some(b'"') => Ok(Node::Str(self.text_value(MAX_TEXT_CHARS)?)),
             Some(b't') => self.word("true", Node::Bool(true)),
             Some(b'f') => self.word("false", Node::Bool(false)),
             Some(b'n') => self.word("null", Node::Null),
@@ -200,11 +205,11 @@ impl Scanner<'_> {
         }
     }
 
-    /// A string value or field name, with the character cap applied.
-    fn text_value(&mut self) -> Result<String, String> {
+    /// A string value or field name, refused past `cap` characters.
+    fn text_value(&mut self, cap: usize) -> Result<String, String> {
         let start = self.pos;
         let text = self.string()?;
-        if text.chars().count() > MAX_TEXT_CHARS {
+        if text.chars().count() > cap {
             return Err(format!(
                 "a frame body holds a string that is too long at byte {start}"
             ));
@@ -335,13 +340,18 @@ impl Scanner<'_> {
             if self.peek() != Some(b'"') {
                 return self.fail("an object field name must be a string");
             }
-            let name = self.text_value()?;
+            let name = self.text_value(MAX_TEXT_CHARS)?;
             self.skip_space();
             if self.peek() != Some(b':') {
                 return self.fail("expected a colon after a field name");
             }
             self.pos += 1;
-            let value = self.value(depth + 1)?;
+            self.skip_space();
+            let value = if depth == 0 && name == LONG_TEXT_FIELD && self.peek() == Some(b'"') {
+                Node::Str(self.text_value(MAX_LONG_TEXT_CHARS)?)
+            } else {
+                self.value(depth + 1)?
+            };
             if fields.len() >= MAX_LIST_ITEMS {
                 // Past the cap only distinct names count, as they do in the Python dict. The set is built once
                 // and then grown one name at a time, so a body of repeated names cannot make this quadratic.
@@ -536,6 +546,28 @@ mod tests {
     fn the_character_cap_counts_characters_not_bytes() {
         let at_cap = format!("{{\"a\":\"{}\"}}", "é".repeat(MAX_TEXT_CHARS));
         assert!(accepts(&at_cap));
+    }
+
+    #[test]
+    fn the_objects_own_text_field_holds_a_long_reply_up_to_its_own_cap() {
+        let body = |length: usize| format!("{{\"text\": \"{}\"}}", "é".repeat(length));
+        assert!(accepts(&body(MAX_TEXT_CHARS + 1)));
+        assert!(accepts(&body(MAX_LONG_TEXT_CHARS)));
+        assert!(refusal(&body(MAX_LONG_TEXT_CHARS + 1)).contains("string that is too long"));
+        assert!(accepts(r#"{"text":7}"#));
+    }
+
+    #[test]
+    fn no_other_string_gets_the_long_cap() {
+        let long = "x".repeat(MAX_TEXT_CHARS + 1);
+        for body in [
+            format!("{{\"reason\":\"{long}\"}}"),
+            format!("{{\"a\":{{\"text\":\"{long}\"}}}}"),
+            format!("{{\"a\":[{{\"text\":\"{long}\"}}]}}"),
+            format!("{{\"text\":[\"{long}\"]}}"),
+        ] {
+            assert!(refusal(&body).contains("string that is too long"));
+        }
     }
 
     #[test]
