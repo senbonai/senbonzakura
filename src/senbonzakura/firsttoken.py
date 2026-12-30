@@ -34,6 +34,7 @@ Both sides of the head-to-head go through THIS function.
 """
 import contextlib
 import datetime as _dt
+import warnings
 
 import torch
 import torch.nn.functional as F
@@ -145,11 +146,44 @@ def render_conversation(tok, msgs, date=None, thinking=False):
 
 
 def _apply(tok, msgs, thinking=False):
+    return with_typed_parts(lambda m: _render(tok, m, thinking), msgs)
+
+
+def with_typed_parts(render, msgs):
+    """`render(msgs)`, retried with each string `content` as a list of one text part if the template needs that.
+
+    Some templates (MiniMax M1, translation models) read `content` as typed parts and fail on a plain
+    string with an error naming the content or a missing attribute. Any other refusal is the caller's.
+    """
+    from jinja2 import TemplateError
+    try:
+        return render(msgs)
+    except (TemplateError, TypeError) as error:
+        if isinstance(error, TemplateError) and "content" not in str(error) and "attribute" not in str(error):
+            raise
+        parts = [{**m, "content": [{"type": "text", "text": m["content"]}]}
+                 if isinstance(m.get("content"), str) else m for m in msgs]
+        try:
+            return render(parts)
+        except (TemplateError, TypeError):
+            raise error from None
+
+
+def _render(tok, msgs, thinking):
+    from jinja2 import TemplateError
     try:
         return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
                                        enable_thinking=bool(thinking))
     except TypeError:
         # A tokenizer that does not accept enable_thinking; retry without it.
+        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    except TemplateError as error:
+        # A model that only ever thinks (Qwen 3.8 2.4T) refuses the switch; its own format is the
+        # only one there is, so it is rendered as the template writes it.
+        if thinking or "thinking is not supported" not in str(error).lower():
+            raise
+        warnings.warn("this model's chat template cannot switch thinking off, so its prompts are "
+                      "rendered with thinking on", stacklevel=3)
         return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
 
@@ -204,6 +238,17 @@ def generated_ids(output):
         raise TypeError(f"generate returned {type(output).__name__}, which has no token-id tensor "
                         "on .sequences; cannot read the generated tokens")
     return sequences
+
+
+def last_position(hidden):
+    """The residual at the last position of one hidden state, as [batch, hidden].
+
+    A hyper-connection model (DeepSeek V4, GLM 5 next, Hy4) keeps several residual streams between
+    its layers, as [batch, sequence, streams, hidden]. Every writer's output is shared into all of them,
+    so their mean is the residual a direction is read from.
+    """
+    row = hidden[:, -1]
+    return row.mean(dim=tuple(range(1, row.dim() - 1))) if row.dim() > 2 else row
 
 
 def last_token_logits(model, enc, log=None):

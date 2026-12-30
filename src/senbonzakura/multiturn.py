@@ -251,6 +251,7 @@ def generate_turn(model, tok, conversations, device, *, batch, max_new):
     import torch
 
     from .firsttoken import encode_rendered, render_conversation
+    from .loopstop import new_tokens, stopping
 
     replies, overflowed = [], []
     for i in range(0, len(conversations), batch):
@@ -260,10 +261,12 @@ def generate_turn(model, tok, conversations, device, *, batch, max_new):
                           if conversation_length(tok, text) > CONTEXT_BUDGET)
         enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                               max_length=CONTEXT_BUDGET).to(device)
+        start = enc.input_ids.shape[1]
+        stopper, criteria = stopping(start, max_new)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                 pad_token_id=tok.pad_token_id)
-        replies.extend(tok.decode(out[k][enc.input_ids.shape[1]:], skip_special_tokens=True)
+                                 pad_token_id=tok.pad_token_id, **criteria)
+        replies.extend(tok.decode(new_tokens(out[k], start, k, stopper), skip_special_tokens=True)
                        for k in range(len(chunk)))
     return replies, overflowed
 
