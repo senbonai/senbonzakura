@@ -69,8 +69,10 @@ def _imported_names(tree):
 
 
 def _reachable_from_the_package():
-    """Module stems that something else in the package imports."""
-    seen = set()
+    """Module stems that something else in the package imports, or that a command runs."""
+    from senbonzakura.entry import DELEGATED
+
+    seen = {module for module, _function in DELEGATED.values()}
     for p in _modules():
         seen |= _imported_names(ast.parse(p.read_text(encoding="utf-8")))
     return seen

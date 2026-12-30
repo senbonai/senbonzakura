@@ -20,6 +20,7 @@ surface it changed, and will carry a version heading when it ships.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, Hunyuan 4, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Ergo, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2, V3 and V4 (and models built like V3, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 - GGUF files of Step 3.5 and Step 3.7 can now be unpacked when the original model's config.json is beside them, since the GGUF leaves some of its settings out.
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- `senbonzakura toolcall` measures single request tool calling (BFCL v3), and model cards can carry it as a row.
 - `python -m senbonzakura.mistralnative` writes a copy of a Mistral native format model that the engine can load.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
 

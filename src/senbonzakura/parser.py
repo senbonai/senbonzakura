@@ -576,6 +576,8 @@ def build_parser(full=False):
             "                   topic: leave-one-cluster-out generalisation, a random-\n"
             "                   direction floor, and a sweep of direction count compared at\n"
             "                   matched refusal removal.\n"
+            "  toolcall         single request tool calling: right tool, right arguments, parallel\n"
+            "                   calls, and no call when none fits.\n"
             "  capability       what the edit cost, on a task the model either gets right\n"
             "                   or does not. Refusal rates and KL cannot see reasoning\n"
             "                   loss.\n"
