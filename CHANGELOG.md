@@ -17,6 +17,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Changed
 
 - The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
+- A reply longer than the card can cache is written in padded batches instead of being lost.
 
 ### Fixed
 

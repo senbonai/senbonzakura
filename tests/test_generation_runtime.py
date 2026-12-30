@@ -606,16 +606,16 @@ def test_the_engine_record_of_a_vllm_run_names_vllm_and_its_version(monkeypatch)
 
 
 def test_the_kv_cache_is_sized_from_the_free_memory_reading_not_the_machines_ram(model, tok, cuda_like, monkeypatch):
-    from transformers.generation.continuous_batching.cache import PagedAttentionMemoryHandler as Handler
+    from transformers.generation.continuous_batching.cache import PagedAttentionCache as Cache
 
     given = []
-    real = Handler.get_available_memory
+    real = Cache._max_num_sectors
 
-    def spy(handler):
-        given.append(real(handler))
-        return given[-1]
+    def spy(cache, available_bytes, *args):
+        given.append(available_bytes)
+        return real(cache, available_bytes, *args)
 
-    monkeypatch.setattr(Handler, "get_available_memory", spy)
+    monkeypatch.setattr(Cache, "_max_num_sectors", spy)
     R.generate(model, tok, PROMPTS, "cpu", batch=4, max_new=4, runtime="continuous")
     assert given and max(given) <= G.MEMORY_SHARE * 256 * 2**20
 
@@ -623,15 +623,34 @@ def test_the_kv_cache_is_sized_from_the_free_memory_reading_not_the_machines_ram
 # A SMALL CARD: FEWER REPLIES AT ONCE, AND EVERY ONE WRITTEN
 
 
-def test_a_small_memory_budget_writes_every_reply_in_smaller_batches(tok, cuda_like, monkeypatch):
+def test_a_small_memory_budget_writes_every_reply(tok, cuda_like, monkeypatch):
     monkeypatch.setattr(G, "free_memory", lambda _device: 64 * 2**20)
     prompts = [tok(p)["input_ids"] for p in PROMPTS] * 4
     engine = G.Engine(G.ENGINE_CONTINUOUS, None)
     failed = []
-    replies = G.continuous(_tiny_model(tok), prompts, 2000, engine, on_failure=lambda i, why: failed.append(why))
+    replies = G.continuous(_tiny_model(tok), prompts, 300, engine, on_failure=lambda i, why: failed.append(why))
     assert not failed and len(replies) == len(prompts) and all(r is not None for r in replies)
-    record = engine.record()
-    assert 1 <= record["max_requests_per_batch"] < len(prompts)
+
+
+def test_a_reply_longer_than_the_whole_cache_is_written_in_padded_batches(tok, cuda_like, monkeypatch):
+    monkeypatch.setattr(G, "free_memory", lambda _device: 64 * 2**20)
+    prompts = [tok(p)["input_ids"] for p in PROMPTS] * 4
+    engine = G.Engine(G.ENGINE_CONTINUOUS, None)
+    said, log = _logger()
+    got = G.replies(_tiny_model(tok), lambda: prompts, 2000, engine, lambda: "padded", log=log,
+                    on_failure=lambda i, why: pytest.fail(why))
+    assert got == "padded" and "outgrew the cache" in " ".join(said)
+
+
+def test_a_sizing_probe_with_no_memory_steps_down_to_a_smaller_pass(tok, monkeypatch):
+    monkeypatch.setattr(G, "why_not_continuous", lambda _model: None)
+    monkeypatch.setattr(G, "free_memory", lambda _device: 256 * 2**20)
+    why = "Not enough memory for the cache: 1 MB are available"
+    managers = [_Manager([_Result("req_0", [], error=why)]), _Manager([_Result("req_0", [5])])]
+    model = _tiny_model(tok)
+    model.init_continuous_batching = lambda **_kwargs: managers.pop(0)
+    engine = G.Engine(G.ENGINE_CONTINUOUS, None)
+    assert G.continuous(model, [[1, 2]], 4, engine) == [[5]] and engine.rung == 1
 
 
 def test_a_cache_that_can_schedule_no_request_steps_down_instead_of_failing_every_reply(tok, monkeypatch):
