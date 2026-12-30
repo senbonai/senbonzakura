@@ -49,7 +49,7 @@ transformers = false
 
 [[package]]
 name = "accelerate"
-version = "1.15.0"
+version = "1.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "huggingface-hub" },
@@ -59,14 +59,13 @@ dependencies = [
     { name = "psutil" },
     { name = "pyyaml" },
     { name = "safetensors" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/b5/1d3ed029ac71d3f2961346829a268da923698e9fd63f218f78841f216bfd/accelerate-1.15.0.tar.gz", hash = "sha256:5654f8c5eaa0d4fa68b33e287a97765da6849bf6d51dcac874e73fbbddfb6134", size = 422615, upload-time = "2026-09-09T13:04:49.078Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/62/dd/14c28a3918ae4d3e40d87e2edcb8737731e52c57f28f0980bb780f50dad6/accelerate-1.16.0.tar.gz", hash = "sha256:43c446b9affb145220946a63fe32e14e968fcfca645d25b5f1f3fdbc375657ae", size = 424969, upload-time = "2026-11-16T21:00:38.494Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/4c/34f0450479d01195027260da68d8a3880683f1640c3ca5adf64acb3185f1/accelerate-1.15.0-py3-none-any.whl", hash = "sha256:97eacca0b73e45cb867dbf8c5d5d4dc32219544300e0c8992c7334dc2ef33cec", size = 394295, upload-time = "2026-09-09T13:04:47.331Z" },
+    { url = "https://files.pythonhosted.org/packages/29/8e/d77aa769cf76472ede10e73e5c27ed22587ff12091fdd7408bc390f41af7/accelerate-1.16.0-py3-none-any.whl", hash = "sha256:180885b6d7b05a19dc2dd6f722c5ce930f615e81e9e5f79d3ca910ddb9e6859e", size = 389390, upload-time = "2026-11-16T21:00:36.979Z" },
 ]
 
 [[package]]
@@ -261,8 +260,8 @@ name = "anyio"
 version = "4.15.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "idna" },
-    { name = "typing-extensions", marker = "python_full_version < '3.15' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "idna", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "typing-extensions", marker = "(python_full_version < '3.15' and sys_platform != 'emscripten') or (python_full_version >= '3.15' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'emscripten' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a9/d2/f4d173e22df740bc37b1db102b386ba719b66e95b0f0d751f556b387e6d2/anyio-4.15.1.tar.gz", hash = "sha256:9f28306018cbd6d329e64a36d58256edff76dd996fe423bc957326e578b82a94", size = 276966, upload-time = "2026-09-05T10:42:39.44Z" }
 wheels = [
@@ -286,10 +285,9 @@ dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "packaging" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/55/bf/5290208ce1ecf0f2e6a916fc72a75f6e68021ecfd69e7014fc95998532eb/bitsandbytes-0.50.2-py3-none-macosx_14_0_arm64.whl", hash = "sha256:4311f52a880b341bada639e4edd1a3c8d786830c9c93cdde29eaa1f062c8f8e5", size = 123541, upload-time = "2026-08-27T00:10:48.726Z" },
@@ -599,7 +597,7 @@ name = "cuda-bindings"
 version = "13.5.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cuda-pathfinder", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "cuda-pathfinder", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/03/ed/cebf3832661094e57804f4bb98cccbf756978a12d748f02dacb03f79f786/cuda_bindings-13.5.1-cp312-cp312-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:956b02834f51bbc18149f1b064ec494027bd30af164cbedcb2f836958ef36ddc", size = 7340228, upload-time = "2026-12-08T01:03:26.951Z" },
@@ -646,40 +644,40 @@ wheels = [
 
 [package.optional-dependencies]
 cublas = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cublas", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cudart = [
-    { name = "nvidia-cuda-runtime", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-runtime", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cufft = [
-    { name = "nvidia-cufft", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cufft", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cufile = [
     { name = "nvidia-cufile", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cusolver = [
-    { name = "nvidia-cublas", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-cusolver", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cublas", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cusolver", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cusparse = [
-    { name = "nvidia-cusparse", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cusparse", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 nvjitlink = [
-    { name = "nvidia-nvjitlink", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 nvrtc = [
-    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform != 'linux' and sys_platform != 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform == 'win32' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvtx", marker = "(platform_machine != 'aarch64' and platform_machine != 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu') or (platform_machine == 'aarch64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (platform_machine == 'x86_64' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 
 [[package]]
@@ -893,10 +891,9 @@ dependencies = [
     { name = "safetensors" },
     { name = "threadpoolctl" },
     { name = "tokenicer" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "torchao" },
     { name = "transformers" },
 ]
@@ -940,8 +937,8 @@ name = "httpcore2"
 version = "2.16.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11" },
-    { name = "truststore" },
+    { name = "h11", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "truststore", marker = "sys_platform != 'emscripten' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/c0/61/afa9d6b7452f9eca73f73d45324eb0bb52f098fd5e6049bf6b8263be9b4e/httpcore2-2.16.0.tar.gz", hash = "sha256:c72cd0413563b17e1cd8354677dff887466f8ec2551679759e93126534428643", size = 69886, upload-time = "2026-10-21T07:09:45.31Z" }
 wheels = [
@@ -1611,7 +1608,7 @@ name = "nvidia-cublas"
 version = "13.4.1.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-nvrtc", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-nvrtc", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d0/a0/5cd9d4b08a8320f7ca150ee0d66c97e98092922e338336cb4b62da7500c3/nvidia_cublas-13.4.1.3-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:4eb1472bf92b741e7cf24da7978dde251b58ddec2092d9f6a04f3623eb4e9a15", size = 513048232, upload-time = "2026-07-16T09:45:07.751Z" },
@@ -1665,7 +1662,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.26.0.51"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cublas", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/1c/01e1dd3dec6ffe0baaff7e722b8946d867353d05a01301f128f1730fde0b/nvidia_cudnn_cu13-9.26.0.51-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:8e5b4f5eccff721416f70ecf4353172fc4d5cdd8ca869fe6f983a4a5b0147b20", size = 595329497, upload-time = "2026-09-10T16:45:39.945Z" },
@@ -1678,7 +1675,7 @@ name = "nvidia-cufft"
 version = "12.2.0.57"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/8d/f650e6d527f9d22b5ded906c000eaebb037721c06d4ecd906df62f300979/nvidia_cufft-12.2.0.57-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1ed438568ae1088ba2c25789d10205d4104b8b140b7bd942e39a787947a0fb74", size = 218244742, upload-time = "2026-07-16T09:47:08.76Z" },
@@ -1700,9 +1697,9 @@ name = "nvidia-cusolver"
 version = "12.2.0.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-cusparse", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cublas", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cusparse", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/df/9e6b603f1d64040ce3e076e9bce1b78e2d588d0aabc9783f351cecd861ab/nvidia_cusolver-12.2.0.11-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:8be097fca28de6be0990ab216ee9b804dd51077e1d1d83acf6c9850650bdc64d", size = 250383075, upload-time = "2026-07-16T09:50:16.355Z" },
@@ -1715,7 +1712,7 @@ name = "nvidia-cusparse"
 version = "12.7.10.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-nvjitlink", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/35/abbd278fb6d039fcfb5175efa10a21007a11878bec59920d84854b47d766/nvidia_cusparse-12.7.10.12-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:597eff2cd83e3ab1d1e3a0dce9c9c879d77cf64ec2659bfdb5af6a5d02e7aaa9", size = 169043093, upload-time = "2026-07-16T09:51:37.058Z" },
@@ -1767,7 +1764,7 @@ name = "nvidia-nvshmem-cu13"
 version = "3.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-cccl", marker = "(sys_platform != 'darwin' and extra != 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "nvidia-cuda-cccl", marker = "(sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu') or (sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/81/11/1767ef120299972822a43aceffbc81ac813aad2089d817e36e4e12aa4c9c/nvidia_nvshmem_cu13-3.7.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0e748308b9e0a8a8d81859353f3e6c98fbe85a85f652a915a2ba60149a0bd124", size = 135174619, upload-time = "2026-07-17T19:24:15.404Z" },
@@ -1793,10 +1790,9 @@ dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "packaging" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "transformers" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d9/76/e4ac0c4b398ed3fe2d41e0058002d276896b9a15a54be16889d8e0d3ee92/optimum-2.3.0.tar.gz", hash = "sha256:aa96ad535a5cec68d12c6372574125452284632fe13699633a61e8bbfb09c4df", size = 124929, upload-time = "2026-08-04T15:35:18.895Z" }
@@ -1908,10 +1904,9 @@ dependencies = [
     { name = "psutil" },
     { name = "pyyaml" },
     { name = "safetensors" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "tqdm" },
     { name = "transformers" },
 ]
@@ -2537,10 +2532,9 @@ dependencies = [
     { name = "pyarrow" },
     { name = "rich" },
     { name = "sentencepiece" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "transformers" },
 ]
 
@@ -2559,11 +2553,12 @@ completion = [
     { name = "shtab" },
 ]
 cpu = [
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 cuda = [
-    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" } },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "torch", version = "2.15.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 dev = [
     { name = "build" },
@@ -2609,7 +2604,7 @@ requires-dist = [
     { name = "peft", marker = "extra == 'finetune'", specifier = ">=0.20.0" },
     { name = "pyarrow", specifier = ">=24.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0.3" },
-    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4" },
+    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=7.1.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.2" },
     { name = "rich", specifier = ">=13.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.16.0" },
@@ -2869,60 +2864,39 @@ wheels = [
 [[package]]
 name = "torch"
 version = "2.15.0"
-source = { registry = "https://download.pytorch.org/whl/cpu" }
-resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'darwin'",
-    "python_full_version == '3.13.*' and sys_platform == 'darwin'",
-    "python_full_version < '3.13' and sys_platform == 'darwin'",
-]
-dependencies = [
-    { name = "filelock", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "fsspec", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "jinja2", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "networkx", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "setuptools", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "sympy", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "typing-extensions", marker = "(sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-]
-wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438", upload-time = "2026-10-28T13:17:02Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:fbefd73b521d3c75c5a1d7c77056b2c6339b81468d14d4e33c55f525418a5855", upload-time = "2026-10-28T13:17:07Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp314-cp314-macosx_14_0_arm64.whl", hash = "sha256:0d2b2d9674fa0b9b3f50e83231aa6545a0b19e437a52f0af939a224faaa45515", upload-time = "2026-10-28T13:17:13Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp314-cp314t-macosx_14_0_arm64.whl", hash = "sha256:628f54cb55a2363a5f14471a80c1b6efb63724449d2611ad2772fb5d4c42d19d", upload-time = "2026-10-28T13:17:20Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp315-cp315-macosx_14_0_arm64.whl", hash = "sha256:06a686eb717cd3d1662363082820be45497318887c596d691af0af0c7649c8f0", upload-time = "2026-10-28T13:17:25Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.15.0-cp315-cp315t-macosx_14_0_arm64.whl", hash = "sha256:02ac0b22211c1984e5dc002d2e57fdbc13d32116537ea6ae1a0c9d07cafce0c9", upload-time = "2026-10-28T13:17:32Z" },
-]
-
-[[package]]
-name = "torch"
-version = "2.15.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.14' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.14' and sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra != 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda'",
+    "python_full_version >= '3.14' and sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'darwin' and extra == 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version >= '3.14' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version >= '3.14' and sys_platform == 'emscripten' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version >= '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version == '3.13.*' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
+    "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda'",
 ]
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "filelock", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "fsspec", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "jinja2", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "networkx", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "filelock", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "fsspec", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "jinja2", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "networkx", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "setuptools", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
-    { name = "sympy", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "setuptools", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "sympy", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
     { name = "triton", marker = "(python_full_version < '3.16' and sys_platform == 'linux' and extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "typing-extensions", marker = "(extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
+    { name = "typing-extensions", marker = "sys_platform == 'darwin' or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (extra != 'extra-12-senbonzakura-cpu' and extra != 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/17/24/7b9b755e8c4dd2395c6a94bab6a4ed8aded1735ff2538bc63cbba8abeddd/torch-2.15.0-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:593e5fd0c204284890d1c3dff643be34e549e1d24523e13402510f960d4da438", size = 138558517, upload-time = "2026-10-28T15:16:35.918Z" },
@@ -3010,31 +2984,28 @@ resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
     "python_full_version >= '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.14' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version >= '3.14' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version == '3.13.*' and sys_platform == 'darwin'",
     "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'darwin' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'darwin'",
 ]
 dependencies = [
     { name = "cuda-bindings", marker = "(python_full_version < '3.15' and sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (python_full_version >= '3.15' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "cuda-toolkit", extra = ["cublas", "cudart", "cufft", "cufile", "cupti", "cusolver", "cusparse", "nvjitlink", "nvrtc", "nvtx"], marker = "(sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "filelock", marker = "extra == 'extra-12-senbonzakura-cuda'" },
-    { name = "fsspec", marker = "extra == 'extra-12-senbonzakura-cuda'" },
-    { name = "jinja2", marker = "extra == 'extra-12-senbonzakura-cuda'" },
-    { name = "networkx", marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "filelock", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "fsspec", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "jinja2", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "networkx", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-cudnn-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-cusparselt-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-nccl-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "nvidia-nvshmem-cu13", marker = "(sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "setuptools", marker = "extra == 'extra-12-senbonzakura-cuda'" },
-    { name = "sympy", marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "setuptools", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
+    { name = "sympy", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
     { name = "triton", marker = "(python_full_version < '3.16' and sys_platform == 'linux' and extra == 'extra-12-senbonzakura-cuda') or (python_full_version >= '3.16' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda') or (sys_platform != 'linux' and extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
-    { name = "typing-extensions", marker = "extra == 'extra-12-senbonzakura-cuda'" },
+    { name = "typing-extensions", marker = "(sys_platform != 'darwin' and extra == 'extra-12-senbonzakura-cuda') or (extra == 'extra-12-senbonzakura-cpu' and extra == 'extra-12-senbonzakura-cuda')" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu132/torch-2.15.0%2Bcu132-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:b72cf81b4700684763b9439416b6cb70c0c1f1ded371a16add93349e45d81019", upload-time = "2026-10-28T13:23:00Z" },

@@ -2,17 +2,13 @@
 #
 # The one transformers release this project is approved to run, and the decision that approved it.
 #
-# open/tests/test_transformers_is_capped_below_the_kernel_default.py reads this file and fails when
-# any declaration, pin or lock names a different release, or when the kernel setting here is not
-# "off". Moving the version or the kernel setting therefore needs a new decision-log entry, and a
-# new value here, in the same change. The check is automatic so it cannot be forgotten.
-
-# Exact release, not a range. Must match the pins in open/uv.lock, workbench/uv.lock and the
-# declarations in open/pyproject.toml and workbench/pyproject.toml.
+# The release is stated in versions.toml and written here by `versions apply`; CI refuses the two apart. It follows
+# the newest release once every suite passes (Q-1451). The kernel and generation settings below are decisions of
+# their own, and tests fail when the code disagrees with them.
 version = "5.27.1"
 
 # The decision-log number that approved this version and kernel setting.
-decision = "Q-1644"
+decision = "Q-1451"
 
 # transformers enables its kernels by default from 5.25. Every model load passes use_kernels=False
 # (see open/src/senbonzakura/safeweights.py), and the provenance records it.

@@ -339,7 +339,7 @@ finetune = ["peft>=0.20.0"]
 # `datasets` is in `dev` because the test suite asserts BOTH backends read and write the same
 # bytes, and a suite that can only exercise the backend it happens to have installed is how a
 # fallback path rots into something nobody has ever run.
-dev = ["senbonzakura[abliterate,hub,completion,finetune]", "pytest>=9.0.3", "pytest-cov>=4",
+dev = ["senbonzakura[abliterate,hub,completion,finetune]", "pytest>=9.0.3", "pytest-cov>=7.1.0",
        # `-n 4` in CI, measured: 13:16 to 9:38 on four CPUs, with the coverage figure and the
        # pass and skip counts identical. It is a dev dependency rather than a CI-only install so
        # that `pytest -n 4` is available to anyone working on this locally, and so CI is not the

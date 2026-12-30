@@ -153,6 +153,8 @@ jobs:
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-action-pins
       - name: Every pickle load refused unless on the reviewed allow list
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-pickle-loads
+      - name: Every file that repeats a shared version agrees with versions.toml
+        run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- versions check
       - name: No mechanism word in user visible text, and public pages name the sandbox only where allowed
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-user-wording
 

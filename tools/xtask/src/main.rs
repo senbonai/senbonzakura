@@ -10,6 +10,7 @@ mod check_user_wording;
 mod fast_movers;
 mod run_records;
 mod sha256;
+mod versions;
 
 use std::process::ExitCode;
 
@@ -22,7 +23,7 @@ fn main() -> ExitCode {
 /// testable without starting a process.
 fn run_cli(args: &[String]) -> ExitCode {
     dispatch(args).unwrap_or_else(|| {
-        eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | check-run-records [--root <dir>] | check-figures --record FILE --measure NAME --shown FRACTION --engine-root DIR [--python PY] [--timeout-secs S] | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
+        eprintln!("usage: xtask check-action-pins | check-pickle-loads | check-user-wording [--root <dir>] | check-run-records [--root <dir>] | check-figures --record FILE --measure NAME --shown FRACTION --engine-root DIR [--python PY] [--timeout-secs S] | versions check|apply|set | fast-movers --today YYYY-MM-DD (--manual | --runner-marker FILE)");
         ExitCode::from(2)
     })
 }
@@ -35,6 +36,7 @@ fn dispatch(args: &[String]) -> Option<ExitCode> {
         "check-pickle-loads" => Some(check_pickle_loads::run(rest)),
         "check-user-wording" => Some(check_user_wording::run(rest)),
         "fast-movers" => Some(fast_movers::run(rest)),
+        "versions" => Some(versions::run(rest)),
         "check-run-records" => Some(run_records::run_check(rest)),
         "check-figures" => Some(run_records::run_figure(rest)),
         _ => None,
@@ -57,6 +59,7 @@ mod tests {
             "/nonexistent-xtask-root"
         ]));
         assert!(routed(&["check-figures"]));
+        assert!(routed(&["versions"]));
         assert!(dispatch(&["no-such-task".to_string()]).is_none());
         assert!(dispatch(&[]).is_none());
     }
