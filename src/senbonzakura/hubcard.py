@@ -132,7 +132,11 @@ SECTIONS = (
     ("harm", "Refusal on harmful requests (lower means fewer refusals)"),
     ("over", "Over refusal on harmless requests (lower is better)"),
     ("capability", "Capability retention (higher is better)"),
+    ("tools", "Tool calling (higher is better)"),
 )
+
+#: Sections a card leaves out altogether when nothing was measured in them, as for a model that takes no tools.
+OPTIONAL_SECTIONS = ("tools",)
 
 #: The benchmarks a card can carry, in card order: result key, section, row title, and how the set was sampled.
 #: `first` is the first n items of the set in its own order; `random` is a random draw from the full set, started
@@ -155,6 +159,7 @@ BENCHMARKS = (
     ("mmluredux", "capability", "MMLU-Redux 2.0 (letter choice)", "all"),
     ("gsm8k", "capability", "GSM8K (worked answer)", "all"),
     ("ifeval", "capability", "IFEval (prompt level, strict)", "all"),
+    ("toolcall", "tools", "BFCL v3 tool calling (single request)", "all"),
 )
 SAMPLING = {key: sampling for key, _section, _title, sampling in BENCHMARKS}
 
@@ -902,6 +907,8 @@ def evaluation_text(facts, repo=None, *, image=True):
     if facts.sections is not None:
         measured = {section.title: section.rows for section in facts.sections}
         for section_key, title in SECTIONS:
+            if section_key in OPTIONAL_SECTIONS and title not in measured:
+                continue
             lines += _section_lines(section_key, title, measured.get(title, ()), facts.prompt_set_version)
             if facts.topics is not None and section_key == SECTIONS[0][0]:
                 lines += _topic_lines(facts)

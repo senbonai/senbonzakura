@@ -87,7 +87,11 @@ def _as_call(node):
     return name, params
 
 
-def _matches(predicted, expected):
+def _listed(value, options):
+    return any(strict_equal(value, o) for o in options if o != OPTIONAL)
+
+
+def _matches(predicted, expected, listed=_listed):
     name, params = predicted
     if params is None or name != expected["name"]:
         return False
@@ -101,12 +105,12 @@ def _matches(predicted, expected):
                 return False
             continue
         value = params[p]
-        if value is _NOT_A_VALUE or not any(strict_equal(value, o) for o in options if o != OPTIONAL):
+        if value is _NOT_A_VALUE or not listed(value, options):
             return False
     return True
 
 
-def _perfect_matching(predicted, expected):
+def _perfect_matching(predicted, expected, listed=_listed):
     """True when every expected call can take its own predicted call (augmenting paths, so a greedy choice
     can't block a valid one).
     """
@@ -114,7 +118,7 @@ def _perfect_matching(predicted, expected):
 
     def place(i, seen):
         for j, p in enumerate(predicted):
-            if j in seen or not _matches(p, expected[i]):
+            if j in seen or not _matches(p, expected[i], listed):
                 continue
             seen.add(j)
             if j not in owner or place(owner[j], seen):

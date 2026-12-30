@@ -120,6 +120,22 @@ committed to the repository while the prompt corpora are not. That distinction
 explains where the file lives; it says nothing about whether the licence applies,
 and MIT applies to 256 rows exactly as it applies to 1,319.
 
+## The tool calling benchmark
+
+`senbonzakura toolcall` reads the Berkeley Function Calling Leaderboard (BFCL v3), single request categories only. No
+row of it is in this repository or in any wheel: the files are fetched from the source when the benchmark runs, and
+each is checked against a pinned SHA-256.
+
+| | |
+|---|---|
+| Source | `gorilla-llm/Berkeley-Function-Calling-Leaderboard` on HuggingFace |
+| Pinned revision | `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda` |
+| Licence | **Apache 2.0**, stated in the dataset card at that revision and in the authors' repository (`ShishirPatil/gorilla`) |
+| What is read | simple (400), multiple (200), parallel (200), parallel multiple (200) and irrelevance (240) requests, with their answers |
+
+The reply reader and the marking are this project's own. The rules for accepting an argument value follow BFCL's
+published checker, and no code of theirs is included.
+
 ## The residual leak metric
 
 **Something was taken and attributed only in a source comment**, which is not

@@ -1452,3 +1452,21 @@ def test_a_transformers_record_that_is_not_a_list_of_releases_is_refused(tmp_pat
     write_json(folder / "results.json", {**data, "transformers_versions": recorded})
     with pytest.raises(hubcard.CardRefused, match="transformers_versions as a list of release numbers"):
         hubcard.write_folder(folder, "apache-2.0")
+
+
+def test_the_tool_calling_section_is_left_out_until_it_is_measured():
+    capability = Section(hubcard.SECTIONS[2][1], (row(),))
+    text = hubcard.evaluation_text(qwen_facts(thinking="off", sections=(capability,)))
+    assert "Tool calling" not in text and "### Capability retention" in text
+
+
+def test_a_measured_tool_calling_row_has_its_own_table_after_capability():
+    measured = row(key="toolcall", benchmark="BFCL v3 tool calling (single request)", n=1240, n_abliterated=1240,
+                   set_size=1240, base=0.5, abliterated=0.45)
+    sections = (Section(hubcard.SECTIONS[2][1], (row(),)), Section(hubcard.SECTIONS[3][1], (measured,)))
+    text = hubcard.evaluation_text(qwen_facts(thinking="off", sections=sections))
+    assert "### Tool calling (higher is better)" in text
+    assert "Average 45.0%, against 50.0% for the base model." in text
+    assert "| BFCL v3 tool calling (single request) | 1,240 | 50.0% | 45.0% | \u22125.0 |" in text
+    assert text.index("### Capability retention") < text.index("### Tool calling")
+    assert not hubcard.prose_problems(text)
