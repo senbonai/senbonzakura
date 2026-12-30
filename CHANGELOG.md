@@ -17,6 +17,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Added
 
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
+- `python -m senbonzakura.mistralnative` writes a copy of a Mistral native format model that the engine can load.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2 and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 
