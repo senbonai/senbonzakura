@@ -331,6 +331,13 @@ def plan_edits(index, *, ablate_conv=True, prediction_head="skip", family=None):
     return plan
 
 
+def _unedited_layers(index):
+    """The layers holding a path the edit leaves alone on purpose (`writers.UNEDITED_PATHS`), by name."""
+    from .writers import UNEDITED_PATHS
+
+    return {i for i, names in enumerate(index.layers) if any(set(n.split(".")) & set(UNEDITED_PATHS) for n in names)}
+
+
 def check_writer_slots(index, plan, family, config=None):
     """Refuse when the planner's full topology does not hold the slots the family declares, before anything is written.
 
@@ -1039,6 +1046,7 @@ def bake(
         family_for_config,
         model_type_of_config,
         undeclared_family_message,
+        unedited_note,
     )
 
     arr = np.asarray(directions, dtype=np.float32)
@@ -1083,6 +1091,9 @@ def bake(
         check_writer_slots(index, topology, family, config)
         skipped = skipped_writers(index, ablate_conv=ablate_conv, family=family)
         _report_skipped(skipped, family, log)
+    left_alone = _unedited_layers(index)
+    if left_alone:
+        log(f"  WARNING: {unedited_note(left_alone)}")
     if index.head_indices:
         log(
             f"  this stack holds a prediction head at block(s) {list(index.head_indices)}, which the"
@@ -1129,7 +1140,8 @@ def bake(
                 f"Delete the output directory and re-run.")
         log("  every shard already carries this edit; nothing to do")
         return {"shards": 0, "tensors": sum(len(v) for v in planned_in.values()), "resumed": True,
-                "skipped": _skipped_record(skipped), "coverage": coverage, **stats}
+                "skipped": _skipped_record(skipped), "coverage": coverage,
+                "unedited_note": unedited_note(left_alone), **stats}
 
     already = len(index.shards()) - len(todo)
     if already:
@@ -1186,7 +1198,8 @@ def bake(
 
     log(f"  baked {total_tensors} tensor(s) across {len(todo)} shard(s) in {time.monotonic() - started:.1f}s")
     return {"shards": len(todo), "tensors": total_tensors, "resumed": bool(already), "digest": digest,
-            "skipped": _skipped_record(skipped), "coverage": coverage, **stats}
+            "skipped": _skipped_record(skipped), "coverage": coverage, "unedited_note": unedited_note(left_alone),
+            **stats}
 
 
 # ── the directions file, which is what makes the split across machines possible ─────

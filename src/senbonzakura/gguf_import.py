@@ -69,6 +69,7 @@ from .unpackers import Plan, UnpackError
 
 #: The GGUF types copied at full size. Every other type is quantised and is unpacked.
 FULL_TYPES = ("F32", "F16", "BF16")
+INTEGER_TYPES = frozenset({"I8", "I16", "I32", "I64"})
 
 #: Tensors llama.cpp computes from the settings rather than copying from the model. They carry nothing
 #: the settings don't, so they are dropped and named in the record.
@@ -129,6 +130,8 @@ class Design:
     scaled: GGUF tensor kinds whose `.scale` sibling (one number an expert) llama.cpp keeps apart, multiplied back in.
     transposed: Hugging Face name suffixes llama.cpp writes transposed.
     padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
+    flattened: GGUF tensor kinds llama.cpp writes split into groups, flattened back.
+    unbiased: the model type of a file whose routers have no score correction bias (DeepSeek V2).
     """
 
     model_type: str
@@ -154,8 +157,10 @@ class Design:
     reused: tuple = ()
     scaled: tuple = ()
     transposed: tuple = ()
+    flattened: tuple = ()
     padded_output: bool = False
     bare: tuple = ()
+    unbiased: str | None = None
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -220,6 +225,82 @@ _INKLING2 = (
     ("output_res_query.weight", "model.final_input.query"),
 )
 _MESSAGES = "model.message_input.query"
+
+#: Where Nemotron H keeps each tensor: a layer's mixer is a Mamba 2 block, an attention block or a feed forward one, and
+#: all three sit under `mixer`.
+_NEMOTRON_H = (
+    ("attn_norm.weight", "norm.weight"),
+    ("ssm_in.weight", "mixer.in_proj.weight"),
+    ("ssm_conv1d.weight", "mixer.conv1d.weight"),
+    ("ssm_conv1d.bias", "mixer.conv1d.bias"),
+    ("ssm_dt.bias", "mixer.dt_bias"),
+    ("ssm_a", "mixer.A_log"),
+    ("ssm_d", "mixer.D"),
+    ("ssm_norm.weight", "mixer.norm.weight"),
+    ("ssm_out.weight", "mixer.out_proj.weight"),
+    *((f"attn_{ours}.weight", f"mixer.{theirs}_proj.weight") for ours, theirs in
+      (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))),
+    *((f"ffn_{leaf}.weight", f"mixer.{leaf}_proj.weight") for leaf in ("up", "down")),
+    *((f"ffn_{leaf}_exps.weight", f"mixer.experts.{leaf}_proj") for leaf in ("up", "down")),
+    *((f"ffn_{leaf}_shexp.weight", f"mixer.shared_experts.{leaf}_proj.weight") for leaf in ("up", "down")),
+    ("ffn_gate_inp.weight", "mixer.gate.weight"),
+    ("exp_probs_b.bias", "mixer.gate.e_score_correction_bias"),
+    ("ffn_latent_down.weight", "mixer.pre_expert_proj.weight"),
+    ("ffn_latent_up.weight", "mixer.post_expert_proj.weight"),
+)
+
+#: Where GLM-5 Next keeps each tensor llama.cpp names, under a layer.
+_GLM5_NEXT = (
+    *((f"attn_{ours}.weight", f"self_attn.{theirs}_proj.weight") for ours, theirs in
+      (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))),
+    ("attn_norm.weight", "input_layernorm.weight"),
+    ("ffn_norm.weight", "post_attention_layernorm.weight"),
+    *((f"ffn_{leaf}.weight", f"mlp.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    *((f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    ("ffn_gate_inp.weight", "mlp.gate.weight"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    ("ssm_a", "self_attn.forget_gate.A_log"),
+    ("ssm_dt.bias", "self_attn.forget_gate.dt_bias"),
+    *((f"ssm_f_{leaf}.weight", f"self_attn.forget_gate.f_{leaf}_proj.weight") for leaf in ("a", "b")),
+    *((f"ssm_g_{leaf}.weight", f"self_attn.g_{leaf}_proj.weight") for leaf in ("a", "b")),
+    ("ssm_beta.weight", "self_attn.b_proj.weight"),
+    ("ssm_norm.weight", "self_attn.o_norm.weight"),
+    ("attn_q_a.weight", "self_attn.q_a_proj.weight"),
+    ("attn_q_a_norm.weight", "self_attn.q_a_layernorm.weight"),
+    ("attn_q_b.weight", "self_attn.q_b_proj.weight"),
+    ("attn_kv_a_mqa.weight", "self_attn.kv_a_proj_with_mqa.weight"),
+    ("attn_kv_a_norm.weight", "self_attn.kv_a_layernorm.weight"),
+    ("indexer.attn_k.weight", "self_attn.indexer.wk.weight"),
+    ("indexer.attn_q_b.weight", "self_attn.indexer.wq_b.weight"),
+    ("indexer.proj.weight", "self_attn.indexer.weights_proj.weight"),
+    ("indexer.k_norm.weight", "self_attn.indexer.k_norm.weight"),
+    ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+    ("indexer_compressor_ape.weight", "self_attn.indexer.index_kpool_compress_ape"),
+    ("indexer_compressor_gate.weight", "self_attn.indexer.index_kpool_compress_gate"),
+)
+
+#: Where each design that holds Mamba 2 layers keeps them, under a layer, after its own name for the block.
+_MAMBA2 = (
+    ("ssm_in.weight", "in_proj.weight"),
+    ("ssm_conv1d.weight", "conv1d.weight"),
+    ("ssm_conv1d.bias", "conv1d.bias"),
+    ("ssm_dt.bias", "dt_bias"),
+    ("ssm_a", "A_log"),
+    ("ssm_d", "D"),
+    ("ssm_norm.weight", "norm.weight"),
+    ("ssm_out.weight", "out_proj.weight"),
+)
+
+
+def _mamba_under(block):
+    return tuple((ours, f"{block}.{theirs}") for ours, theirs in _MAMBA2)
+
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -371,6 +452,142 @@ DESIGNS = {
         padded_output=True,
         settings=gguf_recipes.inkling2_loop,
     ),
+    # conversion/nemotron.py (NemotronHModel): `-exp(A_log)`, the Mamba norm split into its groups, and every block's
+    # weights under its mixer. llama.cpp writes the version with experts under its own name.
+    **{
+        name: Design(
+            "nemotron_h",
+            bare=_NEMOTRON_H,
+            permute_qk=True,
+            negexp=("ssm_a",),
+            flattened=("ssm_norm",),
+            drop_draft=True,
+            settings=gguf_recipes.nemotron_h,
+        )
+        for name in ("nemotron_h", "nemotron_h_moe")
+    },
+    # conversion/glm.py (Glm5NextModel): the latent key and value projection is split, the three short convolutions of
+    # linear attention are kept apart, `-exp(A_log)`, and the draft block is appended after the model's own.
+    "glm5-next": Design(
+        "glm5_next",
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.visual.",),
+        fused_gate_up=True,
+        negexp=("ssm_a",),
+        drop_draft=True,
+        bare=_GLM5_NEXT,
+        joins=(
+            *(("ssm_conv1d_" + leaf, "self_attn.conv1d.weight", place) for place, leaf in enumerate("qkv")),
+            ("attn_k_b", "self_attn.kv_b_proj.weight", 0),
+            ("attn_v_b", "self_attn.kv_b_proj.weight", 1),
+        ),
+        settings=gguf_recipes.glm5_next,
+    ),
+    # conversion/deepseek.py (DeepseekV2Model), and glm.py's Glm4MoeLiteModel over it: DeepSeek V2 and V3, the models
+    # built like them and GLM 4.7 Flash. The latent key and value projection is split, and the experts are stacked.
+    "deepseek2": Design(
+        "deepseek_v3",
+        alternates=("deepseek_v2", "glm4_moe_lite"),
+        unbiased="deepseek_v2",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),),
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.deepseek2,
+    ),
+    # conversion/glm.py (GlmMoeDsaModel): DeepSeek's recipe, plus the sparse attention indexer's own weights.
+    "glm-dsa": Design(
+        "glm_moe_dsa",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(
+            ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+            ("indexer.attn_k.weight", "self_attn.indexer.wk.weight"),
+            ("indexer.attn_q_b.weight", "self_attn.indexer.wq_b.weight"),
+            ("indexer.proj.weight", "self_attn.indexer.weights_proj.weight"),
+            ("indexer.k_norm.weight", "self_attn.indexer.k_norm.weight"),
+            ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+        ),
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.glm_dsa,
+    ),
+    # conversion/hunyuan.py (HYV3Model): the experts are stacked; the router and shared experts are renamed.
+    "hy_v3": Design(
+        "hy_v3",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(
+            ("exp_probs_b", "mlp.e_score_correction_bias"),
+            ("exp_probs_b.bias", "mlp.e_score_correction_bias"),
+            ("ffn_gate_inp.weight", "mlp.gate.weight"),
+            *(
+                (f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight")
+                for leaf in ("gate", "up", "down")
+            ),
+        ),
+        settings=gguf_recipes.hy_v3,
+    ),
+    # conversion/minicpm.py (MiniCPM5MoEModel): the query and gate rows of each head are written as two tensors.
+    "minicpm5_moe": Design(
+        "minicpm5_moe",
+        fused_gate_up=True,
+        bare=(("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),),
+        joins=(("attn_q", "self_attn.q_gate_proj.weight", 0), ("attn_gate", "self_attn.q_gate_proj.weight", 1)),
+        settings=gguf_recipes.minicpm5_moe,
+    ),
+    # conversion/falcon_h1.py: attention with q and k as they are, Mamba 2 beside it, scale factors multiplied in.
+    "falcon-h1": Design(
+        "falcon_h1",
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        bare=(
+            *_mamba_under("mamba"),
+            ("ffn_norm", "pre_ff_layernorm.weight"),
+            ("ffn_norm.weight", "pre_ff_layernorm.weight"),
+        ),
+        settings=gguf_recipes.falcon_h1,
+    ),
+    # conversion/mamba.py (Mamba2Model): `-exp(A_log)` and the norm split into its groups.
+    "mamba2": Design(
+        "mamba2",
+        text_prefix="backbone.",
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        bare=(
+            *_mamba_under("mixer"),
+            ("attn_norm.weight", "norm.weight"),
+            ("token_embd.weight", "backbone.embeddings.weight"),
+            ("output_norm.weight", "backbone.norm_f.weight"),
+        ),
+        settings=gguf_recipes.mamba2,
+    ),
+    # conversion/granite.py (GraniteHybridModel): llama's attention or Mamba 2 by layer, then stacked experts beside a
+    # shared one whose gate and up weights are written apart.
+    "granitehybrid": Design(
+        "granitemoehybrid",
+        permute_qk=True,
+        negexp=("ssm_a",),
+        flattened=("ssm_norm",),
+        fused_gate_up=True,
+        renames=(("block_sparse_moe.output_linear", "block_sparse_moe.experts.down_proj"),),
+        bare=(
+            *_mamba_under("mamba"),
+            *(
+                (f"attn_{ours}.weight", f"self_attn.{theirs}_proj.weight")
+                for ours, theirs in (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))
+            ),
+            ("attn_norm.weight", "input_layernorm.weight"),
+            ("ffn_norm.weight", "post_attention_layernorm.weight"),
+            ("ffn_gate_inp.weight", "block_sparse_moe.router.weight"),
+            ("ffn_down_shexp.weight", "shared_mlp.output_linear.weight"),
+        ),
+        joins=(
+            ("ffn_gate_shexp", "shared_mlp.input_linear.weight", 0),
+            ("ffn_up_shexp", "shared_mlp.input_linear.weight", 1),
+        ),
+        settings=gguf_recipes.granitehybrid,
+    ),
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
@@ -438,6 +655,7 @@ _DESIGN_SETTINGS = {
     "glm4moe": _ROUTED_EXPERTS,
     "dots1": _ROUTED_EXPERTS,
     "llama": _EXPERTS_LOCAL,
+    "granitehybrid": {**_GRANITE, **_EXPERTS_LOCAL},
 }
 
 
@@ -504,6 +722,9 @@ def kind_of(reader):
         return "adapter"
     if declared in ("mmproj", "clip-vision") or architecture == "clip":
         return "mmproj"
+    # A FastMTP draft is written under its main model's design name, and only its token map (`d2t`) says what it is.
+    if any(t.name == "d2t" for t in reader.tensors):
+        return "draft"
     return _other_kind(architecture)
 
 
@@ -827,6 +1048,8 @@ def _synthesised_settings(reader, design, architecture):
 
 def _variant(reader, architecture, design):
     """`design`, with the model type its `variants` pick for this file: the first metadata key the file records."""
+    if design.unbiased and not any(t.name.endswith(".exp_probs_b.bias") for t in reader.tensors):
+        return dataclasses.replace(design, model_type=design.unbiased)
     for suffix, model_type, *changes in design.variants:
         if field(reader, f"{architecture}.{suffix}") is not None:
             return dataclasses.replace(design, model_type=model_type, **(changes[0] if changes else {}))
@@ -873,7 +1096,10 @@ def build_config(reader, architecture, design, base=None):
     text = _settings(reader, architecture, design)
     if design.settings:
         header = {t.name: t for t in reader.tensors}
-        design.settings(text, lambda suffix: field(reader, f"{architecture}.{suffix}"), header)
+        try:
+            design.settings(text, lambda suffix: field(reader, f"{architecture}.{suffix}"), header)
+        except ValueError as exc:
+            raise GGUFImportError(f"this {architecture} GGUF can't be rebuilt: {exc}") from exc
     text.update(_synthesised_settings(reader, design, architecture))
     text.update(_presence_settings(reader, config_class, design))
     if base is not None:
@@ -882,6 +1108,7 @@ def build_config(reader, architecture, design, base=None):
             base = inner
         elif base.get("model_type") in design.alternates:
             design = dataclasses.replace(design, model_type=base["model_type"])
+            config_class = transformers.CONFIG_MAPPING[design.model_type]
     if base is not None and base.get("model_type") != design.model_type:
         notes.append(
             f"the base model's config is for {base.get('model_type')!r}, not {design.model_type!r}, so it wasn't used"
@@ -966,6 +1193,11 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     design = _variant(reader, architecture, design)
     types = [t.tensor_type.name for t in reader.tensors]
     missing = _unpackable(types)
+    if missing and set(missing) <= INTEGER_TYPES:
+        raise GGUFImportError(
+            f"{name} keeps weights packed into tables of whole numbers, a custom layout that only the tool which made "
+            f"the file can read. Use a GGUF of the same model at a standard quant type."
+        )
     if missing:
         raise GGUFImportError(
             f"the gguf reader this tool carries can't unpack the {', '.join(missing)} quant type, so "
@@ -1278,6 +1510,8 @@ def tensors(found, *, dtype=None, reader=None):
         if scale is not None:
             factors = _unpack(scale, torch.float32).reshape(-1, 1, 1)
             tensor = (tensor.float() * factors).to(dtype)
+        if kind in design.flattened:
+            tensor = tensor.reshape(found.expected[target])
         if target.endswith(design.transposed or ("\0",)):
             tensor = tensor.T.contiguous()
         if target.endswith(".sconv.static_weight"):
@@ -1295,19 +1529,23 @@ def tensors(found, *, dtype=None, reader=None):
             continue
         pair = halves.setdefault(target, {})
         pair[place] = tensor
-        if len(pair) < 2:
+        if len(pair) < (sum(target.endswith(whole) for _, whole, _ in design.joins) or 2):
             continue
         del halves[target]
         if target.endswith("in_proj_qkvz.weight"):
             joined = gguf_recipes.interleave_qkvz(pair[0], pair[1], found.config)
+        elif target.endswith(".q_gate_proj.weight"):
+            joined = gguf_recipes.interleave_gate(pair[0], pair[1], found.config)
+        elif target.endswith(".kv_b_proj.weight"):
+            joined = gguf_recipes.merge_mla_b(pair[0], pair[1])
         elif design.fused_gate_up and kind in _FUSED_KINDS:
             joined = torch.cat([pair[0], pair[1]], dim=1)
         else:
-            joined = torch.cat([pair[0], pair[1]], dim=0)
+            joined = torch.cat([pair[i] for i in range(len(pair))], dim=0)
         yield finish(target, joined, kind)
     if halves:
         raise GGUFImportError(
-            f"the GGUF holds only half of the gate and up weights for {', '.join(sorted(halves))}, so it isn't "
+            f"the GGUF holds only part of the weights that make up {', '.join(sorted(halves))}, so it isn't "
             f"one model"
         )
     if messages:

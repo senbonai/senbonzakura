@@ -45,6 +45,8 @@ import os
 import shutil
 import struct
 
+from .writers import unedited_note
+
 NAMESPACE = "senbonzakura"
 
 #: safetensors puts the tensor data immediately after the header and readers expect that boundary
@@ -53,7 +55,7 @@ NAMESPACE = "senbonzakura"
 ALIGNMENT = 8
 
 
-def fields(*, version, partial_layers):
+def fields(*, version, partial_layers, unedited_path_layers=()):
     """The flat string map that goes in both places.
 
     Flat and string-valued because the safetensors header allows nothing else, and the same shape
@@ -72,7 +74,7 @@ def fields(*, version, partial_layers):
         # The question a reader most needs answered, phrased so that reading it wrongly is hard.
         # `partial` is the word, not `complete`, because a missing field then reads as "unknown"
         # rather than as "fine".
-        "partial": "true" if partial_layers else "false",
+        "partial": "true" if partial_layers or unedited_path_layers else "false",
     }
     if partial_layers:
         fields["unedited_layers"] = ",".join(str(i) for i in sorted(partial_layers))
@@ -80,6 +82,11 @@ def fields(*, version, partial_layers):
                              "residual stream through a module this run deliberately left alone. "
                              "This model's refusal behaviour is only partly removed. It is a "
                              "control, not a result.")
+    if unedited_path_layers:
+        layers = set(partial_layers or ()) | set(unedited_path_layers)
+        fields["unedited_layers"] = ",".join(str(i) for i in sorted(layers))
+        note = unedited_note(unedited_path_layers)
+        fields["warning"] = f"{fields['warning']} {note}" if "warning" in fields else f"PARTIAL ABLITERATION: {note}"
     return fields
 
 

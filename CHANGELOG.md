@@ -16,9 +16,9 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2 and V3 (and models built like them, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.
-- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2 and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 
 ### Changed
 
@@ -37,6 +37,7 @@ surface it changed, and will carry a version heading when it ships.
 - An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
 - An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
 - A layer with a block the editor knows but can't edit inside is now refused rather than partly edited.
+- Qwen4 models with a per layer embedding can now be edited, and the result and the saved model say that this path is not edited.
 - Vision and audio models with no declared layout can now be edited, on their language model only.
 - GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
 - DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
