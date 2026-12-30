@@ -692,6 +692,28 @@ def split_residual_gate(norm, merged):
     return (norm.double() / branch).float(), torch.logit(branch).float()
 
 
+def hy_v4(out, field, tensors):
+    """Hunyuan 4: DeepSeek's latent attention with an indexer, gated output, a sink and hyper connections."""
+    deepseek2(out, field, tensors)
+    layers = out["num_hidden_layers"]
+    out["mlp_layer_types"] = _dense_blocks(tensors, layers)
+    for key, name in (
+        ("attention.indexer.head_count", "index_n_heads"),
+        ("attention.indexer.key_length", "index_head_dim"),
+        ("attention.indexer.top_k", "index_topk"),
+        ("hyper_connection.count", "hc_mult"),
+        ("hyper_connection.epsilon", "hc_eps"),
+        ("hyper_connection.magnitude", "hc_magnitude"),
+    ):
+        _set(out, name, field(key))
+    kinds = field("attention.indexer.types")
+    if kinds is not None:
+        out["indexer_types"] = ["full" if full else "shared" for full in kinds][:layers]
+    limit = field("swiglu_clamp_exp")
+    if limit:
+        out["swiglu_limit"] = float(_listed(limit, 1)[0])
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch

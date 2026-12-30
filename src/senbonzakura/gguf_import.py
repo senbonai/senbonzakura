@@ -385,6 +385,45 @@ _ERGO = (
     ("ffn_down_exps.weight", "mlp.experts.down_proj"),
 )
 
+#: Where Hunyuan 4 keeps each tensor, under a layer (a whole name for the last hyper connection).
+_HY_V4 = (
+    *(
+        (f"{kind}.weight", f"{name}.weight")
+        for kind, name in (
+            ("attn_q_a", "self_attn.q_a_proj"),
+            ("attn_q_a_norm", "self_attn.q_a_layernorm"),
+            ("attn_q_b", "self_attn.q_b_proj"),
+            ("attn_kv_a_mqa", "self_attn.kv_a_proj_with_mqa"),
+            ("attn_kv_a_norm", "self_attn.kv_a_layernorm"),
+            ("attn_output", "self_attn.o_proj"),
+            ("attn_gate", "self_attn.gate_proj"),
+            ("indexer.attn_k", "self_attn.indexer.wk"),
+            ("indexer.attn_q_b", "self_attn.indexer.wq_b"),
+            ("indexer.proj", "self_attn.indexer.weights_proj"),
+            ("indexer.k_norm", "self_attn.indexer.k_norm"),
+            ("attn_norm", "input_layernorm"),
+            ("ffn_norm", "post_attention_layernorm"),
+            ("ffn_gate_inp", "mlp.gate"),
+            ("ffn_gate", "mlp.gate_proj"),
+            ("ffn_up", "mlp.up_proj"),
+            ("ffn_down", "mlp.down_proj"),
+            ("ffn_gate_shexp", "mlp.shared_experts.gate_proj"),
+            ("ffn_up_shexp", "mlp.shared_experts.up_proj"),
+            ("ffn_down_shexp", "mlp.shared_experts.down_proj"),
+        )
+    ),
+    ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+    ("attn_sinks.weight", "self_attn.sinks"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    *((f"output_hc_{leaf}.weight", f"model.hc_head.hc_{leaf}") for leaf in ("fn", "base", "scale")),
+)
+
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
 DESIGNS = {
@@ -693,6 +732,15 @@ DESIGNS = {
             ("post_ffn_norm", "ffn_residual"),
         ),
         settings=gguf_recipes.ergo,
+    ),
+    # conversion/hy_v4.py: the latent key and value projection is split and the fused experts are parted.
+    "hy_v4": Design(
+        "hy_v4",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=_HY_V4,
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.hy_v4,
     ),
     "gemma4": Design(
         "gemma4_text",

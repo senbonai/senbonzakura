@@ -298,3 +298,83 @@ def test_an_ergo_residual_scale_no_gate_could_give_is_refused(tmp_path):
     found = G.plan(str(path), fetch=None)
     with pytest.raises(G.GGUFImportError, match="residual gate"):
         list(G.tensors(found))
+
+
+# --------------------------------------------------------------------------- Hunyuan 4
+
+
+def _hy_v4_config():
+    return transformers.HYV4Config(
+        **{k: v for k, v in TEXT.items() if k != "head_dim"},
+        num_hidden_layers=4,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        kv_lora_rank=12,
+        q_lora_rank=20,
+        qk_nope_head_dim=8,
+        qk_rope_head_dim=4,
+        v_head_dim=6,
+        indexer_types=["full", "shared", "full", "shared"],
+        index_head_dim=8,
+        index_n_heads=2,
+        index_topk=8,
+        hc_mult=2,
+    )
+
+
+def _hy_v4_meta(w, t):
+    w.add_head_count_kv(1)
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_rope_dimension_count(t.qk_rope_head_dim)
+    w.add_q_lora_rank(t.q_lora_rank)
+    w.add_kv_lora_rank(t.kv_lora_rank)
+    w.add_key_length(t.kv_lora_rank + t.qk_rope_head_dim)
+    w.add_value_length(t.kv_lora_rank)
+    w.add_key_length_mla(t.qk_nope_head_dim + t.qk_rope_head_dim)
+    w.add_value_length_mla(t.v_head_dim)
+    w.add_leading_dense_block_count(t.mlp_layer_types.count("dense"))
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+    w.add_swiglu_clamp_exp([t.swiglu_limit] * t.num_hidden_layers)
+    w.add_hyper_connection_count(t.hc_mult)
+    w.add_hyper_connection_epsilon(t.hc_eps)
+    w.add_hyper_connection_magnitude(t.hc_magnitude)
+    w.add_indexer_head_count(t.index_n_heads)
+    w.add_indexer_key_length(t.index_head_dim)
+    w.add_indexer_top_k(t.index_topk)
+    w.add_indexer_types([kind == "full" for kind in t.indexer_types])
+
+
+#: The names the publisher's own checkpoint uses, which the converter reads, where `save_pretrained` differs.
+_HY_V4_PUBLISHED = (
+    ("hc_pre.hc_attn_layer.", "hc_attn_layer.hc_pre."),
+    ("hc_pre.hc_mlp_layer.", "hc_mlp_layer.hc_pre."),
+    ("hc_pre.hc_head.", "hc_head."),
+    ("mlp.linear_gate.", "mlp.gate_proj."),
+    ("shared_experts.linear_gate.", "shared_experts.gate_proj."),
+)
+
+
+def _hy_v4_tensors(model):
+    source = {}
+    for name, value in _on_disk(model).items():
+        spelt = name
+        for saved, published in _HY_V4_PUBLISHED:
+            spelt = spelt.replace(saved, published)
+        source[spelt] = value
+    return _modified(_bare_converter("HYV4ForCausalLM", model.config), source)
+
+
+def test_hunyuan_4_unpacks_to_the_model_it_came_from(tmp_path):
+    model = _tiny_model(_hy_v4_config())
+    found, _record = _round_trip(tmp_path, "hy_v4", model.config, _hy_v4_meta, _hy_v4_tensors(model), model)
+    assert found.config.indexer_types == model.config.indexer_types
+    assert found.config.mlp_layer_types == model.config.mlp_layer_types
