@@ -135,6 +135,8 @@ class Design:
     integers: GGUF tensor kinds that hold whole numbers, such as a routing table, copied as they are.
     swapped: GGUF tensor kinds of stacked experts whose last two dimensions llama.cpp transposes.
     gated_norms: (post norm kind, residual scale kind) pairs llama.cpp folds a residual gate into.
+    original_config: set for a design whose settings come from the original model's config.json alone, to the model
+        type that file gives the text model; without it the file is refused.
     """
 
     model_type: str
@@ -167,6 +169,7 @@ class Design:
     integers: tuple = ()
     swapped: tuple = ()
     gated_norms: tuple = ()
+    original_config: str | None = None
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -422,6 +425,29 @@ _HY_V4 = (
         for leaf in ("fn", "base", "scale")
     ),
     *((f"output_hc_{leaf}.weight", f"model.hc_head.hc_{leaf}") for leaf in ("fn", "base", "scale")),
+)
+
+#: Where Step keeps each tensor, under a layer.
+_STEP35 = (
+    *(
+        (f"attn_{ours}.weight", f"self_attn.{theirs}.weight")
+        for ours, theirs in (
+            ("q", "q_proj"),
+            ("k", "k_proj"),
+            ("v", "v_proj"),
+            ("output", "o_proj"),
+            ("gate", "g_proj"),
+            ("q_norm", "q_norm"),
+            ("k_norm", "k_norm"),
+        )
+    ),
+    ("attn_norm.weight", "input_layernorm.weight"),
+    ("ffn_norm.weight", "post_attention_layernorm.weight"),
+    *((f"ffn_{leaf}.weight", f"mlp.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    *((f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    ("ffn_gate_inp.weight", "mlp.gate.weight"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
 )
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
@@ -741,6 +767,19 @@ DESIGNS = {
         bare=_HY_V4,
         joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
         settings=gguf_recipes.hy_v4,
+    ),
+    # conversion/step3.py (Step35Model): 1 added to every norm weight and the experts stacked. The header doesn't
+    # hold the rotary scaling's settings, so the original model's config is the only source of the settings.
+    "step35": Design(
+        "step3p7",
+        text_prefix="model.language_model.",
+        text_config="text_config",
+        absent=("model.vision_model.", "model.vision_downsampler", "model.multi_modal_projector."),
+        shift=(("norm.weight", 1.0),),
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=_STEP35,
+        original_config="step3p5",
     ),
     "gemma4": Design(
         "gemma4_text",
@@ -1243,6 +1282,8 @@ def build_config(reader, architecture, design, base=None):
 
     notes = []
     design = _variant(reader, architecture, design)
+    if design.original_config:
+        base = _original_config(base, design, architecture)
     try:
         config_class = transformers.CONFIG_MAPPING[design.model_type]
     except KeyError as exc:
@@ -1256,6 +1297,8 @@ def build_config(reader, architecture, design, base=None):
             raise GGUFImportError(f"this {architecture} GGUF can't be rebuilt: {exc}") from exc
     text.update(_synthesised_settings(reader, design, architecture))
     text.update(_presence_settings(reader, config_class, design))
+    if design.original_config:
+        text = {"tie_word_embeddings": text["tie_word_embeddings"]}
     if base is not None:
         inner = base.get("text_config") or {}
         if not design.text_config and inner.get("model_type") == design.model_type:
@@ -1278,6 +1321,9 @@ def build_config(reader, architecture, design, base=None):
         whole["tie_word_embeddings"] = text["tie_word_embeddings"]
         target.setdefault("model_type", f"{design.model_type}_text")
     whole.pop("architectures", None)
+    # `auto_map` names code in the model's repository, which transformers would offer to run.
+    for part in (whole, target):
+        part.pop("auto_map", None)
     whole.pop("quantization_config", None)
     try:
         config = config_class.from_dict(whole)
@@ -1286,6 +1332,18 @@ def build_config(reader, architecture, design, base=None):
             f"the settings in the GGUF don't make a valid {design.model_type} config ({exc})"
         ) from exc
     return config, notes
+
+
+def _original_config(base, design, architecture):
+    """The original model's own config, with a text only one set under `text_config`, or a refusal without it."""
+    if base and base.get("model_type") == design.original_config:
+        return {"model_type": design.model_type, "text_config": base}
+    if base and base.get("model_type") == design.model_type:
+        return base
+    raise GGUFImportError(
+        f"this {architecture} GGUF leaves out settings the model needs, so it can only be unpacked with the original "
+        f"model's config.json. Put that file in the same folder as the GGUF and try again."
+    )
 
 
 def meta_model(config):

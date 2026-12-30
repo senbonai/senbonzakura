@@ -85,7 +85,7 @@ def _write(path, arch, config, meta, tensors):
     w.add_block_count(config.num_hidden_layers)
     w.add_context_length(config.max_position_embeddings)
     w.add_embedding_length(config.hidden_size)
-    w.add_head_count(config.num_attention_heads)
+    w.add_head_count(config.to_dict()["num_attention_heads"])
     w.add_pad_token_id(0)
     w.add_bos_token_id(1)
     w.add_eos_token_id(2)
@@ -378,3 +378,86 @@ def test_hunyuan_4_unpacks_to_the_model_it_came_from(tmp_path):
     found, _record = _round_trip(tmp_path, "hy_v4", model.config, _hy_v4_meta, _hy_v4_tensors(model), model)
     assert found.config.indexer_types == model.config.indexer_types
     assert found.config.mlp_layer_types == model.config.mlp_layer_types
+
+
+# --------------------------------------------------------------------------- Step
+
+
+def _step_config():
+    text = dict(
+        TEXT,
+        num_hidden_layers=4,
+        num_key_value_heads=2,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        share_expert_dim=24,
+        num_sliding_attention_heads=8,
+        sliding_window=8,
+        layer_types=["full_attention", "sliding_attention", "full_attention", "sliding_attention"],
+        mlp_layer_types=["dense", "sparse", "sparse", "sparse"],
+    )
+    vision = dict(
+        hidden_size=16, intermediate_size=32, num_hidden_layers=1, num_attention_heads=2, image_size=28, patch_size=14
+    )
+    return transformers.Step3p7Config(text_config=text, vision_config=vision)
+
+
+def _step_file(path, model, config):
+    text = config.text_config
+    converter = _bare_converter("Step3p7ForConditionalGeneration", text)
+    type(converter)._n_main_layers = text.num_hidden_layers
+    tensors = _modified(
+        converter, {k: v for k, v in _on_disk(model).items() if ".vision" not in k and "multi_modal" not in k}
+    )
+
+    def meta(w, t):
+        w.add_layer_norm_rms_eps(t.rms_norm_eps)
+
+    _write(path, "step35", text, meta, tensors)
+
+
+def test_step_unpacks_with_the_original_config(tmp_path):
+    config = _step_config()
+    model = _tiny_model(config, 0, transformers.AutoModelForImageTextToText)
+    path = tmp_path / "tiny.gguf"
+    _step_file(path, model, config)
+    out = tmp_path / "out"
+    G.convert(str(path), str(out), found=G.plan(str(path), base_config=config.to_dict(), fetch=None))
+    weights = {}
+    for shard in sorted(out.glob("model-*.safetensors")):
+        weights.update(load_file(str(shard)))
+    text = {k: v for k, v in model.state_dict().items() if "language_model" in k or k.startswith("lm_head")}
+    assert set(weights) == set(text)
+    for key, value in text.items():
+        assert torch.allclose(weights[key].float(), value.float(), rtol=1e-2, atol=1e-6), f"{key} did not come back"
+    loaded = transformers.AutoModelForImageTextToText.from_pretrained(str(out), dtype=torch.float32)
+    model.float()
+    with torch.no_grad():
+        ours, theirs = loaded(input_ids=IDS).logits.float(), model(input_ids=IDS).logits.float()
+    assert torch.allclose(ours, theirs, atol=1e-3), (ours - theirs).abs().max().item()
+
+
+def test_a_base_configs_pointer_to_its_own_code_is_never_followed(tmp_path):
+    config = _step_config()
+    model = _tiny_model(config, 0, transformers.AutoModelForImageTextToText)
+    path = tmp_path / "tiny.gguf"
+    _step_file(path, model, config)
+    code = {"AutoConfig": "configuration_x.XConfig", "AutoModelForCausalLM": "modeling_x.XForCausalLM"}
+    text_only = {**config.text_config.to_dict(), "model_type": "step3p5", "auto_map": code}
+    for base in (text_only, {**config.to_dict(), "auto_map": code}):
+        written = G.plan(str(path), base_config=base, fetch=None).config.to_dict()
+        assert "auto_map" not in written and "auto_map" not in written["text_config"]
+
+
+def test_step_takes_a_text_only_original_config_and_refuses_to_guess_without_one(tmp_path):
+    config = _step_config()
+    model = _tiny_model(config, 0, transformers.AutoModelForImageTextToText)
+    path = tmp_path / "tiny.gguf"
+    _step_file(path, model, config)
+    text_only = {**config.text_config.to_dict(), "model_type": "step3p5"}
+    assert G.plan(str(path), base_config=text_only, fetch=None).config.text_config.num_hidden_layers == 4
+    for base in (None, {"model_type": "llama"}):
+        with pytest.raises(G.GGUFImportError, match=r"original model's config\.json"):
+            G.plan(str(path), base_config=base, fetch=None)
