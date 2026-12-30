@@ -17,6 +17,8 @@ surface it changed, and will carry a version heading when it ships.
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V3, V3.2 and V4, ERNIE MoE, Hunyuan 4, GPT NeoX, Phi 4 and DeepSeek V2 checkpoints that the converter refused.
+- `convert` now refuses a file whose header promises more blocks than it holds, when a draft head was left out.
 - The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
 
 ### Licence

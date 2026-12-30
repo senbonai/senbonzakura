@@ -355,6 +355,15 @@ def claimed_quant(name):
     return None
 
 
+FLOAT_TYPES = ("F32", "F16", "BF16")
+
+
+def matrix_type(path):
+    """The type every weight matrix in the file is stored as, or None when they differ or there are none."""
+    types = {t["type"] for t in read_tensor_info(path) if len(t["dims"]) > 1}
+    return types.pop() if len(types) == 1 else None
+
+
 def verify(path, *, expect_quant=None, expect_arch=None, min_tensors=1):
     """Read the header and check the file is what it is supposed to be. Returns the header.
 
@@ -374,9 +383,15 @@ def verify(path, *, expect_quant=None, expect_arch=None, min_tensors=1):
             f"{path} reports architecture {head['architecture']!r}, not the expected "
             f"{expect_arch!r}. This is a different model from the one asked for.")
 
+    want = None if expect_quant is False else expect_quant if expect_quant is not None else claimed_quant(path)
+    # Some of the converter's model classes (GPT NeoX is one) never write `general.file_type`, so a file that
+    # says nothing is read from its tensors, when the question is which float type it holds.
+    if head["file_type"] is None and head.get("file_type_id") is None and want in (None, *FLOAT_TYPES):
+        found = matrix_type(path)
+        head["file_type"] = found if found in FLOAT_TYPES else None
+
     if expect_quant is False:
         return head
-    want = expect_quant if expect_quant is not None else claimed_quant(path)
     if want is None:
         return head
     got = head["file_type"]
