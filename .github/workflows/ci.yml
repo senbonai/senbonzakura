@@ -6,7 +6,7 @@ name: CI
 # token. The version comment after each SHA is for humans; the SHA is the pin.
 
 on:
-  # A push to `dev` runs only the quick jobs; the suites run nightly (nightly.yml), on `main`, on a
+  # A push to `dev` runs only the quick jobs; the suites run nightly (started from outside GitHub), on `main`, on a
   # version tag, on a pull request and by hand.
   push:
     branches: [main, dev]
