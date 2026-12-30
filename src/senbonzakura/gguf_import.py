@@ -129,6 +129,7 @@ class Design:
     scaled: GGUF tensor kinds whose `.scale` sibling (one number an expert) llama.cpp keeps apart, multiplied back in.
     transposed: Hugging Face name suffixes llama.cpp writes transposed.
     padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
+    flattened: GGUF tensor kinds llama.cpp writes split into groups, flattened back.
     """
 
     model_type: str
@@ -154,6 +155,7 @@ class Design:
     reused: tuple = ()
     scaled: tuple = ()
     transposed: tuple = ()
+    flattened: tuple = ()
     padded_output: bool = False
     bare: tuple = ()
 
@@ -220,6 +222,29 @@ _INKLING2 = (
     ("output_res_query.weight", "model.final_input.query"),
 )
 _MESSAGES = "model.message_input.query"
+
+#: Where Nemotron H keeps each tensor: a layer's mixer is a Mamba 2 block, an attention block or a feed forward one, and
+#: all three sit under `mixer`.
+_NEMOTRON_H = (
+    ("attn_norm.weight", "norm.weight"),
+    ("ssm_in.weight", "mixer.in_proj.weight"),
+    ("ssm_conv1d.weight", "mixer.conv1d.weight"),
+    ("ssm_conv1d.bias", "mixer.conv1d.bias"),
+    ("ssm_dt.bias", "mixer.dt_bias"),
+    ("ssm_a", "mixer.A_log"),
+    ("ssm_d", "mixer.D"),
+    ("ssm_norm.weight", "mixer.norm.weight"),
+    ("ssm_out.weight", "mixer.out_proj.weight"),
+    *((f"attn_{ours}.weight", f"mixer.{theirs}_proj.weight") for ours, theirs in
+      (("q", "q"), ("k", "k"), ("v", "v"), ("output", "o"))),
+    *((f"ffn_{leaf}.weight", f"mixer.{leaf}_proj.weight") for leaf in ("up", "down")),
+    *((f"ffn_{leaf}_exps.weight", f"mixer.experts.{leaf}_proj") for leaf in ("up", "down")),
+    *((f"ffn_{leaf}_shexp.weight", f"mixer.shared_experts.{leaf}_proj.weight") for leaf in ("up", "down")),
+    ("ffn_gate_inp.weight", "mixer.gate.weight"),
+    ("exp_probs_b.bias", "mixer.gate.e_score_correction_bias"),
+    ("ffn_latent_down.weight", "mixer.pre_expert_proj.weight"),
+    ("ffn_latent_up.weight", "mixer.post_expert_proj.weight"),
+)
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -371,6 +396,19 @@ DESIGNS = {
         padded_output=True,
         settings=gguf_recipes.inkling2_loop,
     ),
+    # conversion/nemotron.py (NemotronHModel): `-exp(A_log)`, the Mamba norm split into its groups, and every block's
+    # weights under its mixer. llama.cpp writes the version with experts under its own name.
+    **{
+        name: Design(
+            "nemotron_h",
+            bare=_NEMOTRON_H,
+            permute_qk=True,
+            negexp=("ssm_a",),
+            flattened=("ssm_norm",),
+            settings=gguf_recipes.nemotron_h,
+        )
+        for name in ("nemotron_h", "nemotron_h_moe")
+    },
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
@@ -504,6 +542,9 @@ def kind_of(reader):
         return "adapter"
     if declared in ("mmproj", "clip-vision") or architecture == "clip":
         return "mmproj"
+    # A FastMTP draft is written under its main model's design name, and only its token map (`d2t`) says what it is.
+    if any(t.name == "d2t" for t in reader.tensors):
+        return "draft"
     return _other_kind(architecture)
 
 
@@ -1278,6 +1319,8 @@ def tensors(found, *, dtype=None, reader=None):
         if scale is not None:
             factors = _unpack(scale, torch.float32).reshape(-1, 1, 1)
             tensor = (tensor.float() * factors).to(dtype)
+        if kind in design.flattened:
+            tensor = tensor.reshape(found.expected[target])
         if target.endswith(design.transposed or ("\0",)):
             tensor = tensor.T.contiguous()
         if target.endswith(".sconv.static_weight"):

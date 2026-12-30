@@ -358,3 +358,38 @@ def stack_messages(parts):
     for i, four in enumerate(parts):
         out[0, 2 * i], out[1, 2 * i], out[1, 2 * i + 1], out[0, 2 * i + 1] = four[0], four[1], four[2], four[3]
     return out
+
+
+def nemotron_h(out, field, tensors):
+    """Each layer's kind from the header: a feed forward length marks a feed forward layer, a head count an attention
+    one, and the rest are Mamba 2."""
+    layers = _layers(out, field)
+    forward = _listed(field("feed_forward_length"), layers, 0)[:layers]
+    heads = _listed(field("attention.head_count_kv"), layers, 0)[:layers]
+    wide = "moe" if field("expert_count") else "mlp"
+    out["layers_block_type"] = [
+        wide if f else "full_attention" if h else "linear_attention" for f, h in zip(forward, heads, strict=False)
+    ]
+    if any(forward):
+        out["intermediate_size"] = int(max(forward))
+    out.pop("num_key_value_heads", None)
+    if any(heads):
+        out["num_key_value_heads"] = int(max(heads))
+    _set(out, "conv_kernel", field("ssm.conv_kernel"))
+    _set(out, "ssm_state_size", field("ssm.state_size"))
+    _set(out, "n_groups", field("ssm.group_count"))
+    rank, inner = field("ssm.time_step_rank"), field("ssm.inner_size")
+    if rank and inner:
+        out["mamba_num_heads"] = int(rank)
+        out["mamba_head_dim"] = int(inner) // int(rank)
+    _set(out, "use_conv_bias", "blk.0.ssm_conv1d.bias" in tensors or None)
+    _set(out, "layer_norm_epsilon", field("attention.layer_norm_rms_epsilon"))
+    if field("expert_count"):
+        _set(out, "n_routed_experts", field("expert_count"))
+        _set(out, "num_experts_per_tok", field("expert_used_count"))
+        _set(out, "moe_intermediate_size", field("expert_feed_forward_length"))
+        _set(out, "moe_shared_expert_intermediate_size", field("expert_shared_feed_forward_length"))
+        _set(out, "n_shared_experts", field("expert_shared_count"))
+        _set(out, "norm_topk_prob", field("expert_weights_norm"))
+        _set(out, "routed_scaling_factor", field("expert_weights_scale"))
+        _set(out, "moe_latent_size", field("moe_latent_size"))

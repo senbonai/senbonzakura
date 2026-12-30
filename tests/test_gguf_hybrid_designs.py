@@ -163,6 +163,28 @@ def _inkling2():
     )
 
 
+def _nemotron_h(moe=False):
+    experts = dict(
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        moe_intermediate_size=24,
+        moe_shared_expert_intermediate_size=40,
+        n_shared_experts=1,
+    )
+    feed = "moe" if moe else "mlp"
+    return lambda: transformers.NemotronHConfig(
+        **{k: v for k, v in TEXT.items() if k != "head_dim"},
+        head_dim=8,
+        layers_block_type=["mamba", feed, "attention", feed],
+        ssm_state_size=16,
+        mamba_num_heads=8,
+        mamba_head_dim=8,
+        n_groups=2,
+        conv_kernel=4,
+        **(experts if moe else {}),
+    )
+
+
 def _text(config):
     return config.get_text_config()
 
@@ -341,6 +363,31 @@ def _meta_inkling2(w, t):
     w.add_loop_gate_rank(t.loop_gate_rank)
 
 
+def _meta_nemotron_h(w, t):
+    kinds = t.layers_block_type
+    feed = t.moe_intermediate_size if "moe" in kinds else t.intermediate_size
+    w.add_feed_forward_length([feed if k in ("mlp", "moe") else 0 for k in kinds])
+    w.add_head_count_kv([t.num_key_value_heads if k == "full_attention" else 0 for k in kinds])
+    w.add_layer_norm_rms_eps(t.layer_norm_epsilon)
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_rope_freq_base(10_000.0)
+    w.add_rope_dimension_count(t.head_dim)
+    w.add_ssm_conv_kernel(t.conv_kernel)
+    w.add_ssm_state_size(t.ssm_state_size)
+    w.add_ssm_group_count(t.n_groups)
+    w.add_ssm_time_step_rank(t.mamba_num_heads)
+    w.add_ssm_inner_size(t.mamba_num_heads * t.mamba_head_dim)
+    if "moe" in kinds:
+        w.add_expert_count(t.n_routed_experts)
+        w.add_expert_used_count(t.num_experts_per_tok)
+        w.add_expert_feed_forward_length(t.moe_intermediate_size)
+        w.add_expert_shared_feed_forward_length(t.moe_shared_expert_intermediate_size)
+        w.add_expert_shared_count(t.n_shared_experts)
+        w.add_expert_weights_norm(t.norm_topk_prob)
+        w.add_expert_weights_scale(t.routed_scaling_factor)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -389,6 +436,8 @@ CASES = {
     "lfm3": Case("lfm3", "Lfm3ForCausalLM", _lfm3, _meta_lfm3),
     "gemma4": Case("gemma4", "Gemma4ForCausalLM", _gemma4(), _meta_gemma4),
     "inkling2_loop": Case("inkling2_loop", "Inkling2LoopForCausalLM", _inkling2, _meta_inkling2),
+    "nemotron_h": Case("nemotron_h", "NemotronHForCausalLM", _nemotron_h(), _meta_nemotron_h),
+    "nemotron_h_moe": Case("nemotron_h_moe", "NemotronHForCausalLM", _nemotron_h(moe=True), _meta_nemotron_h),
     "gemma4-moe": Case(
         "gemma4",
         "Gemma4ForCausalLM",
@@ -429,6 +478,8 @@ def _converted(case, model):
     spec.update(text.to_dict())
     # What the converter's constructor and tensor index set on the class before any tensor is filtered.
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
+    if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
+        on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)
     me.hparams = spec
@@ -437,6 +488,14 @@ def _converted(case, model):
     me.rope_parameters = spec.get("rope_parameters") or {}
     me.hf_arch = case.converter
     me.dir_model = _vocabulary(text.vocab_size)
+    if case.arch.startswith("nemotron_h"):  # what the converter's constructor works out from the config
+        kinds = text.layers_block_type
+        me.hparam_prefixes, me._experts, me._tok_embd, me._mtp_bid = ["mamba"], None, None, None
+        me._ssm_layers = [i for i, kind in enumerate(kinds) if kind == "linear_attention"]
+        me._mlp_layers = [i for i, kind in enumerate(kinds) if kind in ("mlp", "moe")]
+        me._attn_layers = [i for i, kind in enumerate(kinds) if kind == "full_attention"]
+        me.d_model, me.n_group = text.mamba_head_dim, text.n_groups
+        me.d_inner, me.is_moe = text.mamba_num_heads * text.mamba_head_dim, case.arch.endswith("_moe")
     me.is_mistral_format = False
     me.fuse_gate_up_exps = False
     me.fuse_qkv = False
@@ -808,3 +867,15 @@ def test_an_experts_scale_kept_apart_is_multiplied_back_in(tmp_path):
         weights.update(load_file(str(shard)))
     want = model.state_dict()["model.layers.0.mlp.experts.down_proj"]
     assert torch.allclose(weights["model.layers.0.mlp.experts.down_proj"].float(), want.float(), rtol=1e-2, atol=1e-6)
+
+
+def test_a_draft_written_under_its_main_models_design_name_is_known_by_its_token_map(tmp_path):
+    path = tmp_path / "fastmtp.gguf"
+    w = gguf.GGUFWriter(str(path), "qwen35")
+    w.add_tensor("d2t", np.arange(4, dtype=np.int32))
+    w.write_header_to_file()
+    w.write_kv_data_to_file()
+    w.write_tensors_to_file()
+    w.close()
+    with pytest.raises(G.GGUFImportError, match="draft model"):
+        G.plan(str(path), fetch=None)
