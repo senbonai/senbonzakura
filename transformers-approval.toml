@@ -12,7 +12,7 @@
 version = "5.27.1"
 
 # The decision-log number that approved this version and kernel setting.
-decision = "Q-1451"
+decision = "Q-1644"
 
 # transformers enables its kernels by default from 5.25. Every model load passes use_kernels=False
 # (see open/src/senbonzakura/safeweights.py), and the provenance records it.
