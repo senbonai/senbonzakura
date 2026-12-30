@@ -16,7 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
-- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2, Nemotron H, GLM-5 Next and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2, Nemotron H, GLM-5 Next, DeepSeek V2 and V3 (and models built like them, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 
 ### Changed
 

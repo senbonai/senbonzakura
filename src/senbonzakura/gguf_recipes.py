@@ -460,6 +460,34 @@ def glm5_next(out, field, _tensors):
         out["swiglu_limit"] = float(_listed(limit, 1)[0])
 
 
+def deepseek2(out, field, _tensors):
+    """Multi head latent attention: llama.cpp records one key value head, so the model's own count is its head count."""
+    layers = _layers(out, field)
+    out["num_key_value_heads"] = out.get("num_attention_heads")
+    dense = field("leading_dense_block_count")
+    if dense is not None:
+        out["first_k_dense_replace"] = min(int(dense), layers)
+    out["q_lora_rank"] = field("attention.q_lora_rank")
+    _set(out, "head_dim", field("rope.dimension_count"))
+    out["n_group"] = int(field("expert_group_count") or 1)
+    out["topk_group"] = int(field("expert_group_used_count") or 1)
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+        ("attention.kv_lora_rank", "kv_lora_rank"),
+        ("rope.dimension_count", "qk_rope_head_dim"),
+        ("attention.value_length_mla", "v_head_dim"),
+    ):
+        _set(out, name, field(key))
+    width = field("attention.key_length_mla")
+    if width is not None:
+        out["qk_nope_head_dim"] = int(width) - int(field("rope.dimension_count") or 0)
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch

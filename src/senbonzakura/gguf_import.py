@@ -131,6 +131,7 @@ class Design:
     transposed: Hugging Face name suffixes llama.cpp writes transposed.
     padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
     flattened: GGUF tensor kinds llama.cpp writes split into groups, flattened back.
+    unbiased: the model type of a file whose routers have no score correction bias (DeepSeek V2).
     """
 
     model_type: str
@@ -159,6 +160,7 @@ class Design:
     flattened: tuple = ()
     padded_output: bool = False
     bare: tuple = ()
+    unbiased: str | None = None
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -464,6 +466,18 @@ DESIGNS = {
             ("attn_v_b", "self_attn.kv_b_proj.weight", 1),
         ),
         settings=gguf_recipes.glm5_next,
+    ),
+    # conversion/deepseek.py (DeepseekV2Model), and glm.py's Glm4MoeLiteModel over it: DeepSeek V2 and V3, the models
+    # built like them and GLM 4.7 Flash. The latent key and value projection is split, and the experts are stacked.
+    "deepseek2": Design(
+        "deepseek_v3",
+        alternates=("deepseek_v2", "glm4_moe_lite"),
+        unbiased="deepseek_v2",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),),
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.deepseek2,
     ),
     "gemma4": Design(
         "gemma4_text",
@@ -924,6 +938,8 @@ def _synthesised_settings(reader, design, architecture):
 
 def _variant(reader, architecture, design):
     """`design`, with the model type its `variants` pick for this file: the first metadata key the file records."""
+    if design.unbiased and not any(t.name.endswith(".exp_probs_b.bias") for t in reader.tensors):
+        return dataclasses.replace(design, model_type=design.unbiased)
     for suffix, model_type, *changes in design.variants:
         if field(reader, f"{architecture}.{suffix}") is not None:
             return dataclasses.replace(design, model_type=model_type, **(changes[0] if changes else {}))
@@ -982,6 +998,7 @@ def build_config(reader, architecture, design, base=None):
             base = inner
         elif base.get("model_type") in design.alternates:
             design = dataclasses.replace(design, model_type=base["model_type"])
+            config_class = transformers.CONFIG_MAPPING[design.model_type]
     if base is not None and base.get("model_type") != design.model_type:
         notes.append(
             f"the base model's config is for {base.get('model_type')!r}, not {design.model_type!r}, so it wasn't used"

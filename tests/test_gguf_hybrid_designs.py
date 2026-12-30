@@ -445,6 +445,47 @@ def _meta_glm5_next(w, t):
     w.add_swiglu_clamp_exp([t.swiglu_limit] * len(t.layer_types))
 
 
+def _mla(cls):
+    return lambda: cls(
+        **{k: v for k, v in TEXT.items() if k not in ("num_key_value_heads", "head_dim", "intermediate_size")},
+        num_key_value_heads=4,
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_shared_experts=1,
+        first_k_dense_replace=1,
+        kv_lora_rank=12,
+        q_lora_rank=20,
+        qk_nope_head_dim=8,
+        qk_rope_head_dim=4,
+        v_head_dim=6,
+        n_group=1,
+        topk_group=1,
+    )
+
+
+def _meta_mla(w, t):
+    w.add_head_count_kv(1)
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_leading_dense_block_count(t.first_k_dense_replace)
+    w.add_q_lora_rank(t.q_lora_rank)
+    w.add_kv_lora_rank(t.kv_lora_rank)
+    w.add_key_length(t.kv_lora_rank + t.qk_rope_head_dim)
+    w.add_value_length(t.kv_lora_rank)
+    w.add_key_length_mla(t.qk_nope_head_dim + t.qk_rope_head_dim)
+    w.add_value_length_mla(t.v_head_dim)
+    w.add_rope_dimension_count(t.qk_rope_head_dim)
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -508,6 +549,9 @@ CASES = {
         _meta_glm5_next,
         transformers.AutoModelForImageTextToText,
     ),
+    "deepseek-v3": Case("deepseek2", "DeepseekV3ForCausalLM", _mla(transformers.DeepseekV3Config), _meta_mla),
+    "deepseek-v2": Case("deepseek2", "DeepseekV2ForCausalLM", _mla(transformers.DeepseekV2Config), _meta_mla),
+    "glm4-moe-lite": Case("deepseek2", "Glm4MoeLiteForCausalLM", _mla(transformers.Glm4MoeLiteConfig), _meta_mla),
     "gemma4-keys-as-values": Case(
         "gemma4",
         "Gemma4ForCausalLM",
@@ -550,7 +594,7 @@ def _converted(case, model):
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
     if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
         on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
-    if case.arch == "glm5-next":
+    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM"):
         on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)
@@ -986,3 +1030,12 @@ def test_experts_of_different_sizes_in_different_layers_are_refused(tmp_path):
     w.close()
     with pytest.raises(G.GGUFImportError, match="experts of different sizes"):
         G.plan(str(path), fetch=None)
+
+
+@pytest.mark.parametrize("name", ["glm4-moe-lite", "deepseek-v3"])
+def test_the_base_models_config_picks_which_of_the_look_alike_classes_is_built(tmp_path, name):
+    case = CASES[name]
+    model = _model(case)
+    path = _write(tmp_path / "tiny.gguf", case, model)
+    found = G.plan(str(path), base_config=model.config.to_dict(), fetch=None)
+    assert found.model_class == case.converter
