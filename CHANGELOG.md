@@ -53,6 +53,7 @@ surface it changed, and will carry a version heading when it ships.
 - `card` now accepts the GGUF refusal check for Gemma 4, Granite 4.1, LFM2.5, Llama 3.2, Ministral 3, Phi 4 mini and SmolLM3 bases.
 - Every model card now carries a badge with the transformers version its runs used, and `card` refuses results that record none.
 - A GGUF card now says which rule held back an unpublished build: the ceiling on its refusal rate, or its interval.
+- A GGUF card can also name a build held back because it lies too far from the full precision model.
 
 ### Licence
 
