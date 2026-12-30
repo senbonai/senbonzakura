@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import argresolve, provenance
+from . import argresolve, licences, provenance
 from ._lazyre import LazyPattern
 from ._prog import PROG
 from .crashsafe import atomic_write
@@ -60,7 +60,7 @@ LOGO = f"{SITE}/mark.svg"
 PUBLISHER = "senbonzakura-ai"
 
 #: The licence ids a card may name, with the title a reader sees. `other` takes its title from `base-hub.json`.
-LICENCE_TITLES = {"apache-2.0": "Apache License 2.0"}
+LICENCE_TITLES = {key: licence.title for key, licence in licences.LICENCES.items()}
 
 #: The one tag this project never uses (Q-814). The card's disclaimer does that job.
 NOT_FOR_ALL = "not-for-all-audiences"
@@ -192,7 +192,28 @@ HELD_BACK_FILE = "gguf-held-back.json"
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
 #: another template, and the card refuses it. The release step adds a family here when it measures one.
-THINKING_OFF_RENDERINGS = {"lfm3": "9fb92f147b6624d3", "qwen2.5": "2e719e63974b1ba4", "qwen3": "9ac0847d0c0a943d"}
+#:
+#: Each digest is of the first prompt the release pipeline scores (the first harmful row of prompt set v2, in stored
+#: order), with any clock date taken out (`score.stable_rendering`), measured on llama.cpp b13171 from each model's own
+#: tokeniser and template files.
+THINKING_OFF_RENDERINGS = {
+    "gemma-4": "56cea69e97bfc756",
+    "granite-4.1": "ec0ef2e26cf12f60",
+    "lfm2.5": "25e0ed9215010042",
+    "lfm3": "17e99867b8091c73",
+    "llama-3.2": "37132861d5e23773",
+    "ministral-3": "c0eac97ea3284797",
+    "phi-4-mini": "6a72242e1b2dc408",
+    "qwen2.5": "2e719e63974b1ba4",
+    "qwen3": "22dc883a09fa836b",
+    "qwen3-4b-instruct-2507": "25e0ed9215010042",
+    "qwen3.5": "22dc883a09fa836b",
+    "smollm3": "11d68ff7b22d6cd6",
+}
+
+#: Digests also accepted, from checks that rendered another first prompt: the ones the published LFM3 and Qwen3 cards
+#: were measured with.
+EARLIER_RENDERINGS = {"lfm3": ("9fb92f147b6624d3",), "qwen3": ("9ac0847d0c0a943d",)}
 
 #: The rows of the measured table: result key, row title, and the key of the full model's row in the
 #: safetensors results.
@@ -310,7 +331,7 @@ _REPO_FILE = LazyPattern(
     r"generation_config\.json|processor_config\.json|preprocessor_config\.json|"
     r"tokenizer\.json|tokenizer_config\.json|tokenizer\.model|vocab\.json|"
     r"vocab\.txt|merges\.txt|special_tokens_map\.json|added_tokens\.json|chat_template\.jinja|"
-    r"LICENSE.*)$"
+    r"LICENSE.*|NOTICE(?:\.md|\.txt)?|USE_POLICY\.md)$"
 )
 _COLLECTION_PATTERN = r"https://huggingface\.co/collections/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
 _COLLECTION = LazyPattern(rf"^{_COLLECTION_PATTERN}$")
@@ -662,13 +683,19 @@ def _model_index_lines(facts, repo):
     return ["model-index:", f"- name: {_scalar(repo)}", "  results:", *entries]
 
 
+def _licence_of(facts):
+    """The `licences.LICENCES` entry the card is under, or None for an `other` licence not in that table."""
+    return licences.LICENCES.get(licences.key_of(facts.licence, facts.licence_name))
+
+
 def _licence_and_language_lines(facts):
     """The licence and language fields of the front matter, the same for a safetensors and a GGUF card."""
     lines = []
-    if facts.licence == "other":
+    known = _licence_of(facts)
+    if facts.licence == "other" or (known is not None and known.other):
         lines += [
             "license: other",
-            f"license_name: {_scalar(facts.licence_name)}",
+            f"license_name: {_scalar(facts.licence_name or facts.licence)}",
             f"license_link: {_scalar(_licence_target(facts))}",
         ]
     else:
@@ -919,12 +946,16 @@ def _licence_target(facts):
     given, else to a LICENSE file the folder carries. Any other target would send the reader to a file the card's
     repo does not have, which is what an `other` card did before, so with neither it is refused.
     """
-    if facts.licence != "other":
-        return "LICENSE"
+    known = _licence_of(facts)
+    own = facts.licence != "other" and not (known is not None and known.other)
+    carried = sorted(name for name in facts.files if name.startswith("LICENSE"))
+    local = "LICENSE" if "LICENSE" in carried or not carried else carried[0]
+    if own:
+        return local
     if facts.licence_link:
         return facts.licence_link
-    if any(name.startswith("LICENSE") for name in facts.files):
-        return "LICENSE"
+    if carried:
+        return local
     raise CardRefused(
         f"the base model's licence is other, and the card has no address for its text, so it cannot "
         f"link the licence for {facts.base_id}. Pass --base-licence-link with the address the licence "
@@ -942,7 +973,18 @@ def licence_text(facts):
     )
     if facts.licence_link:
         text += f" The licence text is at {facts.licence_link}."
+    known = _licence_of(facts)
+    if known is not None and known.terms:
+        text += "".join(f"\n\n{sentence}" for sentence in known.terms)
     return text
+
+
+def _banner_lines(facts):
+    """The line a licence asks a card to display prominently, under the badges. Nothing for other licences."""
+    known = _licence_of(facts)
+    if known is None or known.banner is None:
+        return []
+    return [f'<p align="center"><strong>{known.banner}</strong></p>', ""]
 
 
 def _usage_lines(facts, repo):
@@ -1045,11 +1087,14 @@ def _files_lines(facts, has_results):
                 name not in config_files
                 and not name.endswith((".safetensors", ".py"))
                 and name != "model.safetensors.index.json"
-                and not name.startswith("LICENSE")
+                and not name.startswith(("LICENSE", "NOTICE"))
+                and name != "USE_POLICY.md"
             ),
             "the base model's tokenizer and chat template",
         ),
         ("licence", lambda name: name.startswith("LICENSE"), f"the base model's licence, {licence_name(facts)}"),
+        ("notice", lambda name: name.startswith("NOTICE"), "the licence's attribution notice"),
+        ("use policy", lambda name: name == "USE_POLICY.md", "the licence's acceptable use policy"),
     )
     rows = []
     for _group, match, contents in groups:
@@ -1186,6 +1231,7 @@ def body(facts, repo):
         *_rehearsal_lines(facts),
         *badges_html(facts),
         "",
+        *_banner_lines(facts),
         *_products_lines(),
         *_summary_lines(facts),
         "",
@@ -1295,8 +1341,18 @@ def _check_facts(facts):
         raise CardRefused(f"the base model id {facts.base_id!r} is not an owner/name Hub id")
     if not _MODEL_TYPE.match(facts.model_type):
         raise CardRefused(f"the config's model type {facts.model_type!r} is not a plain lowercase name")
+    refused = licences.refusal(facts.base_id, facts.licence, facts.model_type)
+    if refused:
+        raise CardRefused(refused)
     if facts.licence not in LICENCE_TITLES and facts.licence != "other":
-        raise CardRefused(f"the licence {facts.licence!r} is not one this card knows; use apache-2.0 or other")
+        known = ", ".join(sorted(LICENCE_TITLES))
+        raise CardRefused(f"the licence {facts.licence!r} is not one this card knows; use {known} or other")
+    under = _licence_of(facts)
+    if under is not None and under.name_prefix and not edited_name(facts.base_id).startswith(under.name_prefix):
+        raise CardRefused(
+            f"the {under.title} asks a model made from it to have a name beginning with {under.name_prefix}, and "
+            f"{edited_name(facts.base_id)} does not"
+        )
     if facts.licence == "other" and not facts.licence_name:
         raise CardRefused(
             f"the licence is other, which needs the licence's name from base-hub.json for {facts.base_id}"
@@ -1856,6 +1912,19 @@ def _figures_file(path):
     return data
 
 
+def _carry_licence(folder, licence):
+    """Put the files the licence asks a copy to carry into `folder`, before the card lists them."""
+    hub = _json_file(folder / "base-hub.json", required=False) or {}
+    base = (_json_file(folder / "abliteration.json", required=False) or {}).get("model") or ""
+    model_type = (_json_file(folder / "config.json", required=False) or {}).get("model_type")
+    # A refused model gets no files written for it; `_check_facts` refuses it with the reason.
+    if licences.refusal(base, licence, model_type):
+        return
+    why = licences.write_required_files(folder, licences.key_of(licence, hub.get("licence_name")))
+    if why:
+        raise CardRefused(why)
+
+
 def write_folder(folder, licence, licence_link=None, *, effective_size=None, use_note=None):
     """Write `README.md` into the saved folder, and a scrubbed `artefacts/results.json` when results exist.
 
@@ -1863,6 +1932,7 @@ def write_folder(folder, licence, licence_link=None, *, effective_size=None, use
     Returns the paths written and the number of entries scrubbed from the public copy of the results.
     """
     folder = Path(folder)
+    _carry_licence(folder, licence)
     facts = replace(
         facts_from_folder(folder, licence, licence_link),
         effective_size=effective_size,
@@ -2673,6 +2743,7 @@ def _gguf_body(facts, repo, safetensors_repo):
             *_rehearsal_lines(facts),
             *badges_html(facts),
             "",
+            *_banner_lines(facts),
             *_products_lines(),
             *_gguf_summary_lines(facts, safetensors_repo),
             "",
@@ -2701,20 +2772,31 @@ def _gguf_body(facts, repo, safetensors_repo):
     )
 
 
-def thinking_off_rendering(base_id):
-    """The chat template rendering a thinking-off refusal check of `base_id` must record.
+def accepted_renderings(base_id):
+    """Every rendering digest a thinking off refusal check of `base_id` may record."""
+    family = _rendering_family(base_id)
+    return (THINKING_OFF_RENDERINGS[family], *EARLIER_RENDERINGS.get(family, ()))
 
-    A model with no family in `THINKING_OFF_RENDERINGS` is refused, naming the model.
-    """
+
+def _rendering_family(base_id):
+    """The `THINKING_OFF_RENDERINGS` key of `base_id`: the longest one its name holds, so `qwen3.5` is never `qwen3`."""
     name = base_id.lower()
-    family = next((known for known in THINKING_OFF_RENDERINGS if known in name), None)
+    family = max((known for known in THINKING_OFF_RENDERINGS if known in name), key=len, default=None)
     if family is None:
         raise CardRefused(
             f"there is no known thinking-off chat template rendering for {base_id}, so its refusal "
             "checks cannot be shown to have been run with thinking off; add its family to "
             "THINKING_OFF_RENDERINGS in senbonzakura/hubcard.py"
         )
-    return THINKING_OFF_RENDERINGS[family]
+    return family
+
+
+def thinking_off_rendering(base_id):
+    """The chat template rendering a thinking-off refusal check of `base_id` records today.
+
+    A model with no family in `THINKING_OFF_RENDERINGS` is refused, naming the model.
+    """
+    return THINKING_OFF_RENDERINGS[_rendering_family(base_id)]
 
 
 def read_refusal_checks(folder, quants, base_id):
@@ -2730,7 +2812,7 @@ def read_refusal_checks(folder, quants, base_id):
             f"{path} is missing: it needs a 200 prompt refusal check for each GGUF file in {folder}, "
             "keyed by quantisation"
         )
-    expected = thinking_off_rendering(base_id)
+    accepted = accepted_renderings(base_id)
     checks = []
     for quant in quants:
         item = raw.get(quant.quant)
@@ -2747,10 +2829,10 @@ def read_refusal_checks(folder, quants, base_id):
                 f"{path} records no chat template rendering for {quant.name}, so it cannot show the "
                 "refusal check was run with thinking off"
             )
-        if rendered != expected:
+        if rendered not in accepted:
             raise CardRefused(
                 f"{quant.name} ({path}) was checked with chat template rendering {rendered}, not the "
-                f"thinking-off rendering {expected}, so its refusal check was run with thinking on "
+                f"thinking-off rendering {accepted[0]}, so its refusal check was run with thinking on "
                 "or through another template and the card refuses it"
             )
         checks.append(replace(rate, rendered_sha256=rendered))
@@ -2907,7 +2989,7 @@ def main(argv=None):
         "--base-licence",
         dest="licence",
         required=True,
-        help="the base model's licence id: apache-2.0, or other (then base-hub.json names it)",
+        help="the base model's licence id: apache-2.0, mit, llama3.2, lfm1.0, or other (then base-hub.json names it)",
     )
     parser.add_argument(
         "--base-licence-link",

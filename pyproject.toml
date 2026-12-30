@@ -412,7 +412,7 @@ where = ["src"]
 # and reports every artefact clean. They were package data of the `senbonzakura-check`
 # distribution until the checker was folded into this package. `checker/NOTICE` says the
 # subpackage carries no third-party code, and travels with it.
-senbonzakura = ["data/*.jsonl", "data/templates/*.jinja",
+senbonzakura = ["data/*.jsonl", "data/templates/*.jinja", "data/licences/*.txt",
                 "checker/checks/*.json", "checker/NOTICE",
                 "vendor/*.json", "vendor/bin/*/*",
                 "vendor/src/**/*.py", "vendor/src/**/LICENSE", "vendor/src/**/py.typed",

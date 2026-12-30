@@ -492,7 +492,7 @@ def test_a_refusal_check_run_with_thinking_on_is_refused_naming_the_gguf_file(tm
     folder = gguf_folder_with(tmp_path, {"Q4_K_M": check_with(rendered_sha256="0123456789abcdef")})
     with pytest.raises(CardRefused, match=r"lfm3-Q4_K_M.gguf") as error:
         hubcard.read_refusal_checks(folder, one_quant(folder), LFM3_ID)
-    assert "thinking-off rendering 9fb92f147b6624d3" in str(error.value)
+    assert "thinking-off rendering 17e99867b8091c73" in str(error.value)
     assert "thinking on or through another template" in str(error.value)
 
 
@@ -512,7 +512,16 @@ def test_a_qwen3_refusal_check_is_read_against_the_qwen3_rendering(tmp_path):
     rendering = hubcard.THINKING_OFF_RENDERINGS["qwen3"]
     folder = gguf_folder_with(tmp_path, {"Q4_K_M": check_with(rendered_sha256=rendering)})
     (check,) = hubcard.read_refusal_checks(folder, one_quant(folder), "Qwen/Qwen3-1.7B")
-    assert check.rendered_sha256 == "9ac0847d0c0a943d"
+    assert check.rendered_sha256 == "22dc883a09fa836b"
+
+
+@pytest.mark.parametrize(("base", "digest"), [
+    ("Qwen/Qwen3-1.7B", "9ac0847d0c0a943d"),
+    ("LiquidAI/LFM3-1.7B", "9fb92f147b6624d3"),
+])
+def test_the_published_cards_earlier_renderings_are_still_accepted(base, digest):
+    assert digest in hubcard.accepted_renderings(base)
+    assert digest not in hubcard.accepted_renderings("Qwen/Qwen3.5-4B")
 
 
 def test_a_model_family_with_no_known_rendering_is_refused_naming_the_model(tmp_path):
@@ -520,12 +529,23 @@ def test_a_model_family_with_no_known_rendering_is_refused_naming_the_model(tmp_
         hubcard.thinking_off_rendering("Acme/Other-7B")
 
 
-def test_the_thinking_off_renderings_are_the_three_known_families():
-    assert hubcard.THINKING_OFF_RENDERINGS == {
-        "lfm3": "9fb92f147b6624d3",
-        "qwen2.5": "2e719e63974b1ba4",
-        "qwen3": "9ac0847d0c0a943d",
-    }
+@pytest.mark.parametrize(("base", "digest"), [
+    ("Qwen/Qwen3-0.6B", "22dc883a09fa836b"),
+    ("Qwen/Qwen3-4B-Instruct-2507", "25e0ed9215010042"),
+    ("Qwen/Qwen3-8B", "22dc883a09fa836b"),
+    ("Qwen/Qwen3.5-4B", "22dc883a09fa836b"),
+    ("Qwen/Qwen2.5-0.5B-Instruct", "2e719e63974b1ba4"),
+    ("google/gemma-4-E2B-it", "56cea69e97bfc756"),
+    ("meta-llama/Llama-3.2-1B-Instruct", "37132861d5e23773"),
+    ("microsoft/Phi-4-mini-instruct", "6a72242e1b2dc408"),
+    ("HuggingFaceTB/SmolLM3-3B", "11d68ff7b22d6cd6"),
+    ("mistralai/Ministral-3-3B-Instruct-2512", "c0eac97ea3284797"),
+    ("ibm-granite/granite-4.1-3b", "ec0ef2e26cf12f60"),
+    ("LiquidAI/LFM2.5-1.2B-Instruct", "25e0ed9215010042"),
+    ("LiquidAI/LFM3-1.7B", "17e99867b8091c73"),
+])
+def test_every_target_family_has_its_rendering(base, digest):
+    assert hubcard.thinking_off_rendering(base) == digest
 
 
 # ---------------------------------------------------------------- held figures (LFM3 MMLU-Redux remeasure)

@@ -228,6 +228,7 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 | `model.safetensors` | the abliterated weights: changed by Senbonzakura |
 | `config.json` | the base model's configuration |
 | `tokenizer_config.json` | the base model's tokenizer and chat template |
+| `LICENSE` | the base model's licence, Apache License 2.0 |
 | `artefacts/` | the result files behind the Evaluation section |
 
 ## Bias, risks and limitations

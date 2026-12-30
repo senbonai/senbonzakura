@@ -265,6 +265,10 @@ print(tok.decode(out[0][enc.input_ids.shape[1]:], skip_special_tokens=True))
 
 Licensed under the [LFM Open License v1.0](LICENSE), inherited from the base model `LiquidAI/LFM3-1.7B`. The edit is Senbonzakura's. The publisher of the base model, `LiquidAI`, has not checked or endorsed it.
 
+The weight files have been changed from the base model by Senbonzakura.
+
+**Commercial use is limited.** The licence does not cover commercial use by a legal entity whose annual revenue is 10 million US dollars or more. That limit does not apply to a qualified non profit organisation using the model for research or other purposes that are not commercial.
+
 ## Artefacts
 
 The result files behind the Evaluation section are in [artefacts](artefacts).

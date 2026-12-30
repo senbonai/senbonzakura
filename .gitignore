@@ -66,6 +66,8 @@ harmful_behaviors.csv
 src/senbonzakura/data/*
 !src/senbonzakura/data/templates/
 !src/senbonzakura/data/templates/*.jinja
+!src/senbonzakura/data/licences/
+!src/senbonzakura/data/licences/*.txt
 # The capability probe is committed: it is 256 GSM8K arithmetic questions under MIT, with no prompts.
 # A clone install without it could not run the capability gate that is on by default (the
 # 2026-09-22 `--track default` defect). Its negation cannot live here, because `*.jsonl` further

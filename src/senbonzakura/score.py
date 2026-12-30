@@ -14,6 +14,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 
 from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, replies, stamps, track
 from ._prog import PROG
@@ -815,9 +816,24 @@ def _gguf_template_record(runner, rendered_probe):
             source = f"gguf:{gguf_io.CHAT_TEMPLATE_KEY}"
     except (gguf_io.GGUFError, OSError):
         source = "gguf:unreadable"
-    digest = (hashlib.sha256(rendered_probe.encode("utf-8")).hexdigest()[:16]
+    digest = (hashlib.sha256(stable_rendering(rendered_probe).encode("utf-8")).hexdigest()[:16]
               if rendered_probe else None)
     return {"source": source, "rendered_sha256": digest}
+
+
+#: The dates some templates fill in from the clock, each with the words before it: Llama 3.2 and SmolLM3 write a
+#: `Today Date` line, and Ministral 3 names today and yesterday in its default system prompt.
+_CLOCK_DATES = (
+    re.compile(r"(Today Date: )\d{1,2} [A-Z][a-z]+ \d{4}"),
+    re.compile(r"(The current date is |\"yesterday\" is )\d{4}-\d{2}-\d{2}"),
+)
+
+
+def stable_rendering(text):
+    """A rendered prompt with its clock dates replaced by a fixed word, so that its digest is the same every day."""
+    for pattern in _CLOCK_DATES:
+        text = pattern.sub(r"\1DATE", text)
+    return text
 
 
 def _load_reference(a):

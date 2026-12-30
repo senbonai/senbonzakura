@@ -792,7 +792,7 @@ def test_the_licence_paragraph_names_the_title_and_the_link_when_given():
     )
     text = hubcard.licence_text(facts)
     assert "[LFM Open License v1.0](https://example.org/licence)" in text
-    assert text.endswith("The licence text is at https://example.org/licence.")
+    assert "The licence text is at https://example.org/licence.\n\nThe weight files have been changed" in text
 
 
 def test_the_licence_paragraph_falls_back_to_the_licence_name():

@@ -48,6 +48,8 @@ surface it changed, and will carry a version heading when it ships.
 - DBRX models can now be edited.
 - Adapters, Mistral native folders and speculative draft heads are now refused with a sentence saying what they are.
 - A config that lists one expert count per modality no longer crashes the model map.
+- `card` now writes cards for base models under the MIT, Llama 3.2 and LFM licences with what each asks for, and adds the Apache 2.0 text when the base ships none; Gemma 3 is refused, because its use policy bans it.
+- `card` now accepts the GGUF refusal check for Gemma 4, Granite 4.1, LFM2.5, Llama 3.2, Ministral 3, Phi 4 mini and SmolLM3 bases.
 
 ### Licence
 
