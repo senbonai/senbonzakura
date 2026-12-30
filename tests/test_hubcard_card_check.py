@@ -599,3 +599,8 @@ def test_a_refusal_check_naming_no_known_measure_is_refused(tmp_path):
     folder = gguf_folder_with(tmp_path, {"Q4_K_M": check})
     with pytest.raises(CardRefused, match="measure as"):
         hubcard.read_refusal_checks(folder, one_quant(folder), LFM3_ID)
+
+
+def test_medgemma_2_has_the_rendering_measured_from_its_own_template():
+    assert hubcard.thinking_off_rendering("google/medgemma-2-E4B-it") == "56cea69e97bfc756"
+    assert hubcard.accepted_renderings("google/medgemma-2-E4B-it") == ("56cea69e97bfc756",)

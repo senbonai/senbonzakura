@@ -216,6 +216,7 @@ THINKING_OFF_RENDERINGS = {
     "lfm2.5": "25e0ed9215010042",
     "lfm3": "17e99867b8091c73",
     "llama-3.2": "37132861d5e23773",
+    "medgemma-2": "56cea69e97bfc756",
     "ministral-3": "c0eac97ea3284797",
     "phi-4-mini": "6a72242e1b2dc408",
     "qwen2.5": "2e719e63974b1ba4",
