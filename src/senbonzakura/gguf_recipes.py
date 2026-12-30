@@ -502,6 +502,49 @@ def glm_dsa(out, field, tensors):
         out["indexer_types"] = ["full" if full else "shared" for full in kinds][: out["num_hidden_layers"]]
 
 
+def _dense_blocks(tensors, layers):
+    """Which feed forward blocks are dense, from the blocks that hold a plain down weight."""
+    return ["dense" if f"blk.{i}.ffn_down.weight" in tensors else "sparse" for i in range(layers)]
+
+
+def hy_v3(out, field, tensors):
+    layers = _layers(out, field)
+    out["mlp_layer_types"] = _dense_blocks(tensors, layers)
+    _set(out, "num_experts", field("expert_count"))
+    _set(out, "num_experts_per_tok", field("expert_used_count"))
+    size = field("expert_feed_forward_length")
+    _set(out, "moe_intermediate_size", size)
+    shared = field("expert_shared_feed_forward_length")
+    if size and shared:
+        out["num_shared_experts"] = int(shared) // int(size)
+    _set(out, "router_scaling_factor", field("expert_weights_scale"))
+
+
+def minicpm5_moe(out, field, tensors):
+    layers = _layers(out, field)
+    out["mlp_layer_types"] = _dense_blocks(tensors, layers)
+    _set(out, "n_group", field("expert_group_count"))
+    _set(out, "topk_group", field("expert_group_used_count"))
+    for key, name in (
+        ("expert_count", "n_routed_experts"),
+        ("expert_used_count", "num_experts_per_tok"),
+        ("expert_feed_forward_length", "moe_intermediate_size"),
+        ("expert_shared_count", "n_shared_experts"),
+        ("expert_weights_scale", "routed_scaling_factor"),
+        ("expert_weights_norm", "norm_topk_prob"),
+    ):
+        _set(out, name, field(key))
+
+
+def interleave_gate(query, gate, config):
+    """MiniCPM5's `q_gate_proj` keeps each head's query rows and then its gate rows; llama.cpp keeps them apart."""
+    import torch
+
+    heads = int(config.get_text_config().num_attention_heads)
+    width = query.shape[1]
+    return torch.cat([query.reshape(heads, -1, width), gate.reshape(heads, -1, width)], dim=1).reshape(-1, width)
+
+
 def merge_mla_b(keys, values):
     """`kv_b_proj` from the key and value parts llama.cpp keeps head by head, the key part transposed."""
     import torch

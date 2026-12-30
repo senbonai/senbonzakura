@@ -498,6 +498,58 @@ def _meta_glm_dsa(w, t):
     w.add_indexer_top_k(t.index_topk)
 
 
+def _hy_v3():
+    return transformers.HYV3Config(
+        **{k: v for k, v in TEXT.items() if k != "intermediate_size"},
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        num_experts=4,
+        num_experts_per_tok=2,
+        num_shared_experts=1,
+    )
+
+
+def _meta_hy_v3(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_expert_count(t.num_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_feed_forward_length(t.moe_intermediate_size * t.num_shared_experts)
+    w.add_expert_weights_scale(t.router_scaling_factor)
+
+
+def _minicpm5_moe():
+    return transformers.MiniCPM5MoeConfig(
+        **{k: v for k, v in TEXT.items() if k != "intermediate_size"},
+        intermediate_size=48,
+        moe_intermediate_size=24,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_shared_experts=1,
+    )
+
+
+def _meta_minicpm5_moe(w, t):
+    _rms(w, t)
+    w.add_head_count_kv(t.num_key_value_heads)
+    w.add_feed_forward_length(t.intermediate_size)
+    w.add_rope_freq_base(float(t.rope_parameters["rope_theta"]))
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_rope_dimension_count(t.head_dim)
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_expert_shared_count(t.n_shared_experts)
+    w.add_expert_weights_scale(t.routed_scaling_factor)
+    w.add_expert_weights_norm(t.norm_topk_prob)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -565,6 +617,8 @@ CASES = {
     "deepseek-v2": Case("deepseek2", "DeepseekV2ForCausalLM", _mla(transformers.DeepseekV2Config), _meta_mla),
     "glm4-moe-lite": Case("deepseek2", "Glm4MoeLiteForCausalLM", _mla(transformers.Glm4MoeLiteConfig), _meta_mla),
     "glm-dsa": Case("glm-dsa", "GlmMoeDsaForCausalLM", _glm_dsa, _meta_glm_dsa),
+    "hy_v3": Case("hy_v3", "HYV3ForCausalLM", _hy_v3, _meta_hy_v3),
+    "minicpm5_moe": Case("minicpm5_moe", "MiniCPM5MoeForCausalLM", _minicpm5_moe, _meta_minicpm5_moe),
     "gemma4-keys-as-values": Case(
         "gemma4",
         "Gemma4ForCausalLM",
@@ -598,7 +652,7 @@ def _vocabulary(size):
 def _converted(case, model):
     """What llama.cpp's own `modify_tensors` makes of the model's checkpoint, as `{gguf name: array}`."""
     _needs_the_pinned_source()
-    real = _llama_cpp_converter(case.converter)
+    real = _llama_cpp_converter(case.converter.replace("MiniCPM5Moe", "MiniCPM5MoE"))
     config = model.config
     text = _text(config)
     spec = config.to_dict()
@@ -607,7 +661,7 @@ def _converted(case, model):
     on_class = {"model_arch": real.model_arch, "no_mtp": True, "mtp_only": False}
     if case.arch == "nemotron_h_moe":  # the constructor switches the design when the config has experts
         on_class["model_arch"] = gguf.MODEL_ARCH.NEMOTRON_H_MOE
-    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM", "GlmMoeDsaForCausalLM"):
+    if case.converter in ("Glm5NextForConditionalGeneration", "Glm4MoeLiteForCausalLM", "GlmMoeDsaForCausalLM", "HYV3ForCausalLM"):
         on_class["_n_main_layers"] = text.num_hidden_layers
     cls = type("Tiny", (real,), {**on_class, "_original_block_count": text.num_hidden_layers})
     me = object.__new__(cls)
@@ -628,7 +682,7 @@ def _converted(case, model):
     me.is_mistral_format = False
     me.fuse_gate_up_exps = False
     me.fuse_qkv = False
-    me._experts = None
+    me._experts = [{} for _ in range(me.block_count)] if case.arch == "minicpm5_moe" else None
     me._experts_cache = {}
     me._native_experts, me._packed_experts, me._queries = {}, {}, {}
     me.loop = spec.get("loop_config") or {

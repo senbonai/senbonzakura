@@ -495,6 +495,27 @@ DESIGNS = {
         joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
         settings=gguf_recipes.glm_dsa,
     ),
+    # conversion/hunyuan.py (HYV3Model): the experts are stacked; the router and shared experts are renamed.
+    "hy_v3": Design(
+        "hy_v3",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=(
+            ("exp_probs_b", "mlp.e_score_correction_bias"),
+            ("exp_probs_b.bias", "mlp.e_score_correction_bias"),
+            ("ffn_gate_inp.weight", "mlp.gate.weight"),
+            *((f"ffn_{leaf}_shexp.weight", f"mlp.shared_experts.{leaf}_proj.weight") for leaf in ("gate", "up", "down")),
+        ),
+        settings=gguf_recipes.hy_v3,
+    ),
+    # conversion/minicpm.py (MiniCPM5MoEModel): the query and gate rows of each head are written as two tensors.
+    "minicpm5_moe": Design(
+        "minicpm5_moe",
+        fused_gate_up=True,
+        bare=(("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),),
+        joins=(("attn_q", "self_attn.q_gate_proj.weight", 0), ("attn_gate", "self_attn.q_gate_proj.weight", 1)),
+        settings=gguf_recipes.minicpm5_moe,
+    ),
     "gemma4": Design(
         "gemma4_text",
         fused_gate_up=True,
@@ -1440,6 +1461,8 @@ def tensors(found, *, dtype=None, reader=None):
         del halves[target]
         if target.endswith("in_proj_qkvz.weight"):
             joined = gguf_recipes.interleave_qkvz(pair[0], pair[1], found.config)
+        elif target.endswith(".q_gate_proj.weight"):
+            joined = gguf_recipes.interleave_gate(pair[0], pair[1], found.config)
         elif target.endswith(".kv_b_proj.weight"):
             joined = gguf_recipes.merge_mla_b(pair[0], pair[1])
         elif design.fused_gate_up and kind in _FUSED_KINDS:
