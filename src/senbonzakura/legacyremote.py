@@ -4,7 +4,7 @@
 """Let a model's own code, written for transformers 4, meet transformers 5.
 
 THE PICTURE. Some models ship their own Python (that is what `--trust-remote-code` runs). The ones written
-against transformers 4 were cut for the old socket, and two of their habits no longer fit the new one:
+against transformers 4 were cut for the old socket, and three of their habits no longer fit the new one:
 
 1. They say which weights are tied together with a LIST, `_tied_weights_keys = ["lm_head.weight"]`.
    Transformers 5 wants a DICTIONARY, `{"lm_head.weight": "model.embedding.weight"}` (what is tied, and to
@@ -12,6 +12,9 @@ against transformers 4 were cut for the old socket, and two of their habits no l
 2. They call the attention mask builder as `create_causal_mask(input_embeds=..., cache_position=...)`.
    In transformers 5 the first argument is `inputs_embeds` and `cache_position` is gone (it works the
    offset out from the cache itself), so that call is a TypeError on the first forward pass.
+3. Their `forward` takes the cache as `past_key_values`. Where transformers 5 has renamed it `cache`,
+   `generate` passes `cache=`, the model's `**kwargs` swallow it, and nothing fails: every step after the
+   first is computed without the earlier tokens, so only the first generated token is right.
 
 This module changes how the model's code MEETS transformers; it never edits the model's code, and it
 does not change what the model computes. It is only active while a `--trust-remote-code` model loads.
@@ -29,7 +32,8 @@ THE RULES IT KEEPS
 
 WHAT STAYS BEHIND ON PURPOSE. A model class created while the adapter was on keeps the small stand in for
 its tied list (the class needs it for as long as it lives, to save and to tie again), and the model's own
-module keeps the wrapped mask function it picked up when it was imported. Neither reaches any other class
+module keeps the wrapped mask function it picked up when it was imported, as its `forward` keeps the
+wrapper that accepts `cache`. None of these reaches any other class
 or any later load of a different model.
 """
 from __future__ import annotations
@@ -43,6 +47,7 @@ import threading
 #: The transformers versions this adapter was written against and tested on. Anything else: it does nothing.
 #: 5.26.0 and 5.27.1 were checked against their own source: each still expects a dict for the tied weights
 #: and still takes `inputs_embeds` with no `cache_position` in `create_causal_mask`, so both rewrites still apply.
+#: 5.27.1 also renamed `past_key_values` to `cache`, which its `generate` passes to a model's `forward`.
 KNOWN_TRANSFORMERS = ("5.20.1", "5.21.0", "5.26.0", "5.27.1")
 
 #: How long a second load waits for the first to finish with the patches, in seconds.
@@ -51,6 +56,7 @@ LOCK_SECONDS = 300.0
 #: What the provenance names, one word each.
 TIED_WEIGHTS = "tied_weights_list"
 MASK_CALL = "mask_call_arguments"
+CACHE_ARGUMENT = "cache_argument"
 
 _LOCK = threading.Lock()
 _SAID: set[str] = set()
@@ -129,6 +135,35 @@ class _TiedKeysFromList:
             return None
 
 
+def _takes_the_old_cache_name(cls):
+    """True for a model's own `forward` that names the cache `past_key_values` and has no `cache`."""
+    forward = cls.__dict__.get("forward")
+    if not callable(forward) or cls.__module__.startswith("transformers."):
+        return False
+    parameters = inspect.signature(forward).parameters
+    return "past_key_values" in parameters and "cache" not in parameters
+
+
+def _cache_wrapper(original, class_name, log, report):
+    """The model's `forward`, accepting the cache under its new name. Anything else passes straight through."""
+
+    @functools.wraps(original)
+    def wrapper(self, *args, **kwargs):
+        if "cache" not in kwargs:
+            return original(self, *args, **kwargs)
+        if kwargs.get("past_key_values") is not None:
+            raise LegacyRemoteRefusedError(
+                f"{class_name} was given both cache and past_key_values, so which one is meant can't be told. "
+                f"Nothing was guessed.")
+        kwargs["past_key_values"] = kwargs.pop("cache")
+        if report.note(CACHE_ARGUMENT):
+            log(f"legacy remote code: {class_name} takes the cache as past_key_values, so cache was passed to it "
+                f"under that name")
+        return original(self, *args, **kwargs)
+
+    return wrapper
+
+
 def _mask_wrapper(original, log, report):
     """The mask builder, accepting the transformers 4 call. Anything else passes straight through."""
 
@@ -157,7 +192,7 @@ def _mask_wrapper(original, log, report):
 
 
 def _check_position(name, position, kwargs):
-    embeds, cache = kwargs.get("inputs_embeds"), kwargs.get("past_key_values")
+    embeds, cache = kwargs.get("inputs_embeds"), kwargs.get("past_key_values", kwargs.get("cache"))
     if embeds is None:
         raise LegacyRemoteRefusedError(
             f"{name} was given a cache_position without the embeddings it is measured against, so "
@@ -232,6 +267,8 @@ def adapting(trust_remote_code, log=None, *, known=None, lock_seconds=None):
         keys = cls.__dict__.get("_tied_weights_keys")
         if isinstance(keys, (list, tuple, set)):
             cls._tied_weights_keys = _TiedKeysFromList(sorted(keys), cls.__name__, log, report)
+        if _takes_the_old_cache_name(cls):
+            cls.forward = _cache_wrapper(cls.__dict__["forward"], cls.__name__, log, report)
 
     try:
         base.__init_subclass__ = classmethod(patched)

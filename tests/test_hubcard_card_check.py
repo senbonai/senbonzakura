@@ -544,6 +544,7 @@ def test_a_model_family_with_no_known_rendering_is_refused_naming_the_model(tmp_
     ("ibm-granite/granite-4.1-3b", "ec0ef2e26cf12f60"),
     ("LiquidAI/LFM2.5-1.2B-Instruct", "25e0ed9215010042"),
     ("LiquidAI/LFM3-1.7B", "17e99867b8091c73"),
+    ("XHToken/Spark-X2.6-4B", "08833444c9c8a60d"),
 ])
 def test_every_target_family_has_its_rendering(base, digest):
     assert hubcard.thinking_off_rendering(base) == digest

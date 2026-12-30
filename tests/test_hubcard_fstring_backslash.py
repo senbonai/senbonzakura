@@ -3,10 +3,9 @@
 # Author:  Daniel Iwugo
 r"""hubcard.py must not put a backslash inside the braces of an f-string.
 
-Python 3.11, which the project still supports, rejects `f'{f("\\u2192")}'` with a SyntaxError, so the
-module cannot be imported at all on that interpreter. Python 3.12 accepts it, which is why the defect
-was invisible on every row that ran 3.12 or newer. This test checks the rule itself, on the syntax
-tree, so it holds whichever interpreter runs it.
+Python 3.11 rejects `f'{f("\\u2192")}'` with a SyntaxError, and 3.12 accepts it. The project now
+requires Python 3.12 or newer, so no supported interpreter rejects the form. This test still holds the
+module to the older rule, and checks it on the syntax tree, so it holds whichever interpreter runs it.
 """
 
 from __future__ import annotations

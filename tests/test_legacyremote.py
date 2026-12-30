@@ -23,7 +23,7 @@ import transformers
 import transformers.masking_utils as masks
 import transformers.modeling_utils as modeling
 from torch import nn
-from transformers import PretrainedConfig
+from transformers import GenerationMixin, PretrainedConfig
 from transformers.cache_utils import DynamicCache
 from transformers.modeling_outputs import CausalLMOutputWithPast
 from transformers.modeling_utils import PreTrainedModel
@@ -309,6 +309,92 @@ def test_the_real_mask_function_still_works_inside_the_adapter_for_a_new_style_c
         mask = masks.create_causal_mask(config=config_cls(), inputs_embeds=torch.zeros(1, 3, 16),
                                         attention_mask=None, past_key_values=None)
     assert mask is None or mask.shape[-1] == 3
+
+
+# ----------------------------------------------------------------------------- the cache under its new name
+def make_cached_model():
+    """A stand in whose `forward` names the cache the transformers 4 way and lets `**kwargs` swallow the rest."""
+    config_cls, _ = make_classes()
+
+    class CachedForCausalLM(PreTrainedModel, GenerationMixin):
+        config_class = config_cls
+
+        def __init__(self, config):
+            super().__init__(config)
+            self.embedding = nn.Embedding(config.vocab_size, config.hidden_size)
+            self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
+            self.seen_lengths = []
+            self.post_init()
+
+        def forward(self, input_ids, past_key_values=None, **kwargs):
+            x = self.embedding(input_ids)
+            if past_key_values is None:
+                past_key_values = DynamicCache(config=self.config)
+            self.seen_lengths.append(past_key_values.get_seq_length())
+            held = x.unsqueeze(1)
+            keys, _ = past_key_values.update(held, held, 0)
+            running = keys.squeeze(1).cumsum(1)[:, -x.shape[1]:]
+            return CausalLMOutputWithPast(logits=self.lm_head(running), past_key_values=past_key_values)
+
+    return config_cls, CachedForCausalLM
+
+
+def _generate(model, ids):
+    return model.generate(ids, max_new_tokens=4, do_sample=False, pad_token_id=0, eos_token_id=None)
+
+
+def test_generate_hands_the_cache_back_to_a_forward_that_names_it_the_old_way():
+    said = []
+    torch.manual_seed(0)
+    with L.adapting(True, said.append) as report:
+        config_cls, model_cls = make_cached_model()
+        model = build(model_cls, config_cls)
+    out = _generate(model, torch.tensor([[1, 2, 3]]))
+    assert model.seen_lengths == [0, 3, 4, 5]
+    assert out.shape == (1, 7)
+    assert report.applied == [L.CACHE_ARGUMENT]
+    assert len([line for line in said if "takes the cache as past_key_values" in line]) == 1
+
+
+def test_without_the_adapter_generate_loses_the_cache_on_this_transformers():
+    if "cache" not in CausalLMOutputWithPast.__dataclass_fields__:
+        pytest.skip("this transformers still passes past_key_values")
+    config_cls, model_cls = make_cached_model()
+    model = build(model_cls, config_cls)
+    _generate(model, torch.tensor([[1, 2, 3]]))
+    assert model.seen_lengths == [0, 0, 0, 0]
+
+
+def test_the_old_name_still_passes_straight_through():
+    with L.adapting(True) as report:
+        config_cls, model_cls = make_cached_model()
+        model = build(model_cls, config_cls)
+    model(torch.tensor([[1, 2]]), past_key_values=None)
+    assert model.seen_lengths == [0] and report.applied == []
+
+
+def test_both_cache_names_at_once_are_refused():
+    with L.adapting(True):
+        config_cls, model_cls = make_cached_model()
+        model = build(model_cls, config_cls)
+    held = DynamicCache(config=model.config)
+    with pytest.raises(L.LegacyRemoteRefusedError, match="both cache and past_key_values"):
+        model(torch.tensor([[1]]), past_key_values=held, cache=held)
+
+
+def test_a_forward_that_already_takes_cache_is_left_alone():
+    class Modern:
+        def forward(self, input_ids, cache=None, past_key_values=None):
+            return cache
+
+    class Unrelated:
+        def forward(self, input_ids):
+            return input_ids
+
+    assert not L._takes_the_old_cache_name(Modern)
+    assert not L._takes_the_old_cache_name(Unrelated)
+    assert not L._takes_the_old_cache_name(type("Bare", (), {}))
+    assert not L._takes_the_old_cache_name(PreTrainedModel)
 
 
 # ----------------------------------------------------------------------------- the version guard and the shape guard
