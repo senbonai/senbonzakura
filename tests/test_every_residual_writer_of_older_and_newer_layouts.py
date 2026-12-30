@@ -446,7 +446,7 @@ def test_a_draft_head_is_refused_in_plain_words(tmp_path, cfg):
 
 @pytest.mark.parametrize(("files", "words"), [
     ({"adapter_config.json": "{}"}, "adapter"),
-    ({"params.json": "{}"}, "Mistral's native format"),
+    ({"params.json": "{}"}, r"Mistral's native format.*senbonzakura\.mistralnative"),
 ])
 def test_a_folder_that_is_not_a_model_says_what_it_is(tmp_path, files, words):
     for name, body in files.items():

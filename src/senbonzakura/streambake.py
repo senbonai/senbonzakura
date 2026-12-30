@@ -190,6 +190,8 @@ def check_room_for_output(source, out, *, log=print):
 #: The suffix a side file is copied under until the copy is whole. A name ending in it is never a
 #: finished file, so a kill during a copy leaves a file that the next run can find and remove.
 PART_SUFFIX = ".part"
+#: The record in an expanded copy. It describes that copy and is left out of an edited one.
+EXPAND_MARKER = "senbonzakura-expand.json"
 
 
 def _copy_through_part(src, target):
@@ -246,7 +248,7 @@ def prepare_output(source, out, *, log=print):
 
     linked = copied = 0
     for entry in sorted(src.iterdir()):
-        if entry.is_dir():
+        if entry.is_dir() or entry.name == EXPAND_MARKER:
             continue
         target = dst / entry.name
         if target.exists():
@@ -1507,6 +1509,25 @@ bake does nothing rather than projecting the weights a second time.
     return p
 
 
+def _expanded_if_packed(model):
+    """`model` as it is, or the bfloat16 copy of it when its weights are MLX or ModelOpt packed."""
+    from . import expand
+    from .quantcommon import QuantFormatError
+
+    try:
+        found = expand.quant_block(expand.read_config(pathlib.Path(model)))
+    except QuantFormatError:
+        return model
+    if found is None:
+        return model
+    from .autoexpand import ExpandRefusedError, expand_on_load
+
+    try:
+        return expand_on_load(model, log=lambda m: print(m, flush=True))["folder"]
+    except ExpandRefusedError as e:
+        raise StreamBakeError(str(e)) from e
+
+
 def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
@@ -1522,7 +1543,7 @@ def main(argv=None):
                 f"{a.model!r}. That is expected when the two steps ran on different machines, "
                 f"and the pre-flight still checks the geometry."
             )
-        out = prepare_output(a.model, a.out)
+        out = prepare_output(_expanded_if_packed(a.model), a.out)
         stats = bake(
             out,
             arr,

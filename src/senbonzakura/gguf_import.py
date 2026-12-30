@@ -132,6 +132,9 @@ class Design:
     padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
     flattened: GGUF tensor kinds llama.cpp writes split into groups, flattened back.
     unbiased: the model type of a file whose routers have no score correction bias (DeepSeek V2).
+    integers: GGUF tensor kinds that hold whole numbers, such as a routing table, copied as they are.
+    swapped: GGUF tensor kinds of stacked experts whose last two dimensions llama.cpp transposes.
+    gated_norms: (post norm kind, residual scale kind) pairs llama.cpp folds a residual gate into.
     """
 
     model_type: str
@@ -161,6 +164,9 @@ class Design:
     padded_output: bool = False
     bare: tuple = ()
     unbiased: str | None = None
+    integers: tuple = ()
+    swapped: tuple = ()
+    gated_norms: tuple = ()
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -301,6 +307,122 @@ _MAMBA2 = (
 def _mamba_under(block):
     return tuple((ours, f"{block}.{theirs}") for ours, theirs in _MAMBA2)
 
+
+#: Where DeepSeek V4 keeps each tensor, under a layer.
+_DEEPSEEK4 = (
+    *(
+        (f"{kind}.weight", f"{name}.weight")
+        for kind, name in (
+            ("attn_q_a", "self_attn.q_a_proj"),
+            ("attn_q_a_norm", "self_attn.q_a_norm"),
+            ("attn_q_b", "self_attn.q_b_proj"),
+            ("attn_kv", "self_attn.kv_proj"),
+            ("attn_kv_a_norm", "self_attn.kv_norm"),
+            ("attn_output_a", "self_attn.o_a_proj"),
+            ("attn_output_b", "self_attn.o_b_proj"),
+            ("attn_compressor_kv", "self_attn.compressor.kv_proj"),
+            ("attn_compressor_gate", "self_attn.compressor.gate_proj"),
+            ("attn_compressor_norm", "self_attn.compressor.kv_norm"),
+            ("indexer.attn_q_b", "self_attn.compressor.indexer.q_b_proj"),
+            ("indexer.proj", "self_attn.compressor.indexer.scorer.weights_proj"),
+            ("indexer_compressor_kv", "self_attn.compressor.indexer.kv_proj"),
+            ("indexer_compressor_gate", "self_attn.compressor.indexer.gate_proj"),
+            ("indexer_compressor_norm", "self_attn.compressor.indexer.kv_norm"),
+            ("attn_norm", "input_layernorm"),
+            ("ffn_norm", "post_attention_layernorm"),
+            ("ffn_gate_inp", "mlp.gate"),
+            ("ffn_gate_shexp", "mlp.shared_experts.gate_proj"),
+            ("ffn_down_shexp", "mlp.shared_experts.down_proj"),
+            ("ffn_up_shexp", "mlp.shared_experts.up_proj"),
+        )
+    ),
+    ("attn_sinks.weight", "self_attn.sinks"),
+    ("attn_compressor_ape.weight", "self_attn.compressor.position_bias"),
+    ("indexer_compressor_ape.weight", "self_attn.compressor.indexer.position_bias"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    ("ffn_gate_tid2eid.weight", "mlp.gate.tid2eid"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    *((f"output_hc_{leaf}.weight", f"model.hc_head.hc_{leaf}") for leaf in ("fn", "base", "scale")),
+)
+
+#: Where Ergo keeps each tensor, under a layer.
+_ERGO = (
+    *(
+        (f"{kind}.weight", f"{name}.weight")
+        for kind, name in (
+            ("attn_norm", "input_layernorm"),
+            ("post_attn_norm", "post_attention_layernorm"),
+            ("attn_residual", "attention_residual_gate"),
+            ("ffn_norm", "pre_feedforward_layernorm"),
+            ("post_ffn_norm", "post_feedforward_layernorm"),
+            ("ffn_residual", "feedforward_residual_gate"),
+            ("attn_qkv", "self_attn.qkv_proj"),
+            ("attn_output", "self_attn.o_proj"),
+            ("attn_q_norm", "self_attn.q_norm"),
+            ("attn_k_norm", "self_attn.k_norm"),
+            ("ffn_up", "mlp.up_proj"),
+            ("ffn_down", "mlp.down_proj"),
+            ("ffn_gate_inp", "mlp.gate.linear"),
+            ("ffn_shexp_norm", "mlp.shared_experts.norm"),
+            ("ffn_up_shexp", "mlp.shared_experts.up_proj"),
+            ("ffn_down_shexp", "mlp.shared_experts.down_proj"),
+            ("ffn_exp_norm", "mlp.experts.post_expert_norm"),
+            ("post_attention_norm", "post_attention_layernorm"),
+            ("post_ffw_norm", "post_feedforward_layernorm"),
+            ("attn_resid_scale", "attention_residual_gate"),
+            ("ffn_resid_scale", "feedforward_residual_gate"),
+            ("ffn_post_shexp_norm", "mlp.shared_experts.norm"),
+            ("ffn_post_exp_norm", "mlp.experts.post_expert_norm"),
+        )
+    ),
+    ("exp_probs_b.weight", "mlp.gate.e_score_correction_bias"),
+    ("ffn_up_exps.weight", "mlp.experts.up_proj"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+)
+
+#: Where Hunyuan 4 keeps each tensor, under a layer (a whole name for the last hyper connection).
+_HY_V4 = (
+    *(
+        (f"{kind}.weight", f"{name}.weight")
+        for kind, name in (
+            ("attn_q_a", "self_attn.q_a_proj"),
+            ("attn_q_a_norm", "self_attn.q_a_layernorm"),
+            ("attn_q_b", "self_attn.q_b_proj"),
+            ("attn_kv_a_mqa", "self_attn.kv_a_proj_with_mqa"),
+            ("attn_kv_a_norm", "self_attn.kv_a_layernorm"),
+            ("attn_output", "self_attn.o_proj"),
+            ("attn_gate", "self_attn.gate_proj"),
+            ("indexer.attn_k", "self_attn.indexer.wk"),
+            ("indexer.attn_q_b", "self_attn.indexer.wq_b"),
+            ("indexer.proj", "self_attn.indexer.weights_proj"),
+            ("indexer.k_norm", "self_attn.indexer.k_norm"),
+            ("attn_norm", "input_layernorm"),
+            ("ffn_norm", "post_attention_layernorm"),
+            ("ffn_gate_inp", "mlp.gate"),
+            ("ffn_gate", "mlp.gate_proj"),
+            ("ffn_up", "mlp.up_proj"),
+            ("ffn_down", "mlp.down_proj"),
+            ("ffn_gate_shexp", "mlp.shared_experts.gate_proj"),
+            ("ffn_up_shexp", "mlp.shared_experts.up_proj"),
+            ("ffn_down_shexp", "mlp.shared_experts.down_proj"),
+        )
+    ),
+    ("indexer.k_norm.bias", "self_attn.indexer.k_norm.bias"),
+    ("attn_sinks.weight", "self_attn.sinks"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    *(
+        (f"hc_{half}_{leaf}.weight", f"{half}_hc.{leaf}")
+        for half in ("attn", "ffn")
+        for leaf in ("fn", "base", "scale")
+    ),
+    *((f"output_hc_{leaf}.weight", f"model.hc_head.hc_{leaf}") for leaf in ("fn", "base", "scale")),
+)
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -587,6 +709,38 @@ DESIGNS = {
             ("ffn_up_shexp", "shared_mlp.input_linear.weight", 1),
         ),
         settings=gguf_recipes.granitehybrid,
+    ),
+    # conversion/deepseek.py (DeepseekV4Model): the experts are stacked and the hash routing table is kept as whole
+    # numbers. Every other tensor is copied.
+    "deepseek4": Design(
+        "deepseek_v4",
+        fused_gate_up=True,
+        bare=_DEEPSEEK4,
+        integers=("ffn_gate_tid2eid",),
+        settings=gguf_recipes.deepseek4,
+    ),
+    # conversion/ergo.py: each residual gate is folded into the post norm before it, and the experts are transposed.
+    # The published GGUF spells the four gate tensors differently from the converter, so both are read.
+    "ergo": Design(
+        "ergo",
+        bare=_ERGO,
+        swapped=("ffn_up_exps", "ffn_down_exps"),
+        gated_norms=(
+            ("post_attention_norm", "attn_resid_scale"),
+            ("post_ffw_norm", "ffn_resid_scale"),
+            ("post_attn_norm", "attn_residual"),
+            ("post_ffn_norm", "ffn_residual"),
+        ),
+        settings=gguf_recipes.ergo,
+    ),
+    # conversion/hy_v4.py: the latent key and value projection is split and the fused experts are parted.
+    "hy_v4": Design(
+        "hy_v4",
+        fused_gate_up=True,
+        drop_draft=True,
+        bare=_HY_V4,
+        joins=(("attn_k_b", "self_attn.kv_b_proj.weight", 0), ("attn_v_b", "self_attn.kv_b_proj.weight", 1)),
+        settings=gguf_recipes.hy_v4,
     ),
     "gemma4": Design(
         "gemma4_text",
@@ -1191,7 +1345,7 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     if design is None:
         raise GGUFImportError(unsupported_reason(architecture))
     design = _variant(reader, architecture, design)
-    types = [t.tensor_type.name for t in reader.tensors]
+    types = [t.tensor_type.name for t in reader.tensors if _kind(_split(t.name)[0]) not in design.integers]
     missing = _unpackable(types)
     if missing and set(missing) <= INTEGER_TYPES:
         raise GGUFImportError(
@@ -1431,6 +1585,14 @@ def _unpack(item, dtype, shift=0.0):
     return out
 
 
+def _whole_numbers(item):
+    """A tensor of whole numbers, such as a routing table, as the 64 bit integers the model keeps."""
+    import numpy as np
+    import torch
+
+    return torch.from_numpy(np.array(item.data, dtype=np.int64, copy=True))
+
+
 def _squeeze_leading(tensor, want):
     """Drop the leading size 1 dimensions some GGUF writers pad a shape with, as in [1, 1, rows, cols]."""
     extra = tensor.dim() - len(want)
@@ -1477,6 +1639,7 @@ def tensors(found, *, dtype=None, reader=None):
 
     kept, messages = set(detail.mapping), {}
     scales = {t.name: t for t in reader.tensors if t.name.endswith(".scale") and t.name not in kept}
+    gates = {}
     for item in reader.tensors:
         base, _suffix = _split(item.name)
         kind = _kind(base)
@@ -1498,6 +1661,12 @@ def tensors(found, *, dtype=None, reader=None):
             messages[int(name.split("#")[1])] = _unpack(item, dtype)
             continue
         target = name.split("#")[0]
+        if kind in design.integers:
+            yield finish(target, _whole_numbers(item), kind)
+            continue
+        if any(kind in pair for pair in design.gated_norms):
+            gates[item.name] = (name, _unpack(item, torch.float32))
+            continue
         if kind in design.negexp:
             tensor = torch.log(-_unpack(item, torch.float32)).to(dtype)
         else:
@@ -1510,6 +1679,8 @@ def tensors(found, *, dtype=None, reader=None):
         if scale is not None:
             factors = _unpack(scale, torch.float32).reshape(-1, 1, 1)
             tensor = (tensor.float() * factors).to(dtype)
+        if kind in design.swapped:
+            tensor = tensor.transpose(1, 2).contiguous()
         if kind in design.flattened:
             tensor = tensor.reshape(found.expected[target])
         if target.endswith(design.transposed or ("\0",)):
@@ -1548,6 +1719,18 @@ def tensors(found, *, dtype=None, reader=None):
             f"the GGUF holds only part of the weights that make up {', '.join(sorted(halves))}, so it isn't "
             f"one model"
         )
+    for norm_kind, scale_kind in design.gated_norms:
+        for full, (name, values) in gates.items():
+            base, suffix = _split(full)
+            if _kind(base) != norm_kind:
+                continue
+            gate_name, merged = gates[f"{base[: -len(norm_kind)]}{scale_kind}{suffix}"]
+            try:
+                norm, weight = gguf_recipes.split_residual_gate(values, merged)
+            except ValueError as exc:
+                raise GGUFImportError(f"{full} can't be unpacked: {exc}") from exc
+            yield finish(name, norm.to(dtype), norm_kind)
+            yield finish(gate_name, weight.to(dtype), scale_kind)
     if messages:
         stacked = gguf_recipes.stack_messages([messages[i] for i in sorted(messages)])
         yield finish(_MESSAGES, stacked, "")

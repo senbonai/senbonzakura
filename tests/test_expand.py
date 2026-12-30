@@ -7,7 +7,7 @@ Every packed file here is written by an encoder in this file, from the published
 decoders are never checked against themselves. Real tiny safetensors files, no mocks.
 """
 import json
-import shutil
+import os
 
 import pytest
 import torch
@@ -520,8 +520,7 @@ def mlx_checkpoint(folder, *, bits=4, group=32):
 
 def test_an_mlx_checkpoint_becomes_a_plain_one_transformers_loads(tmp_path):
     src, want = mlx_checkpoint(tmp_path / "src")
-    with pytest.raises(LoadRefusedError, match=r"MLX packed weights.*senbonzakura\.expand"):
-        plan(str(src))
+    assert plan(str(src)).kind == "packed"
     lines = []
     out = tmp_path / "out"
     summary = expand.convert(src, out, log=lines.append)
@@ -553,11 +552,11 @@ def test_a_modelopt_checkpoint_in_shards_keeps_its_index(tmp_path):
     (src / "model.safetensors.index.json").write_text(json.dumps(
         {"weight_map": dict.fromkeys(tensors, "model-00001-of-00001.safetensors")}))
     (src / "hf_quant_config.json").write_text("{}")
-    with pytest.raises(LoadRefusedError, match="NVIDIA ModelOpt"):
-        plan(str(src), forward_only=False)
+    assert plan(str(src), forward_only=False).kind == "packed"
     out = tmp_path / "out"
     stale = tmp_path / "out.partial"
     stale.mkdir()
+    os.utime(stale, (0, 0))
     assert expand.main([str(src), str(out)]) == 0
     assert not stale.exists()
     assert not (out / "hf_quant_config.json").exists()
@@ -610,10 +609,10 @@ def test_oversized_config_tensor_count_and_stray_directory(tmp_path, monkeypatch
     with pytest.raises(QuantFormatError, match="tensors, and at most"):
         expand.plan_conversion(src)
     monkeypatch.undo()
-    (src / "sub").mkdir()
+    (src / "sub").symlink_to(tmp_path / "nowhere")
     with pytest.raises(QuantFormatError, match="not a plain file"):
         expand.convert(src, tmp_path / "o")
-    shutil.rmtree(src / "sub")
+    (src / "sub").unlink()
     monkeypatch.setattr(expand, "MAX_CONFIG_BYTES", 10)
     with pytest.raises(QuantFormatError, match="over 10 bytes"):
         expand.read_config(src)
@@ -779,20 +778,6 @@ def test_the_architecture_the_config_names_decides_the_model():
     assert "embed_tokens.weight" in shapes
     config["architectures"] = ["NotAClass"]
     assert "model.embed_tokens.weight" in expand.expected_shapes(config)[0]
-
-
-def test_a_refusal_names_why_a_local_checkpoint_cannot_be_expanded(tmp_path):
-    tensors, _ = affine_module("m", 2, 64, 4, 64)
-    src = write(tmp_path / "m", tensors, {"model_type": "nope", "quantization": {"bits": 4, "group_size": 64}},
-                uint32=words_of(tensors))
-    with pytest.raises(LoadRefusedError, match=r"MLX packed weights, and they can't be expanded.*can't build"):
-        plan(str(src))
-
-
-def test_a_refusal_for_a_hub_name_says_how_to_expand_it(monkeypatch):
-    monkeypatch.setattr(modelload, "_config_quantisation", lambda *a: {"quant_method": "mlx"})
-    with pytest.raises(LoadRefusedError, match="need a bfloat16 copy first"):
-        plan("someone/no-such-folder")
 
 
 @pytest.mark.parametrize(("method", "message"), [
