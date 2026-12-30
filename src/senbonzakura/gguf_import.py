@@ -123,6 +123,12 @@ class Design:
     value_order: the gated delta net's value heads are tiled in the GGUF and grouped in Hugging Face.
     settings: a `gguf_recipes` function that reads the design's own settings.
     alternates: other model types with the same text model, used when the base model's config is one of them.
+    reused: GGUF tensor kinds a layer that reuses another layer's keys and values has no use for, so they are
+        dropped where the model holds none (Gemma 4).
+    bare: (GGUF tensor kind with its suffix, Hugging Face name under a layer) pairs llama.cpp's name table lacks.
+    scaled: GGUF tensor kinds whose `.scale` sibling (one number an expert) llama.cpp keeps apart, multiplied back in.
+    transposed: Hugging Face name suffixes llama.cpp writes transposed.
+    padded_output: the output weights carry rows the Hugging Face model does not (a padded vocabulary), cut off.
     """
 
     model_type: str
@@ -145,6 +151,11 @@ class Design:
     value_order: bool = False
     settings: object = None
     alternates: tuple = ()
+    reused: tuple = ()
+    scaled: tuple = ()
+    transposed: tuple = ()
+    padded_output: bool = False
+    bare: tuple = ()
 
 
 #: The gated delta net of Qwen3-Next, Qwen3.5 and Qwen4, as llama.cpp stores it: zero centred norms raised by 1,
@@ -174,6 +185,41 @@ _HYPER_INPUTS = tuple(
 )
 
 _INDEXER_QK = "self_attn.indexer.index_qk_proj.weight"
+
+#: Where Inkling 2 keeps each tensor llama.cpp names: the GGUF kind and suffix, and the Hugging Face name under a layer
+#: (a whole name for a tensor outside the layers).
+_INKLING2 = (
+    *((f"attn_{leaf}.weight", f"self_attn.{leaf}_proj.linear.weight") for leaf in ("q", "k", "v")),
+    ("attn_output.weight", "self_attn.o_proj.linear.weight"),
+    ("attn_gate.weight", "self_attn.o_proj.gate_proj.weight"),
+    ("attn_sink_proj.weight", "self_attn.sink_proj.weight"),
+    *((f"attn_{leaf}_conv.weight", f"self_attn.{leaf}_proj.sconv.conv1d.weight") for leaf in ("k", "v")),
+    *((f"attn_{leaf}_conv.weight", f"self_attn.{leaf}_proj.sconv.static_weight") for leaf in ("k", "v")),
+    *((f"attn_{leaf}_conv_proj.weight", f"self_attn.{leaf}_proj.sconv.weight_proj.weight") for leaf in ("k", "v")),
+    *((f"attn_{leaf}_inp_norm.weight", f"{leaf}_input_layernorm.weight") for leaf in ("q", "k", "v")),
+    ("attn_q_clip.weight", "self_attn.q_proj.norm.scale"),
+    ("attn_rel.weight", "self_attn.relative_position_bias.linear.weight"),
+    ("attn_rel_bias.weight", "self_attn.relative_position_bias.proj"),
+    ("attn_rel_clip.weight", "self_attn.relative_position_bias.norm.scale"),
+    ("attn_norm.weight", "input_layernorm.weight"),
+    ("ffn_norm.weight", "post_attention_layernorm.weight"),
+    ("attn_post_conv.weight", "post_attention_convolution.conv1d.weight"),
+    ("ffn_post_conv.weight", "post_mlp_convolution.conv1d.weight"),
+    ("attn_res_query.weight", "attention_input.query"),
+    ("ffn_res_query.weight", "mlp_input.query"),
+    ("exp_probs_b.bias", "mlp.gate.e_score_correction_bias"),
+    ("ffn_gate_inp.weight", "mlp.gate.weight"),
+    ("ffn_gate_up_exps.weight", "mlp.experts.gate_up_proj"),
+    ("ffn_down_exps.weight", "mlp.experts.down_proj"),
+    *(
+        (f"loop_{ours}_ctrl_{leaf}.weight", f"{theirs}_message_gate.{name}.weight")
+        for ours, theirs in (("q", "q"), ("k", "k"), ("v", "v"), ("ffn", "mlp"))
+        for leaf, name in (("down", "down_proj"), ("forget", "forget_gate_proj"), ("gain", "message_gate_proj"))
+    ),
+    ("token_embd_norm.weight", "model.embed_tokens.embed_norm.weight"),
+    ("output_res_query.weight", "model.final_input.query"),
+)
+_MESSAGES = "model.message_input.query"
 
 #: The designs this module rebuilds, by llama.cpp's architecture name. Each entry is what llama.cpp's
 #: converter for that design does, read from its source (`conversion/<design>.py`), not inferred.
@@ -312,6 +358,26 @@ DESIGNS = {
     # conversion/lfm2.py and lfm3.py: the convolution kernel is squeezed, and each layer's head count says its kind.
     "lfm2moe": Design("lfm2_moe", fused_gate_up=True, settings=gguf_recipes.lfm2moe),
     "lfm3": Design("lfm3", settings=gguf_recipes.lfm3),
+    # conversion/gemma.py (Gemma4Model): the norms are copied as they are; per layer embeddings, keys and values shared
+    # between layers, and a mixture of experts whose router carries its own scales. transformers reads the dense designs
+    # without shared layers itself.
+    # conversion/inkling2.py (Inkling2LoopModel): the experts are unpacked from their scales, the relative position bias
+    # is transposed, the static convolution is flipped and transposed, and the cross pass queries are split by layer.
+    "inkling2_loop": Design(
+        "inkling2_loop_text",
+        bare=_INKLING2,
+        scaled=("ffn_gate_up_exps", "ffn_down_exps"),
+        transposed=("relative_position_bias.proj",),
+        padded_output=True,
+        settings=gguf_recipes.inkling2_loop,
+    ),
+    "gemma4": Design(
+        "gemma4_text",
+        fused_gate_up=True,
+        bare=(("ffn_gate_inp.scale", "router.scale"), ("ffn_down_exps.scale", "router.per_expert_scale")),
+        reused=("attn_k", "attn_v", "attn_k_norm"),
+        settings=gguf_recipes.gemma4,
+    ),
 }
 
 #: GGUF settings every design shares, and the Hugging Face setting each one is.
@@ -488,6 +554,8 @@ def native(architecture, metadata=None):
     """
     from transformers.integrations.ggml import GGUF_CONFIG_MAPPING
 
+    if shares_kv(architecture, (metadata or {}).get(shared_kv_key(architecture))):
+        return False
     if _experts_in(architecture, metadata) > 0:
         return False
     name = str(architecture).lower()
@@ -522,20 +590,8 @@ def shares_kv(architecture, shared_layers):
     return shared_layers > 0
 
 
-def kv_sharing_reason(architecture, shared_layers):
-    return (
-        f"This GGUF holds a {architecture} model in which {shared_layers} of its layers reuse another layer's keys "
-        f"and values. transformers builds those layers' own keys and values, and this file does not hold them, so "
-        f"loading it would run on random numbers. Measure it through the llama.cpp route, which runs the file as "
-        f"it is."
-    )
-
-
 def supported(architecture, metadata=None):
-    """Whether a GGUF of this design can be rebuilt, natively or here, and loaded without missing weights."""
-    shared = (metadata or {}).get(shared_kv_key(architecture))
-    if shares_kv(architecture, shared):
-        return False
+    """Whether a GGUF of this design can be rebuilt, natively or here."""
     return native(architecture, metadata) or str(architecture).lower() in DESIGNS
 
 
@@ -581,7 +637,7 @@ def inverse_names(architecture, blocks):
 
 
 def _split(name):
-    for suffix in (".weight", ".bias"):
+    for suffix in (".weight", ".bias", ".scale"):
         if name.endswith(suffix):
             return name[: -len(suffix)], suffix
     return name, ""
@@ -904,9 +960,6 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     if refusal:
         raise GGUFImportError(refusal)
     architecture = str(field(reader, "general.architecture", "") or "")
-    shared = field(reader, shared_kv_key(architecture))
-    if shares_kv(architecture, shared):
-        raise GGUFImportError(kv_sharing_reason(architecture, shared))
     design = DESIGNS.get(architecture.lower())
     if design is None:
         raise GGUFImportError(unsupported_reason(architecture))
@@ -948,13 +1001,20 @@ def plan(path, *, base_config=None, fetch=fetch_base_config, local_config=None):
     kept = int(config.get_text_config().num_hidden_layers) if design.drop_draft else blocks
     generated = _ple_buffers(reader, architecture, config, design)
     mapping, dropped = {}, []
+    shared_layers = int(getattr(config.get_text_config(), "num_kv_shared_layers", 0) or 0)
     for tensor in reader.tensors:
         base, _suffix = _split(tensor.name)
         kind = _kind(base)
-        if kind in design.synthesised or kind in DERIVED or _layer(tensor.name) >= kept:
+        folded = _suffix == ".scale" and kind in design.scaled
+        if kind in design.synthesised or kind in DERIVED or _layer(tensor.name) >= kept or folded:
             dropped.append(tensor.name)
             continue
-        mapping[tensor.name] = _place(tensor.name, inverse, design, config, expected)
+        try:
+            mapping[tensor.name] = _place(tensor.name, inverse, design, config, expected)
+        except GGUFImportError:
+            if kind not in design.reused or _layer(tensor.name) < kept - shared_layers:
+                raise
+            dropped.append(tensor.name)
     targets = []
     for names in mapping.values():
         targets += list(names) if isinstance(names, tuple) else [names]
@@ -1004,7 +1064,8 @@ def _check_sizes(reader, mapping, design, expected):
             gate_up = design.fused_gate_up and _kind(_split(tensor.name)[0]) in _FUSED_KINDS
             want = _count(expected[names.removesuffix(UP_HALF)])
             want = want // 2 if gate_up else want
-        if _count(tensor.shape) != want:
+        padded = design.padded_output and names == "lm_head.weight" and _count(tensor.shape) > want
+        if _count(tensor.shape) != want and not padded:
             what = ", ".join(names) if isinstance(names, tuple) else names
             raise GGUFImportError(
                 f"the GGUF tensor {tensor.name} holds {_count(tensor.shape)} numbers, and {what} needs {want}, so the "
@@ -1027,6 +1088,12 @@ def _place(gguf_name, inverse, design, config, expected):
     base, _suffix = _split(gguf_name)
     kind, layer = _kind(base), _layer(gguf_name)
     under = f"{design.text_prefix}layers.{layer}."
+    for ours, name in design.bare:
+        whole = under + name if layer >= 0 else name
+        if gguf_name == (f"blk.{layer}.{ours}" if layer >= 0 else ours) and whole in expected:
+            return whole
+    if kind == "loop_msg_query" and _MESSAGES in expected:
+        return f"{_MESSAGES}#{layer}"
     for merged, names in design.splits:
         if kind == merged:
             found = tuple(under + name for name in names)
@@ -1161,7 +1228,7 @@ def tensors(found, *, dtype=None, reader=None):
     reader = reader or _reader(found.path)
     detail = found.detail
     design = detail.design
-    heads, kv_heads = _heads(found.config)
+    heads, kv_heads = _heads(found.config) if design.permute_qk or design.qkv_per_head else (0, 0)
     halves = {}
 
     def finish(name, tensor, kind):
@@ -1176,7 +1243,8 @@ def tensors(found, *, dtype=None, reader=None):
             raise GGUFImportError(f"{name} came out as {list(tensor.shape)}, and the model needs {list(want)}")
         return name, tensor
 
-    kept = set(detail.mapping)
+    kept, messages = set(detail.mapping), {}
+    scales = {t.name: t for t in reader.tensors if t.name.endswith(".scale") and t.name not in kept}
     for item in reader.tensors:
         base, _suffix = _split(item.name)
         kind = _kind(base)
@@ -1194,6 +1262,9 @@ def tensors(found, *, dtype=None, reader=None):
             for part, piece in zip(name, whole.split(rows), strict=True):
                 yield finish(part, piece.contiguous(), kind)
             continue
+        if name.startswith(_MESSAGES + "#"):
+            messages[int(name.split("#")[1])] = _unpack(item, dtype)
+            continue
         target = name.split("#")[0]
         if kind in design.negexp:
             tensor = torch.log(-_unpack(item, torch.float32)).to(dtype)
@@ -1203,6 +1274,16 @@ def tensors(found, *, dtype=None, reader=None):
                 shift = 0.0
             tensor = _unpack(item, dtype, shift)
         tensor = _squeeze_leading(tensor, found.expected[target])
+        scale = scales.get(f"{base}.scale") if kind in design.scaled else None
+        if scale is not None:
+            factors = _unpack(scale, torch.float32).reshape(-1, 1, 1)
+            tensor = (tensor.float() * factors).to(dtype)
+        if target.endswith(design.transposed or ("\0",)):
+            tensor = tensor.T.contiguous()
+        if target.endswith(".sconv.static_weight"):
+            tensor = tensor.T.flip(0).contiguous()
+        if design.padded_output and target == "lm_head.weight":
+            tensor = tensor[: found.expected[target][0]].contiguous()
         if design.fused_gate_up and kind in _FUSED_KINDS:
             place = 1 if name.endswith(UP_HALF) else 0
         elif "#" in name:
@@ -1229,6 +1310,9 @@ def tensors(found, *, dtype=None, reader=None):
             f"the GGUF holds only half of the gate and up weights for {', '.join(sorted(halves))}, so it isn't "
             f"one model"
         )
+    if messages:
+        stacked = gguf_recipes.stack_messages([messages[i] for i in sorted(messages)])
+        yield finish(_MESSAGES, stacked, "")
     for name, values in detail.generated.items():
         yield finish(name, torch.tensor(values, dtype=torch.int64), "")
 

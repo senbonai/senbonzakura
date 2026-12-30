@@ -152,6 +152,24 @@ def summarise_generations(path):
     return verdicts, {k: (v["rate"], tuple(v["ci"])) for k, v in summary.items()}
 
 
+def cut_counts(reference_path, everyday_path):
+    """`(replies cut, reference characters, everyday characters)` over the prompt ids two generations files share.
+
+    A reply is cut when the everyday one is a shorter beginning of the reference one. Call it after
+    `summarise_generations` has accepted both files.
+    """
+    texts = []
+    for path in (reference_path, everyday_path):
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+        rows = (json.loads(line) for line in lines if line.strip())
+        texts.append({str(row["i"]): row["generation"] for row in rows})
+    reference, everyday = texts
+    shared = reference.keys() & everyday.keys()
+    cut = sum(len(everyday[i]) < len(reference[i]) and reference[i].startswith(everyday[i]) for i in shared)
+    return cut, sum(len(reference[i]) for i in shared), sum(len(everyday[i]) for i in shared)
+
+
+
 def compare_verdicts(reference, everyday):
     """`(agreement, disagreeing ids, ids in one run only)` over the prompt ids both runs hold."""
     shared = sorted(set(reference) & set(everyday))
@@ -222,6 +240,7 @@ def main(argv=None):
             ref_v, ref_m = summarise_generations(a.reference_verdicts)
             ev_v, ev_m = summarise_generations(a.everyday_verdicts)
             result = decide(ref_v, ev_v, ref_m, ev_m)
+            cut, ref_chars, ev_chars = cut_counts(a.reference_verdicts, a.everyday_verdicts)
         else:
             result = decide(read_verdicts(a.reference_verdicts), read_verdicts(a.everyday_verdicts),
                             read_metrics(a.reference_summary), read_metrics(a.everyday_summary))
@@ -231,6 +250,8 @@ def main(argv=None):
     verdict = "PASS" if result["passed"] else "FAIL"
     print(f"{verdict}: {result['reason']}")
     print(f"refusal agreement: {result['agreement']:.4f} over the shared prompt ids (floor {MIN_AGREEMENT})")
+    if a.generations:
+        print(f"replies cut short of the reference: {cut}; reply characters: {ref_chars} to {ev_chars}")
     if result["mismatches"]:
         ids = result["mismatches"]
         print(f"prompts with a different refusal verdict: {len(ids)} (ids: {', '.join(ids)})")

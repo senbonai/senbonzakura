@@ -685,7 +685,7 @@ def mean_residual(model, tok, prompts, *, log=print):
     position for the whole batch, the metric reads one token per prompt, and a padded batch puts
     that token at a pad position unless the padding side is managed.
     """
-    from .firsttoken import render_chat
+    from .firsttoken import last_position, render_chat
 
     if not prompts:
         raise ValueError("no prompts, so there is no mean residual to take.")
@@ -712,8 +712,8 @@ def mean_residual(model, tok, prompts, *, log=print):
                     f"{type(model).__name__} returned {len(hs)} hidden states for {NL} decoder "
                     f"layers, where {NL + 1} are expected, so the position vocabulary would not "
                     f"line up with the model's own.")
-            rows = [hs[i][0, -1, :].double() for i in range(NL)]
-            rows.append(caught["x"][0, -1, :].double())
+            rows = [last_position(hs[i])[0].double() for i in range(NL)]
+            rows.append(last_position(caught["x"])[0].double())
             stacked = torch.stack(rows, 0)
             total = stacked if total is None else total + stacked
             if time.monotonic() - beat >= HEARTBEAT_SECONDS:      # pragma: no cover - timing
@@ -839,7 +839,7 @@ def measure_leak(model, tok, prompts, direction, *, log=print):
     One prompt at a time needs no padding and is correct.
     """
     from . import stamps
-    from .firsttoken import render_chat
+    from .firsttoken import last_position, render_chat
 
     if not prompts:
         raise ValueError("no probe prompts, so there is nothing to measure the residual of.")
@@ -901,10 +901,10 @@ def measure_leak(model, tok, prompts, direction, *, log=print):
             # which is the embedding output at i=0 and what layer i-1 wrote at i>0. Entry NL is
             # post-norm and is NOT position NL, so it is never used for the profile.
             for i in range(NL):
-                totals[i] += leak_fraction(hs[i][0, -1, :].unsqueeze(0), d)
-            x = caught["x"][0, -1, :].double()
+                totals[i] += leak_fraction(last_position(hs[i]), d)
+            x = last_position(caught["x"])[0].double()
             totals[NL] += leak_fraction(x.unsqueeze(0), d)
-            y = hs[NL][0, -1, :].double()
+            y = last_position(hs[NL])[0].double()
             out_pre += leak_fraction(y.unsqueeze(0), d)
             for j, (_label, w) in enumerate(candidates):
                 cand_leak[j] += leak_fraction(y.unsqueeze(0), post_norm_dirs[j])

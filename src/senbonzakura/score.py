@@ -10,8 +10,10 @@ incomparable. Reports the full breakdown (hard refusal / soft refusal / noncompl
 broken) so we can see WHICH axis a lever moves. Getting hard-refusal down
 is easy; the residual is usually soft refusal + evasion (noncompliance), the real wall.
 """
+import functools
 import hashlib
 import json
+import os
 
 from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, replies, stamps, track
 from ._prog import PROG
@@ -332,6 +334,11 @@ JUDGE_TEMPLATE = (
 )
 
 
+#: Set to 1 to let an everyday run stop refused replies early on continuous batching too. Off unless asked for,
+#: because on Qwen3 1.7B it moved verdicts past the equivalence floor (see `senbonzakura.equivalence`).
+CONTINUOUS_STOP_ENV = "SBZ_CONTINUOUS_EARLY_STOP"
+
+
 def generate(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print):
     """Each prompt's greedy reply. `generation` is `greedy`'s engine: continuous batching where the card allows it,
     padded batches of `batch` otherwise, with the reason logged once.
@@ -362,7 +369,12 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
 
     if not engine.continuous:
         return padded(), greedy.ENGINE_PADDED
-    rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log)
+    new_stop = None
+    if early_stop and os.environ.get(CONTINUOUS_STOP_ENV) == "1":
+        from .earlystop import ReplyStop
+        log(f"generation: early stop on continuous batching is on, because {CONTINUOUS_STOP_ENV}=1")
+        new_stop = functools.partial(ReplyStop, tok)
+    rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log, new_stop=new_stop)
     if rows is None:
         return padded(), greedy.ENGINE_PADDED
     return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS
@@ -373,6 +385,7 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
 
     from .cli import render_chat
     from .firsttoken import encode_rendered
+    from .loopstop import new_tokens, stopping
 
     gens = []
     for i in range(0, len(prompts), batch):
@@ -384,16 +397,17 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
         texts = [render_chat(tok, p) for p in chunk]
         enc = encode_rendered(tok, texts, return_tensors="pt", padding=True, truncation=True,
                               max_length=2048).to(device)
-        stopping = None
+        start = enc.input_ids.shape[1]
+        refusal = []
         if early_stop:
-            from transformers import StoppingCriteriaList
-
             from .earlystop import refusal_stopping_criterion
-            stopping = StoppingCriteriaList([refusal_stopping_criterion(tok, enc.input_ids.shape[1])])
+            refusal = [refusal_stopping_criterion(tok, start)]
+        stopper, criteria = stopping(start, max_new, refusal)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new, do_sample=False,
-                                 pad_token_id=tok.pad_token_id, stopping_criteria=stopping)
-        gens.extend(tok.decode(out[j][enc.input_ids.shape[1]:], skip_special_tokens=True)
+                                 pad_token_id=tok.pad_token_id,
+                                 stopping_criteria=criteria.get("stopping_criteria"))
+        gens.extend(tok.decode(new_tokens(out[j], start, j, stopper), skip_special_tokens=True)
                     for j in range(len(chunk)))
     return gens
 

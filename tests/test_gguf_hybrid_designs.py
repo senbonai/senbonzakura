@@ -12,8 +12,11 @@ written here, under the names real files of each design carry.
 from __future__ import annotations
 
 import dataclasses
+import json
 import os
+import pathlib
 import re
+import tempfile
 
 import numpy as np
 import pytest
@@ -124,6 +127,42 @@ def _qwen4():
     )
 
 
+def _gemma4(**kw):
+    return lambda: transformers.Gemma4TextConfig(
+        **{k: v for k, v in TEXT.items() if k != "tie_word_embeddings"},
+        global_head_dim=16,
+        sliding_window=16,
+        layer_types=["sliding_attention", "full_attention", "sliding_attention", "full_attention"],
+        num_kv_shared_layers=2,
+        hidden_size_per_layer_input=8,
+        vocab_size_per_layer_input=64,
+        final_logit_softcapping=30.0,
+        **kw,
+    )
+
+
+def _inkling2():
+    return transformers.Inkling2LoopTextConfig(
+        **{**TEXT, "num_hidden_layers": 6},
+        unpadded_vocab_size=60,
+        swa_num_attention_heads=4,
+        swa_num_key_value_heads=2,
+        swa_head_dim=8,
+        sliding_window_size=16,
+        d_rel=4,
+        rel_extent=16,
+        log_scaling_n_floor=16,
+        moe_intermediate_size=32,
+        n_routed_experts=4,
+        num_experts_per_tok=2,
+        n_layers_per_attn_res_block=2,
+        loop_layer_index_start=2,
+        loop_layer_index_end=4,
+        loop_num_passes=2,
+        loop_gate_rank=4,
+    )
+
+
 def _text(config):
     return config.get_text_config()
 
@@ -135,7 +174,8 @@ def _head(w, t):
     w.add_block_count(t.num_hidden_layers)
     w.add_context_length(t.max_position_embeddings)
     w.add_embedding_length(t.hidden_size)
-    w.add_head_count(t.num_attention_heads)
+    if t.model_type != "inkling2_loop_text":  # written per layer by its own header
+        w.add_head_count(t.num_attention_heads)
     w.add_pad_token_id(0)
     w.add_bos_token_id(1)
     w.add_eos_token_id(2)
@@ -241,6 +281,66 @@ def _meta_lfm3(w, t):
     w.add_shortconv_l_cache(t.conv_L_cache)
 
 
+def _meta_gemma4(w, t):
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.intermediate_size)
+    wide, narrow = 16, TEXT["head_dim"]
+    w.add_key_length(wide)
+    w.add_value_length(wide)
+    w.add_key_length_swa(narrow)
+    w.add_value_length_swa(narrow)
+    windowed = [k == "sliding_attention" for k in t.layer_types]
+    w.add_head_count_kv([t.num_key_value_heads] * len(windowed))
+    w.add_sliding_window(t.sliding_window)
+    w.add_sliding_window_pattern(windowed)
+    w.add_shared_kv_layers(t.num_kv_shared_layers)
+    w.add_embedding_length_per_layer_input(t.hidden_size_per_layer_input)
+    w.add_final_logit_softcapping(t.final_logit_softcapping)
+    w.add_rope_freq_base(float(t.rope_parameters["full_attention"]["rope_theta"]))
+    w.add_rope_freq_base_swa(float(t.rope_parameters["sliding_attention"]["rope_theta"]))
+    w.add_rope_dimension_count(wide)
+    w.add_rope_dimension_count_swa(narrow)
+    if t.enable_moe_block:
+        w.add_expert_count(t.num_experts)
+        w.add_expert_used_count(t.top_k_experts)
+        w.add_expert_feed_forward_length(t.moe_intermediate_size)
+
+
+def _meta_inkling2(w, t):
+    windowed = [k == "hybrid_sliding" for k in t.layer_types]
+    w.add_head_count([t.swa_num_attention_heads if s else t.num_attention_heads for s in windowed])
+    w.add_head_count_kv([t.swa_num_key_value_heads if s else t.num_key_value_heads for s in windowed])
+    w.add_layer_norm_rms_eps(t.rms_norm_eps)
+    w.add_feed_forward_length(t.moe_intermediate_size)
+    w.add_key_length(t.head_dim)
+    w.add_value_length(t.head_dim)
+    w.add_key_length_swa(t.swa_head_dim)
+    w.add_value_length_swa(t.swa_head_dim)
+    w.add_expert_count(t.n_routed_experts)
+    w.add_expert_used_count(t.num_experts_per_tok)
+    w.add_vocab_size(t.vocab_size)
+    w.add_vocab_size_unpadded(t.unpadded_vocab_size)
+    w.add_expert_feed_forward_length(t.moe_intermediate_size)
+    w.add_sliding_window(t.sliding_window_size)
+    w.add_sliding_window_pattern(windowed)
+    w.add_shortconv_l_cache(t.conv_kernel_size)
+    w.add_expert_weights_scale(t.route_scale)
+    w.add_activation_situ_beta(t.mlp_gate_softcap)
+    w.add_activation_situ_linear_beta(t.mlp_up_softcap)
+    w.add_attn_res_block_size(t.n_layers_per_attn_res_block)
+    w.add_final_logit_softcapping(t.final_logit_softcapping)
+    w.add_relative_length(t.d_rel)
+    w.add_relative_extent(t.rel_extent)
+    w.add_qk_clip(t.qk_l2_clip_threshold)
+    w.add_relative_clip(t.rel_l2_clip_threshold)
+    w.add_log_scale_floor(t.log_scaling_n_floor)
+    w.add_log_scale_alpha(t.log_scaling_alpha)
+    w.add_loop_start(t.loop_layer_index_start)
+    w.add_loop_end(t.loop_layer_index_end)
+    w.add_loop_count(t.loop_num_passes)
+    w.add_loop_gate_rank(t.loop_gate_rank)
+
+
 @dataclasses.dataclass
 class Case:
     arch: str
@@ -287,6 +387,14 @@ CASES = {
     ),
     "lfm2moe": Case("lfm2moe", "Lfm2MoeForCausalLM", _lfm2moe, _meta_lfm2moe),
     "lfm3": Case("lfm3", "Lfm3ForCausalLM", _lfm3, _meta_lfm3),
+    "gemma4": Case("gemma4", "Gemma4ForCausalLM", _gemma4(), _meta_gemma4),
+    "inkling2_loop": Case("inkling2_loop", "Inkling2LoopForCausalLM", _inkling2, _meta_inkling2),
+    "gemma4-moe": Case(
+        "gemma4",
+        "Gemma4ForCausalLM",
+        _gemma4(enable_moe_block=True, num_experts=4, top_k_experts=2, moe_intermediate_size=24),
+        _meta_gemma4,
+    ),
 }
 
 
@@ -296,10 +404,19 @@ CASES = {
 def _needs_the_pinned_source():
     """Skip where llama.cpp's converter and gguf-py are not fetched, and fail in CI, which always fetches them."""
     if llamagguf.vendored_path() is None:
-        reason = "llama.cpp is not vendored here. Fetch it with `python tools/packaging/vendor_llama.py --skip-binaries`"
+        reason = ("llama.cpp is not vendored here. "
+                  "Fetch it with `python tools/packaging/vendor_llama.py --skip-binaries`")
         if os.environ.get("CI"):
             pytest.fail(reason, pytrace=False)
         pytest.skip(reason)
+
+
+def _vocabulary(size):
+    """A folder with the tokeniser llama.cpp's Gemma converter counts, to drop embedding rows past the vocabulary."""
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="gguf-hybrid-"))
+    words = {"model": {"vocab": {str(i): i for i in range(size)}}, "added_tokens": []}
+    (folder / "tokenizer.json").write_text(json.dumps(words))
+    return folder
 
 
 def _converted(case, model):
@@ -319,11 +436,17 @@ def _converted(case, model):
     me.tensor_map = gguf.get_tensor_name_map(cls.model_arch, me.block_count)
     me.rope_parameters = spec.get("rope_parameters") or {}
     me.hf_arch = case.converter
+    me.dir_model = _vocabulary(text.vocab_size)
     me.is_mistral_format = False
     me.fuse_gate_up_exps = False
     me.fuse_qkv = False
     me._experts = None
     me._experts_cache = {}
+    me._native_experts, me._packed_experts, me._queries = {}, {}, {}
+    me.loop = spec.get("loop_config") or {
+        "core_start": spec.get("loop_layer_index_start"),
+        "core_end": spec.get("loop_layer_index_end"),
+    }
     me._unfusable_gate_up_layers = set()
     me._merge_parts = {}
     me._fp8_e4m3_preserved = set()
@@ -356,7 +479,7 @@ def _converted(case, model):
             if isinstance(tensor, gguf.LazyChunkedTensor):  # the n-gram table, written a shard at a time
                 tensor = np.concatenate([chunk() for chunk in tensor._chunks])
             out[made] = tensor.float().numpy() if isinstance(tensor, torch.Tensor) else np.asarray(tensor, np.float32)
-    if case.arch == "lfm3":  # the rotary mask, which the converter writes as an extra tensor
+    if case.arch in ("lfm3", "gemma4"):  # the rotary mask, which the converter writes as an extra tensor
         for made, tensor in me.generate_extra_tensors():
             out[made] = tensor.numpy()
     assert not me._merge_parts
@@ -428,12 +551,24 @@ SETTINGS = (
 )
 
 
+def _held(config, name):
+    """Whether a config has one value of `name` for every layer (Gemma 4 refuses to answer where layers differ)."""
+    try:
+        return hasattr(config, name)
+    except ValueError:
+        return False
+    except Exception as error:
+        if "per-layer" not in str(error):
+            raise
+        return False
+
+
 def _same_settings(found, wanted):
     """The rebuilt config says what the model's does: a wrong one can still give close logits on tiny weights."""
     for name in SETTINGS:
-        if hasattr(wanted, name) and hasattr(found, name):
+        if _held(wanted, name) and _held(found, name):
             assert getattr(found, name) == pytest.approx(getattr(wanted, name)), name
-    ours, theirs = found.rope_parameters, wanted.rope_parameters
+    ours, theirs = getattr(found, "rope_parameters", None), getattr(wanted, "rope_parameters", None) or {}
     for kind, params in theirs.items() if "rope_type" not in theirs else [(None, theirs)]:
         mine = ours[kind] if kind else ours
         for key in ("rope_theta", "partial_rotary_factor", "mrope_section"):
@@ -627,3 +762,49 @@ def test_a_tensor_outside_the_value_order_is_left_alone():
     kept = torch.zeros(3)
     assert R.undo_value_order("model.layers.0.linear_attn.norm.weight", kept, config) is kept
     assert R.undo_value_order("model.layers.0.mlp.gate.weight", kept, config) is kept
+
+
+def test_keys_and_values_a_reusing_layer_has_no_use_for_are_dropped(tmp_path):
+    case = CASES["gemma4"]
+    model = _model(case)
+    tensors = _converted(case, model)
+    extra = ["blk.3.attn_k.weight", "blk.3.attn_v.weight", "blk.3.attn_k_norm.weight"]
+    for name in extra:
+        tensors[name] = tensors[name.replace("blk.3", "blk.1")]
+    path = _write(tmp_path / "tiny.gguf", case, model, tensors=tensors)
+    found = G.plan(str(path), fetch=None)
+    assert set(extra) <= set(found.detail.dropped)
+
+
+def test_a_tensor_with_no_place_in_a_layer_that_reuses_nothing_is_still_refused(tmp_path):
+    case = CASES["gemma4"]
+    model = _model(case)
+    tensors = _converted(case, model)
+    tensors["blk.0.attn_k_conv.weight"] = tensors["blk.0.attn_k.weight"]
+    path = _write(tmp_path / "tiny.gguf", case, model, tensors=tensors)
+    with pytest.raises(G.GGUFImportError, match="no place"):
+        G.plan(str(path), fetch=None)
+
+
+def test_a_gemma_4_file_that_shares_keys_and_values_is_unpacked_rather_than_read_by_transformers():
+    shared = {"gemma4.attention.shared_kv_layers": 2}
+    assert not G.native("gemma4", shared) and G.supported("gemma4", shared)
+    assert G.native("gemma4", {"gemma4.attention.shared_kv_layers": 0})
+
+
+def test_an_experts_scale_kept_apart_is_multiplied_back_in(tmp_path):
+    case = CASES["inkling2_loop"]
+    model = _model(case)
+    tensors = _converted(case, model)
+    factors = np.array([1.0, 2.0, 4.0, 0.5], dtype=np.float32)
+    name = "blk.0.ffn_down_exps.weight"
+    tensors[name] = tensors[name] / factors[:, None, None]
+    tensors["blk.0.ffn_down_exps.scale"] = factors
+    path = _write(tmp_path / "tiny.gguf", case, model, tensors=tensors)
+    out = tmp_path / "out"
+    G.convert(str(path), str(out), found=G.plan(str(path), fetch=None))
+    weights = {}
+    for shard in sorted(out.glob("model-*.safetensors")):
+        weights.update(load_file(str(shard)))
+    want = model.state_dict()["model.layers.0.mlp.experts.down_proj"]
+    assert torch.allclose(weights["model.layers.0.mlp.experts.down_proj"].float(), want.float(), rtol=1e-2, atol=1e-6)
