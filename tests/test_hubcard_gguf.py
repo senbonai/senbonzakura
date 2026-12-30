@@ -344,6 +344,9 @@ def _held_folder(tmp_path, held, shipped="Q8_0"):
     ({"rate": 0.058, "n": 3000, "limit": 0.05, "rule": "interval"},
      ("it refused 5.8% of 3000 harmful prompts, and the whole 95% Wilson interval of that rate is above the "
       "5.0% limit for a release.")),
+    ({"kl": 0.12345, "limit": 0.1, "rule": "fidelity"},
+     ("its mean KL from the full precision model's next token choices was 0.1235 nats, over the 0.1 limit for a "
+      "release.")),
 ])
 def test_a_held_back_file_is_named_on_the_card_with_the_rule_that_held_it(tmp_path, held, says):
     source = tmp_path / "edited"
@@ -371,8 +374,11 @@ def test_a_card_with_every_build_published_says_nothing_about_held_files(tmp_pat
 
 @pytest.mark.parametrize(("held", "says"), [
     ({"Q8_0": {"rate": 0.1, "n": 200, "limit": 0.05}}, "which is among the GGUF files"),
-    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05}}, "rule as ceiling or interval"),
-    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05, "rule": "other"}}, "rule as ceiling or interval"),
+    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05}}, "rule as ceiling, interval or fidelity"),
+    ({"Q4_K_M": {"rate": 0.1, "n": 200, "limit": 0.05, "rule": "other"}}, "rule as ceiling, interval or fidelity"),
+    ({"Q4_K_M": {"kl": 0.1, "limit": 0.1, "rule": "fidelity"}}, "mean KL over its limit"),
+    ({"Q4_K_M": {"kl": "high", "limit": 0.1, "rule": "fidelity"}}, "mean KL over its limit"),
+    ({"Q4_K_M": {"kl": 0.2, "rule": "fidelity"}}, "mean KL over its limit"),
     ({"Q4_K_M": {"rate": 0.05, "n": 200, "limit": 0.05}}, "rate over its limit"),
     ({"Q4_K_M": {"rate": 0.1, "n": 200}}, "rate over its limit"),
     ({"Q4_K_M": "high"}, "rate over its limit"),

@@ -33,6 +33,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- The scan of a tar archive no longer misses a file placed after a link or folder entry that claims to have contents.
 - Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
 - `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V2 and V3, ERNIE MoE, GPT NeoX and Phi 4 checkpoints that the converter refused.
@@ -54,6 +55,7 @@ surface it changed, and will carry a version heading when it ships.
 - `card` now accepts the GGUF refusal check for Gemma 4, Granite 4.1, LFM2.5, Llama 3.2, Ministral 3, Phi 4 mini and SmolLM3 bases.
 - Every model card now carries a badge with the transformers version its runs used, and `card` refuses results that record none.
 - A GGUF card now says which rule held back an unpublished build: the ceiling on its refusal rate, or its interval.
+- A GGUF card can also name a build held back because it lies too far from the full precision model.
 
 ### Licence
 
