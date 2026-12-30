@@ -7,7 +7,7 @@ WHAT PROMPTED IT, 2026-12-28
 
 Ruff ran as a step inside every test row. A lint finding stopped those rows before pytest started,
 so the failing run showed no test result at all, and a test failure could not show a lint result
-either. The lint job was split out on 2026-12-27 (commit 68f6855d), but nothing stopped the two
+either. The lint job was split out on 2026-12-27 (commit 0fa021df), but nothing stopped the two
 sharing a job again.
 
 SO THIS READS THE PARSED WORKFLOW, as the gates test does. A step counts as lint when its command

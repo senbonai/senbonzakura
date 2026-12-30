@@ -11,6 +11,16 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+# Refuse a push that would put a withdrawn file back into history. A hook named in git's config runs
+# beside whatever core.hooksPath holds, and the copy in the common git directory serves every worktree,
+# including one on a branch that predates the script. Git older than 2.54 ignores these two settings.
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+cp tools/hooks/refuse-withdrawn-paths.sh "$common/refuse-withdrawn-paths.sh"
+chmod 755 "$common/refuse-withdrawn-paths.sh"
+git config hook.withdrawn-files.event pre-push
+git config hook.withdrawn-files.command "\"$common/refuse-withdrawn-paths.sh\""
+echo "wired: the pre-push check for withdrawn files (needs git 2.54 or later)"
+
 # STRIP NOTEBOOK OUTPUTS BEFORE THEY ARE STAGED, not after they are caught.
 #
 # A notebook stores what a cell printed inside the file. Run one against an abliterated model

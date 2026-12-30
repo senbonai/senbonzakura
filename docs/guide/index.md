@@ -23,6 +23,5 @@ Read [What it is](/guide/what-it-is) first. Everything else assumes you have.
 ## Before you quote a number
 
 - [What is and is not established](/guide/what-we-know)
-- [What we got wrong](/guide/what-we-got-wrong)
 - [Who got here first](/guide/prior-art)
 - [Limits and known defects](/guide/limits)

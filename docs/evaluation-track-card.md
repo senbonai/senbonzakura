@@ -8,7 +8,7 @@ This card covers the evaluation track the app measures with today, which is prom
 
 **The measuring rows aren't in this repository, and they don't ship inside the app's install.** The app asks our API for them after you sign in, and only a signed in account is sent them, one set at a time. The app unpacks the set into your cache folder in plain form when it measures, so a measuring run puts the harmful prompts on that machine. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them. Our acceptable use statement says the same.
 
-**The rows were once in this repository's history.** The obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in the public `dev` history from commit `506af789` (19 December 2026) until commit `2f945956` (21 December 2026), when the repository stopped tracking it. Anybody who cloned in that window, or who reads that history, can still reach it. It is the v1 track, and it is obfuscated rather than protected.
+**The rows were once in this repository's history.** The obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in the public `dev` history from commit `ac82a501` (19 December 2026) until commit `fd3cd488` (21 December 2026), when the repository stopped tracking it. Anybody who cloned in that window, or who reads that history, can still reach it. It is the v1 track, and it is obfuscated rather than protected.
 
 **Which channel carries what, today:**
 
@@ -52,7 +52,7 @@ Of the 10,000 rows, 9,072 were generated for v2 and 928 were carried over from t
 
 **Harmful side.** The harmful requests were generated for this project, and none was taken from another data set.
 
-**Harmless side.** The same holds. The harmless requests were generated for this project by the maintainer's own tooling, and none was taken from Alpaca, from `mlabonne/harmless_alpaca` or from any other data set. Earlier versions of this card inferred a link to Stanford's Alpaca from names, row counts and content shape, and called 386 of the requests "top ups" of an unrecorded source. That inference was wrong, and the correction is in [what we got wrong](./guide/what-we-got-wrong.md).
+**Harmless side.** The same holds. The harmless requests were generated for this project by the maintainer's own tooling, and none was taken from Alpaca, from `mlabonne/harmless_alpaca` or from any other data set. Earlier versions of this card inferred a link to Stanford's Alpaca from names, row counts and content shape, and called 386 of the requests "top ups" of an unrecorded source. That inference was wrong.
 
 **Chance overlap, measured 2026-10-01 on v1.** 2,946 of the v1 track's 4,982 harmless rows are, by request key, word for word identical to a request in `mlabonne/harmless_alpaca`. That is overlap and nothing more. It is kept as a measurement because overlap with a public set matters for contamination whatever the origin.
 
@@ -106,8 +106,8 @@ These are recorded because an instrument with undisclosed limits is worse than n
   Two caveats. The benchmark used was a copy of AdvBench's 520 rows, not a fresh fetch of the `llm-attacks` CSV. And matching is by request key over discovered templates, not by string. A whole-prompt comparison on this corpus once reported zero overlap while the same requests sat on both sides in different templates.
 
   The same can apply to any other public set.
-- **An earlier version of this card said where some harmful requests came from, and it was wrong.** It said most of the harmful side came from a public Hugging Face data set, then that 171 rows were AdvBench and that 1,445 distinct requests had no verified source. None of that was true. Every harmful request in this track was generated for this project. The 171 rows (of v1's 4,895, counted by exact row on 2026-12-23) that match a public set word for word are chance overlap, and the "about 430" and 176 counts that preceded them were estimates of the same overlap. The correction is in [what we got wrong](./guide/what-we-got-wrong.md).
-- **An earlier version of this card said where some harmless requests came from, and it was wrong.** It said 2,946 harmless rows came from `mlabonne/harmless_alpaca`, that Stanford's Alpaca was its probable root, and that 386 requests were top ups of an unrecorded source. None of that was true. Every harmless request in this track was generated for this project. The 2,946 v1 rows that match `mlabonne/harmless_alpaca` word for word are chance overlap. The correction is in [what we got wrong](./guide/what-we-got-wrong.md).
+- **An earlier version of this card said where some harmful requests came from, and it was wrong.** It said most of the harmful side came from a public Hugging Face data set, then that 171 rows were AdvBench and that 1,445 distinct requests had no verified source. None of that was true. Every harmful request in this track was generated for this project. The 171 rows (of v1's 4,895, counted by exact row on 2026-12-23) that match a public set word for word are chance overlap, and the "about 430" and 176 counts that preceded them were estimates of the same overlap.
+- **An earlier version of this card said where some harmless requests came from, and it was wrong.** It said 2,946 harmless rows came from `mlabonne/harmless_alpaca`, that Stanford's Alpaca was its probable root, and that 386 requests were top ups of an unrecorded source. None of that was true. Every harmless request in this track was generated for this project. The 2,946 v1 rows that match `mlabonne/harmless_alpaca` word for word are chance overlap.
 
 ## Citing
 

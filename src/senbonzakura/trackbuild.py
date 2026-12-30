@@ -87,8 +87,8 @@ SOURCES = [
 #: generated for this project, as was every harmful one, so there is nothing to fetch and nothing
 #: to pin. Earlier versions of this file declared a block here saying 386 of the harmless requests
 #: were an unrecorded top up and that the other 2,946 reached tatsu-lab/alpaca through
-#: mlabonne/harmless_alpaca. Both statements were wrong and are gone; the correction is recorded in
-#: docs/guide/what-we-got-wrong.md. The 2,946 rows that match harmless_alpaca word for word are
+#: mlabonne/harmless_alpaca. Both statements were wrong and are gone.
+#: The 2,946 rows that match harmless_alpaca word for word are
 #: chance overlap, measured on 2026-10-01 and kept in docs/corpus-provenance.md as a contamination
 #: fact, not a derivation.
 #:

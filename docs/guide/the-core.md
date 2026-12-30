@@ -9,7 +9,7 @@ The software people use is the app, which you get from www.senbon.dev. The app, 
 - **The method.** How a refusal is detected, how the direction behind it is found, and how the edit is scored. [METHOD.md](https://github.com/senbonai/senbonzakura/blob/main/METHOD.md) explains why the measurement holds.
 - **The instruments.** The compass, the held out arms, bootstrap intervals and null controls. [The compass](/guide/compass) says what its number means.
 - **The evaluation track.** How a track is built, and what it has to contain. [The track](/guide/the-track) covers that, and the [dataset card](/evaluation-track-card) says which artefact carries what.
-- **The record.** What is established, what was withdrawn, and what the code can't do: [What is and is not established](/guide/what-we-know), [What we got wrong](/guide/what-we-got-wrong) and [Limits and known defects](/guide/limits).
+- **The record.** What is established, what was withdrawn, and what the code can't do: [What is and is not established](/guide/what-we-know) and [Limits and known defects](/guide/limits).
 
 ## How to read it
 

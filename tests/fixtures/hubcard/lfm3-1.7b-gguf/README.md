@@ -222,8 +222,8 @@ Licensed under the [LFM Open License v1.0](LICENSE), inherited from the base mod
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-dark.svg">
-    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/82b6df6e0416506a2095cbd8231b71ee31758e71/assets/readme/footer-light.svg" width="880" height="160">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/senbonai/senbonzakura/6bc69970ebbb0f7119da54a5d77858b51ab7ce26/assets/readme/footer-dark.svg">
+    <img alt="senbonzakura, www.senbon.dev" src="https://raw.githubusercontent.com/senbonai/senbonzakura/6bc69970ebbb0f7119da54a5d77858b51ab7ce26/assets/readme/footer-light.svg" width="880" height="160">
   </picture>
 </p>
 

@@ -240,7 +240,7 @@ CARD_IMAGE = "artefacts/card.png"
 CARD_FIGURES_FILE = "artefacts/card-figures.json"
 
 #: The footer every safetensors and GGUF card ends with: the banner in both colour schemes, then the links row.
-FOOTER_COMMIT = "82b6df6e0416506a2095cbd8231b71ee31758e71"
+FOOTER_COMMIT = "6bc69970ebbb0f7119da54a5d77858b51ab7ce26"
 FOOTER_DARK = f"https://raw.githubusercontent.com/senbonai/senbonzakura/{FOOTER_COMMIT}/assets/readme/footer-dark.svg"
 FOOTER_LIGHT = f"https://raw.githubusercontent.com/senbonai/senbonzakura/{FOOTER_COMMIT}/assets/readme/footer-light.svg"
 FOOTER_LINKS = (

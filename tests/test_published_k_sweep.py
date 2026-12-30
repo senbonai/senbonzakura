@@ -142,7 +142,7 @@ CAVEATED_SURFACES = (
     "docs/guide/prior-art.md",
     # REPRODUCING.md left this list on 2026-12-24, when its K sweep section came out. A reproduction
     # document that offered the run as checkable would have to carry the caveat, and it no longer
-    # offers the run at all. The result is recorded in docs/guide/what-we-got-wrong.md instead.
+    # offers the run at all.
 )
 
 #: Ways a surface may legitimately word "the old filter accepted everything", collected from the
