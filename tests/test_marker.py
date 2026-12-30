@@ -316,7 +316,7 @@ def test_a_fully_stamped_directory_still_reads_back(saved):
 
 
 def test_no_writer_hands_the_marker_a_method_detail():
-    """A structural guard: `fields` takes only the version and the partial layers, and every call
+    """A structural guard: `fields` takes only the version and which layers are unedited, and every call
     in the package supplies nothing else, so a method detail cannot be added at a call site and
     reach a published checkpoint without this failing.
     """
@@ -330,5 +330,6 @@ def test_no_writer_hands_the_marker_a_method_detail():
                     and node.func.attr == "fields" and isinstance(node.func.value, ast.Name)
                     and node.func.value.id == "marker"):
                 seen += 1
-                assert {k.arg for k in node.keywords} <= {"version", "partial_layers"}, path.name
+                allowed = {"version", "partial_layers", "unedited_path_layers"}
+                assert {k.arg for k in node.keywords} <= allowed, path.name
     assert seen >= 1

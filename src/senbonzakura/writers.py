@@ -602,3 +602,24 @@ def residual_shaped(name, shape, hidden, *, ablate_conv=True):
     if len(shape) == 3:
         return shape[1] == hidden and shape[0] > 1
     return False
+
+
+#: Residual paths an edit leaves alone and says so, as child name to class name suffix. Qwen4's per layer
+#: embedding (PLE) adds text through a depthwise convolution and an activation after its projections, so
+#: no weight projection can clear a direction from what it writes.
+UNEDITED_PATHS = {"ple": "PLELayer"}
+
+
+def is_left_unedited(name, child):
+    """Whether a decoder layer's child is a path the edit leaves alone on purpose, and reports."""
+    suffix = UNEDITED_PATHS.get(name)
+    return suffix is not None and type(child).__name__.endswith(suffix)
+
+
+def unedited_note(layers):
+    """The sentence a result carries about the paths left alone, or None when there are none."""
+    if not layers:
+        return None
+    shown = ", ".join(str(i) for i in sorted(layers))
+    return (f"The per layer embedding (PLE) path in layer(s) {shown} is not edited, so some refusal behaviour "
+            f"may remain there.")

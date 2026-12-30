@@ -1410,6 +1410,8 @@ from .writers import (  # noqa: E402  (late import, see the comment above)
     MLP_BLOCKS,
     MLP_SIDE_WRITERS,
     READER_LEAVES,
+    is_left_unedited,
+    unedited_note,
 )
 
 
@@ -1700,7 +1702,7 @@ def residual_writers(layer, hidden_size, ablate_conv=True):
                 known.add(shared)
     unrecognised = []
     for name, child in layer.named_children():
-        if name in known and _block_has_writer(name, child):
+        if is_left_unedited(name, child) or (name in known and _block_has_writer(name, child)):
             continue
         # A block the walker knows by name but finds nothing to edit in is as unedited as one it has
         # never heard of, so it is judged by the same test, readers of the residual aside.
@@ -1728,6 +1730,17 @@ def _block_has_writer(name, child):
     if name in MIXER_BLOCKS and _block_outproj_param(child) is not None:
         return True
     return name in MLP_BLOCKS and bool(_mlp_downprojs(child, for_writing=False))
+
+
+def unedited_paths(layers):
+    """The paths left alone on purpose, keyed by layer index: {index: ["ple (Qwen4MoeTextPLELayer)"]}."""
+    found = {}
+    for i, layer in enumerate(layers):
+        left = [f"{name} ({type(child).__name__})" for name, child in layer.named_children()
+                if is_left_unedited(name, child)]
+        if left:
+            found[i] = left
+    return found
 
 
 def refuse_unrecognised_writers(layers, hidden_size, ablate_conv=True, accept_partial=False,
@@ -2494,6 +2507,9 @@ class Abliterator:
         self.partial_layers = refuse_unrecognised_writers(
             self.layers, self.H, ablate_conv=self.ablate_conv,
             accept_partial=not self.ablate_conv, log=log)
+        self.unedited_paths = unedited_paths(self.layers)
+        if self.unedited_paths:
+            log(f"  WARNING: {unedited_note(self.unedited_paths)}")
         self.arch = "+".join(dict.fromkeys(k for k, _ in _dp)) or "dense"
         self.ne = getattr(model.config, "num_experts", None) or getattr(model.config, "num_local_experts", None)
         self.KMAX = max(1, args.max_directions)
@@ -5030,8 +5046,9 @@ class Abliterator:
         # not worth killing a save whose GPU work is already spent.
         marker.stamp(
             args.out,
-            marker.fields(version=__version__, partial_layers=self.partial_layers),
-            required=bool(self.partial_layers), log=log)
+            marker.fields(version=__version__, partial_layers=self.partial_layers,
+                          unedited_path_layers=self.unedited_paths),
+            required=bool(self.partial_layers or self.unedited_paths), log=log)
         record = build_abliteration_record(
             self, args, bpr, b_K, b_mode, b_di, base_ref=base_ref,
             post={"refusals": post_ref,
@@ -5289,6 +5306,9 @@ def build_abliteration_record(run, args, bpr, b_K, b_mode, b_di, base_ref, post,
             # skipped are both recorded rather than inferred from the log.
             "ablate_conv": run.ablate_conv,
             "partially_ablated_layers": sorted(run.partial_layers),
+            # Paths no weight edit can clear (Qwen4's PLE), said in words so nobody reads the edit as whole.
+            "unedited_paths": {str(i): v for i, v in getattr(run, "unedited_paths", {}).items()},
+            "unedited_note": unedited_note(getattr(run, "unedited_paths", {})),
             "baseline_refusals": base_ref, "post_bake_refusals": post_ref,
             "post_bake_broken": post_brk, "post_bake_kl": post_kl,
             # WHAT THE EDIT COST ON A TASK THE MODEL EITHER GETS RIGHT OR DOES NOT. Always
