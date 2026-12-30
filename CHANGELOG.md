@@ -14,14 +14,26 @@ tool they touch. Versions follow [Semantic Versioning](https://semver.org/spec/v
 Not in any released version yet. Each entry describes behaviour that is in the tree, grouped by the
 surface it changed, and will carry a version heading when it ships.
 
+### Added
+
+- GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Inkling 2 and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
+
 ### Changed
 
 - The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.
 - A reply longer than the card can cache is written in padded batches instead of being lost.
+- A draft model or a steering vector in a GGUF is refused with the reason, and is skipped when a folder holds it beside a model.
 
 ### Fixed
 
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
+- An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
+- An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.
+- A layer with a block the editor knows but can't edit inside is now refused rather than partly edited.
+- Vision and audio models with no declared layout can now be edited, on their language model only.
+- GPT 2, GPT 1, GPT Neo, GPT BigCode, OPT, XGLM, MPT, SmolVLM, Idefics3, Granite Docling, Gemma 4 (dense and mixture of experts), Llama 4, Aria, Phi MoE and Nemotron latent experts can now be edited.
+- DeepSeek V4, GLM 5 and Hy4 models can now be measured, and chat templates that need typed content or can't switch thinking off now render.
 
 ### Licence
 

@@ -155,7 +155,7 @@ def test_every_layer_yields_a_writer_the_editor_can_use(model_type, extra):
             assert w.shape[0] == H, f"{model_type} layer {i}: attention writer is not [hidden, *]"
         for kind, obj in mlp:
             for w in (obj if kind == "list" else [obj]):
-                if kind == "fused3d":
+                if kind in (cli.FUSED_UNDECLARED, cli.FUSED_OUTPUT_MAJOR):
                     assert w.shape[1] == H, f"{model_type} layer {i}: hidden not the middle axis"
                 else:
                     assert w.shape[0] == H, f"{model_type} layer {i}: writer is not [hidden, *]"

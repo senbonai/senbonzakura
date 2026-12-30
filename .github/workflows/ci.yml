@@ -6,8 +6,11 @@ name: CI
 # token. The version comment after each SHA is for humans; the SHA is the pin.
 
 on:
+  # A push to `dev` runs only the quick jobs; the suites run nightly (nightly.yml), on `main`, on a
+  # version tag, on a pull request and by hand.
   push:
     branches: [main, dev]
+    tags: ["v*"]
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -107,7 +110,7 @@ env:
 # lower for a reason nobody can fix.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -178,7 +181,28 @@ jobs:
       - name: Lint
         run: uvx --no-config ruff==0.16.0 check src/ tests/ tools/
 
+  gates:
+    name: publication gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: No committed prompts or generations
+        run: python tools/ci/check_prompt_artefacts.py .
+      - name: Every shipped source file carries its licence header
+        run: python tools/packaging/add_license_headers.py --check
+      - name: Public prose carries no writing tells
+        run: python tools/ci/check_prose_tells.py --hook tools/ci/prose-tells.sh README.md ACCEPTABLE-USE.md docs/*.md docs/guide/*.md docs/reference/*.md
+
   test:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     name: test (${{ matrix.os }}, python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -628,8 +652,9 @@ jobs:
     # code, and the step below still refuses to commit a diff that touches anything but the badge
     # line, so the worst a red run can hand it is a number it then checks.
     if: >-
-      always() && !cancelled()
-      && github.event_name == 'push' && github.repository == 'senbonai/senbonzakura'
+      always() && !cancelled() && needs.test.result != 'skipped'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && github.repository == 'senbonai/senbonzakura'
       && github.ref_name == 'dev'
     permissions:
       contents: write
@@ -715,6 +740,7 @@ jobs:
           fi
 
   pinned:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # The counterpart to `test`. That job floats every version, which is how an
     # upstream release that breaks us gets noticed early; this one holds the
     # environment still, so when a run goes red it is possible to tell "our
@@ -805,6 +831,7 @@ jobs:
         run: pytest -n 4 --cov-fail-under=94 --allow-missing-model-cache
 
   dependency-floor:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # Installs the *lowest* version each declared dependency permits. Without this
     # the declared floors are decoration: a clean resolve always picks the newest
     # release and satisfies any floor, however wrong. This is the job that would
@@ -921,6 +948,7 @@ jobs:
         run: pytest -n 4 --cov-fail-under=94.5 --allow-missing-model-cache
 
   archive:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # THE SUITE FROM A TREE THAT IS NOT A GIT CHECKOUT.
     #
     # Every other job here runs in a clone, so anything that shells out to git gets an answer.
@@ -992,6 +1020,7 @@ jobs:
         run: python -m pytest -q -n 4 --no-cov
 
   journeys:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # THE JOURNEY RATCHET, which is the cheap half and runs everywhere.
     #
     # A journey is a scripted session through a real terminal, in tests/journeys/. This step does
@@ -1017,6 +1046,7 @@ jobs:
         run: python tools/ci/check_journeys.py
 
   docs:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # The documentation site, built and link-checked on every change.
     #
     # It is a separate job on purpose. npm lives in docs/ and nowhere else: the Python package is
@@ -1070,6 +1100,7 @@ jobs:
           ! git ls-files | grep -q '^docs/node_modules' || { echo "node_modules is tracked"; exit 1; }
 
   wheel:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # The wheel is what a stranger actually installs, and every other job runs in a
     # checkout that already has the vendored binaries, the corpora sources and the dev
     # dependencies on disk. This is the only job that asks what someone with none of
@@ -1146,6 +1177,7 @@ jobs:
           python tools/ci/check_wheel.py "$bad" --expect-failure
 
   smoke:
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev'
     # THE JOB THAT ACTUALLY DOES THE THING.
     #
     # Everything above this runs unit tests, checks packaging, or builds documentation.

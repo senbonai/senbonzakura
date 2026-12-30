@@ -164,15 +164,20 @@ def test_an_undeclared_multimodal_family_is_refused_by_the_streamed_bake(tmp_pat
     assert _shard_bytes(out) == before
 
 
-def test_an_undeclared_multimodal_family_is_refused_by_the_resident_bake(base_args, monkeypatch):
+def test_an_undeclared_multimodal_family_is_edited_on_its_language_model_only(base_args, monkeypatch):
+    """Refused until 30 December 2026, when the operator asked for every vision and audio model to be editable.
+
+    The stack is now proven to be the text decoder by its module role, and the towers must stay untouched.
+    """
     model = _gemma4_e4b()
     # `to_dict` reads model_type from the class, not the instance, so the rename has to be on the class.
     monkeypatch.setattr(type(model.config), "model_type", "mystery_vl")
     before = {n: p.detach().clone() for n, p in model.named_parameters()}
     abl = _build(model, base_args)
-    with pytest.raises(ValueError, match="no declared layout"):
-        _bake(abl)
-    assert all(torch.equal(before[n], p.detach()) for n, p in model.named_parameters())
+    _bake(abl)
+    changed = [n for n, p in model.named_parameters() if not torch.equal(before[n], p.detach())]
+    assert changed
+    assert all(n.startswith(E4B_DECODER + ".") for n in changed), changed
 
 
 def test_an_undeclared_text_only_family_still_plans_and_bakes_as_before(tmp_path):
@@ -207,7 +212,8 @@ def test_a_streamed_count_that_disagrees_with_the_declaration_refuses_and_writes
     out = tmp_path / "out"
     streambake.prepare_output(root, out, log=lambda _m: None)
     monkeypatch.setitem(writers.FAMILY_LAYOUTS, "gemma4",
-                        dataclasses.replace(writers.FAMILY_LAYOUTS["gemma4"], writer_slots_per_layer=2))
+                        dataclasses.replace(writers.FAMILY_LAYOUTS["gemma4"],
+                                            writer_slots_per_layer=2, config_slots=()))
     before = _shard_bytes(out)
     with pytest.raises(streambake.StreamBakeError, match="declares 2 writer slot"):
         streambake.bake(out, _directions(positions=5), K=1, log=lambda _m: None)
@@ -216,7 +222,8 @@ def test_a_streamed_count_that_disagrees_with_the_declaration_refuses_and_writes
 
 def test_a_resident_count_that_disagrees_with_the_declaration_refuses_and_edits_nothing(base_args, monkeypatch):
     monkeypatch.setitem(writers.FAMILY_LAYOUTS, "gemma4",
-                        dataclasses.replace(writers.FAMILY_LAYOUTS["gemma4"], writer_slots_per_layer=2))
+                        dataclasses.replace(writers.FAMILY_LAYOUTS["gemma4"],
+                                            writer_slots_per_layer=2, config_slots=()))
     model = _gemma4_e4b()
     before = {n: p.detach().clone() for n, p in model.named_parameters()}
     abl = _build(model, base_args)
