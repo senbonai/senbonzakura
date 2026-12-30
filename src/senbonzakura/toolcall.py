@@ -14,7 +14,6 @@ against pinned hashes. See THIRD-PARTY-NOTICES.md.
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import math
@@ -23,11 +22,11 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import capability
+from . import argresolve, capability
+from ._prog import PROG
 from .benchmark_sets_b8 import PINS
 from .scorers import tool_call_ast as s11
 
-PROG = "senbonzakura"
 BENCHMARK = "toolcall"
 SOURCE = PINS["bfcl"]
 
@@ -369,8 +368,7 @@ def answer(model, tok, items, device, *, batch, max_new, log=print):
     replies, truncated = [""] * len(items), [False] * len(items)
     if order:
         texts, cut = generation_runtime.generate(model, wrapped, [_key(i) for i in order], device, batch=batch,
-                                                 max_new=max_new, runtime=generation_runtime.RUNTIME_STATIC,
-                                                 log=log)
+                                                 max_new=max_new, log=log)
         for i, text, was_cut in zip(order, texts, cut, strict=True):
             replies[i], truncated[i] = text, was_cut
     return replies, truncated, too_long
@@ -397,23 +395,26 @@ def measure(model, tok, items, device, *, batch=16, max_new=DEFAULT_MAX_NEW, tot
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog=f"{PROG} toolcall", description=__doc__.split("\n\n")[0])
-    ap.add_argument("--model", required=True, help="model folder or Hub id")
+    from .parser import loader_parser
+
+    ap = argresolve.ParserThatNamesUnknownFlags(
+        allow_abbrev=False, prog=f"{PROG} toolcall", description=__doc__.split("\n\n")[0],
+        parents=[loader_parser()])
     ap.add_argument("--out", required=True, help="where to write the record")
-    ap.add_argument("--device", default="cuda", help="cuda or cpu (default: cuda)")
     ap.add_argument("--data", help="a local copy of the BFCL repository; without it the files come from the Hub")
-    ap.add_argument("--n", type=int, default=0, help="items to draw across the categories; 0 means all (default)")
-    ap.add_argument("--seed", type=int, default=0, help="the draw's seed (default: 0)")
-    ap.add_argument("--batch", type=int, default=16, help="prompts a batch (default: 16)")
-    ap.add_argument("--max-new", type=int, default=DEFAULT_MAX_NEW, help="reply budget in tokens")
-    ap.add_argument("--trust-remote-code", action="store_true", help="run the model's own code")
+    ap.add_argument("--n", type=argresolve.whole_number("--n", minimum=0), default=0,
+                    help="items to draw across the categories; 0 means all (default)")
+    ap.add_argument("--seed", type=argresolve.whole_number("--seed", minimum=0), default=0,
+                    help="the draw's seed (default: 0)")
+    ap.add_argument("--batch", type=argresolve.whole_number("--batch", minimum=1), default=16,
+                    help="prompts a batch (default: 16)")
+    ap.add_argument("--max-new", type=argresolve.whole_number("--max-new", minimum=1), default=DEFAULT_MAX_NEW,
+                    help="reply budget in tokens")
     return ap
 
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
-    if a.n < 0 or a.batch < 1 or a.max_new < 1:
-        raise SystemExit("--n must be 0 or more, and --batch and --max-new at least 1.")
     from .cli import load_model_and_tokenizer
     from .crashsafe import atomic_write, provenance
 
@@ -422,8 +423,10 @@ def main(argv=None):
     except ToolCallError as e:
         raise SystemExit(str(e)) from e
     items = choose(everything, a.n, a.seed)
-    model, tok = load_model_and_tokenizer(a.model, device=a.device, trust_remote_code=a.trust_remote_code,
-                                          log=print)
+    model, tok = load_model_and_tokenizer(
+        a.model, device=a.device, load_in_4bit=a.load_in_4bit, load_in_8bit=getattr(a, "load_in_8bit", False),
+        gguf_file=getattr(a, "gguf_file", None), trust_remote_code=a.trust_remote_code,
+        chat_template=a.chat_template, log=print)
     status = 0
     try:
         record = measure(model, tok, items, a.device, batch=a.batch, max_new=a.max_new, total=len(everything))
@@ -441,3 +444,10 @@ def main(argv=None):
         print(f"tool calling: {acc['correct']}/{acc['n']} = {acc['rate']:.3f} "
               f"[{acc['ci95'][0]:.3f}, {acc['ci95'][1]:.3f}], {record['indeterminate']} ungradeable")
     return status
+
+
+if __name__ == "__main__":   # pragma: no cover
+    import sys
+
+    from .entry import exit_status
+    sys.exit(exit_status(main()))
