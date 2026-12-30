@@ -1195,7 +1195,8 @@ def test_experts_of_different_sizes_in_different_layers_are_refused(tmp_path):
     w = gguf.GGUFWriter(str(path), "nemotron_h_moe")
     w.add_block_count(2)
     w.add_expert_count(4)
-    w.add_expert_feed_forward_length([16, 24])
+    # The PyPI gguf's add_expert_feed_forward_length takes one number; only llama.cpp's takes one per layer.
+    w.add_array(gguf.Keys.LLM.EXPERT_FEED_FORWARD_LENGTH.format(arch="nemotron_h_moe"), [16, 24])
     w.add_tensor("token_embd.weight", np.zeros((4, 4), dtype=np.float32))
     w.write_header_to_file()
     w.write_kv_data_to_file()
