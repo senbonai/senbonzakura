@@ -186,8 +186,14 @@ REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 FIDELITY_CHECKS_FILE = "gguf-fidelity.json"
 
 #: The GGUF files that were built and not published, keyed by quantisation: the `rate` and `n` of the refusal check
-#: that held each back, and the `limit` it was over. The card says which and why.
+#: that held each back, the `limit` it was over, and the `rule` that held it. The card says which and why.
 HELD_BACK_FILE = "gguf-held-back.json"
+#: What the card says for each rule that holds a file back: a measured rate above the ceiling, or a Wilson interval
+#: lying wholly above the limit.
+HELD_BACK_RULES = {
+    "ceiling": "over the {limit} ceiling for a release.",
+    "interval": "and the whole 95% Wilson interval of that rate is above the {limit} limit for a release.",
+}
 
 #: The chat template rendering (llama.cpp's rendered_sha256 of the GGUF template) a refusal check must record when it
 #: was run with thinking off, by model family. A check on any other rendering was run with thinking on, or through
@@ -2665,9 +2671,9 @@ def _held_back_lines(facts):
         "## Builds not published",
         "",
         *(
-            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, over the "
-            f"{limit:.1%} limit for a release."
-            for quant, rate, n, limit in facts.held_back
+            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, "
+            + HELD_BACK_RULES[rule].format(limit=f"{limit:.1%}")
+            for quant, rate, n, limit, rule in facts.held_back
         ),
         "",
     ]
@@ -2885,7 +2891,10 @@ def read_held_back(folder, quants):
         values = [item.get(key) for key in ("rate", "n", "limit")] if isinstance(item, dict) else []
         if not values or not all(_number(value) for value in values) or values[0] <= values[2]:
             raise CardRefused(f"{path} needs a rate over its limit, n and limit for {quant}")
-        held.append((quant, *values))
+        rule = item.get("rule")
+        if rule not in HELD_BACK_RULES:
+            raise CardRefused(f"{path} needs rule as ceiling or interval for {quant}. Run the GGUF check again")
+        held.append((quant, *values, rule))
     return tuple(held)
 
 
