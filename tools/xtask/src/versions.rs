@@ -4,7 +4,7 @@
 
 //! One versions file, and every other place that states a shared version derived from it.
 //!
-//! `versions.toml` holds `name = "value"` lines. `versions.targets`, at the root and one folder below it, lists
+//! `versions.toml` holds `name = "value"` lines. `versions-targets.in`, at the root and one folder below it, lists
 //! the places that repeat those values:
 //!
 //! - `pin :: FILE :: TEMPLATE`: `apply` rewrites the file, `check` compares it.
@@ -30,7 +30,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 pub const VERSIONS_FILE: &str = "versions.toml";
-pub const TARGETS_FILE: &str = "versions.targets";
+pub const TARGETS_FILE: &str = "versions-targets.in";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CAPTURE: usize = 64;
 const RUN_LIMIT: Duration = Duration::from_secs(1800);
@@ -969,7 +969,7 @@ mod tests {
     const VERSIONS: &str = "# shared\ntransformers = \"5.27.1\"\ntorch = \"2.15.0\"\ntorch-floor = \"2.7.0\"\ncutoff = \"2026-12-10\"\n";
 
     const PROJECT: &str = "dependencies = [\"torch>=2.7\", \"transformers>=5.27.1,<5.28\"]\nexclude-newer = \"2026-12-10T00:00:00Z\"\n";
-    const CI: &str = "run: pip install torch==2.15.0\nrun: pip install torch==2.7.0\n  version: \"2.15.0\"\n  python-version: \"3.12\"\n";
+    const CI: &str = "run: uv pip install torch==2.15.0\nrun: uv pip install torch==2.7.0\n  version: \"2.15.0\"\n  python-version: \"3.12\"\n";
     const LOCK: &str = "[[package]]\nname = \"torch\"\nversion = \"2.15.0+cpu\"\n[[package]]\nname = \"Hf_Xet\"\nversion = \"1.8.2\"\n";
     const LIST: &str = "{\"r\": [\"torch==2.15.0+cu132 --hash=sha256:ab\", \"hf-xet==1.8.2\", \"other==9\", \"a == b\"]}\n";
 
@@ -1201,7 +1201,7 @@ locked :: list.json :: uv.lock\n";
     fn targets_one_folder_down_are_read_too() {
         let root = agreeing("below");
         root.put(
-            "part/versions.targets",
+            "part/versions-targets.in",
             "pin :: part/a.txt :: torch=={torch}\n",
         )
         .put("part/a.txt", "torch==2.0.0\n");

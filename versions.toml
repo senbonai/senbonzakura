@@ -3,7 +3,7 @@
 #   cargo run --locked --manifest-path tools/xtask/Cargo.toml -- versions set NAME VERSION
 #
 # That rewrites every derived file, runs the lock tools and checks the result. CI runs `versions check`, which
-# refuses any file that disagrees with this one. versions.targets lists the derived places.
+# refuses any file that disagrees with this one. versions-targets.in lists the derived places.
 
 transformers = "5.27.1"
 torch = "2.15.0"
