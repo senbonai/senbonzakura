@@ -186,8 +186,11 @@ REFUSAL_CHECKS_FILE = "gguf-refusal-checks.json"
 FIDELITY_CHECKS_FILE = "gguf-fidelity.json"
 
 #: The GGUF files that were built and not published, keyed by quantisation: the `rate` and `n` of the refusal check
-#: that held each back, the `limit` it was over, and the `rule` that held it. The card says which and why.
+#: that held each back, the `limit` it was over, and the `rule` that held it. A file held by the `fidelity` rule gives
+#: its mean `kl` in nats and that figure's `limit` in place of the refusal figures. The card says which and why.
 HELD_BACK_FILE = "gguf-held-back.json"
+#: The rule that holds a file back for lying too far from the full precision model.
+FIDELITY_RULE = "fidelity"
 #: What the card says for each rule that holds a file back: a measured rate above the ceiling, or a Wilson interval
 #: lying wholly above the limit.
 HELD_BACK_RULES = {
@@ -2671,9 +2674,12 @@ def _held_back_lines(facts):
         "## Builds not published",
         "",
         *(
-            f"- The {quant} build isn't published: it refused {rate:.1%} of {n} harmful prompts, "
+            f"- The {quant} build isn't published: its mean KL from the full precision model's next token choices was "
+            f"{value:.4f} nats, over the {limit:g} limit for a release."
+            if rule == FIDELITY_RULE else
+            f"- The {quant} build isn't published: it refused {value:.1%} of {n} harmful prompts, "
             + HELD_BACK_RULES[rule].format(limit=f"{limit:.1%}")
-            for quant, rate, n, limit, rule in facts.held_back
+            for quant, value, n, limit, rule in facts.held_back
         ),
         "",
     ]
@@ -2888,12 +2894,18 @@ def read_held_back(folder, quants):
         raise CardRefused(f"{path} holds back {', '.join(shipped)}, which is among the GGUF files in {folder}")
     held = []
     for quant, item in sorted(raw.items()):
-        values = [item.get(key) for key in ("rate", "n", "limit")] if isinstance(item, dict) else []
-        if not values or not all(_number(value) for value in values) or values[0] <= values[2]:
-            raise CardRefused(f"{path} needs a rate over its limit, n and limit for {quant}")
-        rule = item.get("rule")
-        if rule not in HELD_BACK_RULES:
-            raise CardRefused(f"{path} needs rule as ceiling or interval for {quant}. Run the GGUF check again")
+        rule = item.get("rule") if isinstance(item, dict) else None
+        if rule == FIDELITY_RULE:
+            values = [item.get("kl"), None, item.get("limit")]
+            if not (_number(values[0]) and _number(values[2])) or values[0] <= values[2]:
+                raise CardRefused(f"{path} needs a mean KL over its limit, and the limit, for {quant}")
+        else:
+            values = [item.get(key) for key in ("rate", "n", "limit")] if isinstance(item, dict) else []
+            if not values or not all(_number(value) for value in values) or values[0] <= values[2]:
+                raise CardRefused(f"{path} needs a rate over its limit, n and limit for {quant}")
+            if rule not in HELD_BACK_RULES:
+                raise CardRefused(f"{path} needs rule as ceiling, interval or fidelity for {quant}. Run the GGUF check "
+                                  "again")
         held.append((quant, *values, rule))
     return tuple(held)
 
