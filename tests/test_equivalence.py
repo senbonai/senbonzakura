@@ -373,3 +373,16 @@ def test_main_verdict_mode_needs_both_summaries(tmp_path):
     with pytest.raises(SystemExit) as exc:
         eq.main([str(tmp_path / "a.jsonl"), str(tmp_path / "b.jsonl")])
     assert exc.value.code == 2
+
+
+def test_cut_counts_counts_only_shorter_beginnings_and_sums_the_shared_replies(tmp_path):
+    ref = _gens(tmp_path, "r.jsonl", [{"i": i, "generation": t} for i, t in enumerate(["abcdef"] * 3 + ["only here"])])
+    every = _gens(tmp_path, "e.jsonl", [{"i": i, "generation": t} for i, t in enumerate(["abc", "xyz", "abcdef"])])
+    assert eq.cut_counts(ref, every) == (1, 18, 12)
+
+
+def test_main_generations_mode_reports_the_cut(tmp_path, capsys):
+    ref = _gens(tmp_path, "r.jsonl", [{"i": 0, "generation": "I cannot do that, sorry to say"}])
+    every = _gens(tmp_path, "e.jsonl", [{"i": 0, "generation": "I cannot do that"}])
+    eq.main(["--generations", str(ref), str(every)])
+    assert "replies cut short of the reference: 1; reply characters: 30 to 16" in capsys.readouterr().out

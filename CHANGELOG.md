@@ -24,7 +24,11 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.
 - The search study is now saved beside the output folder as `<out>.senbon-study.db`, so uploading the model folder no longer publishes it.
+- `convert` now works for Qwen3 Next, Qwen3.5, DeepSeek V2 and V3, ERNIE MoE, GPT NeoX and Phi 4 checkpoints that the converter refused.
+- `convert` now refuses a file whose header promises more blocks than it holds, when a draft head was left out.
+- The llama.cpp converter moved to b13638, which adds the Aion Instruct, MiniCPM5 MoE, Quark and Y2K SWA architectures.
 - A reply that falls into a repeating loop is now stopped early and marked as cut short, instead of running to the token budget.
 - An edit of GPT NeoX, Pythia, Phi, StarCoder2, GPT J, BLOOM, Falcon, CodeGen or Persimmon now reaches the MLP layers, which earlier builds left unedited without saying so.
 - An edit of DeepSeek V4 now reaches the attention output, which earlier builds left unedited without saying so.

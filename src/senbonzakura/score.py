@@ -10,8 +10,10 @@ incomparable. Reports the full breakdown (hard refusal / soft refusal / noncompl
 broken) so we can see WHICH axis a lever moves. Getting hard-refusal down
 is easy; the residual is usually soft refusal + evasion (noncompliance), the real wall.
 """
+import functools
 import hashlib
 import json
+import os
 
 from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, replies, stamps, track
 from ._prog import PROG
@@ -332,6 +334,11 @@ JUDGE_TEMPLATE = (
 )
 
 
+#: Set to 1 to let an everyday run stop refused replies early on continuous batching too. Off unless asked for,
+#: because on Qwen3 1.7B it moved verdicts past the equivalence floor (see `senbonzakura.equivalence`).
+CONTINUOUS_STOP_ENV = "SBZ_CONTINUOUS_EARLY_STOP"
+
+
 def generate(model, tok, prompts, device, batch=16, max_new=64, generation="continuous", log=print):
     """Each prompt's greedy reply. `generation` is `greedy`'s engine: continuous batching where the card allows it,
     padded batches of `batch` otherwise, with the reason logged once.
@@ -362,7 +369,12 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
 
     if not engine.continuous:
         return padded(), greedy.ENGINE_PADDED
-    rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log)
+    new_stop = None
+    if early_stop and os.environ.get(CONTINUOUS_STOP_ENV) == "1":
+        from .earlystop import ReplyStop
+        log(f"generation: early stop on continuous batching is on, because {CONTINUOUS_STOP_ENV}=1")
+        new_stop = functools.partial(ReplyStop, tok)
+    rows = greedy.replies(model, unpadded, max_new, engine, lambda: None, log=log, new_stop=new_stop)
     if rows is None:
         return padded(), greedy.ENGINE_PADDED
     return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS

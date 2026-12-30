@@ -72,9 +72,9 @@
     "llama_conversion": {
       "name": "llama.cpp conversion package (convert_hf_to_gguf.py + conversion/)",
       "repo": "ggml-org/llama.cpp",
-      "tag": "b13368",
-      "commit": "7b923e60af99239b876f33c192b736623ab573cf",
-      "published": "2026-12-16T10:53:23Z",
+      "tag": "b13638",
+      "commit": "cbe12fcefd4a7380bc3fafce8b91f6309e0f79f4",
+      "published": "2026-12-22T21:04:11Z",
       "licence": "MIT",
       "why": [
         "Not in the gguf pip package: its scripts/ holds only the dump, hash, endian, metadata and",
@@ -132,8 +132,8 @@
         }
       },
       "sha256": {
-        "any": "81e1232e7d10e175aeb1fcde4457c8f560475883c227639f18e7a7d995039f19",
-        "content": "ebd422f35718c49ca7a13c5b9235c7b717e4c493d7c33228340da1db4120728f"
+        "any": "4a79ae503113cef1fd0b8d7f27c42f29b6f5ba11fb67728a36f6cb0b4092da35",
+        "content": "0a9fa3d826fd38b735fcea2b8b57a23e5f97c6c113979df5a74e0153a6062599"
       },
       "_hash_note": [
         "The value that sat here until 2026-08-18 was NEVER MEASURED. It was written on 2026-08-17",
@@ -150,7 +150,7 @@
         "with each path and length folded in, and that is the gate: at a pinned tag the contents",
         "cannot legitimately change."
       ],
-      "chosen_by": "Refreshed from b11046 to b13368 on 2026-12-23, to the newest release that had cleared the 7 day cooldown (b13368 was published 2026-12-16T10:53:23Z, commit 7b923e60af99239b876f33c192b736623ab573cf). The point of the refresh is gguf-py, which unpacking a GGUF now puts ahead of the PyPI gguf package (`senbonzakura.llamagguf`), so the newest quant types and designs read back. The counts quoted in `why` above were measured at b11046 and describe that tag; this package is 139 modules in conversion/. The llama.cpp binaries pin was left at b11046 on purpose: nothing about unpacking reads them."
+      "chosen_by": "Refreshed from b13368 to b13638 on 2026-12-30, to the newest release at least seven full days old (b13638 was published 2026-12-22T21:04:11Z, commit cbe12fcefd4a7380bc3fafce8b91f6309e0f79f4). Measured from the extracted package: 142 modules and 1,729 KB in conversion/, 163 files in all (139 modules at b13368). It adds four converter architectures: AionInstructForCausalLM, MiniCPM5MoeForCausalLM, QuarkForCausalLM and Y2kSwaForCausalLM, and its gguf-py reads the nemochonk design. The counts quoted in `why` above were measured at b11046 and describe that tag. The llama.cpp binaries pin stays at b13171, the last release that ships all six CPU archives."
     }
   }
 }
