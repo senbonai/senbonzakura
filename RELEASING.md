@@ -307,11 +307,12 @@ and `testpypi`.
    and that `check_wheel.py --release` passes on the REPAIRED wheel and on the universal one,
    and that it passes on the sdist. The unrepaired `dist/*.whl` is an intermediate and is
    published nowhere.
-4a. A push to `dev` runs only the quick checks, so start the full runs on the commit you are about
-   to promote, and wait for both to pass:
+4a. A push to `dev` runs no checks, so start the full runs on the commit you are about
+   to promote, and wait for all three to pass:
 
    ```sh
    gh workflow run ci.yml --ref dev
+   gh workflow run supply-chain.yml --ref dev
    gh workflow run full-suite.yml --ref dev
    ```
 

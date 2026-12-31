@@ -16,7 +16,7 @@ name: Supply chain
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     branches: [main, dev]
   # A new advisory against an unchanged pin makes us vulnerable without any commit, and nothing
@@ -24,6 +24,7 @@ on:
   # REPORTS rather than blocks: an advisory published overnight should not turn a green main red
   # at 03:00 with nobody to act, repeatedly, until red is the normal colour.
   schedule:
+    - cron: "0 4 * * *"
     - cron: "17 7 * * 1"
   workflow_dispatch:
     inputs:
@@ -50,7 +51,7 @@ permissions:
 #
 # Keyed on the ref, like the others, so a push to `dev` cannot cancel the analysis of `main`.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'refs/heads/dev' || github.ref }}
   cancel-in-progress: true
 
 # ── THE FLIP IS THE ONE LINE BELOW ───────────────────────────────────────────────────
@@ -80,6 +81,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as pinned in ci.yml
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
       - name: Every action pinned by commit, every image by digest, every download checked
         run: cargo run --locked --quiet --manifest-path tools/xtask/Cargo.toml -- check-action-pins
 
@@ -102,6 +105,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as pinned in ci.yml
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
 
       # Pinned by sha256 of the release asset, which is the binary equivalent of pinning an
       # action by commit (baseline §5). The tag is a label and can be moved; these bytes cannot.
@@ -242,6 +247,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as pinned in ci.yml
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0, as pinned in ci.yml
@@ -398,6 +405,7 @@ jobs:
       - name: Check out, with all of history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, as pinned in ci.yml
         with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
           fetch-depth: 0
 
       - name: No withdrawn file in the history of this commit
@@ -542,7 +550,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   scheduled-audit:
     name: Dependency advisories (reporting only)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -587,7 +595,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   pin-drift:
     name: Action pins still resolve as recorded (reporting only)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -692,7 +700,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   mutation-sample:
     name: Mutation sample and ratchet (reporting, except the ratchet)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:

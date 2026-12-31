@@ -30,6 +30,15 @@ Some tests read real models from the local Hugging Face cache, and the commands 
 
 The default run leaves out the tests marked `slow`, because a few of them take minutes each. Run them with `python -m pytest -m slow`. CI runs them nightly and on demand in its `slow` job, so a slow proof that breaks still shows up.
 
+## When CI runs
+
+A push to `dev` starts no checks. They run once a day at 04:00 UTC, on every push to `main`, on pull requests and when started by hand. Before a release, or any other moment that matters, start them yourself:
+
+```sh
+gh workflow run ci.yml --ref dev
+gh workflow run supply-chain.yml --ref dev
+```
+
 ## The Contributor Licence Agreement
 
 Add one line to `CONTRIBUTORS.md` in your first pull request:
