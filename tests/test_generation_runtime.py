@@ -606,8 +606,16 @@ def test_the_engine_record_of_a_vllm_run_names_vllm_and_its_version(monkeypatch)
 
 
 def test_the_kv_cache_is_sized_from_the_free_memory_reading_not_the_machines_ram(model, tok, cuda_like, monkeypatch):
+    from transformers.generation.continuous_batching import continuous_api, utils
     from transformers.generation.continuous_batching.cache import PagedAttentionCache as Cache
 
+    # On a processor the library reads this process's resident size twice, once when the share is worked out and
+    # again when the cache is sized, and Windows can trim it in between. One fixed reading stands in for both.
+    def one_reading():
+        return torch.device("cpu"), 16 * 2**30, 2**30, 2**30
+
+    monkeypatch.setattr(utils, "get_device_and_memory_breakdown", one_reading)
+    monkeypatch.setattr(continuous_api, "get_device_and_memory_breakdown", one_reading)
     given = []
     real = Cache._max_num_sectors
 
