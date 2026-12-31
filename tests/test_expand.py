@@ -618,6 +618,39 @@ def test_oversized_config_tensor_count_and_stray_directory(tmp_path, monkeypatch
         expand.read_config(src)
 
 
+def as_mlx_export(folder, model_type):
+    config = json.loads((folder / "config.json").read_text())
+    (folder / "config.json").write_text(json.dumps({**config, "model_type": model_type}))
+
+
+@pytest.mark.parametrize("quantised", [True, False])
+def test_an_mlx_model_type_spelling_is_read_as_the_transformers_one(tmp_path, monkeypatch, quantised):
+    monkeypatch.setitem(expand._MLX_TYPES, "qwen3-mlx", "qwen3")
+    if quantised:
+        src, want = mlx_checkpoint(tmp_path / "src")
+    else:
+        model = transformers.AutoModelForCausalLM.from_config(tiny_qwen3())
+        want = {k: v.to(torch.bfloat16) for k, v in model.state_dict().items() if k != "lm_head.weight"}
+        src = write(tmp_path / "src", want, model.config.to_dict())
+    as_mlx_export(src, "qwen3-mlx")
+
+    expand.convert(src, tmp_path / "out", log=lambda _: None)
+
+    config = json.loads((tmp_path / "out" / "config.json").read_text())
+    assert config["model_type"] == "qwen3"
+    assert expand.quant_block(config) is None
+    _, info = transformers.AutoModelForCausalLM.from_pretrained(tmp_path / "out", output_loading_info=True)
+    assert not info["missing_keys"] and not info["unexpected_keys"] and not info["mismatched_keys"]
+
+
+def test_lfm2_vl_as_mlx_spells_it_is_an_mlx_export_even_unquantised():
+    assert expand.quant_block({"model_type": "lfm2-vl"}) == ("mlx", {})
+    assert expand.quant_block({"model_type": "lfm2_vl"}) is None
+    block = {"bits": 4, "group_size": 64}
+    assert expand.quant_block({"model_type": "lfm2-vl", "quantization": block}) == ("mlx", block)
+    assert expand.plain_config({"model_type": "lfm2-vl", "quantization": block}) == {"model_type": "lfm2_vl"}
+
+
 def test_nested_quantisation_blocks_are_found_and_removed():
     nested = {"text_config": {"quantization_config": {"quant_method": "modelopt"}}}
     assert expand.quant_block(nested)[0] == "modelopt"

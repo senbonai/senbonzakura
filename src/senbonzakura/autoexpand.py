@@ -42,6 +42,8 @@ def format_name(config):
     """The packed format a config declares, in words, such as `MLX 4 bit` or `NVIDIA NVFP4`."""
     kind, block = expand.quant_block(config)
     if kind == "mlx":
+        if not block:
+            return "MLX unquantised"
         mode = block.get("mode", "affine")
         return f"MLX {block.get('bits')} bit" if mode == "affine" else f"MLX {mode}"
     return f"NVIDIA {block.get('quant_algo') or 'ModelOpt'}".replace("_", " ")

@@ -102,10 +102,18 @@ _MLX_SHARD = re.compile(r"\.shards\.(\d+)\.weight$")
 _CONV_ORDER = {3: (0, 2, 1), 4: (0, 3, 1, 2), 5: (0, 4, 1, 2, 3)}
 
 
+#: Model types only MLX exports spell this way, and transformers' spelling. Their tensors are in the
+#: MLX layout whether or not they are quantised.
+_MLX_TYPES = {"lfm2-vl": "lfm2_vl"}
+
+
 # ----------------------------------------------------------------------------- what a config says
 
 def quant_block(config):
-    """`(kind, block)` for a config this module expands, where kind is `mlx` or `modelopt`; else None."""
+    """`(kind, block)` for a config this module expands, where kind is `mlx` or `modelopt`; else None.
+
+    An MLX export that isn't quantised has an empty block.
+    """
     for scope in (config, *(config.get(k) for k in modelmap.NESTED_CONFIG_KEYS)):
         if not isinstance(scope, dict):
             continue
@@ -115,6 +123,8 @@ def quant_block(config):
                 return "modelopt", block
             if mlxquant.is_block(block):
                 return "mlx", block
+    if config.get("model_type") in _MLX_TYPES:
+        return "mlx", {}
     return None
 
 
@@ -134,8 +144,10 @@ def read_config(src):
 
 
 def plain_config(config):
-    """The config with every quantisation block removed."""
+    """The config with every quantisation block removed, and an MLX model type spelled for transformers."""
     out = {k: v for k, v in config.items() if k not in _QUANT_KEYS}
+    if out.get("model_type") in _MLX_TYPES:
+        out["model_type"] = _MLX_TYPES[out["model_type"]]
     for key in modelmap.NESTED_CONFIG_KEYS:
         if isinstance(out.get(key), dict):
             out[key] = plain_config(out[key])
@@ -354,7 +366,8 @@ def plan_items(config, catalogue, *, shapes=expected_shapes):
         raise QuantFormatError(f"{len(catalogue)} tensors, and at most {MAX_TENSORS} are read")
     note = None
     if kind == "mlx":
-        items = mlxquant.read(catalogue, block)
+        items = (mlxquant.read(catalogue, block) if block else
+                 [Item(name, tuple(shape), (name,)) for name, (_, shape) in catalogue.items()])
         expected, tied = shapes(config)
         items = fit_layout(items, expected, tied)
     else:
