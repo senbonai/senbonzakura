@@ -27,12 +27,12 @@ def held(base, real):
 
 
 def test_the_real_path_is_what_follows_the_marker(tmp_path):
-    path = held(tmp_path / "v", "/home/u/models/one")
-    assert heldpath.real(path) == "/home/u/models/one"
-    assert heldpath.real(f"{path}/config.json") == "/home/u/models/one/config.json"
+    path = held(tmp_path / "v", "/srv/models/one")
+    assert heldpath.real(path) == "/srv/models/one"
+    assert heldpath.real(f"{path}/config.json") == "/srv/models/one/config.json"
 
 
-@pytest.mark.parametrize("given", ["/home/u/model", "org/name", "", None, 3, b"/x/.senbonzakura-held/y"])
+@pytest.mark.parametrize("given", ["/srv/model", "org/name", "", None, 3, b"/x/.senbonzakura-held/y"])
 def test_anything_else_is_returned_as_given(given):
     assert heldpath.real(given) is given
 
