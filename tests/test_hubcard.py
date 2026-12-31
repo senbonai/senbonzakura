@@ -1470,3 +1470,12 @@ def test_a_measured_tool_calling_row_has_its_own_table_after_capability():
     assert "| BFCL v3 tool calling (single request) | 1,240 | 50.0% | 45.0% | \u22125.0 |" in text
     assert text.index("### Capability retention") < text.index("### Tool calling")
     assert not hubcard.prose_problems(text)
+
+
+@pytest.mark.parametrize("lines", [hubcard._limitations_lines, hubcard._gguf_limitations_lines])
+def test_a_tool_calling_row_is_not_reported_as_tool_use_unmeasured(lines):
+    measured = row(key="toolcall", benchmark="BFCL v3 tool calling (single request)")
+    text = "\n".join(lines(qwen_facts(quants=(), sections=(Section("A", (measured,)),))))
+    assert "multi turn conversations, tool use beyond single requests, other languages" in text
+    without = "\n".join(lines(qwen_facts(quants=(), sections=(Section("A", (row(),)),))))
+    assert "multi turn conversations, tool use, other languages" in without

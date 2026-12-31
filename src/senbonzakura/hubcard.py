@@ -1158,6 +1158,15 @@ def _language_line(facts, thinking):
     return f"**Measured in English only**, on short single turn requests{thinking}."
 
 
+def _not_measured_line(facts):
+    """The limitation listing what was not measured. A tool calling row covers single requests, so only that is."""
+    tools = "tool use" if _row_by_key(facts, "toolcall") is None else "tool use beyond single requests"
+    return (
+        f"- **Not measured:** long context, multi turn conversations, {tools}, other languages, and how easily "
+        "the refusals could be trained back in."
+    )
+
+
 def _limitations_lines(facts):
     thinking = f" with thinking {facts.thinking}" if facts.thinking is not None else ""
     return [
@@ -1166,10 +1175,7 @@ def _limitations_lines(facts):
         "- **Refusals are largely gone.** See the disclaimer.",
         f"- {PHRASE_CAVEAT}",
         f"- {_language_line(facts, thinking)}",
-        (
-            "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
-            "the refusals could be trained back in."
-        ),
+        _not_measured_line(facts),
         f"- Inherits the biases and limitations of `{facts.base_id}`.",
         "",
     ]
@@ -2776,10 +2782,7 @@ def _gguf_limitations_lines(facts):
         "- **Refusals are largely gone.** See the disclaimer.",
         f"- {PHRASE_CAVEAT}",
         f"- {_language_line(facts, thinking)}",
-        (
-            "- **Not measured:** long context, multi turn conversations, tool use, other languages, and how easily "
-            "the refusals could be trained back in."
-        ),
+        _not_measured_line(facts),
         _quantised_copies_line(facts),
         f"- Inherits the biases and limitations of `{facts.base_id}`.",
         "",
