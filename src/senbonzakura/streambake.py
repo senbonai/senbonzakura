@@ -47,7 +47,7 @@ import pathlib
 import shutil
 import time
 
-from . import resources, streaming
+from . import expertrouter, moeguard, resources, streaming
 from ._prog import PROG
 
 #: Where the resumable progress lives, inside the output directory so it travels with the work.
@@ -862,16 +862,8 @@ def shards_to_do(index, progress, digest):
 # ── the pre-flight, which runs before a single byte is written ───────────────────────
 
 
-def preflight(index, directions, *, out, plan, log=print):
-    """Everything that can be checked without editing. Raises on anything fatal.
-
-    Baseline 2.1: a long job checks what it needs before it starts, not half way through. The
-    expensive failure here is a bake that runs for an hour and then meets a layer with no
-    direction, having already rewritten two thirds of the shards.
-    """
-    import numpy as np
-
-    arr = np.asarray(directions, dtype=np.float32)
+def _check_direction_shape(index, arr):
+    """`(positions, K, hidden)` of a direction set that can cover this checkpoint's layers, refused otherwise."""
     if arr.ndim != 3:
         raise StreamBakeError(
             f"the direction set has shape {arr.shape}; it must be [positions, K, hidden]. One set "
@@ -887,6 +879,20 @@ def preflight(index, directions, *, out, plan, log=print):
         )
     if K < 1:
         raise StreamBakeError("the direction set holds no directions, so there is nothing to ablate.")
+    return positions, K, hidden
+
+
+def preflight(index, directions, *, out, plan, log=print):
+    """Everything that can be checked without editing. Raises on anything fatal.
+
+    Baseline 2.1: a long job checks what it needs before it starts, not half way through. The
+    expensive failure here is a bake that runs for an hour and then meets a layer with no
+    direction, having already rewritten two thirds of the shards.
+    """
+    import numpy as np
+
+    arr = np.asarray(directions, dtype=np.float32)
+    positions, K, hidden = _check_direction_shape(index, arr)
 
     # A tuple, `(hidden, kv_heads, head_dim)`, each None where the config does not say. Read from
     # the same config section the layer count came from, which is why it is asked of `streaming`
@@ -987,6 +993,138 @@ def check_orthonormal(directions, layers, K):
                 f"when they are orthonormal, so baking would produce a different model and report "
                 f"success. Re-extract the directions, or orthonormalise them, before baking."
             )
+
+
+# ── the over editing guard ───────────────────────────────────────────────────────────
+
+#: The directions file field holding each MoE layer's router picks on the refusal prompts.
+ROUTER_PICKS_KEY = "router_picks"
+
+
+def router_picks_provenance(picks):
+    """The provenance field for a run's router picks, empty when none were recorded."""
+    return {ROUTER_PICKS_KEY: json.dumps(picks, sort_keys=True)} if picks else {}
+
+
+def _picks_from(meta):
+    """`{layer index: FiringReport}` from a directions file's provenance, refused when it cannot be read."""
+    if ROUTER_PICKS_KEY not in meta:
+        return {}
+    try:
+        return {
+            int(layer): expertrouter.FiringReport(
+                experts=int(r["experts"]), k=int(r["k"]), tokens=int(r["tokens"]),
+                counts=tuple(int(c) for c in r["counts"]))
+            for layer, r in json.loads(meta[ROUTER_PICKS_KEY]).items()
+        }
+    except (ValueError, TypeError, KeyError, AttributeError) as e:
+        raise StreamBakeError(
+            f"the router picks in this directions file cannot be read ({type(e).__name__}: {e}), so the over "
+            f"editing guard cannot judge the edit. Nothing was written. Extract the directions again.") from e
+
+
+def _expert_of(name):
+    """For a tensor inside an expert stack: the expert number in its name, or None for a fused stack.
+
+    Returns False for a tensor that is not an expert's weight.
+    """
+    parts = name.split(".")
+    if "experts" not in parts:
+        return False
+    at = parts.index("experts")
+    if parts[at + 1].isdigit():
+        return int(parts[at + 1])
+    return None if parts[at + 1:] in ([parts[-1]], [parts[-2], "weight"]) else False
+
+
+def _edited_by(name, shard_tensor, new, report):
+    """The experts one planned tensor's edit changes, from its bytes before and after."""
+    import torch
+
+    shard, tensor = shard_tensor
+    expert = _expert_of(name)
+    dtype = streaming.torch_dtype(tensor.dtype)
+    before, after = (torch.frombuffer(bytearray(raw), dtype=dtype).reshape(tensor.shape)
+                     for raw in (streaming.read_tensor(shard, tensor), new))
+    if expert is None:
+        if before.ndim < 2 or before.shape[0] != report.experts:
+            raise StreamBakeError(
+                f"{name} has shape {tensor.shape}, and the directions file records {report.experts} experts for "
+                f"this layer. These directions are for a different model. Nothing was written.")
+        return moeguard.edited_experts(before, after)
+    if expert >= report.experts:
+        raise StreamBakeError(
+            f"{name} belongs to expert {expert}, and the directions file records {report.experts} experts for "
+            f"this layer. These directions are for a different model. Nothing was written.")
+    return [expert] if moeguard.edited_experts(before.reshape(1, -1), after.reshape(1, -1)) else []
+
+
+def over_edit_guard(
+    source,
+    directions,
+    meta,
+    *,
+    K=None,
+    strength=1.0,
+    sparsity=0.0,
+    rounds=0,
+    restore_norms=True,
+    ablate_conv=True,
+    mode="per_layer",
+    prediction_head="skip",
+    log=print,
+):
+    """Judge the edit a bake would make, before anything is written. `source` is only read.
+
+    Only check C can run here, on the router picks the directions file recorded: check A needs replies from
+    the edited model, and nothing here runs it. An MoE layer with no recorded picks, or with expert weights
+    that cannot be compared one expert at a time, is reported as not checked.
+    """
+    import numpy as np
+    import torch
+
+    from .writers import bias_policy, family_for_config, is_router
+
+    source = pathlib.Path(source)
+    if not source.is_dir():
+        return None
+    picks = _picks_from(meta)
+    family = family_for_config(streaming.top_config(source))
+    index = streaming.index_layers(source, decoder_prefixes=None if family is None else family.decoder_prefixes)
+    arr = np.asarray(directions, dtype=np.float32)
+    _positions, have, hidden = _check_direction_shape(index, arr)
+    K = have if K is None else min(int(K), have)
+    plan = plan_edits(index, ablate_conv=ablate_conv, prediction_head=prediction_head, family=family)
+    biases = set(bias_policy(family))
+
+    per_expert, unchecked = [], []
+    for i in range(index.count):
+        names = sorted(index.layers[i])
+        stacks = [n for n in names if n in plan and _expert_of(n) is not False]
+        if not stacks and not any(is_router(n) or _expert_of(n) is not False for n in names):
+            continue
+        if not stacks or i not in picks:
+            unchecked.append(f"layer {i}")
+            continue
+        R = torch.from_numpy(np.ascontiguousarray(arr[1 if mode == "single" else i + 1, :K, :]))
+        edited = set()
+        for name in stacks:
+            shard, tensor = index.layers[i][name]
+            parts = name.split(".")
+            new = apply_direction(
+                streaming.read_tensor(shard, tensor), tensor, R, strength=strength, sparsity=sparsity,
+                rounds=rounds, restore_norms=restore_norms,
+                layout=writer_layout(name, family, tensor.shape, hidden),
+                bias=name.endswith("_bias") or (parts[-1] == "bias" and parts[-2] in biases),
+            )
+            edited.update(_edited_by(name, (shard, tensor), new, picks[i]))
+        per_expert.append((f"layer {i}", picks[i], sorted(edited)))
+    try:
+        verdict = moeguard.check_over_edit(None, per_expert, unchecked_layers=unchecked)
+    except moeguard.OverEditError as stop:
+        raise StreamBakeError(f"the over editing guard stopped this edit, so nothing was written. {stop}") from stop
+    log(f"  over editing guard passed. {verdict['checks_sentence']}")
+    return verdict
 
 
 # ── the bake ─────────────────────────────────────────────────────────────────────────
@@ -1543,7 +1681,13 @@ def main(argv=None):
                 f"{a.model!r}. That is expected when the two steps ran on different machines, "
                 f"and the pre-flight still checks the geometry."
             )
-        out = prepare_output(_expanded_if_packed(a.model), a.out)
+        source = _expanded_if_packed(a.model)
+        over_edit_guard(
+            source, arr, meta, K=a.K, strength=a.strength, sparsity=a.sparsity, rounds=a.rounds,
+            restore_norms=a.restore_norms, ablate_conv=a.ablate_conv, mode=mode,
+            prediction_head=a.prediction_head,
+        )
+        out = prepare_output(source, a.out)
         stats = bake(
             out,
             arr,

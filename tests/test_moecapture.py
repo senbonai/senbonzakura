@@ -126,6 +126,21 @@ def _gemma4():
     return Gemma4ForCausalLM(cfg)
 
 
+def _llama4():
+    from transformers import Llama4ForCausalLM, Llama4TextConfig
+
+    cfg = Llama4TextConfig(
+        **BASE,
+        num_local_experts=EXPERTS,
+        num_experts_per_tok=TOP_K,
+        intermediate_size_mlp=48,
+        moe_layer_frequency=1,
+        attention_chunk_size=8,
+        head_dim=8,
+    )
+    return Llama4ForCausalLM(cfg)
+
+
 FAMILIES = {
     "qwen3_moe": _qwen3_moe,
     "mixtral": _mixtral,
@@ -134,6 +149,7 @@ FAMILIES = {
     "gpt_oss": _gpt_oss,
     "glm4_moe_lite": _glm4_moe_lite,
     "gemma4": _gemma4,
+    "llama4": _llama4,
 }
 
 
@@ -181,6 +197,30 @@ def test_families_that_rank_their_logits_select_the_top_k_of_those_logits(family
     top = torch.topk(seen["logits"].float(), TOP_K, dim=1).indices
     expected = expertrouter.report_from_indices(top, EXPERTS)
     assert picks.counts == expected.counts
+
+
+def test_llama4_picks_are_the_experts_its_router_let_through():
+    """Llama 4 returns `(scores, logits)` and no indices. A score above zero is an expert the router selected."""
+    model = _llama4().eval()
+    seen = []
+    router_name, router = moecapture.find_routers(model)[0]
+    handle = router.register_forward_hook(lambda _m, _a, output: seen.append(output[0].detach()))
+    try:
+        with torch.no_grad(), moecapture.RouterCapture(model) as capture:
+            model(input_ids=_input())
+    finally:
+        handle.remove()
+    assert capture.report(router_name).counts == tuple(int(n) for n in (torch.cat(seen) > 0).sum(dim=0))
+
+
+def test_layer_picks_keys_each_layer_that_has_a_router_by_its_index():
+    model = _qwen3_moe().eval()
+    with torch.no_grad(), moecapture.RouterCapture(model) as capture:
+        model(input_ids=_input())
+    picks = capture.layer_picks([nn.Linear(2, 2), *model.model.layers])
+    assert sorted(picks) == ["1", "2"]
+    assert picks["1"]["experts"] == EXPERTS
+    assert sum(picks["1"]["counts"]) == picks["1"]["tokens"] * picks["1"]["k"]
 
 
 def test_hooks_are_removed_when_the_block_exits_normally():

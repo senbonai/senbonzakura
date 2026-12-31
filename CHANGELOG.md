@@ -16,6 +16,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
+- `stream-bake` now runs the over editing guard before it writes anything, using router picks that are saved in the directions file.
 - MLX and NVIDIA quantised models now expand automatically when they're loaded, including from a Hub name, after showing the size they take on disk and checking there's room.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, Hunyuan 4, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Ergo, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2, V3 and V4 (and models built like V3, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
 - GGUF files of Step 3.5 and Step 3.7 can now be unpacked when the original model's config.json is beside them, since the GGUF leaves some of its settings out.
@@ -36,6 +37,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- Editing a Llama 4 mixture of experts model no longer stops with an error after the search.
+- The over editing guard now checks each expert of a Gemma 4 mixture of experts model.
 - On transformers 5.27, a model that ships its own code could lose what it had already read while writing a reply, so only the first word was right; it now keeps it.
 - The scan of a tar archive no longer misses a file placed after a link or folder entry that claims to have contents.
 - Everyday `score` runs on padded batches no longer cut a refused reply before it is long enough to be checked for damage.

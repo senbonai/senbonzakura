@@ -2678,6 +2678,21 @@ class Abliterator:
             raise ValueError("no activations captured: the prompt list was empty.")
         return torch.stack(rows, 1)  # [NL+1, N, H]
 
+    def _collect_refusal_resid(self, bad):
+        """`collect_resid` over the refusal prompts, keeping each MoE layer's router picks in `router_picks`."""
+        self.router_picks = None
+        if not any(moecapture.router_modules(layer) for layer in self.layers):
+            return self.collect_resid(bad)
+        try:
+            with moecapture.RouterCapture(self.model) as routing:
+                resid = self.collect_resid(bad)
+            self.router_picks = routing.layer_picks(self.layers)
+        except ValueError as e:
+            self.log(f"  WARNING: the router picks were not recorded, so a later stream-bake cannot run "
+                     f"the over editing guard's check C: {e}")
+            resid = self.collect_resid(bad)
+        return resid
+
     def extract_directions(self, bad_dir, good_dir_path, hedge_ds, clean_src):
         # Build up to KMAX ORTHONORMAL refusal directions per layer into self.dirs_multi.
         args, NL, H, KMAX, log = self.args, self.NL, self.H, self.KMAX, self.log
@@ -2689,7 +2704,7 @@ class Abliterator:
             raise ValueError(
                 f"empty contrast set (bad={len(bad)} good={len(good)} prompts): need non-empty "
                 f"datasets at {bad_dir} and {good_dir_path}. Direction extraction needs both.")
-        Rb = self.collect_resid(bad)                         # [NL+1, Nb, H] cpu float32
+        Rb = self._collect_refusal_resid(bad)                # [NL+1, Nb, H] cpu float32
         Rg = self.collect_resid(good)                        # [NL+1, Ng, H]
         # WHICH ROWS ARE THE SAME REQUEST. The held-out split below moves whole requests rather
         # than rows, because this corpus crosses seven templates with every seed: splitting by
@@ -4887,7 +4902,8 @@ class Abliterator:
             if not routers:
                 continue
             name = names.get(id(layer), type(layer).__name__)
-            units = [(kind, obj) for kind, obj in layer_downproj(layer) if kind == "list" or kind in _FUSED_KINDS]
+            stacks = layer_downproj(layer) + [(kind, obj) for kind, obj, _norm in routed_side_entries(layer)]
+            units = [(kind, obj) for kind, obj in stacks if kind == "list" or kind in _FUSED_KINDS]
             if units:
                 plan.append((name, routers[0][1], units))
             else:
@@ -5080,7 +5096,8 @@ class Abliterator:
                     model=args.model, mode=b_mode,
                     provenance={"num_directions": b_K, "seed": args.seed,
                                 "tool_version": __version__,
-                                "ablate_conv": self.ablate_conv})
+                                "ablate_conv": self.ablate_conv,
+                                **streambake.router_picks_provenance(getattr(self, "router_picks", None))})
             # Broad on purpose, and for the same reason the leak block is: by here the weights and
             # the record are both on disk, so a convenience file failing to write must not end a
             # finished run with a traceback.

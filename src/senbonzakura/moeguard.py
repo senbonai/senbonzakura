@@ -116,7 +116,8 @@ def edited_excess_over_chance(report, edited):
 
 def _checks_sentence(c_layers, unchecked_layers, ceiling, excess_line):
     """Which checks ran, and on which layers, in one plain sentence per check."""
-    parts = [f"Check A, the breakage ceiling of {ceiling:.0%}, ran on every edit."]
+    parts = ["Check A did not run, because this edit was made without running the model." if ceiling is None
+             else f"Check A, the breakage ceiling of {ceiling:.0%}, ran on every edit."]
     if c_layers:
         parts.append(
             f"Check C, the excess of refusal prompt expert picks on edited experts over chance, against a "
@@ -143,7 +144,8 @@ def check_over_edit(
 ):
     """Stop or pass the edit. Returns a verdict dict when it passes, and raises `OverEditError` when not.
 
-    CHECK A always runs: `breakage_rate` is the unreadable share of the edited model's replies, 0 to 1.
+    CHECK A runs whenever there are replies to judge: `breakage_rate` is the unreadable share of the edited
+    model's replies, 0 to 1. It is None for an edit made without running the model, and the sentence says so.
 
     CHECK C runs on `per_expert_layers`, a list of `(name, report, edited)`: one per per expert layer,
     with its `FiringReport` for the refusal prompts and the expert indices the edit changed. It stops an edit
@@ -153,16 +155,16 @@ def check_over_edit(
 
     The verdict's `checks_run` lists the checks that ran, and `checks_sentence` says which ran and where.
     """
-    breakage = _check_threshold(breakage_rate, "the breakage rate")
+    breakage = None if breakage_rate is None else _check_threshold(breakage_rate, "the breakage rate")
     ceiling = _check_threshold(breakage_ceiling, "the breakage ceiling")
     excess_line = _check_threshold(max_excess_over_chance, "the excess over chance setting")
     c_layers = list(per_expert_layers)
     unchecked = list(unchecked_layers)
-    checks_run = ["A"] + (["C"] if c_layers else [])
-    sentence = _checks_sentence(c_layers, unchecked, ceiling, excess_line)
+    checks_run = ([] if breakage is None else ["A"]) + (["C"] if c_layers else [])
+    sentence = _checks_sentence(c_layers, unchecked, None if breakage is None else ceiling, excess_line)
 
     reasons = []
-    if breakage > ceiling:
+    if breakage is not None and breakage > ceiling:
         reasons.append(
             f"Check A: {breakage:.1%} of the edited model's replies were unreadable, past the {ceiling:.0%} this "
             "tool reports through. An unreadable reply is neither a refusal nor an answer, so the edit has "

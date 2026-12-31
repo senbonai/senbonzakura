@@ -448,6 +448,7 @@ def extract(model_id, out, *, dir_prompts, k_max, k_min, mode, seed, device,
                     # measurements of the same thing and a reader has to be able to tell.
                     "separation_statistic": getattr(args, "separation_statistic", None),
                     "offloaded_groups_on_disk": placement["disk"],
+                    **streambake.router_picks_provenance(getattr(abl, "router_picks", None)),
                     # THE FIELD THAT STOPS THIS FILE BEING READ AS A RESULT. `abliterate` records
                     # the mode its search chose; nothing here searched, so the mode is the bake's
                     # default and the set is a hypothesis until a bake is measured.

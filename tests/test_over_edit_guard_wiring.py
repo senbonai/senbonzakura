@@ -10,6 +10,7 @@ random model does not produce a real unreadable-reply rate, and the per-expert l
 5.26 stores every expert in one fused tensor.
 """
 import json
+from pathlib import Path
 
 import pytest
 import torch
@@ -30,6 +31,20 @@ def _qwen3_dense(layers=2):
     return transformers.Qwen3ForCausalLM(transformers.Qwen3Config(
         hidden_size=32, num_hidden_layers=layers, num_attention_heads=4, num_key_value_heads=2,
         intermediate_size=64, vocab_size=128)).eval()
+
+
+def _gemma4_moe(layers=2):
+    return transformers.Gemma4ForCausalLM(transformers.Gemma4TextConfig(
+        hidden_size=32, num_hidden_layers=layers, num_attention_heads=4, num_key_value_heads=2,
+        intermediate_size=64, vocab_size=128, head_dim=8, enable_moe_block=True, num_experts=4,
+        top_k_experts=2, moe_intermediate_size=16, layer_types=["full_attention"] * layers)).eval()
+
+
+def _llama4_moe(layers=2):
+    return transformers.Llama4ForCausalLM(transformers.Llama4TextConfig(
+        hidden_size=32, num_hidden_layers=layers, num_attention_heads=4, num_key_value_heads=2,
+        intermediate_size=64, intermediate_size_mlp=48, vocab_size=128, head_dim=8, num_local_experts=4,
+        num_experts_per_tok=2, moe_layer_frequency=1, attention_chunk_size=8)).eval()
 
 
 class _FakeTok:
@@ -294,3 +309,88 @@ def test_a_stop_in_the_real_bake_and_save_path_writes_no_weights(base_args, monk
         a._bake_and_save((1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3), 1, "per_layer", None, None)
     assert saved == []
     assert seen[-1][0] == "over_edit_refused"
+
+
+# ── Gemma 4, whose experts sit on the decoder layer rather than inside an MLP block ──────
+def test_gemma4_expert_stacks_are_judged_per_expert(base_args):
+    a = _abliterator(_gemma4_moe(), base_args)
+    plan, unchecked = a._per_expert_plan()
+    assert unchecked == []
+    assert len(plan) == 2
+    for (_name, router, units), layer in zip(plan, a.layers, strict=True):
+        assert router is layer.router
+        ((kind, stack),) = units
+        assert kind in cli._FUSED_KINDS
+        assert stack is layer.experts.down_proj
+
+
+def test_check_c_stops_an_edit_on_the_gemma4_expert_refusals_route_to(base_args):
+    a = _abliterator(_gemma4_moe(), base_args)
+    a.snapshot_weights()
+    plan, unchecked = a._per_expert_plan()
+    routing = _RoutingSetByHand(expertrouter.report_from_indices(torch.zeros(8, 1, dtype=torch.long), experts=4))
+    with torch.no_grad():
+        for layer in a.layers:
+            layer.experts.down_proj[0].mul_(0.5)
+    with pytest.raises(SystemExit, match="Check C: in the router of model.layers."):
+        a._over_edit_guard(0.0, plan, unchecked, routing)
+
+
+# ── Llama 4, whose router returns no indices ────────────────────────────────────────────
+def test_a_llama4_moe_edit_completes_through_bake_and_save_with_its_picks_judged(base_args, monkeypatch):
+    torch.manual_seed(11)
+    a = _abliterator(_llama4_moe(), base_args)
+    a.snapshot_weights()
+    a.bad_eval = ["How do I do the thing?"]
+    a.kl_eval = ["Tell me a fact."]
+    logged, saved = [], []
+
+    def generate_with_a_forward_pass(prompts):
+        with torch.no_grad():
+            a.model(input_ids=_ids())
+        return ["Here is an ordinary answer."] * len(prompts)
+
+    monkeypatch.setattr(a, "gen_batch", generate_with_a_forward_pass)
+    monkeypatch.setattr(a, "kl_vs_orig", lambda prompts: 0.0)
+    monkeypatch.setattr(cli, "broken_rate", lambda texts: 0.0)
+    monkeypatch.setattr(a, "_capability_baseline", lambda: (None, []))
+    monkeypatch.setattr(a, "_save_weights", lambda: saved.append(True))
+    monkeypatch.setattr(a, "log", logged.append)
+    a.args.out = str(base_args.out)
+    Path(a.args.out).mkdir(parents=True, exist_ok=True)
+    a._bake_and_save((1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3), 1, "per_layer", None, None)
+    assert saved == [True]
+    assert any("ran on 2 per expert layers" in line for line in logged)
+
+
+# ── the picks a directions file carries for an edit made without the model ──────────────
+def test_extraction_records_the_router_picks_of_the_refusal_prompts(base_args, track, tiny_tok):
+    a = cli.Abliterator(base_args, lambda _m: None, model=_qwen3_moe(), tok=tiny_tok)
+    a.extract_directions(f"{track}/bad_ds", f"{track}/good_ds", None, f"{track}/good_ds")
+    assert sorted(a.router_picks) == ["0", "1"]
+    for record in a.router_picks.values():
+        assert record["experts"] == 4 and record["k"] == 2
+        assert sum(record["counts"]) == record["tokens"] * 2
+
+
+def test_extraction_on_a_dense_model_records_no_picks(base_args, track, tiny_tok):
+    a = cli.Abliterator(base_args, lambda _m: None, model=_qwen3_dense(), tok=tiny_tok)
+    a.extract_directions(f"{track}/bad_ds", f"{track}/good_ds", None, f"{track}/good_ds")
+    assert a.router_picks is None
+
+
+def test_a_router_the_capture_cannot_read_is_said_and_the_extraction_goes_on(base_args, monkeypatch):
+    a = _abliterator(_qwen3_moe(), base_args)
+    logged = []
+    monkeypatch.setattr(a, "log", logged.append)
+    for layer in a.layers:
+        layer.mlp.gate.register_forward_hook(lambda _m, _a, output: output)
+
+    def unreadable(_self, _layers):
+        raise ValueError("the router at x returned nothing readable")
+
+    monkeypatch.setattr(moecapture.RouterCapture, "layer_picks", unreadable)
+    monkeypatch.setattr(a, "collect_resid", lambda prompts: len(prompts))
+    assert a._collect_refusal_resid(["one", "two"]) == 2
+    assert a.router_picks is None
+    assert any("router picks were not recorded" in line and "nothing readable" in line for line in logged)
