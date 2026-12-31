@@ -242,7 +242,8 @@ is not an answer anybody can check.
 track reach users through the desktop app, so their terms travel with them.
 
 **The declared runtime dependencies are not shipped.** `torch`, `transformers`, `accelerate`,
-`optuna`, `pyarrow`, `huggingface_hub`, `gguf`, `sentencepiece` and `datasets` are resolved by pip
+`optuna`, `pyarrow`, `huggingface_hub`, `gguf`, `sentencepiece`,
+`compressed-tensors`, `tiktoken` and `datasets` are resolved by pip
 from their own publishers. We distribute a name and a version range; the user receives the package
 from PyPI under its own licence, and nothing of theirs is inside our artefact. So no notice is
 owed and none is given, and that is a decision rather than an oversight.

@@ -290,7 +290,7 @@ jobs:
           # Deriving the number from the lockfile alone would let a truncated lockfile derive a
           # smaller number and pass; hardcoding it alone would go stale silently when a pin is
           # added. Together, a truncation on either side is caught.
-          expected=55
+          expected=63
           declared="$(grep -cE '^[a-zA-Z][a-zA-Z0-9._-]*==' requirements.lock)"
           if [ "$declared" -ne "$expected" ]; then
             echo "::error::requirements.lock declares ${declared} pinned packages and this job expects ${expected}. If a pin was added or removed deliberately, update the expected count in this workflow in the same commit. If it was not, the lockfile is truncated."

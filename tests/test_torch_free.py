@@ -299,6 +299,8 @@ IMPORT_NAMES = {
     "gguf": "gguf",
     "rich": "rich",
     "sentencepiece": "sentencepiece",
+    "compressed-tensors": "compressed_tensors",
+    "tiktoken": "tiktoken",
     "nvidia-ml-py": "pynvml",
     "bitsandbytes": "bitsandbytes",
     "datasets": "datasets",
