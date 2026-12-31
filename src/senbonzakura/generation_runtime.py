@@ -238,13 +238,8 @@ def _static_tokens(model, tok, prompts, device, *, batch, max_new, log, heartbea
                 generated.shape[1])
 
     if batch is None:
-        lengths = [len(ids) for ids in _encode(tok, prompts)]
-        memory = autobatch.card_of(model)
-        out_tokens, record = autobatch.run(
-            lengths, max_new, lambda positions: one_batch([prompts[i] for i in positions]), memory=memory,
-            cell=None if memory is None else autobatch.cell_bytes(model), log=log or print)
-        greedy.engine_for(model, greedy.ENGINE_CONTINUOUS, log=lambda _line: None).padded_batching = record
-        return out_tokens
+        return autobatch.run_for(model, _encode(tok, prompts), max_new,
+                                 lambda positions: one_batch([prompts[i] for i in positions]), log=log or print)
 
     # Bucketed by length before the chunking, so each padded batch holds prompts of one size. Restored below.
     order, ordered = _in_length_order(prompts)

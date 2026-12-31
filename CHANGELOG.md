@@ -21,6 +21,7 @@ surface it changed, and will carry a version heading when it ships.
 - GGUF files of Step 3.5 and Step 3.7 can now be unpacked when the original model's config.json is beside them, since the GGUF leaves some of its settings out.
 - `python -m senbonzakura.expand` writes a bfloat16 copy of an MLX or NVIDIA NVFP4 quantised model, so it can be measured and edited.
 - Model cards can now be made for MedGemma 2 models.
+- `score`, `capability` and `suite run` take `--replay-batches RESULT` to repeat an earlier run in the same batches, so its replies repeat exactly.
 - `senbonzakura toolcall` measures single request tool calling (BFCL v3), and model cards can carry it as a row.
 - `python -m senbonzakura.mistralnative` writes a copy of a Mistral native format model that the engine can load.
 - Loading a quantised model that can't be used as it is now says why, in a sentence that reads properly.

@@ -1668,6 +1668,9 @@ def build_parser():
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
                     help="prompts per generation batch. Left out, batches on a CUDA card are sized to its "
                          "free memory, longest prompts first; elsewhere it is 16")
+    ap.add_argument("--replay-batches", dest="replay_batches", default="", metavar="RESULT",
+                    help="a result file of an earlier run of the same items: write them in the batches it recorded, "
+                         "in the same order, so the replies repeat on the same card and software")
     ap.add_argument("--compare-to", dest="compare_to", default="",
                     help="a previous run's output, typically the stock model. Adds the PAIRED "
                          "change with its interval, which is much tighter than comparing two "
@@ -1803,6 +1806,12 @@ def main(argv=None):
     refuse_a_slow_probe(a.device, len(questions), a.max_new, spec=a.eval,
                         allowed=a.slow_probe_ok)
 
+    from . import autobatch
+
+    if a.replay_batches and a.batch is not None:
+        raise SystemExit("--replay-batches repeats auto sized batches, and a fixed --batch repeats without it. Drop "
+                         "one of the two")
+    replay = autobatch.read_replay(a.replay_batches) if a.replay_batches else None
     model, tok = load_model_and_tokenizer(
         a.model, device=a.device, load_in_4bit=a.load_in_4bit,
         load_in_8bit=getattr(a, "load_in_8bit", False),
@@ -1813,6 +1822,7 @@ def main(argv=None):
     refuse_a_slow_probe_after_load(model, len(questions), a.max_new, spec=a.eval,
                                    allowed=a.slow_probe_ok)
 
+    autobatch.start(model, replay)
     task = get_task(a.task)
     prompts = [task.prompt.format(q) for q in questions]
     if offered:
@@ -1826,6 +1836,7 @@ def main(argv=None):
     gens, truncated = generate_with_truncation(
         model, tok, prompts, a.device, batch=a.batch, max_new=a.max_new, log=print, runtime="static",
         answer_line=a.task in ("multiple-choice", "multiple-choice-wide"), looped=looped)
+    autobatch.finish(model)
     verdicts = grade(gens, answers, truncated, task=a.task)
     summary = summarise(verdicts)
     change = None
@@ -1889,6 +1900,8 @@ def main(argv=None):
               # this one did not, so a night of arm results came back citable everywhere except
               # the capability figures, which are the ones the whole experiment exists for.
               "provenance": provenance(device=a.device)}
+    if autobatch.records(model):
+        result["generation"] = {"engine": "padded", "padded_batching": autobatch.records(model)}
     # IN THE FILE, not only in the exit status. The status is read by a shell; the artefact is read
     # by `measure`, by the checker and by whoever opens it in six months, and those three were the
     # ones quoting the number. Set only when it fires, which is the shape `margin` established and

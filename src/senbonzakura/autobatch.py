@@ -6,11 +6,15 @@
 The sizes follow from the card's free memory at the start (rounded down to `FREE_STEP_BYTES`), the model's shape, the
 prompt lengths and the peak memory PyTorch's allocator counted for each batch, never from timing. So the same card
 with the same free memory and the same input gives the same sizes. Greedy replies can depend on the batch they were
-written in, so the sizes are logged and returned for the result file.
+written in, so the sizes are logged and recorded for the result file. A later run given that result (`read_replay`)
+writes the same prompts in the same batches, and refuses rather than pick another size.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+import weakref
+from dataclasses import dataclass, field
 
 from . import greedy
 from .resources import _is_oom
@@ -29,6 +33,133 @@ MAX_GROWTH = 2
 FIXED_BATCH = 16
 #: The first size's guess of a batch's peak memory, as a multiple of its key and value cache alone.
 ACTIVATION_FACTOR = 2
+#: The one order batches are filled in, as a record names it.
+ORDER = "longest first"
+#: The limits a result file is read within: its size, the batched passes it records and the batches of each.
+MAX_RESULT_BYTES = 64 * 2**20
+MAX_RECORDED_PASSES = 1000
+MAX_RECORDED_BATCHES = 1_000_000
+
+
+class ReplayError(SystemExit):
+    """A recorded run can't be repeated exactly, so the command ends here with the reason."""
+
+
+@dataclass
+class BatchLog:
+    """The batched passes a model has made in this run, and the recorded ones still to be repeated (or None)."""
+
+    replay: list | None = None
+    passes: list = field(default_factory=list)
+
+    def take(self):
+        if self.replay is None:
+            return None
+        if len(self.passes) >= len(self.replay):
+            raise ReplayError(f"the record holds {len(self.replay)} batched passes and this run needs another, so it "
+                              "is not the same run. Run it without --replay-batches")
+        return self.replay[len(self.passes)]
+
+
+_LOGS = weakref.WeakKeyDictionary()
+
+
+def start(model, replay=None):
+    """A fresh `BatchLog` for one run on `model`, repeating `replay` when it is given."""
+    book = BatchLog(replay)
+    try:
+        _LOGS[model] = book
+    except TypeError:
+        if replay is not None:
+            raise ReplayError("this model can't be followed between calls, so its batches can't be replayed") from None
+    return book
+
+
+def _log_of(model):
+    try:
+        return _LOGS.get(model) or start(model)
+    except TypeError:
+        return BatchLog()
+
+
+def records(model):
+    """What each auto sized pass on `model` did since `start`, in order; empty when none was auto sized."""
+    return list(_log_of(model).passes)
+
+
+def finish(model):
+    """Refuse a replay that didn't use every recorded pass."""
+    book = _log_of(model)
+    if book.replay is not None and len(book.passes) != len(book.replay):
+        raise ReplayError(f"the record holds {len(book.replay)} batched passes and this run made "
+                          f"{len(book.passes)}, so it is not the same run, and its result is not written")
+
+
+def refuse_continuous(model, generation, log=print):
+    """Refuse a replay on a model whose replies would be written by continuous batching, which has no sizes."""
+    if greedy.engine_for(model, generation, log).continuous:
+        raise ReplayError("this run would write its replies by continuous batching, which has no batch sizes to "
+                          "repeat. Run it without --replay-batches, or on the card and software of the recorded run")
+
+
+def _whole(value, least):
+    return type(value) is int and value >= least
+
+
+def _checked_pass(entry):
+    if not isinstance(entry, dict) or entry.get("order") != ORDER:
+        return False
+    sizes, digest = entry.get("sizes"), entry.get("input_digest")
+    return (isinstance(sizes, list) and len(sizes) <= MAX_RECORDED_BATCHES and all(_whole(s, 1) for s in sizes)
+            and isinstance(digest, str) and len(digest) == 64)
+
+
+def read_replay(path, behaviour=None):
+    """The recorded passes in the result file at `path`, from its `generation` block (of `behaviour`, in a set of
+    several). Raises `ReplayError` with the reason when the file can't be repeated.
+    """
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAX_RESULT_BYTES + 1)
+        if len(raw) > MAX_RESULT_BYTES:
+            raise ReplayError(f"--replay-batches {path} is over {MAX_RESULT_BYTES // 2**20} MiB, too large to be a "
+                              "result file")
+        document = json.loads(raw)
+    except (OSError, ValueError, RecursionError) as e:
+        raise ReplayError(f"--replay-batches {path} can't be read as a result file ({type(e).__name__}: {e})") from e
+    if isinstance(document, dict) and isinstance(document.get("behaviours"), dict):
+        if behaviour not in document["behaviours"]:
+            raise ReplayError(f"--replay-batches {path} holds several behaviours "
+                              f"({', '.join(sorted(document['behaviours']))}). Name one of them with --behaviour")
+        document = document["behaviours"][behaviour]
+    generation = document.get("generation") if isinstance(document, dict) else None
+    passes = generation.get("padded_batching") if isinstance(generation, dict) else None
+    if passes is None:
+        raise ReplayError(f"--replay-batches {path} records no auto sized batches. A run with a fixed --batch repeats "
+                          "by passing the same --batch")
+    if not isinstance(passes, list) or not 0 < len(passes) <= MAX_RECORDED_PASSES \
+            or not all(_checked_pass(p) for p in passes):
+        raise ReplayError(f"--replay-batches {path} has a batch record that is damaged, so nothing can be repeated")
+    return passes
+
+
+def input_digest(inputs, max_new):
+    """What a record is tied to: the prompts' tokens, in the order given, and the reply budget."""
+    body = json.dumps([int(max_new), inputs], separators=(",", ":"), default=lambda ids: ids.tolist())
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def run_for(model, inputs, max_new, generate, *, log=print):
+    """`run` for a model and its prompts' token ids: sized to its card or replayed, and recorded in its log."""
+    book = _log_of(model)
+    replay = book.take()
+    memory = None if replay is not None else card_of(model)
+    results, record = run(
+        [len(ids) for ids in inputs], max_new, generate, memory=memory,
+        cell=None if memory is None else cell_bytes(model), log=log, replay=replay,
+        digest=input_digest(inputs, max_new))
+    book.passes.append(record)
+    return results
 
 
 @dataclass(frozen=True)
@@ -107,18 +238,52 @@ def cell_bytes(model):
     return ACTIVATION_FACTOR * 2 * layers * key_value_heads * head * size
 
 
-def run(lengths, max_new, generate, *, memory, cell=None, log=print, settings=None):
+def _repeat(order, generate, replay, digest, log):
+    """`run` with the recorded sizes and nothing chosen here."""
+    sizes = list(replay["sizes"])
+    if replay["input_digest"] != digest or sum(sizes) != len(order):
+        raise ReplayError("these are not the prompts and reply budget the batches were recorded for, so the replies "
+                          "can't be repeated. Give the same set, --n, --skip and --max-new, and a model with the "
+                          "same tokenizer")
+    log(f"generation: padded batches replayed from a record, {len(sizes)} of them")
+    results = [None] * len(order)
+    at = 0
+    for size in sizes:
+        positions = order[at:at + size]
+        out_of_memory = False
+        try:
+            written, _ = generate(positions)
+        except Exception as exc:
+            if not _is_oom(exc):
+                raise
+            out_of_memory = True
+        if out_of_memory:
+            raise ReplayError(f"the card can't fit the recorded batch of {size} (from reply {at + 1} of {len(order)}). "
+                              "Another size would change the replies, so this run stops. Free memory on the card, or "
+                              "run without --replay-batches")
+        for position, result in zip(positions, written, strict=True):
+            results[position] = result
+        at += size
+    return results, {**replay, "sizes": sizes, "oom_retries": 0, "replayed": True}
+
+
+def run(lengths, max_new, generate, *, memory, cell=None, log=print, settings=None, replay=None, digest=None):
     """`(results, record)`: one result per prompt, in the order of `lengths`.
 
     `generate(positions)` writes the replies of those prompts in one padded batch and returns `(results, width)`,
     `width` being the token positions each row reached (padded prompt and new tokens). `memory` is a `CardMemory`, or
     None for fixed batches of `FIXED_BATCH`. An out of memory error halves the batch, writes the same prompts again
     and keeps later batches no bigger than that; at a batch of one it is raised.
+
+    `replay` is a recorded pass: its sizes are used as they are, `memory` is not read, and a different input or a
+    batch the card can't fit raises `ReplayError`. `digest` names the input, for the record.
     """
+    if replay is not None:
+        return _repeat(longest_first(lengths), generate, replay, digest, log)
     settings = settings or Settings()
     order = longest_first(lengths)
     results = [None] * len(lengths)
-    record = {"order": "longest first", "sizes": [], "oom_retries": 0}
+    record = {"order": ORDER, "sizes": [], "oom_retries": 0, "input_digest": digest}
     if not order:
         return results, record
 

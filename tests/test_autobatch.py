@@ -19,7 +19,7 @@ pytest.importorskip("transformers")
 from test_generation_runtime import PROMPTS, _tiny_model, _tiny_tokenizer  # noqa: E402
 
 from senbonzakura import autobatch as B  # noqa: E402
-from senbonzakura import generation_runtime, greedy, score  # noqa: E402
+from senbonzakura import generation_runtime, score  # noqa: E402
 
 pytestmark = pytest.mark.xdist_group("real-model")
 
@@ -200,14 +200,14 @@ def test_the_refusal_loop_gives_the_same_replies_in_the_same_order_when_auto_siz
     tok = _tiny_tokenizer()
     model = _tiny_model(tok)
     fixed = score._padded_generate(model, tok, PROMPTS, "cpu", 16, 8)
-    engine = greedy.Engine(greedy.ENGINE_PADDED, "asked")
-    auto = score._padded_generate(model, tok, PROMPTS, "cpu", None, 8, engine=engine, log=lambda _line: None)
+    B.start(model)
+    auto = score._padded_generate(model, tok, PROMPTS, "cpu", None, 8, log=lambda _line: None)
     assert auto == fixed
-    assert engine.record()["padded_batching"] == {"order": "longest first", "sizes": [6], "oom_retries": 0}
-    assert "padded_batching" not in greedy.Engine(greedy.ENGINE_PADDED, "asked").record()
+    [record] = B.records(model)
+    assert record["sizes"] == [6] and record["order"] == B.ORDER and len(record["input_digest"]) == 64
 
 
-def test_the_refusal_loop_auto_sizes_without_an_engine_to_record_on():
+def test_the_refusal_loop_auto_sizes_with_the_refusal_stop_on():
     tok = _tiny_tokenizer()
     model = _tiny_model(tok)
     replies = score._padded_generate(model, tok, PROMPTS, "cpu", None, 4, early_stop=True, log=lambda _line: None)
@@ -224,8 +224,7 @@ def test_the_benchmark_loop_gives_the_same_replies_in_the_same_order_when_auto_s
     auto = generation_runtime.generate(model, tok, PROMPTS, "cpu", batch=None, max_new=8, runtime=runtime,
                                        log=lines.append, heartbeat=0.0)
     assert auto == fixed
-    record = generation_runtime.engine_record(model)
-    assert record["padded_batching"]["sizes"] == [6]
+    assert [p["sizes"] for p in B.records(model)] == [[6]]
 
 
 def test_score_leaves_the_batch_unset_unless_given():
@@ -296,9 +295,8 @@ def test_two_runs_on_one_card_give_the_same_sizes_and_replies():
     prompts = [p * n for n in range(1, 8) for p in PROMPTS]
 
     def run():
-        engine = greedy.Engine(greedy.ENGINE_PADDED, "asked")
-        replies = score._padded_generate(model, tok, prompts, "cuda", None, 8, engine=engine,
-                                         log=lambda _line: None)
-        return replies, engine.padded_batching
+        B.start(model)
+        replies = score._padded_generate(model, tok, prompts, "cuda", None, 8, log=lambda _line: None)
+        return replies, B.records(model)
 
     assert run() == run()

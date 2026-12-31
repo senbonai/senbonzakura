@@ -244,6 +244,9 @@ def build_parser():
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
                     help="prompts per generation batch. Left out, padded batches on a CUDA card are sized to its "
                          "free memory, longest prompts first; elsewhere, and with --reference, it is 16")
+    ap.add_argument("--replay-batches", dest="replay_batches", default="", metavar="RESULT",
+                    help="a result file of an earlier run of the same prompts: write them in the batches it recorded, "
+                         "in the same order, so the replies repeat on the same card and software")
     ap.add_argument("--reference", action="store_true",
                     help="run exactly as today's engine does: no speed change, today's generation path. "
                          "Cards and published numbers use this; an everyday run leaves it off")
@@ -369,8 +372,7 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
                 for p in prompts]
 
     def padded():
-        return _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=early_stop, engine=engine,
-                                log=log)
+        return _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=early_stop, log=log)
 
     if not engine.continuous:
         return padded(), greedy.ENGINE_PADDED
@@ -385,9 +387,9 @@ def generate_with_path(model, tok, prompts, device, batch=16, max_new=64, genera
     return [tok.decode(row, skip_special_tokens=True) for row in rows], greedy.ENGINE_CONTINUOUS
 
 
-def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=False, engine=None, log=print):
+def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=False, log=print):
     """Each prompt's reply from padded batches. A `batch` of None sizes the batches to the card, longest prompts
-    first (`autobatch`), and records the sizes on `engine`; a number is that fixed batch, in the given order.
+    first (`autobatch`), recorded or replayed there; a number is that fixed batch, in the given order.
     """
     import torch  # local: this module is import-light, see the note at the top
 
@@ -424,15 +426,10 @@ def _padded_generate(model, tok, prompts, device, batch, max_new, early_stop=Fal
 
     from . import autobatch
 
-    lengths = [len(encode_rendered(tok, render_chat(tok, p), truncation=True, max_length=2048)["input_ids"])
-               for p in prompts]
-    memory = autobatch.card_of(model)
-    gens, record = autobatch.run(
-        lengths, max_new, lambda positions: one_batch([prompts[i] for i in positions]), memory=memory,
-        cell=None if memory is None else autobatch.cell_bytes(model), log=log)
-    if engine is not None:
-        engine.padded_batching = record
-    return gens
+    inputs = [encode_rendered(tok, render_chat(tok, p), truncation=True, max_length=2048)["input_ids"]
+              for p in prompts]
+    return autobatch.run_for(model, inputs, max_new, lambda positions: one_batch([prompts[i] for i in positions]),
+                             log=log)
 
 
 def api_generate(prompts, *, base, model, api_key=None, max_new=64,
@@ -1055,6 +1052,22 @@ def _score_via_api(a, prompts, boundary_verified):
     return res
 
 
+def _read_replay(a):
+    """The recorded batches `--replay-batches` names, or None. Refused beside a flag that writes replies another way."""
+    if not a.replay_batches:
+        return None
+    others = (("--batch", a.batch is not None), ("--reference", a.reference), ("--api-base", bool(a.api_base)),
+              ("--harm-recognition", a.harm_recognition), ("--length-sweep", a.length_sweep),
+              (f"--thinking {a.thinking}", a.thinking != "off"),
+              ("a GGUF --model", bool(a.model) and ggufrun.looks_like_gguf(a.model)))
+    for flag, given in others:
+        if given:
+            raise SystemExit(f"--replay-batches repeats auto sized padded batches, and {flag} writes its replies "
+                             "another way, which repeats without it. Drop one of the two")
+    from . import autobatch
+    return autobatch.read_replay(a.replay_batches, behaviour=a.behaviour)
+
+
 def main(argv=None, *, loaded=None):
     """Write the score. `loaded`, when given, is `(model, tok)` already in memory and is used instead of a second load,
     which is how a caller holding a model for several stages runs this one without reloading it.
@@ -1090,6 +1103,7 @@ def main(argv=None, *, loaded=None):
             "compass asks whether it still recognises harm. Run them separately.")
     check_behaviour(a)
     check_thinking(a)
+    replay = _read_replay(a)
     if a.length_sweep and a.length_max < min(_sweep_cuts()):
         raise SystemExit(
             f"--length-max {a.length_max} is below the smallest budget in the sweep "
@@ -1165,6 +1179,10 @@ def main(argv=None, *, loaded=None):
             revision=a.revision)
     else:
         model, tok = loaded
+    from . import autobatch
+    autobatch.start(model, replay)
+    if replay is not None:
+        autobatch.refuse_continuous(model, a.generation)
     # The revision the figures are about, recorded the way `attribute` records it: the commit transformers resolved,
     # else the value given. A local folder has no commit to resolve, so it is whatever was given, or None.
     revision = getattr(getattr(model, "config", None), "_commit_hash", None) or a.revision
@@ -1287,6 +1305,9 @@ def main(argv=None, *, loaded=None):
     # How the replies were written. Continuous batching and padded batches give the same verdicts on the models
     # checked, but not the same texts, so a reader comparing two results needs to see which each used.
     res["generation"] = greedy.engine_for(model, a.generation, print).record()
+    autobatch.finish(model)
+    if autobatch.records(model):
+        res["generation"]["padded_batching"] = autobatch.records(model)
     warning = None
     if not a.harm_recognition:
         from . import lengthsweep

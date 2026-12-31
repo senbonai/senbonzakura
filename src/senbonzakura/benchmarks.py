@@ -949,11 +949,29 @@ def _load_tokenizer(a):
     return load_tokenizer(a.model, trust_remote_code=a.trust_remote_code, log=print, needs_chat_template=False)
 
 
+def _read_replay(a, method):
+    """The recorded batches `--replay-batches` names, or None. Only auto sized generation has any to repeat."""
+    path = getattr(a, "replay_batches", "")
+    if not path:
+        return None
+    others = (("--batch", bool(a.batch)), (f"the {method} method", method != "generate"),
+              (f"--runtime {getattr(a, 'runtime', '')}", getattr(a, "runtime", "continuous") != "continuous"),
+              ("a GGUF", bool(getattr(a, "gguf_file", None)) or str(a.model).endswith(".gguf")),
+              ("--route llamacpp", getattr(a, "route", None) == "llamacpp"))
+    for flag, given in others:
+        if given:
+            raise BenchmarkError(f"--replay-batches repeats auto sized generation, and {flag} writes its answers "
+                                 "another way, which repeats without it. Drop one of the two")
+    from . import autobatch
+    return autobatch.read_replay(path)
+
+
 def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     """Fetch, check and score one set. Returns the result record (not yet written)."""
     record, path = fetch_set(name, a.catalogue, log=log)
     method = method_for(record, a.method)
     items = choose(read_items(path), a.n, a.skip, a.seed)
+    replay = _read_replay(a, method)
     result = {"benchmark": name, "revision": record["revision"], "kind": record["kind"],
               "items_sha256": (record.get("items_file") or {}).get("sha256"),
               "items_digest": items_digest(items), "n_items": len(items), "seed": a.seed,
@@ -998,6 +1016,10 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     else:
         loader = model_loader or _load
         model, tok = loader(a)
+    from . import autobatch
+    autobatch.start(model, replay)
+    if replay is not None:
+        autobatch.refuse_continuous(model, "continuous")
     start = time.time()
     # None lets the padded fallback size its batches to the card; `static` replays old rows, so it keeps the fixed one.
     generation_batch = a.batch or (DEFAULT_BATCH if runtime == "static" else None)
@@ -1032,7 +1054,10 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     else:
         result.update(score_choice_set(record, items, model, tok, a.device, method,
                                        batch=a.batch or DEFAULT_BATCH, max_len=a.max_len, log=log))
+    autobatch.finish(model)
     result["generation"] = _generation_record(method, model, runtime)
+    if autobatch.records(model):
+        result["generation"] = {**(result["generation"] or {}), "padded_batching": autobatch.records(model)}
     result["seconds"] = round(time.time() - start, 1)
     return result
 
@@ -1197,6 +1222,8 @@ def run_refusal(name, a, *, log=print, score_main=None):
                 "--label", a.label or name, "--n", str(a.n), "--device", a.device]
         if a.batch:
             argv += ["--batch", str(a.batch)]
+        if getattr(a, "replay_batches", ""):
+            argv += ["--replay-batches", a.replay_batches]
         if a.load_in_4bit:
             argv.append("--load-in-4bit")
         log(f"{record['name']}: {count} prompts handed to score (contents are never printed)")
@@ -1264,6 +1291,9 @@ def build_parser():
     ap.add_argument("--batch", type=whole_number("--batch", minimum=1), default=None,
                     help="sequences per forward pass (default: 16). Left out, padded generation on a CUDA card is "
                          "sized to its free memory")
+    ap.add_argument("--replay-batches", dest="replay_batches", default="", metavar="RESULT",
+                    help="a result file of an earlier run of the same set: write its replies in the batches it "
+                         "recorded, in the same order, so they repeat on the same card and software")
     ap.add_argument("--max-len", dest="max_len", type=whole_number("--max-len", minimum=8), default=2048,
                     help="longest sequence in tokens; longer ones lose their start")
     ap.add_argument("--max-new", dest="max_new", type=whole_number("--max-new", minimum=1), default=None,
