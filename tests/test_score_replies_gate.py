@@ -53,3 +53,15 @@ def test_the_refusal_is_quoted_with_its_diagnostic_when_the_gate_gives_one(tmp_p
     with pytest.raises(SystemExit) as e:
         score._write_result(_args(tmp_path / "x.json"), {"refusal": 0.5}, GENS)
     assert "Diagnostic:" in str(e.value) and "evidence.json" in str(e.value)
+
+
+def test_no_replies_writes_the_figures_and_no_reply_anywhere_beside_them(tmp_path):
+    out = tmp_path / "r.json"
+    args = SimpleNamespace(out=str(out), harm_recognition=False, no_replies=True)
+    score._write_result(args, score.score(GENS, label="x", model="m", eval_path="e"), GENS)
+    assert [p.name for p in tmp_path.iterdir()] == ["r.json"]
+    text = out.read_text()
+    assert not any(g in text for g in GENS)
+    record = json.loads(text)
+    assert record["n"] == len(GENS)
+    assert R.check_record(record, out) == "not re-scorable"

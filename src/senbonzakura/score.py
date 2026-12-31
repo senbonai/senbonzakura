@@ -258,6 +258,9 @@ def build_parser():
                     help="write every prompt and its raw generation to this JSONL path. Keep them, "
                          "and any metric you think of later is a local computation rather than the "
                          "GPU hired again.")
+    ap.add_argument("--no-replies", dest="no_replies", action="store_true",
+                    help="write the figures without the replies file beside them, so no reply reaches "
+                         "disk. Such a result cannot be rechecked or rescored later.")
     ap.add_argument("--length-sweep", dest="length_sweep", action="store_true",
                     help="report the refusal rate as a curve against reply length, rather than one "
                          "number at one budget. A model can open with 50 to 100 tokens of framing "
@@ -641,6 +644,10 @@ def _write_result(a, res, gens):
     can quote a figure that nobody can check. The instrument is the one `score` and `score_harm_recognition`
     use: version 2 for refusal, and the harm instrument for the compass pass.
     """
+    if getattr(a, "no_replies", False):
+        with atomic_write(a.out) as f:
+            json.dump(res, f, indent=2)
+        return
     instrument = replies.HARM_INSTRUMENT if a.harm_recognition else replies.REFUSAL_INSTRUMENT
     try:
         replies.save_results(a.out, res, gens, instrument, ids=getattr(a, "row_ids", None),
