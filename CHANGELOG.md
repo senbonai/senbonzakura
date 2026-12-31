@@ -39,6 +39,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Fixed
 
+- The check for a model that hardly refuses now counts every search prompt, and stops a run only when it's 95% confident the refusal rate is below 5%.
 - Editing a Llama 4 mixture of experts model no longer stops with an error after the search.
 - The over editing guard now checks each expert of a Gemma 4 mixture of experts model.
 - On transformers 5.27, a model that ships its own code could lose what it had already read while writing a reply, so only the first word was right; it now keeps it.

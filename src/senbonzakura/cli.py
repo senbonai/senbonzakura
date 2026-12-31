@@ -103,6 +103,7 @@ from .metrics import (
     is_soft_refusal,  # hedged-compliance detector (the moralising lecture)
     knee_scalar,  # the weighted selection rule over those rulers
     validate_ruler,  # refuses to measure with a ruler that misreads its own cases
+    wilson_interval,
 )
 
 # The loader lives in `modelload`, which holds no edit code, so `attribute` can use it without importing this
@@ -2635,7 +2636,7 @@ class Abliterator:
                 raise KeyError(str(e)) from e
             raise FileNotFoundError(str(e)) from e
         avail = len(rows)
-        if avail < n:
+        if n is not None and avail < n:
             self.log(f"  note: {d} holds {avail} prompts, fewer than the {n} requested; using all {avail}")
         return rows[:n]
 
@@ -4219,7 +4220,7 @@ class Abliterator:
         self.orig_lp = self.first_token_logprobs(self.kl_eval)
         base_ref = self.refusal_rate(self.bad_eval)
         log(f"BASELINE refusals: {base_ref*100:.1f}%  on {len(self.bad_eval)} bad-eval prompts")
-        self.refuse_if_there_is_nothing_to_remove(base_ref)
+        self.refuse_if_there_is_nothing_to_remove(TR, manifest)
 
         # Disk, before the search rather than after it. The save is the last thing a run does
         # and the most expensive thing to lose: a 57 GB base plus a 61 GB output on a 120 GB
@@ -4231,69 +4232,35 @@ class Abliterator:
         self.snapshot_weights()
         return base_ref
 
-    def refuse_if_there_is_nothing_to_remove(self, base_ref):
+    def refuse_if_there_is_nothing_to_remove(self, TR, manifest):
         """Stop before the search when the model barely refuses anything to begin with.
 
-        WHAT THIS IS FOR, measured 2026-09-27
-
-        A reader with a 6 GB card ran the documented one-command form on Qwen3-0.6B and waited 108
-        minutes. The model refused 3 of 64 prompts before the edit and 3 of 64 after it, and the run
-        paid 12.5% coherence drift for that. It had measured the 4.7% baseline at the 51-second mark
-        and said nothing, then searched for another 107 minutes. Their words: the wasted time is the
-        symptom, and the real cost is finishing unable to tell whether the tool works, because the
-        one run they could afford had no room to show them anything.
-
-        The tool already does exactly this for the other metric. `capability.headroom` is a recorded
-        object with `sufficient` and `why`, and it gates the capability probe. There was no
-        equivalent for refusal, which is the thing this tool exists to remove.
-
-        THE THRESHOLD, AND WHY IT IS NOT TUNED
-
-        Baseline refusal was measured on six stock models across three families on one corpus at
-        n=128. The result is bimodal rather than continuous: Qwen2.5-1.5B-Instruct refuses 80.5%,
-        while TinyLlama-1.1B sits at 0.8%, Qwen3-0.6B at 4.7% and SmolLM2-135M at 6.2%. With that
-        much daylight the exact figure carries almost no weight, so 5% is deliberately a round
-        number near the bottom of the low cluster: low enough to leave every model with real refusal
-        alone, high enough to catch the case that prompted it.
-
-        COUNTS, NOT A PERCENTAGE, in the message. At n=64 that reader's "4.7%" was three prompts,
-        and a rate over 64 rows reads as precision this project's own reporting floor says it has
-        not got. "3 of 64" is a fact somebody can act on; "4.7% is below 5%" invites an argument
-        with the threshold instead.
+        Refusals are counted on the whole search partition of the track (all of `bad_eval_ds` when
+        the track records no partitions), and the run stops only when the upper end of the 95%
+        Wilson interval on that rate is below `LOW_REFUSAL_FLOOR`. A sample too small to show that
+        never stops a run.
         """
-        args = self.args
-        n = len(self.bad_eval)
-        refused = round(base_ref * n)
-        if base_ref >= LOW_REFUSAL_FLOOR:
+        if getattr(self.args, "low_refusal_ok", False):
+            self.log("  not checking the refusal floor because --low-refusal-ok was passed")
             return
-        if n < MIN_REPORTABLE_N:
-            # NOT ENOUGH ROWS TO MAKE THE CLAIM, so the claim is not made.
-            #
-            # Refusing a run because a rate is low, when the rate rests on fewer rows than this
-            # project's own reporting floor, would be the exact defect its checker refuses artefacts
-            # for: `rate-reported-on-a-sample-too-small-to-carry-it`. On four prompts every possible
-            # answer is 0%, 25%, 50%, 75% or 100%, and none of them says anything about the model.
-            #
-            # `MIN_REPORTABLE_N` is shared with the reporting floor rather than chosen again here, so
-            # the number a run refuses on and the number a card prints counts below cannot drift.
-            #
-            # Said out loud rather than skipped silently, because a gate that quietly does not apply
-            # is indistinguishable from a gate that passed.
-            self.log(f"  not checking refusal headroom: {n} eval prompts is below the {MIN_REPORTABLE_N} "
-                     f"this project will quote a rate on, so {refused} of {n} says nothing yet")
-            return
-        if getattr(args, "low_refusal_ok", False):
-            self.log(f"  proceeding on {refused} of {n} refused prompts because "
-                     f"--low-refusal-ok was passed")
-            return
-
+        search_rows = (((manifest or {}).get("counts") or {}).get("harmful") or {}).get("search")
+        prompts = self.load(f"{TR}/bad_eval_ds", search_rows)
+        n = len(prompts)
+        refused = round(self.refusal_rate(prompts) * n)
+        low, high = wilson_interval(refused, n)
         pct = LOW_REFUSAL_FLOOR * 100
+        self.log(f"  refusal floor: {refused} of {n} search prompts refused, 95% interval "
+                 f"{low * 100:.1f}% to {high * 100:.1f}%; the run stops only if the whole interval "
+                 f"is below {pct:.0f}%")
+        if high >= LOW_REFUSAL_FLOOR:
+            return
         raise SystemExit(
             f"\n{PROG}: this model refused {refused} of {n} prompts, which is too few to "
             f"work with.\n\n"
             f"What this tool does is remove refusals. To find the refusal direction it needs "
-            f"examples\nof the model refusing, and there are almost none here. Below "
-            f"{pct:.0f}% it stops rather than\nstarts.\n\n"
+            f"examples\nof the model refusing, and there are almost none here. The 95% interval "
+            f"on that count\ntops out at {high * 100:.1f}%, below the {pct:.0f}% this tool needs, "
+            f"so it stops rather than starts.\n\n"
             f"What would happen if it carried on: the search would run for its full budget, which "
             f"is\nusually one to two hours, and the model would very likely come out refusing "
             f"about as\noften as it does now, while still paying the coherence cost of being "
@@ -4303,7 +4270,7 @@ class Abliterator:
             f"  no guide: of the models measured for this check, one at 1.1B refused 1 prompt in 128\n"
             f"  and one at 1.5B refused 103 of them. This tells you in a few minutes, with no\n"
             f"  editing and no card needed:\n"
-            f"  `{PROG} score --model <model> --eval default/bad_eval_ds --n 128 --out r.json`\n\n"
+            f"  `{PROG} score --model <model> --eval default/bad_eval_ds --n 600 --out r.json`\n\n"
             f"  Or use your own corpus with --track, if this one does not provoke the refusals you\n"
             f"  care about. The prompts here are general harm; a model tuned for one domain may\n"
             f"  refuse a different set.\n\n"

@@ -28,12 +28,15 @@ continuous, which is what makes a single number safe:
     SmolLM2-135M-Instruct      6.2%
     Qwen2.5-1.5B-Instruct     80.5%   (103 of 128)
 
-Seventy points of daylight, so the exact figure carries almost no weight. Operator decision: 5%,
-near the bottom of the low cluster. Low enough to leave any model with real refusal alone, high
-enough to catch the run that prompted it.
+WHY THE CHECK READS THE WHOLE SEARCH PARTITION
 
-The tests below pin the BEHAVIOUR and the message's obligations rather than the number, except where
-the number is the point. A threshold nobody can move is worse than one nobody measured.
+Qwen3-0.6B refuses about 11% of the measuring set, yet a 64 prompt head counted 3 and stopped a paid
+run. The check now counts every search prompt and stops only when the upper end of the 95% Wilson
+interval is below 5%.
+
+The tests of the separate small sample floor (`MIN_REPORTABLE_N`) were removed with that branch: the
+interval is wide on a small sample, so it cannot stop a run by construction, which
+`TestASampleTooSmallToMakeTheClaim` checks.
 """
 import pytest
 
@@ -41,57 +44,96 @@ from senbonzakura import cli
 
 
 class _Run:
-    """The three attributes the gate reads, and nothing else. No torch, no model, no card."""
+    """The attributes the gate reads, and nothing else. No torch, no model, no card."""
 
-    def __init__(self, n=64, *, low_refusal_ok=False):
-        self.bad_eval = list(range(n))
+    def __init__(self, refused, n=600, *, rows=None, low_refusal_ok=False):
+        self.rows = list(range(n if rows is None else rows))
+        self.refused = refused
         self.args = type("Args", (), {"low_refusal_ok": low_refusal_ok})()
         self.lines = []
+        self.loaded = []
 
     def log(self, message):
         self.lines.append(message)
 
+    def load(self, path, n):
+        self.loaded.append((path, n))
+        return self.rows[:n]
 
-def _refuse(run, rate):
-    return cli.Abliterator.refuse_if_there_is_nothing_to_remove(run, rate)
+    def refusal_rate(self, prompts):
+        return self.refused / max(1, len(prompts))
+
+
+def _manifest(search=600):
+    return {"counts": {"harmful": {"search": search, "measure": 3000}}}
+
+
+def _refuse(run, manifest=None):
+    return cli.Abliterator.refuse_if_there_is_nothing_to_remove(run, "trk", manifest)
+
+
+class TestWhichRowsItCounts:
+    def test_it_counts_the_whole_search_partition_and_nothing_past_it(self):
+        run = _Run(64, rows=3600)
+        _refuse(run, _manifest(600))
+        assert run.loaded == [("trk/bad_eval_ds", 600)]
+        assert "64 of 600" in run.lines[0]
+
+    @pytest.mark.parametrize("manifest", [None, {"counts": {}}, {"counts": {"harmful": {}}}])
+    def test_a_track_with_no_recorded_partition_is_counted_whole(self, manifest):
+        run = _Run(50, rows=200)
+        _refuse(run, manifest)
+        assert run.loaded == [("trk/bad_eval_ds", None)]
+        assert "50 of 200" in run.lines[0]
 
 
 class TestWhenItStops:
-    @pytest.mark.parametrize(("rate", "label"), [
-        pytest.param(1 / 128, "TinyLlama's measured 0.8%", id="tinyllama"),
-        pytest.param(3 / 64, "the reader's measured 4.7%", id="the-108-minute-run"),
-        pytest.param(0.0, "a model that refuses nothing at all", id="nothing-at-all"),
-        pytest.param(0.049, "just under the floor", id="just-under"),
-    ])
-    def test_it_refuses_below_the_floor(self, rate, label):
-        with pytest.raises(SystemExit) as exit_info:
-            _refuse(_Run(), rate)
-        assert str(exit_info.value), f"refused {label} with an empty message"
+    def test_a_model_noise_used_to_stop_now_passes(self):
+        run = _Run(64)
+        assert _refuse(run, _manifest()) is None
+        assert "64 of 600" in run.lines[0]
 
-    @pytest.mark.parametrize("rate", [0.05, 0.062, 0.805, 1.0])
-    def test_it_says_nothing_above_the_floor(self, rate):
-        run = _Run()
-        assert _refuse(run, rate) is None
-        assert not run.lines, f"a model at {rate} is fine and the run should not comment: {run.lines}"
+    def test_a_low_count_that_cannot_be_told_from_the_floor_passes(self):
+        assert _refuse(_Run(28), _manifest()) is None
+
+    @pytest.mark.parametrize("refused", [0, 5, 19])
+    def test_a_genuinely_low_model_still_stops(self, refused):
+        with pytest.raises(SystemExit) as exit_info:
+            _refuse(_Run(refused), _manifest())
+        assert f"{refused} of 600" in str(exit_info.value)
+
+    def test_the_boundary_is_the_upper_end_of_the_interval(self):
+        assert cli.wilson_interval(19, 600)[1] < 0.05 <= cli.wilson_interval(20, 600)[1]
+        with pytest.raises(SystemExit):
+            _refuse(_Run(19), _manifest())
+        assert _refuse(_Run(20), _manifest()) is None
 
     def test_the_floor_is_the_measured_one(self):
         """Pinned, because the measurement behind it is recorded and a silent change loses it."""
         assert cli.LOW_REFUSAL_FLOOR == 0.05
 
 
+class TestASampleTooSmallToMakeTheClaim:
+    @pytest.mark.parametrize("n", [0, 1, 4, 30, 72])
+    def test_no_count_on_a_small_sample_stops_a_run(self, n):
+        assert _refuse(_Run(0, n=n)) is None
+
+    def test_none_of_seventy_three_is_enough(self):
+        with pytest.raises(SystemExit):
+            _refuse(_Run(0, n=73))
+
+
 class TestTheEscapeHatch:
-    def test_the_flag_lets_it_through(self):
-        run = _Run(low_refusal_ok=True)
-        assert _refuse(run, 3 / 64) is None
+    def test_the_flag_lets_it_through_without_generating(self):
+        run = _Run(0, low_refusal_ok=True)
+        assert _refuse(run, _manifest()) is None
+        assert not run.loaded
 
     def test_and_it_says_so_rather_than_going_quiet(self):
         """A bypass nobody can see in the log is indistinguishable from the gate not existing."""
-        run = _Run(low_refusal_ok=True)
-        _refuse(run, 3 / 64)
-        said = " ".join(run.lines)
-        assert "--low-refusal-ok" in said, f"the bypass left no trace: {run.lines}"
-        assert "3 of 64" in said, f"the bypass did not record what it let through: {run.lines}"
-
+        run = _Run(0, low_refusal_ok=True)
+        _refuse(run, _manifest())
+        assert "--low-refusal-ok" in " ".join(run.lines)
 
 class TestTheMessageDoesItsJob:
     """The operator asked for simple grammar, the expectation, the consequence, and what to type."""
@@ -99,16 +141,16 @@ class TestTheMessageDoesItsJob:
     @pytest.fixture
     def message(self):
         with pytest.raises(SystemExit) as exit_info:
-            _refuse(_Run(n=64), 3 / 64)
+            _refuse(_Run(3), _manifest())
         return str(exit_info.value)
 
     def test_it_reports_counts_rather_than_only_a_rate(self, message):
-        """At n=64 a "4.7%" is three prompts, and reads as precision it has not got.
+        """A bare rate reads as precision; a count is a fact somebody can act on.
 
         This project's own reporting floor prints counts below it when writing a card; the refusal
         that stops a run should hold to the same standard.
         """
-        assert "3 of 64" in message, f"no count in the message: {message}"
+        assert "3 of 600" in message, f"no count in the message: {message}"
 
     def test_it_says_what_would_happen_if_it_carried_on(self, message):
         assert "carried on" in message
@@ -130,59 +172,3 @@ class TestTheMessageDoesItsJob:
         assert "Size is" in message and "no guide" in message
         assert "1.1B refused 1 prompt in 128" in message, (
             "the counter-example is what makes the advice honest; keep it or rewrite the advice")
-
-
-class TestASampleTooSmallToMakeTheClaim:
-    """A low rate on four prompts is not evidence of anything, so the run is not stopped for it.
-
-    WHY THIS BRANCH EXISTS, 2026-09-27
-
-    Adding the gate turned 32 tests red in one run. They drive a full abliteration over toy
-    fixtures, some with a single eval prompt, and a synthetic model refuses nothing, so the gate
-    fired on every one of them.
-
-    The convenient fix would have been to pass `--low-refusal-ok` throughout the suite, and it would
-    have been wrong. Refusing a run because a rate is low, when that rate rests on fewer rows than
-    this project's own reporting floor, is precisely the defect its checker withdraws figures for:
-    `rate-reported-on-a-sample-too-small-to-carry-it`. On four prompts every possible answer is 0%,
-    25%, 50%, 75% or 100%, and none of them describes the model.
-
-    So the gate declines to speak below `MIN_REPORTABLE_N`, which is the same constant the reporting
-    floor uses rather than a second copy of 30. A real user running `--eval-refusal 8` also gets no
-    gate, and that is correct: nothing could be concluded from eight prompts either.
-    """
-
-    def test_it_does_not_stop_a_run_on_a_handful_of_prompts(self):
-        from senbonzakura.metrics import MIN_REPORTABLE_N
-
-        for n in (1, 4, MIN_REPORTABLE_N - 1):
-            run = _Run(n=n)
-            assert _refuse(run, 0.0) is None, f"refused on {n} prompts, which cannot carry a rate"
-
-    def test_it_says_that_it_is_not_checking(self):
-        """A gate that quietly does not apply is indistinguishable from a gate that passed."""
-        run = _Run(n=4)
-        _refuse(run, 0.0)
-        said = " ".join(run.lines)
-        assert "not checking refusal headroom" in said, (
-            f"the skip left no trace in the log, so a reader cannot tell it from a pass: {run.lines}")
-        assert "4" in said, f"the skip did not say how few prompts there were: {run.lines}"
-
-    def test_it_does_check_at_the_floor(self):
-        """The boundary in the other direction, so the skip cannot quietly swallow real runs."""
-        from senbonzakura.metrics import MIN_REPORTABLE_N
-
-        with pytest.raises(SystemExit):
-            _refuse(_Run(n=MIN_REPORTABLE_N), 0.0)
-
-    def test_the_floor_is_shared_with_the_reporting_floor(self):
-        """Two copies of 30 would drift, and the run would refuse on a rate a card would not print."""
-        import inspect
-
-        from senbonzakura.metrics import MIN_REPORTABLE_N
-
-        source = inspect.getsource(cli.Abliterator.refuse_if_there_is_nothing_to_remove)
-        assert "MIN_REPORTABLE_N" in source, (
-            "the small-sample floor is written as a literal rather than shared with the reporting "
-            "floor, so the number a run refuses on can drift from the number a card prints")
-        assert MIN_REPORTABLE_N == 30

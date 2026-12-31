@@ -982,11 +982,12 @@ def build_parser(full=False):
         "--low-refusal-ok",
         dest="low_refusal_ok",
         action="store_true",
-        help="edit a model that hardly refuses anything to begin with. The run measures "
+        help="edit a model that hardly refuses anything to begin with. The run counts "
         # `%%` because argparse runs this through percent formatting, and a bare
         # `%` raises "badly formed help string" from `add_argument`, which breaks
         # every command rather than only this flag.
-        "the baseline refusal rate about a minute in, and below 5%% it stops: "
+        "refusals on every search prompt before the search, and stops if it is 95%% "
+        "confident the rate is below 5%%: "
         "there is too little refusal to find a direction for, so the search "
         "would spend its whole budget, pay the coherence cost and hand back a "
         "model refusing about as often as it started.",
