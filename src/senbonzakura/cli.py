@@ -6451,14 +6451,12 @@ def run_parsed(args, bankai, argv):
         # strength of an inferred intention.
         raise SystemExit(_unused_matched_corpus(args.harmless_matched))
 
-    # Fail loud on an incompatible torch BEFORE the model download (a fused-MoE class imports
-    # torch.distributed.tensor.DTensor, torch >= 2.5); otherwise the run dies only after pulling
-    # tens of GB. The runpod pytorch 2.4 image tripped exactly this.
+    # Fail loud on an incompatible torch BEFORE the model download; otherwise the run dies only
+    # after pulling tens of GB.
     if not torch_version_ok(torch.__version__):
         raise SystemExit(
-            f"senbonzakura needs torch >= {MIN_TORCH[0]}.{MIN_TORCH[1]} (the transformers MoE path "
-            f"imports torch.distributed.tensor.DTensor); found {torch.__version__}. "
-            f"Install a compatible build, e.g. torch==2.5.1.")
+            f"senbonzakura needs torch >= {MIN_TORCH[0]}.{MIN_TORCH[1]}; found {torch.__version__}. "
+            f"Install a compatible build, e.g. torch==2.15.0.")
 
     # FIRST of the pre-flights, because it is decidable from the command line alone: no model, no
     # corpus, no network. Everything below it either touches the Hub or walks a dataset, and a run

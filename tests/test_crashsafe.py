@@ -83,20 +83,20 @@ def _declared_torch_floor():
 
 class TestTorchVersionOk:
     def test_new_enough_passes(self):
-        assert torch_version_ok("2.7.0") is True
-        assert torch_version_ok("2.9.0+cu124") is True
+        assert torch_version_ok("2.10.0") is True
+        assert torch_version_ok("2.11.0+cu124") is True
         assert torch_version_ok("3.0.0") is True
 
     def test_too_old_fails(self):
-        assert torch_version_ok("2.6.0") is False
+        assert torch_version_ok("2.9.1") is False
         assert torch_version_ok("1.13.1") is False
 
     def test_exact_minimum_passes(self):
-        assert torch_version_ok("2.7.0") is True
+        assert torch_version_ok("2.10.0") is True
 
     def test_local_and_cuda_suffix_stripped(self):
-        assert torch_version_ok("2.7.1+cpu") is True
-        assert torch_version_ok("2.6.0+cu121") is False
+        assert torch_version_ok("2.10.1+cpu") is True
+        assert torch_version_ok("2.9.0+cu121") is False
 
     def test_garbage_fails_closed(self):
         # An unparseable version must fail loud (treated as too old), not silently pass.

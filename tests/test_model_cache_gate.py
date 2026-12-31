@@ -273,9 +273,10 @@ def test_a_fetch_that_lands_every_pinned_commit_reports_done(empty_cache, monkey
 
     by_repo = {f.repo: f for f in fixture_models.FIXTURES.values()}
 
-    def land(repo_id, repo_type, revision):
+    def land(repo_id, repo_type, revision, ignore_patterns=None):
         fixture = by_repo[repo_id]
         assert (repo_type, revision) == (fixture.kind, fixture.revision)
+        assert ignore_patterns == (list(fixture.ignore) or None)
         snapshot = fixture_models.pinned_snapshot(fixture)
         snapshot.mkdir(parents=True)
         (snapshot / "config.json").write_text("x", encoding="utf-8")

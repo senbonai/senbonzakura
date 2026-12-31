@@ -220,6 +220,9 @@ _INSTALL_HINT = {
     "accelerate": "pip install --force-reinstall .",
     "gguf": "pip install --force-reinstall .",
     "sentencepiece": "pip install --force-reinstall .",
+    "compressed_tensors": "pip install --force-reinstall .",
+    "tiktoken": "pip install --force-reinstall .",
+    "google": "pip install --force-reinstall .",
     "pyarrow": "pip install --force-reinstall .",
     # Only the Hub reader and a couple of local shapes need it; local tracks do not.
     "datasets": "pip install '.[hub]'",

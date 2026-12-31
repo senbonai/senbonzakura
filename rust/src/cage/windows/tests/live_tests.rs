@@ -106,6 +106,32 @@ fn child_probe() {
             );
         }
         "read" => say("read", outcome(fs::read(&param))),
+        "further" => {
+            let work = PathBuf::from(&param);
+            say("write", outcome(fs::write(work.join("made.txt"), b"made")));
+            let kept = work.join("repo").join("hooks");
+            say(
+                "change",
+                outcome(fs::write(kept.join("kept.txt"), b"changed")),
+            );
+            say("add", outcome(fs::write(kept.join("added.txt"), b"added")));
+            say(
+                "move_kept",
+                outcome(fs::rename(&kept, work.join("repo").join("old"))),
+            );
+            say(
+                "move_held",
+                outcome(fs::rename(work.join("repo"), work.join("gone"))),
+            );
+            say(
+                "beside",
+                outcome(fs::write(work.join("repo").join("index"), b"i")),
+            );
+            say(
+                "move_work",
+                outcome(fs::rename(&work, work.with_file_name("winwall-moved"))),
+            );
+        }
         "inside" => {
             say("inside", crate::cage::windows::inside_wall());
             let other =
@@ -954,4 +980,122 @@ fn the_wall_reads_the_same_when_started_twice_at_once() {
     finish(&a);
     finish(&b);
     assert!(ok(&said_a, "read_model") && ok(&said_b, "read_model"));
+}
+
+fn opening(work: &Path) -> crate::cage::windows::Opening {
+    crate::cage::windows::Opening {
+        writable: vec![work.to_path_buf()],
+        unchangeable: vec![
+            work.join("repo").join("hooks"),
+            work.join("repo").join("hooks").join("kept.txt"),
+        ],
+        unmovable: vec![work.join("repo")],
+        internet: false,
+        processes: 8,
+        start: Some(work.to_path_buf()),
+        env: vec![
+            ("NO_PROXY".into(), None),
+            ("SBZ_EXTRA".into(), Some("1".into())),
+        ],
+    }
+}
+
+fn launch() -> crate::cage::Launch {
+    crate::cage::Launch {
+        device: Device::Cpu,
+        gpu_nodes: Vec::new(),
+        memory_bytes: 1 << 30,
+        available_bytes: None,
+        tasks: 8,
+        notice: None,
+    }
+}
+
+#[test]
+fn a_further_folder_is_writable_but_for_what_is_kept_and_its_access_lists_come_back() {
+    let work = Folder::new("further-work");
+    let hooks = work.0.join("repo").join("hooks");
+    fs::create_dir_all(&hooks).expect("the folders");
+    fs::write(hooks.join("kept.txt"), b"mine").expect("the file");
+    let lists = || {
+        [
+            &work.0,
+            &work.0.join("repo"),
+            &hooks,
+            &hooks.join("kept.txt"),
+        ]
+        .map(|p| acl_text(p))
+    };
+    let before = lists();
+    let rig = Rig::new("further", "further", &work.0.to_string_lossy());
+    let crate::cage::windows::Opened { mut child, stderr } =
+        crate::cage::windows::WindowsAppContainer
+            .open(
+                &rig.spec(),
+                &launch(),
+                &crate::cage::windows::Opening {
+                    internet: true,
+                    ..opening(&work.0)
+                },
+            )
+            .unwrap_or_else(|refusal| panic!("the wall refused: {refusal}"));
+    drop(stderr);
+    let said = probes(&mut child, Duration::from_secs(60));
+    finish(&child);
+    assert!(ok(&said, "write") && ok(&said, "beside"), "{said:?}");
+    for key in ["change", "add", "move_kept", "move_held", "move_work"] {
+        assert!(denied(&said, key), "{key}: {said:?}");
+    }
+    assert_eq!(fs::read(hooks.join("kept.txt")).expect("kept"), b"mine");
+    assert_eq!(lists(), before);
+}
+
+#[test]
+fn an_opening_that_names_a_drive_a_missing_folder_or_a_link_starts_nothing() {
+    let work = Folder::new("further-refused");
+    let target = Folder::new("further-target");
+    let link = work.0.join("link");
+    let made = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target.0)
+        .output()
+        .expect("mklink runs");
+    assert!(made.status.success());
+    let rig = Rig::new("further-refused", "sleep", "");
+    for folder in [PathBuf::from(r"C:\"), work.0.join("missing"), link.clone()] {
+        let wanted = crate::cage::windows::Opening {
+            writable: vec![folder.clone()],
+            processes: 8,
+            ..Default::default()
+        };
+        let refused = crate::cage::windows::WindowsAppContainer
+            .open(&rig.spec(), &launch(), &wanted)
+            .err()
+            .unwrap_or_else(|| panic!("{} was taken", folder.display()));
+        assert_eq!(refused.reason, REASON_FOLDER_UNSAFE, "{refused}");
+    }
+    fs::remove_dir(&link).expect("the link is removed");
+}
+
+#[test]
+fn an_opened_run_is_ended_when_its_processor_time_is_spent() {
+    let rig = Rig::new("further-spin", "spin", "");
+    let mut spec = rig.spec();
+    spec.cpu_seconds = 2;
+    let wanted = crate::cage::windows::Opening {
+        processes: 8,
+        ..Default::default()
+    };
+    let opened = crate::cage::windows::WindowsAppContainer
+        .open(&spec, &launch(), &wanted)
+        .unwrap_or_else(|refusal| panic!("the wall refused: {refusal}"));
+    let started = Instant::now();
+    finish(&opened.child);
+    assert!(started.elapsed() < Duration::from_secs(60));
+    assert!(!opened.child.timed_out());
+    assert_eq!(
+        opened.child.stop_cause().expect("a cause").reason,
+        REASON_TIME_LIMIT
+    );
 }

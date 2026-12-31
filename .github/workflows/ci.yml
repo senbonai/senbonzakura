@@ -881,11 +881,10 @@ jobs:
       - name: Install at the declared minimums
         # torch is pinned here rather than in floors.txt because its CPU wheels
         # are not on PyPI and its floor varies by Python version. It tracks the
-        # declared floor in pyproject.toml and nothing else: raised to 2.7.0 on
-        # 2026-10-07 with that floor, because transformers 5.x declares torch>=2.5
-        # and then uses a dtype PyTorch added in 2.7.0.
+        # declared floor in pyproject.toml and nothing else: raised to 2.10.0 with
+        # that floor, which compressed-tensors declares.
         run: |
-          uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.7.0
+          uv pip install --no-config --system --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
           uv pip install --system -e ".[dev]" -c constraints/floors.txt
 
       # THIS IS THE AUDIT THAT JUSTIFIES AUDITING IN CI AT ALL, and the finding it produced on

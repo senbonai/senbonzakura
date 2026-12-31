@@ -30,6 +30,7 @@ class Fixture:
     revision: str
     size_bytes: int
     used_by: str
+    ignore: tuple[str, ...] = ()
 
     @property
     def folder_name(self) -> str:
@@ -136,6 +137,29 @@ FIXTURES: dict[str, Fixture] = {
         Fixture(
             "sshleifer/tiny-gpt2", "model", "5f91d94bd9cd7190a9f3216ff93cd1dd95f2c7be", 6_380_821,
             "test_model_cache_gate.py"
+        ),
+        Fixture(
+            "RedHatAI/Qwen3-0.6B-FP8-dynamic",
+            "model",
+            "8eb99fdb78b4d5b5270212b0e566104e4e486aac",
+            1_076_000_000,
+            "test_compressed_and_tiktoken_real.py (compressed-tensors)",
+        ),
+        Fixture(
+            "moonshotai/Kimi-Linear-48B-A3B-Instruct",
+            "model",
+            "e1df551a447157d4658b573f9a695d57658590e9",
+            3_200_000,
+            "test_compressed_and_tiktoken_real.py (tiktoken, tokenizer files only)",
+            ignore=("*.safetensors",),
+        ),
+        Fixture(
+            "rinna/japanese-gpt-neox-small",
+            "model",
+            "84d18c0fa8c9940a61cfc4e25bd9a5686898bac1",
+            665_300_000,
+            "test_compressed_and_tiktoken_real.py (protobuf, a SentencePiece tokenizer)",
+            ignore=("pytorch_model.bin", "*.png", "*.weight"),
         ),
         Fixture(
             "mlabonne/harmful_behaviors",

@@ -52,6 +52,7 @@ def broken(folder):
 
 @pytest.mark.parametrize(("config", "name"), [
     ({"quantization": {"bits": 4, "group_size": 64}}, "MLX 4 bit"),
+    ({"model_type": "lfm2-vl"}, "MLX unquantised"),
     ({"quantization": {"bits": 4, "group_size": 16, "mode": "nvfp4"}}, "MLX nvfp4"),
     ({"quantization_config": {"quant_method": "modelopt", "quant_algo": "FP8"}}, "NVIDIA FP8"),
     ({"quantization_config": {"quant_method": "modelopt"}}, "NVIDIA ModelOpt"),

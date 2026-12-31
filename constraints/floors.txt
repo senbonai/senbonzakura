@@ -78,6 +78,10 @@ optuna==4.0.0
 # ships cp310 wheels too, checked against PyPI rather than assumed.
 gguf==0.19.0
 sentencepiece==0.2.1
+# Exact in pyproject, so the pin and the floor are the same number.
+compressed-tensors==0.20.1
+tiktoken==0.14.0
+protobuf==7.36.2
 # The live display's dependency. Pure Python, so it installs on every runner this job uses.
 #
 # VERIFIED AT THIS EXACT VERSION on 2026-09-27, not assumed: 13.0.0 in a clean virtualenv, driving

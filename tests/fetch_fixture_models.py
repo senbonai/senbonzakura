@@ -47,7 +47,9 @@ def _fetch(fixture: fixture_models.Fixture) -> None:
     from huggingface_hub import snapshot_download
 
     try:
-        snapshot_download(repo_id=fixture.repo, repo_type=fixture.kind, revision=fixture.revision)
+        options = {"ignore_patterns": list(fixture.ignore)} if fixture.ignore else {}
+        snapshot_download(repo_id=fixture.repo, repo_type=fixture.kind, revision=fixture.revision,
+                          **options)
     except Exception as error:
         raise SystemExit(f"could not fetch {fixture.repo} at {fixture.revision}: "
                          f"{type(error).__name__}: {error}") from error

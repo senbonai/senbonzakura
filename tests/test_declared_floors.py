@@ -63,15 +63,16 @@ def _same_version(a: str, b: str) -> bool:
 
 
 def _requirements() -> dict[str, str]:
-    """Every direct dependency with a `>=` floor, as name to floor, across deps and extras."""
+    """Every direct dependency with a `>=` floor, across deps and extras, plus the exactly pinned runtime ones."""
     data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     project = data["project"]
-    specs = list(project.get("dependencies") or [])
+    runtime = list(project.get("dependencies") or [])
+    specs = [(spec, r">=|==") for spec in runtime]
     for extra in (project.get("optional-dependencies") or {}).values():
-        specs.extend(extra)
+        specs.extend((spec, ">=") for spec in extra)
     out = {}
-    for spec in specs:
-        m = re.match(r"^([A-Za-z0-9._-]+)\s*>=\s*([0-9][0-9A-Za-z.*+!-]*)", spec.split(";")[0].strip())
+    for spec, operators in specs:
+        m = re.match(rf"^([A-Za-z0-9._-]+)\s*(?:{operators})\s*([0-9][0-9A-Za-z.*+!-]*)", spec.split(";")[0].strip())
         if m:
             out.setdefault(m.group(1).lower().replace("_", "-"), m.group(2))
     return out
