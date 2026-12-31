@@ -41,9 +41,9 @@ uv venv --python 3.12 "$HOME/sbz-vllm"
 uv pip sync --python "$HOME/sbz-vllm/bin/python" --require-hashes tools/vllm/requirements.txt
 ```
 
-The requirements file pins vLLM 0.35.0, which was published on 8 December 2026, and every package it
-needs, with hashes. The file was compiled against an index cut at 18 December 2026, so every pinned
-version was at least seven days old when it was chosen.
+The requirements file pins vLLM 0.36.0, which was published on 25 December 2026, and every package it
+needs, with hashes. Apart from vLLM itself, the file was compiled against an index cut at 18 December
+2026. vLLM 0.36.0 was taken before it was seven days old because it fixes security advisories.
 
 Then point the engine at the environment's Python:
 
