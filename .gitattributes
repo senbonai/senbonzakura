@@ -2,3 +2,4 @@
 rust/src/cage/testdata/** -text
 rust/crates/*/tests/golden/** binary
 tests/fixtures/** -text
+src/senbonzakura/data/licences/** -text
