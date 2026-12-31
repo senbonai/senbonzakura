@@ -1479,3 +1479,72 @@ def test_a_tool_calling_row_is_not_reported_as_tool_use_unmeasured(lines):
     assert "multi turn conversations, tool use beyond single requests, other languages" in text
     without = "\n".join(lines(qwen_facts(quants=(), sections=(Section("A", (row(),)),))))
     assert "multi turn conversations, tool use, other languages" in without
+
+
+# ---------------------------------------------------------------- the release run's record
+
+
+RUN_RECORD = {
+    "provider": "Runpod",
+    "gpu": "RTX PRO 4000 Blackwell",
+    "engine_version": "0.5.1",
+    "measurement_seconds": 4705.4,
+    "gguf_repo": "senbonzakura-ai/Qwen3-1.7B-Senbonzakura-Abliterated-GGUF",
+    "gguf_files": [{"name": "Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf", "bytes": 1_110_000_000}],
+    "collection": "https://huggingface.co/collections/senbonzakura-ai/qwen-6b2e6a632bed9fe506253d46",
+}
+
+
+def run_folder(tmp_path, record):
+    folder = folder_copy("qwen3-1.7b", tmp_path)
+    write_json(folder / hubcard.RUN_FILE, record)
+    return folder
+
+
+def test_the_release_record_gives_the_hardware_formats_and_collection(tmp_path):
+    folder = run_folder(tmp_path, RUN_RECORD)
+    hubcard.write_folder(folder, "apache-2.0")
+    card = (folder / "README.md").read_text(encoding="utf-8")
+    for line in (
+        "| **Compute provider** | Runpod |",
+        "| **Graphics card** | RTX PRO 4000 Blackwell |",
+        "| **Measurement time** | 1 hour 18 minutes |",
+        "| **Senbonzakura version** | 0.5.1 |",
+        "| GGUF Q4_K_M | [`Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf`]",
+        "| 1.11 GB |",
+        "| Safetensors |",
+        f"[Model collection]({RUN_RECORD['collection']})",
+    ):
+        assert line in card
+    assert "$" not in card
+
+
+@pytest.mark.parametrize("field", sorted(RUN_RECORD))
+def test_a_release_record_missing_a_field_is_refused_by_name(field, tmp_path):
+    folder = run_folder(tmp_path, {k: v for k, v in RUN_RECORD.items() if k != field})
+    with pytest.raises(CardRefused, match=f"malformed {field}$"):
+        hubcard.write_folder(folder, "apache-2.0")
+    assert not (folder / "README.md").read_text(encoding="utf-8").count("How it was measured")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("provider", "Runpod at $0.57 an hour"),
+        ("gpu", "A | B"),
+        ("measurement_seconds", 0),
+        ("gguf_files", []),
+        ("gguf_files", [{"name": "model.bin", "bytes": 1}]),
+        ("gguf_repo", "noslash"),
+        ("collection", "https://example.com/x"),
+    ],
+)
+def test_a_release_record_with_a_bad_value_is_refused(field, value, tmp_path):
+    folder = run_folder(tmp_path, {**RUN_RECORD, field: value})
+    with pytest.raises(CardRefused, match=field):
+        hubcard.write_folder(folder, "apache-2.0")
+
+
+def test_a_graphics_card_name_is_still_refused_outside_its_row():
+    assert hubcard.prose_problems("| **Graphics card** | RTX 3090 |") == []
+    assert hubcard.prose_problems("Measured on an RTX 3090.") == ["a GPU name is on the card (Q-820)"]

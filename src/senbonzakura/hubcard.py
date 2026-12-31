@@ -95,6 +95,11 @@ BRANDS = {
 #: A model at or under this many billions of parameters carries the `small` tag.
 SMALL_LIMIT_B = 10.0
 
+#: A release run's own record of where and how it measured, beside `results.json`. A folder without it gets a card
+#: without the two sections; a folder with it needs every field.
+RUN_FILE = "release-run.json"
+_GRAPHICS_ROW = "| **Graphics card** |"
+
 #: Keys a public copy of a result file never keeps (Q-820): where a run ran, what it ran on, and who ran it.
 MACHINE_KEYS = frozenset(
     {
@@ -477,6 +482,8 @@ class Facts:
     held_back: tuple = ()
     #: The transformers releases the measuring runs recorded, sorted. Empty when `results.json` records none.
     transformers_versions: tuple = ()
+    #: The release run's record (`RUN_FILE`), checked by `_run_record`. None for a card written outside a release.
+    run: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -1107,6 +1114,44 @@ def _model_details_lines(facts):
     return ["## Model details", "", "| | |", "|---|---|", *rows, ""]
 
 
+def _duration_text(seconds):
+    hours, minutes = divmod(max(1, round(seconds / 60)), 60)
+    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((hours, "hour"), (minutes, "minute")) if n]
+    return " ".join(parts)
+
+
+def _run_lines(facts, repo):
+    """The hardware and formats sections, from the release run's record. Nothing without one."""
+    run = facts.run
+    if run is None:
+        return []
+    gguf = run["gguf_repo"]
+    weights = "" if facts.weight_bytes is None else f"{facts.weight_bytes / 1e9:.2f} GB"
+    rows = [f"| Safetensors | [`{PUBLISHER}/{repo}`](https://huggingface.co/{PUBLISHER}/{repo}) | {weights} |"]
+    rows += [
+        f"| GGUF {QUANT_NAME.match(item['name']).group('quant')} | "
+        f"[`{item['name']}`](https://huggingface.co/{gguf}/blob/main/{item['name']}) | {item['bytes'] / 1e9:.2f} GB |"
+        for item in run["gguf_files"]
+    ]
+    return [
+        "## Formats",
+        "",
+        "| Format | Where | Size |",
+        "|---|---|---:|",
+        *rows,
+        "",
+        "## How it was measured",
+        "",
+        "| | |",
+        "|---|---|",
+        f"| **Compute provider** | {run['provider']} |",
+        f"{_GRAPHICS_ROW} {run['gpu']} |",
+        f"| **Measurement time** | {_duration_text(run['measurement_seconds'])} |",
+        f"| **Senbonzakura version** | {run['engine_version']} |",
+        "",
+    ]
+
+
 def _files_lines(facts, has_results):
     # The processor and preprocessor configs are the base's configuration (image and audio models read them), so they
     # sit in the configuration row and never in the tokenizer row.
@@ -1296,6 +1341,7 @@ def body(facts, repo):
         "",
         *_usage_lines(facts, repo),
         *_model_details_lines(facts),
+        *_run_lines(facts, repo),
         *_files_lines(facts, has_results),
         *_limitations_lines(facts),
         "## Licence",
@@ -1367,7 +1413,7 @@ def prose_problems(text):
         problems.append("a hexadecimal string that looks like an engine hash is on the card (Q-818)")
     if _MACHINE_PATH.search(text):
         problems.append("a machine path is on the card (Q-820)")
-    if _GPU.search(text):
+    if _GPU.search("\n".join(line for line in text.split("\n") if not line.startswith(_GRAPHICS_ROW))):
         problems.append("a GPU name is on the card (Q-820)")
     problems += [
         f"the hyphenated word {word!r} is in prose; use a comma, colon, semicolon or brackets"
@@ -1664,6 +1710,43 @@ def _refuse_held(results, path):
     )
 
 
+_RUN_TEXT = LazyPattern(r"^[A-Za-z0-9][A-Za-z0-9 .+]*$")
+
+
+def _run_record(data, path):
+    """The release run's record, every field checked. A missing or malformed field is refused by name."""
+    if data is None:
+        return None
+
+    def text(key, pattern):
+        value = data.get(key)
+        return isinstance(value, str) and bool(pattern.match(value))
+
+    seconds, files = data.get("measurement_seconds"), data.get("gguf_files")
+    good = {
+        "provider": text("provider", _RUN_TEXT),
+        "gpu": text("gpu", _RUN_TEXT),
+        "engine_version": text("engine_version", _RUN_TEXT),
+        "measurement_seconds": _number(seconds) and seconds > 0,
+        "gguf_repo": text("gguf_repo", HUB_REPO) and data["gguf_repo"].count("/") == 1,
+        "gguf_files": isinstance(files, list)
+        and bool(files)
+        and all(
+            isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and QUANT_NAME.match(item["name"])
+            and _whole(item.get("bytes"))
+            and item["bytes"] > 0
+            for item in files
+        ),
+        "collection": text("collection", _COLLECTION),
+    }
+    bad = [key for key, ok in good.items() if not ok]
+    if bad:
+        raise CardRefused(f"{path} is missing or has a malformed {', '.join(bad)}")
+    return data
+
+
 def facts_from_folder(folder, licence, licence_link=None):
     """The facts a saved model folder states, read from its files. Nothing is fetched and nothing is guessed."""
     folder = Path(folder)
@@ -1731,6 +1814,9 @@ def facts_from_folder(folder, licence, licence_link=None):
                 "which set was measured. Rebuild it with card-results --track"
             )
     drift = _drift(results.get("drift") if results is not None else None, folder / "results.json")
+    run = _run_record(_json_file(folder / RUN_FILE, required=False), folder / RUN_FILE)
+    if run is not None:
+        collection = run["collection"]
     files = tuple(sorted(p.name for p in folder.iterdir() if p.is_file() and _REPO_FILE.match(p.name)))
     facts = Facts(
         base_id=base_id,
@@ -1759,6 +1845,7 @@ def facts_from_folder(folder, licence, licence_link=None):
         topics=_topics(results.get("topics") if results is not None else None, folder / "results.json"),
         rehearsal=rehearsal,
         transformers_versions=_transformers_recorded(results, folder / "results.json"),
+        run=run,
     )
     _check_facts(facts)
     return facts
