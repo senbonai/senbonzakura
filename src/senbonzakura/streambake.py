@@ -48,7 +48,7 @@ import pathlib
 import shutil
 import time
 
-from . import expertrouter, moeguard, resources, searchedit, streaming
+from . import resources, searchedit, streaming
 from ._prog import PROG
 
 #: Where the resumable progress lives, inside the output directory so it travels with the work.
@@ -1015,6 +1015,8 @@ def _picks_from(meta):
     """`{layer index: FiringReport}` from a directions file's provenance, refused when it cannot be read."""
     if ROUTER_PICKS_KEY not in meta:
         return {}
+    from . import expertrouter
+
     try:
         return {
             int(layer): expertrouter.FiringReport(
@@ -1045,6 +1047,8 @@ def _expert_of(name):
 def _edited_by(name, shard_tensor, new, report):
     """The experts one planned tensor's edit changes, from its bytes before and after."""
     import torch
+
+    from . import moeguard
 
     shard, tensor = shard_tensor
     expert = _expert_of(name)
@@ -1102,6 +1106,7 @@ def over_edit_guard(
     import numpy as np
     import torch
 
+    from . import moeguard
     from .writers import bias_policy, family_for_config, is_router
 
     source = pathlib.Path(source)
@@ -1826,6 +1831,8 @@ def main(argv=None):
             print(f"  refusal, drift and broken rate were NOT measured, because {why_not}.")
         if measure is not None:
             figures = measure.edited(out)
+            from . import moeguard
+
             try:
                 guard = moeguard.check_over_edit(
                     figures["post_bake_broken"], guard["per_expert"], unchecked_layers=guard["unchecked_layers"])
