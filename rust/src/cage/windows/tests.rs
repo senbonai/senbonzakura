@@ -354,3 +354,20 @@ fn a_folder_is_made_canonical_and_shown_plain() {
 
 #[cfg(windows)]
 mod live_tests;
+
+#[test]
+fn a_further_folder_is_on_a_drive_and_never_holds_the_whole_profile() {
+    let profile = Some(r"C:\Users\ann");
+    assert_eq!(grantable(r"C:\Users\ann\work", profile), Ok(()));
+    assert_eq!(grantable(r"D:\projects\one", None), Ok(()));
+    for bad in [
+        r"C:\",
+        r"C:",
+        r"work",
+        r"\\server\share\x",
+        r"C:\Users",
+        r"c:\users\ANN",
+    ] {
+        assert!(grantable(bad, profile).is_err(), "{bad}");
+    }
+}
