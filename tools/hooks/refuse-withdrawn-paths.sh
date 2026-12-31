@@ -38,11 +38,22 @@ accepted() {
     return 1
 }
 
+# macOS ships no `timeout`; coreutils installs it there as `gtimeout`, and perl is always present.
+deadline() {
+    if command -v timeout >/dev/null; then
+        timeout "$@"
+    elif command -v gtimeout >/dev/null; then
+        gtimeout "$@"
+    else
+        perl -e 'alarm shift; exec @ARGV or exit 127' "$@"
+    fi
+}
+
 # Arguments are what `git rev-list` should walk. Returns 1 when any of it holds a withdrawn file.
 check() {
     local path hits hit status=0
     for path in "${WITHDRAWN[@]}"; do
-        hits=$(timeout 300 git rev-list --full-history "$@" -- "$path") ||
+        hits=$(deadline 300 git rev-list --full-history "$@" -- "$path") ||
             cannot "git rev-list failed for $*"
         for hit in $hits; do
             accepted "$hit" "$path" && continue

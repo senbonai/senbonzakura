@@ -155,6 +155,57 @@ def test_a_commit_is_accepted_only_for_the_path_it_is_listed_with(repo, tmp_path
     assert run(repo, "--head", script=other).returncode == 1
 
 
+def only_on_path(tmp_path, *tools):
+    folder = tmp_path / "only"
+    folder.mkdir()
+    for tool in tools:
+        (folder / tool).symlink_to(shutil.which(tool))
+    return folder
+
+
+def run_on_path(repo, folder):
+    return subprocess.run([shutil.which("bash"), str(SCRIPT), "--head"], cwd=repo, env={**_env(), "PATH": str(folder)},
+                          capture_output=True, text=True, timeout=60, check=False)
+
+
+def test_without_a_timeout_command_the_check_still_passes_and_refuses(repo, tmp_path):
+    folder = only_on_path(tmp_path, "git", "perl")
+    clean = run_on_path(repo, folder)
+    assert clean.returncode == 0, clean.stderr
+    commit(repo, WITHDRAWN, "x")
+    refused = run_on_path(repo, folder)
+    assert refused.returncode == 1, refused.stderr
+    assert WITHDRAWN in refused.stderr
+
+
+def test_gtimeout_is_given_the_deadline_where_there_is_no_timeout(repo, tmp_path):
+    folder = only_on_path(tmp_path, "git")
+    seen = tmp_path / "seen"
+    fake = folder / "gtimeout"
+    fake.write_text(f'#!{shutil.which("bash")}\necho "$1 $2 $3" > "{seen}"\nshift\nexec "$@"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    assert run_on_path(repo, folder).returncode == 0
+    assert seen.read_text(encoding="utf-8") == "300 git rev-list\n"
+
+
+def test_no_way_to_set_a_deadline_is_not_a_pass(repo, tmp_path):
+    result = run_on_path(repo, only_on_path(tmp_path, "git"))
+    assert result.returncode == 2
+    assert "could not check" in result.stderr
+
+
+def test_the_perl_deadline_stops_a_command_that_outlives_it(tmp_path):
+    text = SCRIPT.read_text(encoding="utf-8")
+    function = text[text.index("deadline() {"):].split("\n}\n", 1)[0] + "\n}\n"
+    script = tmp_path / "deadline.sh"
+    script.write_text(function + "deadline 1 sleep 30\n", encoding="utf-8")
+    folder = only_on_path(tmp_path, "perl", "sleep")
+    result = subprocess.run([shutil.which("bash"), str(script)], env={**_env(), "PATH": str(folder)},
+                            capture_output=True, text=True, timeout=20, check=False)
+    assert result.returncode != 0
+    assert "not found" not in result.stderr
+
+
 def full_checkout():
     if not (ROOT / ".git").exists() or git(ROOT, "rev-parse", "--is-shallow-repository") != "false":
         pytest.skip("needs a full git checkout")
