@@ -301,6 +301,7 @@ IMPORT_NAMES = {
     "sentencepiece": "sentencepiece",
     "compressed-tensors": "compressed_tensors",
     "tiktoken": "tiktoken",
+    "protobuf": "google",
     "nvidia-ml-py": "pynvml",
     "bitsandbytes": "bitsandbytes",
     "datasets": "datasets",

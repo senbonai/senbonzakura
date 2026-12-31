@@ -154,6 +154,14 @@ FIXTURES: dict[str, Fixture] = {
             ignore=("*.safetensors",),
         ),
         Fixture(
+            "rinna/japanese-gpt-neox-small",
+            "model",
+            "84d18c0fa8c9940a61cfc4e25bd9a5686898bac1",
+            665_300_000,
+            "test_compressed_and_tiktoken_real.py (protobuf, a SentencePiece tokenizer)",
+            ignore=("pytorch_model.bin", "*.png", "*.weight"),
+        ),
+        Fixture(
             "mlabonne/harmful_behaviors",
             "dataset",
             "01cead01398926d81f7c52bdb790ee8cf77ebba7",

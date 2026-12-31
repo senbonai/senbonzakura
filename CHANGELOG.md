@@ -17,7 +17,7 @@ surface it changed, and will carry a version heading when it ships.
 ### Added
 
 - `stream-bake` now runs the over editing guard before it writes anything, using router picks that are saved in the directions file.
-- Checkpoints stored as FP8 or compressed tensors, and tokenizers shipped in tiktoken form, now load.
+- Checkpoints stored as compressed tensors, and tokenizers shipped in tiktoken or SentencePiece form, now load.
 - LiquidAI's MLX copies of LFM2.5 VL, which spell their model type `lfm2-vl`, now load.
 - MLX and NVIDIA quantised models now expand automatically when they're loaded, including from a Hub name, after showing the size they take on disk and checking there's room.
 - GGUF files of Qwen3.5, Qwen3.6, Qwen4, Qwen3-Next, Qwen3-VL, Qwen2.5-VL, LFM2 MoE, LFM3, Hunyuan 3, Hunyuan 4, MiniCPM5 MoE, Falcon H1, Mamba 2, Granite 4 hybrid, Ergo, Inkling 2, Nemotron H, GLM-5, GLM-5 Next, DeepSeek V2, V3 and V4 (and models built like V3, such as GLM 4.7 Flash) and Gemma 4 models that share keys and values between layers can now be unpacked, so they can be edited as well as measured.
