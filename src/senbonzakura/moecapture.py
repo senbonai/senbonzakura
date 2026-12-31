@@ -4,17 +4,19 @@
 """Forward hooks that record which experts each router selects, for the router check and the guard.
 
 Every mixture-of-experts family the engine declares routes through a module whose class name ends in
-"Router", and every one of those routers returns a tuple whose first item is the logits (or, for
-Gemma 4, the probabilities) and whose third item is the selected expert indices, `[tokens, k]`. That
-contract was read from the pinned transformers source for each family (transformers 5.26.0):
+"Router". All but Llama 4's return a tuple whose first item is the logits (or, for Gemma 4, the
+probabilities) and whose third item is the selected expert indices, `[tokens, k]`. That contract was
+read from the pinned transformers source for each family:
 
     Qwen3Moe, Mixtral, GptOss, Glm4MoeLite  (router, index 0 logits, index 2 indices)
     GraniteMoe                              (router, index 0 logits, index 2 indices)
     Lfm2Moe                                 (gate, index 0 logits, index 2 selected experts; ranked with a bias)
     Gemma4                                  (router, index 0 probabilities, index 2 indices)
+    Llama4                                  (router, index 0 gated scores, index 1 logits; no indices)
 
 The hook takes the indices from index 2, the router's own choice, rather than re-ranking the logits.
-Any output that is not a tuple of at least three tensors is refused with the reason, because a
+Llama 4 returns no indices, so the hook ranks its logits top k exactly as `Llama4Router.forward` does.
+Any other output that is not a tuple of at least three tensors is refused with the reason, because a
 capture that silently recorded nothing would report a router with no picks.
 
 No weight is touched. The hooks are removed on exit even when the forward pass raises.
@@ -26,6 +28,9 @@ from . import expertrouter
 
 #: The class-name suffix every supported family's router carries.
 ROUTER_CLASS_SUFFIX = "router"
+
+#: The router that returns `(scores, logits)` and leaves the selection to be derived.
+UNINDEXED_ROUTER_CLASS = "Llama4Router"
 
 
 def router_modules(module):
@@ -89,6 +94,9 @@ class RouterCapture:
 
     def _hook(self, name):
         def record(module, args, output):
+            if type(module).__name__ == UNINDEXED_ROUTER_CLASS:
+                logits = output[1]
+                output = (logits, None, torch.topk(logits, module.top_k, dim=1).indices)
             if not isinstance(output, (tuple, list)) or len(output) < 3:
                 raise ValueError(
                     f"the router at {name} returned {type(output).__name__}, not the (logits, weights, indices) "
@@ -121,6 +129,22 @@ class RouterCapture:
     def names(self):
         """The router names that were called inside the block, in module order."""
         return [name for name, _ in self._routers if name in self._picks]
+
+    def layer_picks(self, layers):
+        """The picks of each layer that holds a router, as plain records keyed by layer index.
+
+        This is what a directions file carries, so that an edit made without the model can still be judged.
+        """
+        names = {id(module): name for name, module in self._routers}
+        picks = {}
+        for index, layer in enumerate(layers):
+            routers = router_modules(layer)
+            if not routers:
+                continue
+            report = self.report(names[id(routers[0][1])])
+            picks[str(index)] = {"experts": report.experts, "k": report.k, "tokens": report.tokens,
+                                 "counts": list(report.counts)}
+        return picks
 
     def report(self, name):
         """The `FiringReport` for one router over every forward pass captured for it."""

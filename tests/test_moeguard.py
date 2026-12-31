@@ -246,7 +246,13 @@ def test_a_plural_count_of_per_expert_layers_is_written_in_the_plural():
     assert "ran on 2 per expert layers." in verdict["checks_sentence"]
 
 
-@pytest.mark.parametrize("value", ["0.1", None, True, -0.1, 1.5])
+def test_an_edit_made_without_running_the_model_says_check_a_did_not_run():
+    verdict = moeguard.check_over_edit(None, [])
+    assert verdict["checks_run"] == []
+    assert verdict["checks_sentence"].startswith("Check A did not run")
+
+
+@pytest.mark.parametrize("value", ["0.1", True, -0.1, 1.5])
 def test_a_breakage_rate_that_is_not_a_fraction_is_refused(value):
     with pytest.raises(ValueError, match="the breakage rate must be a number from 0 to 1"):
         moeguard.check_over_edit(value, [("a", REPORT, [])])

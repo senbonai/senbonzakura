@@ -448,6 +448,7 @@ def extract(model_id, out, *, dir_prompts, k_max, k_min, mode, seed, device,
                     # measurements of the same thing and a reader has to be able to tell.
                     "separation_statistic": getattr(args, "separation_statistic", None),
                     "offloaded_groups_on_disk": placement["disk"],
+                    **streambake.router_picks_provenance(getattr(abl, "router_picks", None)),
                     # THE FIELD THAT STOPS THIS FILE BEING READ AS A RESULT. `abliterate` records
                     # the mode its search chose; nothing here searched, so the mode is the bake's
                     # default and the set is a hypothesis until a bake is measured.
@@ -455,7 +456,7 @@ def extract(model_id, out, *, dir_prompts, k_max, k_min, mode, seed, device,
     log(f"directions written to {out} "
         f"({streambake.describe_directions(abl.dirs_multi.cpu().numpy())})")
     log("")
-    log("NOTHING HERE HAS BEEN MEASURED. This is a direction set and not a result: no bake ran, "
+    log("NO SEARCH RAN, AND NOTHING HERE HAS BEEN MEASURED. This is a direction set and not a result: no bake ran, "
         "no refusal rate was scored and no KL was computed, so whether these directions work on "
         "this model is still an open question. Apply them and find out:")
     log(f"  {PROG} stream-bake --model {model_id} --directions {out} --out ./edited")
