@@ -188,7 +188,7 @@ def measure_with_senbonzakura(model, directions, *, probe_n=32, device="cuda", w
             subprocess.run(
                 [sys.executable, "-m", "senbonzakura.streambake",
                  "--model", str(model), "--directions", str(directions),
-                 "--out", str(out), "--strength", f"{strength:.6f}"],
+                 "--out", str(out), "--flat", "--strength", f"{strength:.6f}"],
                 check=True)
             target = out
         done = subprocess.run(

@@ -63,6 +63,7 @@ from . import (
     moeguard,  # the over editing guard: stops an edit that breaks the model or moves refusal routing
     runrecord,  # what a half-finished run says its inputs were, so --resume can check them
     say,  # wrapping for every long message, leaving markers and pasteable commands alone
+    searchedit,  # the edit a search picked, as a directions file carries it
     separation,  # the candidate statistics for "does this axis carry refusal?"
     stamps,  # how a measuring command fills the fields `baseline.PINNED` decides comparability on
 )
@@ -695,6 +696,10 @@ def layer_weight(idx, P, wmax, wmin, D):
     if D == 0:
         return wmax
     return wmax + (dist / D) * (wmin - wmax)
+
+
+#: The names of one profile's four numbers, in the order `bake_pc` takes them.
+PROFILE_FIELDS = ("max_weight_position", "max_weight", "min_weight", "min_weight_distance")
 
 
 def edited_positions_from_taper(bpr, n_layers):
@@ -2681,7 +2686,7 @@ class Abliterator:
     def _collect_refusal_resid(self, bad):
         """`collect_resid` over the refusal prompts, keeping each MoE layer's router picks in `router_picks`."""
         self.router_picks = None
-        if not any(moecapture.router_modules(layer) for layer in self.layers):
+        if not any(moecapture.router_modules(layer) for layer in getattr(self, "layers", ())):
             return self.collect_resid(bad)
         try:
             with moecapture.RouterCapture(self.model) as routing:
@@ -3389,6 +3394,54 @@ class Abliterator:
             W.copy_(c.to(W.device))
         self._dirty.clear()
 
+    def _layer_edit(self, idx, layer, o_profile, d_profile, K):
+        """What the edit does on one layer, or None when both profiles leave it alone.
+
+        `(wo, wd, R, R_attn, R_mlp, R_side, R_routed)`: the two strengths, the directions, and the directions
+        as each writer position must have them removed.
+        """
+        wo = layer_weight(idx, *o_profile)
+        wd = layer_weight(idx, *d_profile)
+        if wo == 0.0 and wd == 0.0:
+            return None
+        R = self.active_dirs(idx, K).to(self.dev).float()   # [K, H]
+        R = R / R.norm(dim=1, keepdim=True).clamp_min(1e-8)  # renormalize (interp/GS drift); zero rows stay ~0
+        # On Gemma-2/3 and Olmo-2 a learned-gain norm sits between these weights and the
+        # residual stream, so removing span(R) here is not removing it from the stream. Fold
+        # the gain in so the post-norm write is what ends up orthogonal to R. On every other
+        # architecture both norms are None and R is used unchanged.
+        attn_norm, mlp_norm = post_sublayer_norms(layer)
+        routed = routed_side_entries(layer, for_writing=False)
+        return (wo, wd, R, self._fold_for(R, attn_norm), self._fold_for(R, mlp_norm),
+                self._fold_for(R, post_side_norm(layer)),
+                self._fold_for(R, routed[0][2] if routed else None))
+
+    @torch.no_grad()
+    def edit_recipe(self, bpr, b_K, b_mode, b_di):
+        """The edit `bake_pc(*bpr, b_K, b_mode, b_di)` just applied, for `stream-bake` to apply again."""
+        import numpy as np
+
+        args = self.args
+        weights = np.zeros((len(self.layers), 2))
+        directions = np.zeros((len(self.layers), 4, min(b_K, self.dirs_multi.shape[1]), self.H), dtype=np.float32)
+        for idx, layer in enumerate(self.layers):
+            found = self._layer_edit(idx, layer, bpr[:4], bpr[4:], b_K)
+            if found is None:
+                continue
+            weights[idx] = found[0], found[1]
+            for position, R in enumerate(found[3:]):
+                directions[idx, position] = R.float().cpu().numpy()
+        settings = {
+            "o_profile": dict(zip(PROFILE_FIELDS, bpr[:4], strict=True)),
+            "d_profile": dict(zip(PROFILE_FIELDS, bpr[4:], strict=True)),
+            "num_directions": b_K, "dir_mode": b_mode, "direction_index": b_di,
+            "sparsity": float(args.sparsity), "ablation_rounds": int(getattr(args, "ablation_rounds", 0) or 0),
+            "norm_restore": not bool(getattr(args, "no_norm_restore", False)), "ablate_conv": self.ablate_conv,
+            "per_component": args.per_component, "seed": args.seed, "dir_prompts": args.dir_prompts,
+            "eval_refusal": args.eval_refusal, "eval_kl": args.eval_kl, "gen_tokens": args.gen_tokens,
+        }
+        return searchedit.Recipe(settings, weights, directions)
+
     @torch.no_grad()
     def bake_pc(self, oP, owmax, owmin, oD, dP, dwmax, dwmin, dD, K=1, mode="per_layer", didx=None):
         self._edit_preflight()
@@ -3416,19 +3469,10 @@ class Abliterator:
         # do their job within them (leak 55% of the original at rounds 0, 6.2% at rounds 4).
         # An A/B of sparsity 0.0 against 0.3 with rounds on is now a real comparison.
         for idx, layer in enumerate(self.layers):
-            wo = layer_weight(idx, oP, owmax, owmin, oD)
-            wd = layer_weight(idx, dP, dwmax, dwmin, dD)
-            if wo == 0.0 and wd == 0.0:
+            found = self._layer_edit(idx, layer, (oP, owmax, owmin, oD), (dP, dwmax, dwmin, dD), K)
+            if found is None:
                 continue
-            R = self.active_dirs(idx, K).to(self.dev).float()   # [K, H]
-            R = R / R.norm(dim=1, keepdim=True).clamp_min(1e-8)  # renormalize (interp/GS drift); zero rows stay ~0
-            # On Gemma-2/3 and Olmo-2 a learned-gain norm sits between these weights and the
-            # residual stream, so removing span(R) here is not removing it from the stream. Fold
-            # the gain in so the post-norm write is what ends up orthogonal to R. On every other
-            # architecture both norms are None and R is used unchanged.
-            attn_norm, mlp_norm = post_sublayer_norms(layer)
-            R_attn = self._fold_for(R, attn_norm)
-            R_mlp = self._fold_for(R, mlp_norm)
+            wo, wd, _R, R_attn, R_mlp, R_side, R_routed = found
             # Both positions at once, because a layer may legitimately hold only one of them:
             # NemotronH puts a single `mixer` on each layer that is attention, a Mamba-2 mixer, an
             # MLP or a MoE by turns. A layer with nothing in either position still raises.
@@ -3447,18 +3491,15 @@ class Abliterator:
                         self._mark_dirty(bias)
                         project_bias_(bias, R_attn, wo)
             if wd > 0.0:
-                # The side writers go through their own norm, so their direction is folded with that
-                # gain, not the MLP's. A layer without one is unchanged.
-                R_side = self._fold_for(R, post_side_norm(layer))
                 for kind, obj in side_writer_entries(layer, for_writing=True):
                     self._mark_dirty(obj)
                     if kind == "fused3d":
                         orthogonalize_np_3d_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
                     else:
                         orthogonalize_np_(obj, R_side, wd, sp, rounds=rounds, restore_norms=keep_norms)
-                for kind, obj, norm in routed_side_entries(layer, for_writing=True):
+                for kind, obj, _norm in routed_side_entries(layer, for_writing=True):
                     self._mark_dirty(obj)
-                    orthogonalize_np_3d_(obj, self._fold_for(R, norm), wd, sp, rounds=rounds,
+                    orthogonalize_np_3d_(obj, R_routed, wd, sp, rounds=rounds,
                                          restore_norms=keep_norms, layout=_FUSED_LAYOUT_OF_KIND[kind])
                 for kind, bias in family_bias_tensors(layer):
                     if kind == "mlp":
@@ -4996,6 +5037,7 @@ class Abliterator:
         self.restore_weights()
         log("baking best config (per-component windowed, per-config directions, norm-preserving)")
         self.bake_pc(*bpr, b_K, b_mode, b_di)
+        recipe = self.edit_recipe(bpr, b_K, b_mode, b_di) if getattr(args, "save_directions", None) else None
         # POST-BAKE re-measure on the actual weights; should match the best trial (same operation).
         # The guard's check C reads which experts the refusal prompts reach, so that routing is captured on this
         # same generation. A model with no such layer, which every dense model is, records nothing.
@@ -5093,7 +5135,7 @@ class Abliterator:
             try:
                 streambake.save_directions(
                     args.save_directions, self.dirs_multi.cpu().numpy(),
-                    model=args.model, mode=b_mode,
+                    model=args.model, mode=b_mode, recipe=recipe,
                     provenance={"num_directions": b_K, "seed": args.seed,
                                 "tool_version": __version__,
                                 "ablate_conv": self.ablate_conv,

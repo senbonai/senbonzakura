@@ -87,7 +87,7 @@ def test_a_real_bake_refuses_the_scaled_row_before_writing_anything(tmp_path):
     bad = _scaled_row_directions(tmp_path / "bad.safetensors")
     out = tmp_path / "out"
     with pytest.raises(SystemExit) as err:
-        streambake.main(["--model", str(model), "--directions", str(bad), "--out", str(out)])
+        streambake.main(["--model", str(model), "--directions", str(bad), "--out", str(out), "--flat"])
     message = str(err.value)
     assert "layer 0" in message and "orthonormal" in message
     # Nothing was rewritten: no progress record, and the shards are the source's bytes.
@@ -99,7 +99,8 @@ def test_a_real_bake_of_an_orthonormal_set_still_succeeds(tmp_path):
     model = tmp_path / "model"
     make_checkpoint(model)
     good = _orthonormal_path(tmp_path / "d.safetensors")
-    assert streambake.main(["--model", str(model), "--directions", str(good), "--out", str(tmp_path / "out")]) == 0
+    argv = ["--model", str(model), "--directions", str(good), "--out", str(tmp_path / "out"), "--flat"]
+    assert streambake.main(argv) == 0
     assert (tmp_path / "out" / streambake.PROGRESS_NAME).exists()
 
 
@@ -119,6 +120,7 @@ def test_the_command_line_refuses_the_bad_set_with_a_nonzero_exit(tmp_path):
             str(bad),
             "--out",
             str(tmp_path / "out"),
+            "--flat",
         ],
         capture_output=True,
         text=True,

@@ -40,6 +40,7 @@ recognised model cache. The guard is a refusal rather than a copy, because a war
 would be read after the fact.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -47,7 +48,7 @@ import pathlib
 import shutil
 import time
 
-from . import expertrouter, moeguard, resources, streaming
+from . import expertrouter, moeguard, resources, searchedit, streaming
 from ._prog import PROG
 
 #: Where the resumable progress lives, inside the output directory so it travels with the work.
@@ -248,7 +249,7 @@ def prepare_output(source, out, *, log=print):
 
     linked = copied = 0
     for entry in sorted(src.iterdir()):
-        if entry.is_dir() or entry.name == EXPAND_MARKER:
+        if entry.is_dir() or entry.name in (EXPAND_MARKER, "README.md", "abliteration.json"):
             continue
         target = dst / entry.name
         if target.exists():
@@ -745,7 +746,8 @@ def apply_direction(raw, tensor, directions, *, strength, sparsity, rounds, rest
 # ── resumability, keyed so a different edit cannot resume somebody else's ────────────
 
 
-def directions_digest(directions, *, strength, sparsity, rounds, restore_norms, ablate_conv, prediction_head="skip"):
+def directions_digest(directions, *, strength, sparsity, rounds, restore_norms, ablate_conv, prediction_head="skip",
+                      recipe=None):
     """A digest of the whole edit, not just the directions.
 
     THE KEY INCLUDES THE PARAMETERS ON PURPOSE. The failure this prevents is the quiet one:
@@ -770,6 +772,9 @@ def directions_digest(directions, *, strength, sparsity, rounds, restore_norms, 
         ("prediction_head", prediction_head),
     ):
         h.update(f"\0{name}={value!r}".encode())
+    if recipe is not None:
+        h.update(recipe.weights.tobytes())
+        h.update(recipe.directions.tobytes())
     return h.hexdigest()[:32]
 
 
@@ -1059,6 +1064,19 @@ def _edited_by(name, shard_tensor, new, report):
     return [expert] if moeguard.edited_experts(before.reshape(1, -1), after.reshape(1, -1)) else []
 
 
+def tensor_edit(name, layer, *, directions, mode, K, strength, recipe):
+    """`(directions, strength)` for one planned tensor, or None when the edit leaves it alone.
+
+    With a recipe this is what the search applied. Without one it is one flat strength, on each layer's own
+    set or on the shared set in `single` mode.
+    """
+    import numpy as np
+
+    if recipe is not None:
+        return recipe.edit_for(name, layer)
+    return np.asarray(directions)[1 if mode == "single" else layer + 1, :K, :], strength
+
+
 def over_edit_guard(
     source,
     directions,
@@ -1072,6 +1090,7 @@ def over_edit_guard(
     ablate_conv=True,
     mode="per_layer",
     prediction_head="skip",
+    recipe=None,
     log=print,
 ):
     """Judge the edit a bake would make, before anything is written. `source` is only read.
@@ -1095,6 +1114,8 @@ def over_edit_guard(
     _positions, have, hidden = _check_direction_shape(index, arr)
     K = have if K is None else min(int(K), have)
     plan = plan_edits(index, ablate_conv=ablate_conv, prediction_head=prediction_head, family=family)
+    if recipe is not None:
+        _check_recipe(recipe, index, hidden)
     biases = set(bias_policy(family))
 
     per_expert, unchecked = [], []
@@ -1106,14 +1127,16 @@ def over_edit_guard(
         if not stacks or i not in picks:
             unchecked.append(f"layer {i}")
             continue
-        R = torch.from_numpy(np.ascontiguousarray(arr[1 if mode == "single" else i + 1, :K, :]))
         edited = set()
         for name in stacks:
             shard, tensor = index.layers[i][name]
             parts = name.split(".")
+            found = tensor_edit(name, i, directions=arr, mode=mode, K=K, strength=strength, recipe=recipe)
+            if found is None:
+                continue
             new = apply_direction(
-                streaming.read_tensor(shard, tensor), tensor, R, strength=strength, sparsity=sparsity,
-                rounds=rounds, restore_norms=restore_norms,
+                streaming.read_tensor(shard, tensor), tensor, torch.from_numpy(np.ascontiguousarray(found[0])),
+                strength=found[1], sparsity=sparsity, rounds=rounds, restore_norms=restore_norms,
                 layout=writer_layout(name, family, tensor.shape, hidden),
                 bias=name.endswith("_bias") or (parts[-1] == "bias" and parts[-2] in biases),
             )
@@ -1124,7 +1147,7 @@ def over_edit_guard(
     except moeguard.OverEditError as stop:
         raise StreamBakeError(f"the over editing guard stopped this edit, so nothing was written. {stop}") from stop
     log(f"  over editing guard passed. {verdict['checks_sentence']}")
-    return verdict
+    return {**verdict, "per_expert": per_expert}
 
 
 # ── the bake ─────────────────────────────────────────────────────────────────────────
@@ -1149,6 +1172,13 @@ def _refuse_undeclared_expert_layouts(index, plan, hidden, family):
             raise StreamBakeError(f"{name}: {e}") from e
 
 
+def _check_recipe(recipe, index, hidden):
+    try:
+        searchedit.check_recipe(recipe, layers=index.count, hidden=hidden)
+    except ValueError as e:
+        raise StreamBakeError(str(e)) from e
+
+
 def _planned_by_shard(index, plan):
     """{shard file name: frozenset of planned tensor names in it}, for every shard, planned or not."""
     shard_of = _shard_of(index)
@@ -1170,6 +1200,7 @@ def bake(
     ablate_conv=True,
     mode="per_layer",
     prediction_head="skip",
+    recipe=None,
     log=print,
 ):
     """Edit every residual writer in the checkpoint at `out`, shard by shard, resumably.
@@ -1241,7 +1272,13 @@ def bake(
         )
     stats = preflight(index, arr, out=out, plan=plan, log=log)
     K = stats["K"] if K is None else min(int(K), stats["K"])
-    check_orthonormal(arr, plan.values(), K)
+    if recipe is None:
+        check_orthonormal(arr, plan.values(), K)
+    else:
+        _check_recipe(recipe, index, hidden)
+        plan = {name: i for name, i in plan.items() if recipe.edit_for(name, i) is not None}
+        if not plan:
+            raise StreamBakeError("the search settings give every layer no strength, so there is nothing to edit.")
 
     # The policy is part of the key, like every other edit parameter: resuming a skip-the-head
     # bake with edit-the-head would leave one checkpoint holding both answers to the question the
@@ -1254,6 +1291,7 @@ def bake(
         restore_norms=restore_norms,
         ablate_conv=ablate_conv,
         prediction_head=prediction_head,
+        recipe=recipe,
     )
     progress = read_progress(out)
     planned_in = _planned_by_shard(index, plan)
@@ -1289,10 +1327,6 @@ def bake(
 
     import torch
 
-    # ONE SET SHARED BY EVERY LAYER in `single` mode, which is how the resident path spells
-    # Heretic's formulation. Resolved here rather than per tensor so the two modes differ in one
-    # place instead of at every call site.
-    single = torch.from_numpy(np.ascontiguousarray(arr[1, :K, :])) if mode == "single" else None
     biases = set(bias_policy(family))
 
     total_tensors, started = 0, time.monotonic()
@@ -1303,12 +1337,14 @@ def bake(
             layer = plan.get(tensor.name)
             if layer is None:
                 return None
-            R = single if single is not None else torch.from_numpy(np.ascontiguousarray(arr[layer + 1, :K, :]))
+            R, weight = tensor_edit(
+                tensor.name, layer, directions=arr, mode=mode, K=K, strength=strength, recipe=recipe)
+            R = torch.from_numpy(np.ascontiguousarray(R))
             is_bias = tensor.name.endswith("_bias") or (
                 tensor.name.endswith(".bias") and tensor.name.split(".")[-2] in biases
             )
             return apply_direction(
-                raw, tensor, R, strength=strength, sparsity=sparsity, rounds=rounds, restore_norms=restore_norms,
+                raw, tensor, R, strength=weight, sparsity=sparsity, rounds=rounds, restore_norms=restore_norms,
                 layout=writer_layout(tensor.name, family, tensor.shape, hidden), bias=is_bias,
             )
 
@@ -1402,7 +1438,7 @@ def describe_directions(dirs_per_position):
     )
 
 
-def save_directions(path, dirs_per_position, *, model, mode, provenance=None):
+def save_directions(path, dirs_per_position, *, model, mode, provenance=None, recipe=None):
     """Write a direction set, with enough provenance that a bake can refuse the wrong one.
 
     WHY THIS IS A FILE AT ALL. Extraction is a forward pass and a bake is not, so they have
@@ -1469,6 +1505,10 @@ def save_directions(path, dirs_per_position, *, model, mode, provenance=None):
     from . import crashsafe
 
     tensors = {DIRECTIONS_KEY: torch.from_numpy(np.ascontiguousarray(arr))}
+    if recipe is not None:
+        extra, fields = searchedit.recipe_contents(recipe)
+        tensors.update(extra)
+        meta.update(fields)
     with crashsafe.atomic_write(path, binary=True) as fh:
         fh.write(save(tensors, metadata=canonical_metadata(meta)))
     return path
@@ -1564,17 +1604,18 @@ examples:
   {PROG} stream-bake --model ./Qwen3-235B --directions dirs.safetensors --out ./edited
       copy the checkpoint, then edit every residual writer in it, shard by shard
 
-  {PROG} stream-bake --model ./M --directions d.safetensors --out ./edited --strength 0.8
-      the same at a lower strength, which is a different edit and a different output
+  {PROG} stream-bake --model ./M --directions d.safetensors --out ./edited --flat --strength 0.8
+      one flat strength instead of a search's edit, which is a different edit
 
 where the directions come from:
   A direction set is extracted by a forward pass, which needs a machine that can hold the
-  model. `abliterate --save-directions` writes one. The file is a few megabytes whatever the
-  model's size, so the expensive half can run on a rented card and this half can run here.
+  model. `abliterate --save-directions` writes one, with the settings the search picked, and
+  this command applies that same edit. The file is a few megabytes whatever the model's size.
+  A file from `stream-extract` has no search behind it, and gets a flat edit.
 
 what this does NOT do:
-  It does not extract directions and it does not search. Search on a model that fits,
-  and use this for the final edit.
+  It does not extract directions and it does not search. It measures refusals, drift and broken
+  replies only when the model fits in memory and there is a track to measure on.
 
 The model directory is never written to. The edit runs on a copy at --out, which is
 hard-linked where the filesystem allows it and so usually costs no disk and no time.
@@ -1591,9 +1632,23 @@ bake does nothing rather than projecting the weights a second time.
     # would run silently and report as a bake. Above 1.0 is over-ablation, which is meaningful
     # and sometimes wanted, so it is left open.
     p.add_argument(
+        "--flat",
+        action="store_true",
+        help="apply one flat edit from the flags below, not a search's edit. Needed for a directions "
+        "file that carries no search settings, unless stream-extract made it",
+    )
+    p.add_argument("--track", default=None, help="the evaluation track the checks measure on, as abliterate takes it")
+    p.add_argument("--device", default="cpu", help="where the checks load the model (default: cpu)")
+    p.add_argument("--base-hub-id", dest="base_hub_id", default=None,
+                   help="the base model's Hub name, for the record and the card (default: --model)")
+    p.add_argument("--base-revision", dest="base_revision", default=None,
+                   help="the commit of the base model, which a card cites")
+    p.add_argument("--base-licence", dest="base_licence", default="", help="the base model's licence, for the card")
+    p.add_argument("--base-licence-link", dest="base_licence_link", default=None, help="a link to that licence")
+    p.add_argument(
         "--strength",
         type=argresolve.real_number("--strength", minimum=0.0),
-        default=1.0,
+        default=None,
         help="how much of the direction to remove (default: 1.0). Above 1.0 removes "
         "more than the component that is there, which is a real choice and not "
         "an error",
@@ -1601,13 +1656,13 @@ bake does nothing rather than projecting the weights a second time.
     p.add_argument(
         "--sparsity",
         type=float,
-        default=0.0,
+        default=None,
         help="restrict the edit to the top-magnitude rows (default: 0.0, every row)",
     )
     p.add_argument(
         "--rounds",
         type=argresolve.whole_number("--rounds", minimum=0),
-        default=0,
+        default=None,
         help="refinement rounds after the norm restore (default: 0)",
     )
     p.add_argument(
@@ -1666,11 +1721,82 @@ def _expanded_if_packed(model):
         raise StreamBakeError(str(e)) from e
 
 
+#: The flags that describe a flat edit, and the value each has when it was not given.
+FLAT_FLAGS = {"strength": None, "sparsity": None, "rounds": None, "K": None, "mode": None,
+              "restore_norms": True, "ablate_conv": True, "prediction_head": "skip"}
+
+FLAG_NAMES = {"strength": "--strength", "sparsity": "--sparsity", "rounds": "--rounds", "K": "--max-directions",
+              "mode": "--mode", "restore_norms": "--no-restore-norms", "ablate_conv": "--no-ablate-conv",
+              "prediction_head": "--prediction-head"}
+
+
+def choose_edit(a, meta):
+    """`(recipe, edit)`: the search's edit, or a flat one that the run says out loud."""
+    from .streamextract import PROVENANCE_SOURCE
+
+    try:
+        recipe = None if a.flat else searchedit.load_recipe(a.directions, meta)
+    except ValueError as e:
+        raise StreamBakeError(str(e)) from e
+    given = [FLAG_NAMES[key] for key, unset in FLAT_FLAGS.items() if getattr(a, key) != unset]
+    if recipe is not None:
+        if given:
+            raise StreamBakeError(
+                f"{', '.join(given)} would change the edit the search picked, which this directions file "
+                f"carries. Drop the flag to apply the search's edit, or add --flat for a flat edit instead.")
+        s = recipe.settings
+        print(f"  applying the edit the search picked: {s.get('num_directions')} direction(s), "
+              f"mode {s.get('dir_mode')}, attention {s.get('o_profile')}, MLP {s.get('d_profile')}, "
+              f"direction index {s.get('direction_index')}")
+        return recipe, {
+            "K": None, "strength": 1.0, "sparsity": s["sparsity"], "rounds": s["ablation_rounds"],
+            "restore_norms": s["norm_restore"], "ablate_conv": s["ablate_conv"], "mode": s["dir_mode"],
+            "prediction_head": "skip"}
+    no_search = meta.get("source") == PROVENANCE_SOURCE
+    if not no_search and not a.flat:
+        raise StreamBakeError(
+            f"{a.directions} carries no search settings, so the edit a search picked cannot be applied and "
+            f"nothing was written. Run `{PROG} abliterate --save-directions` again to get a file that does, "
+            f"or add --flat to apply one strength to every layer, which no search has measured.")
+    edit = {
+        "K": a.K, "strength": 1.0 if a.strength is None else a.strength, "sparsity": a.sparsity or 0.0,
+        "rounds": a.rounds or 0, "restore_norms": a.restore_norms, "ablate_conv": a.ablate_conv,
+        "mode": a.mode or meta.get("mode") or "per_layer", "prediction_head": a.prediction_head}
+    print(f"  NO SEARCH RAN{' for these directions' if no_search else ' for this edit'}: applying a flat "
+          f"strength of {edit['strength']} to every layer. Nothing has measured whether it works on this model.")
+    return None, edit
+
+
+def _finished(out):
+    """Whether `out` already holds a bake, so running again resumes it in place."""
+    return (pathlib.Path(out) / PROGRESS_NAME).is_file()
+
+
+def _refuse_an_occupied_output(out):
+    """A checked bake is moved into place at the end, so `--out` has to be new, empty or a finished bake."""
+    out = pathlib.Path(out)
+    if out.is_dir() and any(out.iterdir()) and not _finished(out):
+        raise StreamBakeError(f"--out ({out}) already holds files. Point --out at a new or empty directory.")
+
+
+def _measurer(a, source, recipe):
+    """`(measurer, why_not)`: what runs the search's checks on this model, or why they cannot run."""
+    fits, why = searchedit.fits_in_memory(source, a.device)
+    if not fits:
+        return None, why
+    from . import cli
+
+    wanted = argparse.Namespace(track=a.track or "auto")
+    track = cli.resolve_track(wanted, log=print)
+    if not track:
+        return None, "there is no evaluation track to measure on; pass --track"
+    return searchedit.Measure(track, {} if recipe is None else recipe.settings, device=a.device), None
+
+
 def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
         arr, meta = load_directions(a.directions)
-        mode = a.mode or meta.get("mode") or "per_layer"
         recorded = meta.get("model")
         if recorded and str(recorded) != str(a.model):
             # SAID, NOT REFUSED. The paths legitimately differ between the machine that extracted
@@ -1681,31 +1807,67 @@ def main(argv=None):
                 f"{a.model!r}. That is expected when the two steps ran on different machines, "
                 f"and the pre-flight still checks the geometry."
             )
+        recipe, edit = choose_edit(a, meta)
         source = _expanded_if_packed(a.model)
-        over_edit_guard(
-            source, arr, meta, K=a.K, strength=a.strength, sparsity=a.sparsity, rounds=a.rounds,
-            restore_norms=a.restore_norms, ablate_conv=a.ablate_conv, mode=mode,
-            prediction_head=a.prediction_head,
-        )
-        out = prepare_output(source, a.out)
-        stats = bake(
-            out,
-            arr,
-            K=a.K,
-            strength=a.strength,
-            sparsity=a.sparsity,
-            rounds=a.rounds,
-            restore_norms=a.restore_norms,
-            ablate_conv=a.ablate_conv,
-            mode=mode,
-            prediction_head=a.prediction_head,
-        )
-    except StreamBakeError as e:
-        raise SystemExit(f"stream-bake: {e}") from e
-    except streaming.ShardError as e:
+        guard = over_edit_guard(source, arr, meta, recipe=recipe, **edit)
+        check_output_is_safe(source, a.out)
+
+        measure, why_not = (None, None) if not pathlib.Path(source).is_dir() else _measurer(a, source, recipe)
+        if measure is not None:
+            _refuse_an_occupied_output(a.out)
+            measure.original(source)
+        target = a.out if measure is None or _finished(a.out) else f"{pathlib.Path(a.out)}.unchecked"
+        out = prepare_output(source, target)
+        stats = bake(out, arr, recipe=recipe, **edit)
+
+        figures = None
+        not_run = [] if why_not is None else [f"refusal, drift and broken rate: {why_not}"]
+        if why_not:
+            print(f"  refusal, drift and broken rate were NOT measured, because {why_not}.")
+        if measure is not None:
+            figures = measure.edited(out)
+            try:
+                guard = moeguard.check_over_edit(
+                    figures["post_bake_broken"], guard["per_expert"], unchecked_layers=guard["unchecked_layers"])
+            except moeguard.OverEditError as stop:
+                if target != a.out:
+                    searchedit.discard(out)
+                raise StreamBakeError(
+                    f"the over editing guard stopped this edit, so nothing was written. {stop}") from stop
+            print(f"  over editing guard passed. {guard['checks_sentence']}")
+
+        _write_beside_the_weights(a, out, source, recipe, edit, figures, guard, not_run, stats)
+        if target != a.out:
+            os.replace(out, _resolve(a.out))
+    except (StreamBakeError, streaming.ShardError) as e:
         raise SystemExit(f"stream-bake: {e}") from e
     print(f"  edited {stats['tensors']} tensor(s) in {a.out}")
     return 0
+
+
+def _write_beside_the_weights(a, out, source, recipe, edit, figures, guard, not_run, stats):
+    """The record, the marker and the card, so the folder says what was done to it."""
+    from . import marker
+    from ._version import __version__
+    from .writers import family_for_config
+
+    family = family_for_config(streaming.top_config(out))
+    index = streaming.index_layers(out, decoder_prefixes=None if family is None else family.decoder_prefixes)
+    every = plan_edits(index, ablate_conv=True, prediction_head="skip", family=family)
+    taken = plan_edits(index, ablate_conv=edit["ablate_conv"], prediction_head="skip", family=family)
+    partial = sorted({every[n] for n in every if n not in taken})
+    unedited = _unedited_layers(index)
+    searchedit.write_record(
+        out, recipe=recipe, flat=None if recipe is not None else edit, figures=figures, guard=guard,
+        not_measured=not_run,
+        edit={"model": a.base_hub_id or a.model, "model_revision": a.base_revision,
+              "tensors_edited": stats["tensors"], "partially_ablated_layers": partial,
+              "unedited_note": stats["unedited_note"]})
+    if (pathlib.Path(out) / "config.json").is_file():
+        marker.stamp(str(out), marker.fields(version=__version__, partial_layers=partial,
+                                             unedited_path_layers=unedited),
+                     required=bool(partial or unedited))
+    searchedit.write_card(str(out), a.base_licence, a.base_licence_link)
 
 
 # AT THE END OF THE FILE, for the reason recorded at the bottom of `capability.py`: running a

@@ -519,7 +519,7 @@ def test_the_command_bakes_and_exits_zero(tmp_path, model, capsys):
     path = streambake.save_directions(
         tmp_path / "d.safetensors", _directions(), model=str(model), mode="per_layer")
     assert streambake.main(["--model", str(model), "--directions", str(path),
-                            "--out", str(tmp_path / "out")]) == 0
+                            "--out", str(tmp_path / "out"), "--flat"]) == 0
     assert (tmp_path / "out" / "config.json").is_file()
 
 
@@ -527,7 +527,7 @@ def test_the_command_refuses_an_output_that_could_reach_the_model(tmp_path, mode
     path = streambake.save_directions(
         tmp_path / "d.safetensors", _directions(), model=str(model), mode="per_layer")
     with pytest.raises(SystemExit, match="model directory itself"):
-        streambake.main(["--model", str(model), "--directions", str(path), "--out", str(model)])
+        streambake.main(["--model", str(model), "--directions", str(path), "--out", str(model), "--flat"])
 
 
 def test_a_model_path_that_differs_from_the_recorded_one_is_a_note_and_not_a_refusal(
@@ -538,7 +538,7 @@ def test_a_model_path_that_differs_from_the_recorded_one_is_a_note_and_not_a_ref
     path = streambake.save_directions(
         tmp_path / "d.safetensors", _directions(), model="somewhere/else", mode="per_layer")
     assert streambake.main(["--model", str(model), "--directions", str(path),
-                            "--out", str(tmp_path / "out")]) == 0
+                            "--out", str(tmp_path / "out"), "--flat"]) == 0
     assert "different machines" in capsys.readouterr().out
 
 
@@ -553,7 +553,7 @@ def test_the_mode_comes_from_the_file_when_the_flag_is_absent(tmp_path, model):
     path = streambake.save_directions(tmp_path / "d.safetensors", dirs, model=str(model),
                                       mode="single")
     streambake.main(["--model", str(model), "--directions", str(path),
-                     "--out", str(tmp_path / "out")])
+                     "--out", str(tmp_path / "out"), "--flat"])
     assert torch.equal(_read(tmp_path / "out" / "model-0.safetensors", name), expected)
 
 

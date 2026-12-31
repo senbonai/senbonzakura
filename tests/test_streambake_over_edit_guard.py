@@ -73,7 +73,8 @@ def _directions(path, picks, *, raw_picks=None):
 
 
 def _run(model, directions, out, *flags):
-    return streambake.main(["--model", str(model), "--directions", str(directions), "--out", str(out), *flags])
+    argv = ["--model", str(model), "--directions", str(directions), "--out", str(out), "--flat", *flags]
+    return streambake.main(argv)
 
 
 @pytest.mark.parametrize("build", [_qwen3_moe, _gemma4])

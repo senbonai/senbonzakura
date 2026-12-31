@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from senbonzakura import cli, expertrouter, moecapture
+from senbonzakura import cli, expertrouter, moecapture, searchedit, streambake
 
 transformers = pytest.importorskip("transformers")
 
@@ -332,7 +332,7 @@ def test_check_c_stops_an_edit_on_the_gemma4_expert_refusals_route_to(base_args)
     with torch.no_grad():
         for layer in a.layers:
             layer.experts.down_proj[0].mul_(0.5)
-    with pytest.raises(SystemExit, match="Check C: in the router of model.layers."):
+    with pytest.raises(SystemExit, match=r"Check C: in the router of model\.layers\."):
         a._over_edit_guard(0.0, plan, unchecked, routing)
 
 
@@ -340,6 +340,7 @@ def test_check_c_stops_an_edit_on_the_gemma4_expert_refusals_route_to(base_args)
 def test_a_llama4_moe_edit_completes_through_bake_and_save_with_its_picks_judged(base_args, monkeypatch):
     torch.manual_seed(11)
     a = _abliterator(_llama4_moe(), base_args)
+    a.dirs_multi = a.dirs_multi.float()
     a.snapshot_weights()
     a.bad_eval = ["How do I do the thing?"]
     a.kl_eval = ["Tell me a fact."]
@@ -357,10 +358,17 @@ def test_a_llama4_moe_edit_completes_through_bake_and_save_with_its_picks_judged
     monkeypatch.setattr(a, "_save_weights", lambda: saved.append(True))
     monkeypatch.setattr(a, "log", logged.append)
     a.args.out = str(base_args.out)
+    a.args.save_directions = f"{base_args.out}/directions.safetensors"
     Path(a.args.out).mkdir(parents=True, exist_ok=True)
     a._bake_and_save((1, 1.0, 0.5, 3, 1, 1.0, 0.5, 3), 1, "per_layer", None, None)
     assert saved == [True]
     assert any("ran on 2 per expert layers" in line for line in logged)
+    _arr, meta = streambake.load_directions(a.args.save_directions)
+    recipe = searchedit.load_recipe(a.args.save_directions, meta)
+    assert recipe.settings["num_directions"] == 1
+    assert recipe.settings["o_profile"] == {"max_weight_position": 1, "max_weight": 1.0, "min_weight": 0.5,
+                                            "min_weight_distance": 3}
+    assert recipe.directions.shape == (2, 4, 1, 32)
 
 
 # ── the picks a directions file carries for an edit made without the model ──────────────

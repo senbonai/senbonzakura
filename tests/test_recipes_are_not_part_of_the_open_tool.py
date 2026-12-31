@@ -52,7 +52,7 @@ def test_a_stream_bake_edits_the_model_and_writes_no_recipe(tmp_path, capsys):
     make_checkpoint(model)
     directions = tmp_path / "dirs.safetensors"
     make_directions(directions)
-    code = streambake.main(["--model", str(model), "--directions", str(directions), "--out", str(out)])
+    code = streambake.main(["--model", str(model), "--directions", str(directions), "--out", str(out), "--flat"])
     assert code == 0
     assert (out / "model.safetensors").is_file()
     assert not (out / "recipe.json").exists()

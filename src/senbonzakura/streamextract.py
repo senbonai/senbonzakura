@@ -456,7 +456,7 @@ def extract(model_id, out, *, dir_prompts, k_max, k_min, mode, seed, device,
     log(f"directions written to {out} "
         f"({streambake.describe_directions(abl.dirs_multi.cpu().numpy())})")
     log("")
-    log("NOTHING HERE HAS BEEN MEASURED. This is a direction set and not a result: no bake ran, "
+    log("NO SEARCH RAN, AND NOTHING HERE HAS BEEN MEASURED. This is a direction set and not a result: no bake ran, "
         "no refusal rate was scored and no KL was computed, so whether these directions work on "
         "this model is still an open question. Apply them and find out:")
     log(f"  {PROG} stream-bake --model {model_id} --directions {out} --out ./edited")

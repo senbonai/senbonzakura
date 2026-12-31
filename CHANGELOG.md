@@ -29,6 +29,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Changed
 
+- `stream-bake` now applies the exact edit the search picked, and refuses a directions file without the search's settings unless you pass `--flat`.
+- `stream-bake` now measures refusals, drift and broken replies when the model fits in memory, and writes a record, a marker and an edited model card instead of copying the base model's card.
 - The engine now needs Python 3.12 or newer.
 - Padded batches on a CUDA card are now sized to its free memory, longest prompts first, when no `--batch` is given; replies can differ from those of earlier batch sizes.
 - The engine now runs on transformers 5.27.1, and follows each new release once it has been checked.

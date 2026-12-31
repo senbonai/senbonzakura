@@ -34,7 +34,8 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "senbonzakura"
 #: below instead of quietly joining a list built from the code it is meant to be checking.
 CALLERS = (
     "attribution_hf.py", "benchmarks.py", "capability.py", "cli.py", "coherence.py", "drift.py", "jailbreak.py",
-    "leak.py", "margin.py", "multiturn.py", "score.py", "streamextract.py", "tamper.py",
+    "leak.py", "margin.py", "multiturn.py", "score.py", "searchedit.py",
+    "streamextract.py", "tamper.py",
     "toolcall.py",
 )
 
