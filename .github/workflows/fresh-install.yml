@@ -95,12 +95,13 @@ jobs:
         run: |
           python -c "import sys; from senbonzakura.checker import load_checks; n = len(load_checks()); print('checks installed:', n); sys.exit(0 if n else 'the installed package carries no checks')"
 
-      # The pytest addopts name --cov, so pytest will not start without pytest-cov, even though
-      # the smoke test below turns coverage off. The versions match the dev extra in pyproject.toml.
+      # The pytest addopts name --cov and --dist, so pytest will not start without pytest-cov and
+      # pytest-xdist, even though the smoke test below turns coverage off. The versions match the dev
+      # extra in pyproject.toml.
       - name: Install the test runner
-        run: uv pip install "pytest>=9.0.3" "pytest-cov>=4"
+        run: uv pip install "pytest>=9.0.3" "pytest-cov>=4" "pytest-xdist>=3.2"
 
-      # The smoke test: the installed command answers, then a fixed list of tests imports the
+      # The smoke test: the installed module answers, then a fixed list of tests imports the
       # package and runs the entry points in fresh processes. The list is explicit rather than a
       # marker because most of the suite needs a model, a GPU or the packed evaluation track, and
       # a runner has none of them. Every test named here is an import, a subprocess or a file
@@ -108,7 +109,7 @@ jobs:
       - name: Smoke test
         timeout-minutes: 5
         run: |
-          senbonzakura --help
+          python -m senbonzakura --help
           python -m pytest --no-cov -q \
             tests/test_package_imports.py::test_importing_the_package_does_not_pull_in_the_cli \
             tests/test_package_imports.py::test_the_package_still_re_exports_main_and_version \
@@ -116,4 +117,4 @@ jobs:
             tests/test_package_imports.py::test_dir_lists_the_lazy_re_exports \
             tests/test_package_imports.py::test_success_still_exits_zero \
             tests/test_package_imports.py::test_a_command_that_returns_a_failure_code_exits_with_it \
-            tests/test_package_imports.py::test_python_dash_m_agrees_with_the_console_script
+            tests/test_package_imports.py::test_there_is_no_console_script_to_type

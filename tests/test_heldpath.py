@@ -14,6 +14,8 @@ from senbonzakura.crashsafe import atomic_write
 from senbonzakura.events import EventLog
 
 LINUX = sys.platform.startswith("linux")
+posix_paths = pytest.mark.skipif(
+    os.name != "posix", reason="a held folder ends in a POSIX real path, which Windows cannot spell")
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +39,7 @@ def test_anything_else_is_returned_as_given(given):
     assert heldpath.real(given) is given
 
 
+@posix_paths
 def test_a_path_object_inside_a_held_folder_is_answered_as_text(tmp_path):
     assert heldpath.real(tmp_path / heldpath.MARKER / "m") == "/m"
 
@@ -62,6 +65,7 @@ def test_a_text_that_names_no_held_folder_is_left_alone():
     assert heldpath.restore("/plain/path and /state/v") == "/plain/path and /state/v"
 
 
+@posix_paths
 def test_a_published_file_names_the_real_path(tmp_path):
     path = held(tmp_path, "/models/one")
     heldpath.note(path + "/")
@@ -73,6 +77,7 @@ def test_a_published_file_names_the_real_path(tmp_path):
     assert (tmp_path / "raw.bin").read_bytes() == path.encode()
 
 
+@posix_paths
 def test_an_event_names_the_real_path(tmp_path):
     path = held(tmp_path, "/models/one")
     heldpath.note(path + "/")
@@ -81,6 +86,7 @@ def test_an_event_names_the_real_path(tmp_path):
     assert json.loads((tmp_path / "events.jsonl").read_text())["path"] == "/models/one"
 
 
+@posix_paths
 def test_the_identity_of_a_held_model_is_its_real_one(tmp_path):
     path = held(tmp_path, "/models/one")
     os.makedirs(path)
@@ -134,6 +140,7 @@ def test_the_converter_takes_a_held_link_and_still_refuses_one_that_leaves_the_f
         assert refused.strip().startswith("other ->")
 
 
+@posix_paths
 def test_a_command_given_a_held_folder_prints_the_real_path(tmp_path, monkeypatch):
     path = held(tmp_path, "/models/one")
     out, err = io.StringIO(), io.StringIO()

@@ -53,6 +53,14 @@ def workflow():
     return yaml.safe_load(CI.read_text(encoding="utf-8"))
 
 
+def test_a_hand_started_supply_chain_run_leaves_out_the_reporting_jobs_unless_asked():
+    made = yaml.safe_load((ROOT / ".github" / "workflows" / "supply-chain.yml").read_text(encoding="utf-8"))
+    hand = made[True]["workflow_dispatch"]["inputs"]["reporting"]
+    assert hand["type"] == "boolean" and hand["default"] is False
+    for job in ("scheduled-audit", "pin-drift", "mutation-sample"):
+        assert made["jobs"][job]["if"] == "github.event.schedule == '17 7 * * 1' || inputs.reporting", job
+
+
 def test_the_workflow_is_readable_and_has_jobs(workflow):
     """Without this every test below passes on a parse that returned nothing."""
     assert isinstance(workflow, dict), type(workflow)

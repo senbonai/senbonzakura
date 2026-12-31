@@ -39,6 +39,8 @@ gh workflow run ci.yml --ref dev
 gh workflow run supply-chain.yml --ref dev
 ```
 
+A run started by hand leaves out the weekly reporting jobs. Add `-f reporting=true` to include them.
+
 ## The Contributor Licence Agreement
 
 Add one line to `CONTRIBUTORS.md` in your first pull request:

@@ -19,6 +19,7 @@ the suite proves nothing here, because by then something else has already
 imported `cli` and `sys.modules` is populated either way.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -283,6 +284,35 @@ def test_there_is_no_console_script_to_type():
         assert "scripts" not in project and "gui-scripts" not in project, (
             f"{pyproject.relative_to(ROOT)} declares a console script again. The command line is "
             f"not a public surface (Q-283); the app is the way in and `python -m` is the module route.")
+
+
+def _fresh_install_smoke():
+    workflow = (ROOT / ".github" / "workflows" / "fresh-install.yml").read_text(encoding="utf-8")
+    return workflow[workflow.index("- name: Smoke test"):]
+
+
+def test_the_fresh_install_smoke_test_types_no_console_script():
+    smoke = _fresh_install_smoke()
+    assert "python -m senbonzakura --help" in smoke
+    assert not re.search(r"(?m)^\s*senbonzakura\b", smoke)
+
+
+def test_every_test_the_fresh_install_smoke_test_names_exists():
+    named = re.findall(r"(tests/\w+\.py)::(\w+)", _fresh_install_smoke())
+    assert named
+    missing = [f"{path}::{name}" for path, name in named
+               if f"def {name}(" not in (ROOT / path).read_text(encoding="utf-8")]
+    assert missing == []
+
+
+def test_the_fresh_install_installs_every_plugin_the_pytest_options_need():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    options = project["tool"]["pytest"]["ini_options"]["addopts"]
+    workflow = (ROOT / ".github" / "workflows" / "fresh-install.yml").read_text(encoding="utf-8")
+    install = next(line for line in workflow.splitlines() if 'uv pip install "pytest>=' in line)
+    for flag, plugin in (("--cov", "pytest-cov"), ("--dist", "pytest-xdist")):
+        if flag in options:
+            assert f'"{plugin}>=' in install, f"{flag} needs {plugin}"
 
 
 def test_success_still_exits_zero():

@@ -101,7 +101,7 @@ The check can be set to make a contamination an error rather than a report, and 
 The tool calling row on a model card isn't part of the evaluation track. It is measured on the single request
 categories of the Berkeley Function Calling Leaderboard, `gorilla-llm/Berkeley-Function-Calling-Leaderboard` at
 revision `61fc0608cfd831fcfbbaa676ebdfef0ed963eeda` (Apache 2.0), fetched when it runs and checked file by file
-against pinned hashes. Its terms are in [the third party notices](../THIRD-PARTY-NOTICES.md).
+against pinned hashes. Its terms are in [the third party notices](https://github.com/senbonai/senbonzakura/blob/main/THIRD-PARTY-NOTICES.md).
 
 ## Citing
 

@@ -34,6 +34,12 @@ on:
           warning. Turn this on to rehearse the posture required status checks will need.
         type: boolean
         default: false
+      reporting:
+        description: >-
+          Also run the weekly reporting jobs. The mutation sample takes about an hour and a half,
+          and a pin waits for every job on the commit to finish.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -550,7 +556,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   scheduled-audit:
     name: Dependency advisories (reporting only)
-    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || inputs.reporting
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -595,7 +601,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   pin-drift:
     name: Action pins still resolve as recorded (reporting only)
-    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || inputs.reporting
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -700,7 +706,7 @@ jobs:
   # ---------------------------------------------------------------------------------------------
   mutation-sample:
     name: Mutation sample and ratchet (reporting, except the ratchet)
-    if: github.event.schedule == '17 7 * * 1' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '17 7 * * 1' || inputs.reporting
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:

@@ -84,10 +84,10 @@ def test_a_folder_reports_its_need_and_is_expanded_once(tmp_path, unpacked):
 def test_touched_files_are_hashed_and_changed_ones_are_expanded_again(tmp_path):
     src, _ = mlx_checkpoint(tmp_path / "src")
     out = autoexpand.expand_on_load(str(src), log=lambda m: None)["folder"]
-    os.utime(src / "model.safetensors", ns=(1, 1))
+    os.utime(src / "model.safetensors", ns=(10**9, 10**9))
     assert autoexpand.disk_need(str(src))["reused"]
     marker = expand.read_marker(out)
-    assert ["model.safetensors", (src / "model.safetensors").stat().st_size, 1] in marker["source_stat"]
+    assert ["model.safetensors", (src / "model.safetensors").stat().st_size, 10**9] in marker["source_stat"]
 
     (src / "tokenizer_config.json").write_text('{"changed": true}')
     assert not autoexpand.disk_need(str(src))["reused"]

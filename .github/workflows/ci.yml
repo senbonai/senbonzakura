@@ -1287,4 +1287,6 @@ jobs:
           uv pip install --system -e ".[cpu,dev]"
 
       - name: Run the slow proofs
-        run: python -m pytest -m slow -n 4 --no-cov -q
+        # This runner keeps no model cache and no llama.cpp checkout, so the real converter proofs
+        # skip here with their reason shown. They run on a machine that has both.
+        run: python -m pytest -m slow -n 4 --no-cov -q --allow-missing-model-cache
