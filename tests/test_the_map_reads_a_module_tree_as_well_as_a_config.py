@@ -12,6 +12,9 @@ config half is `tests/test_the_map_conforms_on_every_family_or_says_it_cannot.py
 The trees here are real `nn.Module`s built in the test, not mocks, because the thing under test is
 whether a block's mechanism can be recognised from the modules in it. A mock would recognise
 whatever the test told it to.
+
+Tests of `block_norms` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 from __future__ import annotations
 
@@ -298,23 +301,6 @@ def test_o_proj_on_a_child_called_mixer_is_attention_because_that_is_nemotrons_a
     layer.mixer.o_proj = nn.Linear(4, 4)
     layer.mlp = MLP()
     assert mm.block_kind(layer) is BlockKind.ATTENTION
-
-
-def test_a_block_whose_norms_are_listed_is_the_residual_patterns_shadow_and_says_so():
-    norms = mm.block_norms(block("attention"))
-    assert norms == ["input_layernorm", "post_attention_layernorm"]
-
-
-def test_a_third_norm_shows_up_so_a_reader_knows_to_go_and_look():
-    layer = block("attention")
-    layer.pre_feedforward_layernorm = Norm()
-    assert "pre_feedforward_layernorm" in mm.block_norms(layer)
-
-
-def test_a_norm_shaped_attribute_with_no_weight_is_not_listed():
-    layer = block("attention")
-    layer.extra_norm = nn.Module()
-    assert "extra_norm" not in mm.block_norms(layer)
 
 
 # ── the whole description, from both sources at once ─────────────────────────────────────────

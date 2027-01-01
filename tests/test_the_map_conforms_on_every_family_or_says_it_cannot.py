@@ -32,6 +32,9 @@ THREE DISCIPLINES, AND THEY ARE WHAT MAKE IT WORTH HAVING.
 WHAT THIS SUITE DOES NOT DO. It does not load a model, read a weight, touch a card or reach the
 network. Every case is a config dict, hand-built or read from the local cache. So it says whether
 the MAP is right about a shape; it says nothing about whether an edit to that shape would work.
+
+Tests of `trailing_block_is_prediction_head` were removed on 2027-01-01 together with the code: nothing
+outside the tests called it (operator ruling, row 3.108).
 """
 from __future__ import annotations
 
@@ -884,24 +887,6 @@ def deepseek_v4_names(total=43):
             + ["mtp.0.attn.wkv.weight", "mtp.0.attn.q_norm.weight"])
 
 
-def test_the_in_stack_prediction_head_is_found_and_the_trailing_block_is_flagged():
-    found = mm.prediction_head(deepseek_v3_names(), stack_prefix="model.layers")
-    assert found.in_stack.value == [61]
-    assert found.in_stack.source == "tensor names"
-    assert not found.own_stack.known
-    assert set(mm.PREDICTION_HEAD_MARKERS) <= set(found.markers)
-    assert mm.trailing_block_is_prediction_head(
-        deepseek_v3_names(), stack_prefix="model.layers", total=62).value is True
-
-
-def test_a_separate_prediction_head_stack_leaves_every_decoder_block_a_decoder_block():
-    found = mm.prediction_head(qwen_mtp_names(), stack_prefix="model.language_model.layers")
-    assert found.in_stack.value == []
-    assert found.own_stack.value == "mtp.layers"
-    assert mm.trailing_block_is_prediction_head(
-        qwen_mtp_names(), stack_prefix="model.language_model.layers", total=40).value is False
-
-
 def test_both_sub_conventions_of_the_separate_stack_resolve_to_a_walkable_prefix():
     """`mtp.layers.{i}` on the Qwen family and `mtp.{i}` on DeepSeek V4. A reader handed the bare
     marker for the first one has a prefix it cannot walk.
@@ -910,20 +895,6 @@ def test_both_sub_conventions_of_the_separate_stack_resolve_to_a_walkable_prefix
                               stack_prefix="model.language_model.layers").own_stack.value == "mtp.layers"
     assert mm.prediction_head(deepseek_v4_names(),
                               stack_prefix="layers").own_stack.value == "mtp"
-
-
-def test_the_weak_markers_never_decide_on_their_own():
-    """`shared_head` is on 12 of the corpus's 15 in-stack models and `embed_tokens` on only 6, so
-    neither is evidence enough by itself. A tied output head on an ordinary final block must not
-    be read as a prediction head.
-    """
-    names = ([f"model.layers.{i}.self_attn.q_proj.weight" for i in range(4)]
-             + ["model.layers.3.embed_tokens.weight", "model.layers.3.shared_head.head.weight"])
-    found = mm.prediction_head(names, stack_prefix="model.layers")
-    assert found.in_stack.value == []
-    assert "embed_tokens" in found.markers, "the evidence is still recorded"
-    assert mm.trailing_block_is_prediction_head(
-        names, stack_prefix="model.layers", total=4).value is False
 
 
 def test_no_tensor_names_is_unknown_with_a_reason_and_never_a_no():
@@ -942,24 +913,6 @@ def test_names_with_no_stack_prefix_can_still_find_a_separate_stack():
     assert found.own_stack.value == "mtp.layers"
     assert not found.in_stack.known
     assert "no decoder stack prefix was given" in found.in_stack.why
-
-
-def test_the_trailing_block_question_is_unanswerable_rather_than_false_without_names():
-    got = mm.trailing_block_is_prediction_head([], stack_prefix="model.layers")
-    assert not got.known
-    assert got.why
-
-
-def test_the_trailing_index_is_counted_from_the_names_when_no_total_is_given():
-    got = mm.trailing_block_is_prediction_head(deepseek_v3_names(), stack_prefix="model.layers")
-    assert got.value is True
-
-
-def test_a_prefix_that_matches_nothing_says_so_rather_than_answering_no():
-    got = mm.trailing_block_is_prediction_head(
-        ["some.other.tree.0.weight"], stack_prefix="model.layers")
-    assert not got.known
-    assert "no trailing block to describe" in got.why
 
 
 def test_an_expert_index_is_never_mistaken_for_a_block_index():

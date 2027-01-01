@@ -834,23 +834,6 @@ def gguf_suffix(config_key):
     raise KeyError(f"{config_key!r} has no GGUF spelling in GGUF_METADATA_SPELLINGS")
 
 
-def gguf_config(metadata):
-    """A config-shaped dict from GGUF metadata, spelled the way `GGUF_METADATA_SPELLINGS` says.
-
-    The architecture prefix is taken from `general.architecture` and stripped, so the same table
-    serves every GGUF family. Keys the table does not know are left out rather than guessed.
-    """
-    arch = metadata.get("general.architecture")
-    if not isinstance(arch, str):
-        return {}
-    cfg = {"model_type": arch}
-    for suffix, key in GGUF_METADATA_SPELLINGS.items():
-        value = metadata.get(f"{arch}.{suffix}")
-        if value is not None:
-            cfg[key] = value
-    return cfg
-
-
 def _one_value(value, key, differing):
     """A per modality list (`moe_num_experts: [64, 64]`) as its one value.
 
@@ -1419,29 +1402,6 @@ def _own_stack_prefix(names):
     return None
 
 
-def trailing_block_is_prediction_head(names, *, stack_prefix, total=None):
-    """Is the LAST entry of the decoder stack a prediction head rather than a decoder block?
-
-    The question an editor actually has: it is about to walk `total` blocks and needs to know
-    whether the last one is a decoder block. Returns a `Resolved` bool so "nobody can tell"
-    survives as its own answer rather than collapsing into False.
-    """
-    found = prediction_head(names, stack_prefix=stack_prefix)
-    if not found.in_stack.known:
-        return Resolved(why=found.in_stack.why)
-    heads = found.in_stack.value
-    if total is None:
-        indices = [block_of(n, stack_prefix) for n in names if stack_prefix]
-        indices = [i for i in indices if i is not None]
-        if not indices:
-            return Resolved(why="no tensor name sits under the decoder stack prefix, so there is "
-                                "no trailing block to describe")
-        total = max(indices) + 1
-    return Resolved(value=(total - 1) in heads, source="tensor names",
-                    why=None) if heads else Resolved(
-        value=False, source="tensor names")
-
-
 def block_outproj_param(block):
     """A block's `out_proj` module when it carries a two-dimensional weight, else None.
 
@@ -1562,27 +1522,6 @@ def mixer_outproj(layer):
         if found is not None:
             return found
     return None
-
-
-def block_norms(layer):
-    """The normalisation attributes this block exposes, sorted. The residual pattern's shadow.
-
-    THIS IS NOT A MEASUREMENT OF THE RESIDUAL STREAM and the map says so in words. A block holding
-    an `input_layernorm` and a `post_attention_layernorm` and nothing else is pre-norm by the usual
-    convention; a block holding a third norm is doing something the convention does not cover. Both
-    of those are hints to go and look with a forward pass, not conclusions.
-    """
-    found = []
-    for name in dir(layer):
-        if name.startswith("_"):
-            continue
-        low = name.lower()
-        if "norm" not in low and not low.startswith("ln"):
-            continue
-        mod = getattr(layer, name, None)
-        if mod is not None and getattr(mod, "weight", None) is not None:
-            found.append(name)
-    return sorted(found)
 
 
 # ----------------------------------------------------------------------------------------------

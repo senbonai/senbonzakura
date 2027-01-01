@@ -15,6 +15,9 @@ two expert layouts this project has observed:
                                           135-byte git-LFS pointer stubs; trimmed to blocks 0, 1, 47
 
 No hybrid checkpoint with weights is in this list yet. A hybrid claim needs a fixture of its own.
+
+Tests of `gguf_config` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 import json
 from pathlib import Path
@@ -45,43 +48,11 @@ def _describe(inventory, config=None):
     return modelmap.describe(config=cfg, tensor_shapes=_shapes(inventory))
 
 
-def test_gguf_metadata_spells_the_config_keys_the_map_reads():
-    cfg = modelmap.gguf_config(GGUF["metadata"])
-    assert cfg["model_type"] == "qwen3moe"
-    assert cfg["num_hidden_layers"] == 48
-    assert cfg["num_local_experts"] == 128
-    assert cfg["num_experts_per_tok"] == 8
-    assert cfg["moe_intermediate_size"] == 768
-    assert cfg["hidden_size"] == 2048
-    assert cfg["num_attention_heads"] == 32
-    assert cfg["num_key_value_heads"] == 4
-
-
-def test_gguf_metadata_gives_the_same_expert_count_as_the_safetensors_config_of_the_same_model():
-    gguf_cfg = modelmap.gguf_config(GGUF["metadata"])
-    assert gguf_cfg["num_local_experts"] == INDEX["config"]["num_local_experts"] == 128
-    assert gguf_cfg["num_experts_per_tok"] == INDEX["config"]["num_experts_per_tok"] == 8
-
-
-def test_stacked_gguf_experts_are_counted_from_the_leading_shape_axis():
-    d = _describe(GGUF, modelmap.gguf_config(GGUF["metadata"]))
-    assert d.observed_experts == modelmap.ObservedExperts(storage="stacked", count=128)
-    assert d.experts.routed.value == 128
-    assert d.experts.is_mixture is True
-
-
 def test_per_expert_safetensors_experts_are_counted_by_index_within_each_block():
     d = _describe(INDEX)
     assert d.observed_experts == modelmap.ObservedExperts(storage="per_expert", count=128)
     assert d.experts.routed.value == 128
     assert d.experts.is_mixture is True
-
-
-def test_the_two_expert_layouts_agree_on_the_count_and_disagree_only_on_storage():
-    gguf = _describe(GGUF, modelmap.gguf_config(GGUF["metadata"])).observed_experts
-    index = _describe(INDEX).observed_experts
-    assert gguf.count == index.count == 128
-    assert gguf.storage != index.storage
 
 
 @pytest.mark.parametrize("inventory", [QWEN3, ABL4B], ids=["qwen3-1.7b", "abl-4b"])
@@ -101,10 +72,6 @@ def test_a_gguf_block_prefix_is_found_from_its_names_and_is_not_the_safetensors_
 def test_block_of_reads_the_first_integer_so_an_expert_index_is_not_a_block():
     name = "model.layers.7.mlp.experts.63.up_proj.weight"
     assert modelmap.block_of(name, "model.layers") == 7
-
-
-def test_gguf_metadata_without_an_architecture_is_left_empty_not_guessed():
-    assert modelmap.gguf_config({"qwen3moe.block_count": 48}) == {}
 
 
 def test_stacked_experts_with_no_shape_report_no_count_with_a_reason():
