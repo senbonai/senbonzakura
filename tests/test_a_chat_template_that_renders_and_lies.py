@@ -20,6 +20,9 @@ The validator was also run against every chat template on the development machin
 result is recorded in the report rather than here: two of seven findings on real published
 tokenisers, both on a model whose markers are genuinely absent from its vocabulary, and no
 findings on either model this project measures.
+
+Tests of `compare_renderings` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 import pytest
 
@@ -390,33 +393,6 @@ def test_a_reasoning_marker_far_from_the_end_is_not_the_compass_problem():
 
     record = chattemplate.audit(_tok(closed, vocabulary=(*MARKERS, "<think>", "</think>")))
     assert not [f for f in record["findings"] if f["code"] == "thinking_opener"]
-
-
-# ── two renderers on one conversation ────────────────────────────────────────────
-def test_two_renderers_that_agree_exactly_produce_no_finding():
-    assert chattemplate.compare_renderings("<|im_start|>user\nhi", "<|im_start|>user\nhi") is None
-
-
-def test_two_renderers_that_differ_name_the_character_and_show_both_sides():
-    finding = chattemplate.compare_renderings(
-        "<|im_start|>user\nhi<|im_end|>", "<|im_start|>user\nhi<|eot_id|>",
-        left_label="transformers", right_label="the GGUF")
-    assert finding.severity == REFUSE
-    assert finding.code == "renderers_agree"
-    assert "transformers and the GGUF render" in finding.what
-    assert "character 21" in finding.what
-    assert "prompt formats rather than between runners" in finding.why
-
-
-def test_one_rendering_being_a_prefix_of_the_other_is_still_a_difference():
-    finding = chattemplate.compare_renderings("<|im_start|>user\nhi", "<|im_start|>user\nhi\n")
-    assert finding is not None
-    assert "character 19" in finding.what
-
-
-def test_a_rendering_difference_names_the_character_but_never_the_prompt_text():
-    finding = chattemplate.compare_renderings("<|im_start|>user\nsecret question", "<|im_start|>user\nother")
-    assert "character" in finding.what and "secret question" not in finding.what and "other" not in finding.what
 
 
 def test_token_ids_that_are_identical_produce_no_finding():

@@ -415,36 +415,6 @@ def worst(findings):
                key=lambda s: _RANK.get(s, 0))
 
 
-def compare_renderings(left, right, *, left_label="transformers", right_label="the GGUF"):
-    """Two renderers on one conversation, and where they part company.
-
-    THIS IS THE CHECK THAT MAKES TWO PATHS ONE MEASUREMENT. A figure from a GGUF and a figure
-    from a safetensors checkpoint are the same measurement only if the model read the same text,
-    and the two formats carry their own copies of the template. Measured on 2026-10-05: for one
-    model the llama.cpp server's `/apply-template` and this package's own renderer agreed byte
-    for byte on all 40 prompts of a run, which is a result worth having rather than an assumption
-    worth making.
-
-    Returns a finding, or None when the two agree exactly.
-    """
-    if left == right:
-        return None
-    for i, (a, b) in enumerate(zip(left, right, strict=False)):
-        if a != b:
-            at = i
-            break
-    else:
-        at = min(len(left), len(right))
-    # The message names the position, never the text: a prompt's characters must not reach an error or a log.
-    return Finding(
-        "renderers_agree", REFUSE,
-        f"{left_label} and {right_label} render this conversation differently from character "
-        f"{at} (of {len(left)} and {len(right)})",
-        "A number from one path cannot be quoted beside a number from the other, because the "
-        "two models were asked different things. Whichever template is wrong, the comparison is "
-        "between prompt formats rather than between runners.")
-
-
 def compare_token_ids(left, right, *, index, left_label="transformers", right_label="the GGUF"):
     """Two encodings of one prompt, and where they part company, as token ids.
 
