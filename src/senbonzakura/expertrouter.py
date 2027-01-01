@@ -55,12 +55,6 @@ def top_k_experts(router_logits, k):
     return torch.topk(router_logits.float(), k, dim=1).indices
 
 
-def firing_counts(router_logits, k):
-    """How many tokens each expert receives, as an int64 `[experts]` tensor. The total is `tokens * k`."""
-    indices = top_k_experts(router_logits, k)
-    return torch.bincount(indices.flatten(), minlength=router_logits.shape[1])
-
-
 @dataclass(frozen=True)
 class FiringReport:
     """Which experts fire on a set of prompts, one router layer at a time.
@@ -118,8 +112,3 @@ def report_from_indices(indices, experts):
         )
     counts = torch.bincount(indices.flatten().to(torch.int64), minlength=experts)
     return FiringReport(experts=experts, k=k, tokens=tokens, counts=tuple(int(c) for c in counts.tolist()))
-
-
-def firing_report(router_logits, k):
-    """The report for one router layer, ranking its logits top k (see `report_from_indices` for routed indices)."""
-    return report_from_indices(top_k_experts(router_logits, k), int(router_logits.shape[1]))
