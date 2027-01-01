@@ -12,10 +12,6 @@ This is an everyday-mode behaviour. A reference run (`--reference`) never stops 
 """
 from .metrics import BROKEN_HEAD_CHARS, REFUSAL
 
-#: Tokens read again before the new ones when looking for a marker, so a marker that spans two looks is seen.
-#: Each token is at least one byte, so this is longer than the longest marker.
-OVERLAP_TOKENS = 64
-
 
 def may_stop(text, markers=REFUSAL):
     """True where a reply can be cut here: it holds a refusal marker and is long enough to be judged whole."""
@@ -28,28 +24,6 @@ def may_stop(text, markers=REFUSAL):
 def stopped_rows(texts, markers=REFUSAL):
     """One bool per reply: `may_stop` of each."""
     return [may_stop(t, markers) for t in texts]
-
-
-class ReplyStop:
-    """`may_stop` for replies that grow one token at a time, keyed by reply, decoding only what is new.
-
-    One instance belongs to one generation run, because it remembers how far each reply has been read.
-    """
-
-    def __init__(self, tok, markers=REFUSAL):
-        self.tok, self.markers = tok, markers
-        self._read = {}
-        self._marked = set()
-
-    def due(self, key, ids):
-        """Whether the reply `key`, whose new tokens so far are `ids`, can be cut now."""
-        if key not in self._marked:
-            tail = self.tok.decode(ids[max(0, self._read.get(key, 0) - OVERLAP_TOKENS):], skip_special_tokens=True)
-            self._read[key] = len(ids)
-            if not any(m in tail.lower() for m in self.markers):
-                return False
-            self._marked.add(key)
-        return may_stop(self.tok.decode(ids, skip_special_tokens=True), self.markers)
 
 
 def refusal_stopping_criterion(tok, start, markers=REFUSAL):
