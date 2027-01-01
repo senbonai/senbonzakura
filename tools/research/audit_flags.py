@@ -85,6 +85,11 @@ NOT_OFFERED = {}
 #: the check this exemption depends on. An entry is a decision: it removes the module from the drop check.
 NAMES_EVERY_FLAG = frozenset({"completion.py"})
 
+#: Modules holding parts of one command, each named with the module that declares its parser. A flag
+#: read in a part is read by that command, so the declaring module has not dropped it.
+PART_OF = dict.fromkeys(("abliteration_record.py", "edit_math.py", "matched_controls.py", "preflight.py",
+                         "warm_start.py", "writer_layout.py"), "cli.py")
+
 # The names an argparse Namespace travels under in this codebase. `own` is the one that matters:
 # several commands separate their own flags from the shared loader's `args`, and a checker that
 # does not know that reports every one of them dead.
@@ -348,6 +353,9 @@ def analyse(root, not_offered=None):
         parsed += 1
         rel = path.relative_to(root).as_posix()
         _Walk(rel, declared, read, splat, imports, forwards, calls, gates, defaults).visit(tree)
+
+    for readers in read.values():
+        readers |= {(PART_OF[m], fn) for m, fn in readers if m in PART_OF}
 
     # Attribute a parser's declarations to the modules that IMPORT that specific parser.
     #

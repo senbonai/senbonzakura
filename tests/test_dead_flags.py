@@ -727,3 +727,31 @@ def test_a_switch_read_from_a_declaring_module_that_is_not_a_literal_is_taken_as
         """,
         elsewhere=_SWITCHED_ELSEWHERE)
     assert [(d, m) for d, m, *_rest in unkept] == [("base", "runner.py")]
+
+
+def test_a_flag_read_in_a_part_of_the_command_is_kept_by_the_module_that_declares_it(tmp_path):
+    sources = dict(
+        cli="""
+            def build_parser():
+                ap = make()
+                ap.add_argument("--near", default="")
+                ap.add_argument("--far", default="")
+                return ap
+
+            def run(args):
+                return args.near
+        """)
+    part = """
+        def check(args):
+            return args.far
+    """
+    _dead, _inspected, unkept = analyse_source(tmp_path / "part", preflight=part, **sources)
+    assert not unkept
+    _dead, _inspected, unkept = analyse_source(tmp_path / "other", score=part, **sources)
+    assert [(d, m) for d, m, *_rest in unkept] == [("far", "cli.py")]
+
+
+def test_every_named_part_of_a_command_is_in_the_package():
+    for part, owner in audit_flags.PART_OF.items():
+        package = pathlib.Path(PACKAGE)
+        assert (package / part).is_file() and (package / owner).is_file(), f"{part} of {owner}"
