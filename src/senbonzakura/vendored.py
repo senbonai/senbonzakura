@@ -105,6 +105,8 @@ def find_binary(name, *, key=None, search_path=True, log=None):
 
     if k:
         cand = VENDOR_BIN / k / (f"{name}.exe" if k.startswith("windows") else name)
+        if cand.is_file():
+            make_executable(cand)
         if _executable(cand):
             return cand, "vendored"
 

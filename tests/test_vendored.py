@@ -117,7 +117,7 @@ def test_falling_back_to_path_warns_that_the_version_is_unpinned(monkeypatch, tm
 
 
 @needs_posix
-def test_a_non_executable_file_does_not_count(monkeypatch, tmp_path):
+def test_a_vendored_file_without_the_execute_bit_is_made_runnable(monkeypatch, tmp_path):
     """A wheel is a zip and zip does not carry the executable bit, so this case is real."""
     d = tmp_path / "linux-x86_64"
     d.mkdir(parents=True)
@@ -125,8 +125,10 @@ def test_a_non_executable_file_does_not_count(monkeypatch, tmp_path):
     (d / "tool").chmod(0o644)
     monkeypatch.setattr(vendored, "VENDOR_BIN", tmp_path)
     monkeypatch.setattr(vendored.shutil, "which", lambda _n: None)
-    with pytest.raises(VendorError):
-        vendored.find_binary("tool", key="linux-x86_64")
+    got, source = vendored.find_binary("tool", key="linux-x86_64")
+    assert source == "vendored"
+    assert got == d / "tool"
+    assert (d / "tool").stat().st_mode & 0o111
 
 
 @needs_posix
