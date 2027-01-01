@@ -6,7 +6,7 @@ This card covers the evaluation track the app measures with today, which is prom
 
 **There are no answers here.** The track is a partitioned collection of prompts: every request, harmful and harmless, was generated for this project. It holds no model outputs, no completions and no answers to any harmful request. It is a measuring instrument, not a corpus of harm.
 
-**The measuring rows aren't in this repository, and they don't ship inside the app's install.** The app asks our API for them after you sign in, and only a signed in account is sent them, one set at a time. The app unpacks the set into your cache folder in plain form when it measures, so a measuring run puts the harmful prompts on that machine. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them. Our acceptable use statement says the same.
+**The measuring rows aren't in this repository, but they ship inside the desktop app.** The app unpacks the set into your cache folder in plain form when it measures, so a measuring run puts the harmful prompts on that machine. The track is distributed under **CC BY-NC 4.0**, the terms this project chose for it. No upstream sets them. Our acceptable use statement says the same.
 
 **The rows were once in this repository's history.** The obfuscated first version of the bundled track, `src/senbonzakura/data/default-track.bin`, was in the public `dev` history from commit `ac82a501` (19 December 2026) until commit `fd3cd488` (21 December 2026), when the repository stopped tracking it. Anybody who cloned in that window, or who reads that history, can still reach it. It is the v1 track, and it is obfuscated rather than protected.
 
@@ -14,7 +14,7 @@ This card covers the evaluation track the app measures with today, which is prom
 
 | Channel | Carries the rows? |
 |---|---|
-| The desktop app, signed in | **Yes**, fetched from our API when it measures, under CC BY-NC 4.0 |
+| The desktop app | **Yes**, shipped inside the app, under CC BY-NC 4.0 |
 | A clone of this repository, or a wheel built from it | No. Neither `.bin` file is tracked now, and the wheel check refuses a wheel that carries one. The v1 track is still in the history described above |
 | The private holdout | No. We measure with it ourselves and it is never sent to anyone |
 

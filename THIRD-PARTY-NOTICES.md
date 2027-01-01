@@ -66,7 +66,7 @@ first time a corpus is loaded in a process.
 ## The evaluation track
 
 The evaluation track reaches users only through the Senbonzakura desktop app, which
-fetches it after a user signs in and supplies it to the engine; it isn't in this
+ships it inside the desktop app and supplies it to the engine; it isn't in this
 repository, and `tools/ci/check_wheel.py` refuses a wheel of the open engine that
 carries it. Its notice stays here because
 the engine prints this notice whenever it loads the track, and the notice names
