@@ -179,13 +179,6 @@ class PeakVram:
         self._sample()
         return False
 
-    def as_record(self):
-        """The pair, in MiB, shaped for a run record. None stays None."""
-        mib = lambda b: None if b is None else round(b / (1024 * 1024))  # noqa: E731
-        return {"peak_vram_mib": mib(self.peak_bytes),
-                "baseline_vram_mib": mib(self.baseline_bytes),
-                "vram_samples": self.samples}
-
 
 def _is_oom(exc, extra_types=()):
     # True for a CUDA out-of-memory error across torch versions: the dedicated OutOfMemoryError on

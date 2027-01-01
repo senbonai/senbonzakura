@@ -11,6 +11,9 @@ the arm is being judged on, so the sampler shells out instead.
 That is the one place in this repository where two mechanisms read the same fact on purpose, and
 the reason is written at `resources.cuda_used_bytes_external`: the governor reads in-process at
 4 Hz during our own run, and this reads out-of-process at well under 1 Hz during somebody else's.
+
+Tests of `as_record` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 from __future__ import annotations
 
@@ -51,7 +54,6 @@ def test_a_card_that_cannot_be_read_yields_none_and_a_sample_count_of_zero():
     assert p.peak_bytes is None
     assert p.baseline_bytes is None
     assert p.samples == 0
-    assert p.as_record() == {"peak_vram_mib": None, "baseline_vram_mib": None, "vram_samples": 0}
 
 
 def test_the_sampler_does_not_outlive_the_body_even_on_an_exception():
@@ -66,12 +68,6 @@ def test_the_sampler_does_not_outlive_the_body_even_on_an_exception():
         the_arm_dies()
     assert p._thread is not None and not p._thread.is_alive(), (
         "the sampling thread survived the body it was measuring")
-
-
-def test_the_record_is_mib_and_rounded():
-    with resources.PeakVram(interval_s=10, reader=lambda: 3 * 1024 * 1024 * 1024) as p:
-        pass
-    assert p.as_record()["peak_vram_mib"] == 3072
 
 
 def test_reading_the_card_never_imports_torch(monkeypatch):
