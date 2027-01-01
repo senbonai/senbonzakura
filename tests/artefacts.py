@@ -175,10 +175,6 @@ def _probe_binary():
     on_disk = name + ".exe" if key.startswith("windows") else name
     if (msg := _interrupted(platform_dir / on_disk)) is not None:
         return PARTIAL, [msg]
-    copy = platform_dir / on_disk
-    if copy.is_file() and not os.access(copy, os.X_OK):
-        # find_binary restores the execute bit, which would make a probe repair the file it checks.
-        return PARTIAL, [f"{copy} exists but is not executable, so it is not whole."]
     try:
         vendored.find_binary(name, key=key, search_path=False)
     except vendored.VendorError as e:

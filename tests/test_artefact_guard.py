@@ -11,6 +11,7 @@ carry harmful prompts into a test that only needs to know the loader accepted th
 import json
 import os
 import shutil
+import stat
 from importlib.metadata import PackageNotFoundError
 
 import artefacts
@@ -202,15 +203,29 @@ def test_a_vendored_binary_that_is_executable_is_complete(vendor_bin):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no execute bit; there the file's extension decides what runs")
-def test_a_vendored_binary_without_its_execute_bit_is_partial(vendor_bin):
+def test_a_vendored_binary_without_its_execute_bit_is_restored_and_complete(vendor_bin):
+    """A wheel or a tar extraction can drop the bit. The lookup restores it (a4016f30), so the binary is whole."""
     platform_dir = vendor_bin / KEY
     platform_dir.mkdir(parents=True)
     binary = platform_dir / QUANTIZE
     binary.write_bytes(b"\x7fELF")
     os.chmod(binary, 0o644)
-    if os.access(binary, os.X_OK):
-        pytest.skip("this process can execute a file with no execute bit (root), so the check cannot tell")
-    assert artefacts.probe("binary")[0] == artefacts.PARTIAL
+    assert artefacts.probe("binary") == (artefacts.COMPLETE, ())
+    assert binary.stat().st_mode & stat.S_IXUSR
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no execute bit; there the file's extension decides what runs")
+def test_a_vendored_binary_that_cannot_be_made_runnable_is_partial(vendor_bin, monkeypatch):
+    """When the bit cannot be restored, the binary is still reported, not passed over."""
+    platform_dir = vendor_bin / KEY
+    platform_dir.mkdir(parents=True)
+    binary = platform_dir / QUANTIZE
+    binary.write_bytes(b"\x7fELF")
+    os.chmod(binary, 0o644)
+    monkeypatch.setattr(vendored, "make_executable", lambda p: p)
+    state, problems = artefacts.probe("binary")
+    assert state == artefacts.PARTIAL
+    assert "no runnable llama-quantize" in problems[0]
 
 
 def test_an_interrupted_binary_download_is_partial(vendor_bin):
