@@ -469,15 +469,6 @@ def index_prediction_head(out, *, log=print):
     return len(carried)
 
 
-def carry_prediction_head(source, out, *, log=print):
-    """Stage a source's prediction head into a saved model and index it. Returns the number of tensors carried."""
-    staged = stage_prediction_head(source, out, log=log)
-    indexed = index_prediction_head(out, log=log)
-    if staged != indexed:
-        raise StreamBakeError(f"{out}: staged {staged} prediction-head tensor(s) but indexed {indexed}")
-    return indexed
-
-
 def skipped_writers(index, *, ablate_conv=True, family=None):
     """Writer-shaped tensors outside every declared decoder stack, as sorted `(stack, tensor)` pairs.
 

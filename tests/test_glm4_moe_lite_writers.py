@@ -244,11 +244,12 @@ def test_a_declared_dense_slot_count_that_disagrees_refuses_the_streamed_bake(tm
 # ── carrying the MTP block into a resident save ────────────────────────────────────────────────────
 
 
-def test_the_carry_copies_the_head_unchanged_and_indexes_it(tmp_path):
+def test_the_staged_head_copies_the_head_unchanged_and_indexes_it(tmp_path):
     src = _glm(tmp_path)
     out = tmp_path / "saved"
     transformers.Glm4MoeLiteForCausalLM(_glm_config()).save_pretrained(out, safe_serialization=True)
-    carried = streambake.carry_prediction_head(src, out, log=lambda _m: None)
+    carried = streambake.stage_prediction_head(src, out, log=lambda _m: None)
+    assert streambake.index_prediction_head(out, log=lambda _m: None) == carried
     assert carried == len([n for n in load_file(str(src / "model.safetensors")) if n.startswith(MTP_PREFIX)])
     source = load_file(str(src / "model.safetensors"))
     shard = load_file(str(out / "model-mtp.safetensors"))
@@ -260,7 +261,7 @@ def test_the_carry_copies_the_head_unchanged_and_indexes_it(tmp_path):
     assert all(index["weight_map"][n] == "model-mtp.safetensors" for n in shard)
 
 
-def test_the_carry_refuses_a_source_whose_config_declares_an_mtp_block_it_does_not_hold(tmp_path):
+def test_the_staged_head_refuses_a_source_whose_config_declares_an_mtp_block_it_does_not_hold(tmp_path):
     src = _glm(tmp_path, name="bare")
     tensors = load_file(str(src / "model.safetensors"))
     save_file({n: t for n, t in tensors.items() if not n.startswith(MTP_PREFIX)},
@@ -268,7 +269,7 @@ def test_the_carry_refuses_a_source_whose_config_declares_an_mtp_block_it_does_n
     out = tmp_path / "saved"
     transformers.Glm4MoeLiteForCausalLM(_glm_config()).save_pretrained(out, safe_serialization=True)
     with pytest.raises(streambake.StreamBakeError, match="declares 1 prediction"):
-        streambake.carry_prediction_head(src, out, log=lambda _m: None)
+        streambake.stage_prediction_head(src, out, log=lambda _m: None)
 
 
 # ── the resident walker on the tiny checkpoint ─────────────────────────────────────────────────────
