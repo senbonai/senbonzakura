@@ -51,8 +51,7 @@ def test_generate_keeps_its_old_return_shape(monkeypatch):
 def test_the_refusal_result_is_stamped_with_the_path_it_used():
     from senbonzakura import reference
     stamped = reference.stamp({"n": 1}, greedy.ENGINE_PADDED)
-    assert reference.recorded_path(stamped) == greedy.ENGINE_PADDED
-
+    assert stamped[reference.PATH_FIELD] == greedy.ENGINE_PADDED
 
 
 def _measure_args(**over):

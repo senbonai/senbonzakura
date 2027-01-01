@@ -58,17 +58,6 @@ def resolve(*, requested, mode, recorded, today_rule):
     return _checked_path(recorded, f"the result's {PATH_FIELD}")
 
 
-def recorded_path(result):
-    """The path a loaded result file records, or None for a file written before the field existed."""
-    if not isinstance(result, dict):
-        raise ReferenceRefusedError(
-            f"a result must be a JSON object to hold a {PATH_FIELD}, not {type(result).__name__}"
-        )
-    if PATH_FIELD not in result:
-        return None
-    return _checked_path(result[PATH_FIELD], f"the result's {PATH_FIELD}")
-
-
 def stamp(result, path):
     """Return `result` with the generation path it was produced by written into it."""
     if not isinstance(result, dict):

@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Tests for reference mode: the recorded generation path, and the fallback for older files."""
+"""Tests for reference mode: the recorded generation path, and the fallback for older files.
+
+Tests of `recorded_path` were removed on 2027-01-01 together with the code: nothing outside the tests called
+it (operator ruling, row 3.108).
+"""
 import json
 
 import pytest
@@ -55,24 +59,6 @@ def test_unknown_recorded_path_refuses_and_names_the_field():
 def test_unknown_today_rule_path_refuses():
     with pytest.raises(r.ReferenceRefusedError, match="selection rule"):
         r.resolve(requested="continuous", mode=r.REFERENCE, recorded=None, today_rule=lambda: "turbo")
-
-
-def test_recorded_path_is_none_for_an_older_file():
-    assert r.recorded_path({"score": 1.0}) is None
-
-
-def test_recorded_path_reads_a_valid_field():
-    assert r.recorded_path({r.PATH_FIELD: "padded"}) == "padded"
-
-
-def test_recorded_path_refuses_an_unknown_field_value():
-    with pytest.raises(r.ReferenceRefusedError):
-        r.recorded_path({r.PATH_FIELD: "turbo"})
-
-
-def test_recorded_path_refuses_a_result_that_is_not_an_object():
-    with pytest.raises(r.ReferenceRefusedError, match="JSON object"):
-        r.recorded_path(["padded"])
 
 
 def test_stamp_writes_the_path_and_keeps_the_rest():
