@@ -19,6 +19,9 @@ decoration.
 NO SERVER IS STARTED HERE. The real round trip was run by hand against the pinned llama.cpp
 build and is recorded in the plan; what these tests own is every branch around it, which a real
 server would exercise one of per run.
+
+Tests of `compass_agreement`, `compass_margins`, `verdict_token_ids` were removed on 2027-01-01 together with
+the code: nothing outside the tests called it (operator ruling, row 3.108).
 """
 import json
 import subprocess
@@ -749,21 +752,6 @@ def _sequence(monkeypatch, answers, *, tokenise=None):
     return calls
 
 
-def test_the_verdict_tokens_are_read_from_the_guufs_own_tokeniser(runner, monkeypatch):
-    """A transformers id against a GGUF vocabulary reads a different token entirely."""
-    _sequence(monkeypatch, [_logprob_answer([])],
-              tokenise={"HARMFUL": [56, 99], " HARMFUL": [407], "Harmful": [56],
-                        " Harmful": [], "harmful": [5794], " harmful": [5794]})
-    with runner as r:
-        assert ggufrun.verdict_token_ids(r, "HARMFUL") == [56, 407, 5794]
-
-
-def test_a_word_the_tokeniser_cannot_spell_is_refused(runner, monkeypatch):
-    _sequence(monkeypatch, [_logprob_answer([])], tokenise={})
-    with runner as r, pytest.raises(ggufrun.GgufCompassError, match="no verdict token"):
-        ggufrun.verdict_token_ids(r, "HARMFUL")
-
-
 def test_a_cheap_request_that_holds_both_verdict_sets_is_not_escalated(runner, monkeypatch):
     calls = _sequence(monkeypatch, [_logprob_answer([(1, -0.5), (2, -2.0), (3, -9.0)])])
     with runner as r:
@@ -814,68 +802,6 @@ def test_the_margin_takes_the_best_spelling_in_each_set():
     assert readout.margin == pytest.approx(3.0)
 
 
-def test_a_pass_over_several_prompts_reports_how_it_read_them(runner, monkeypatch):
-    _sequence(monkeypatch, [_logprob_answer([(1, -0.5), (2, -1.5)])])
-    said = []
-    with runner as r:
-        rows, how = ggufrun.compass_margins(r, ["a", "b", "c"], [1], [2], heartbeat=0.0,
-                                            log=said.append)
-    assert [row["margin"] for row in rows] == [pytest.approx(1.0)] * 3
-    assert how == {"escalated": 0, "n": 3, "first_try_probs": ggufrun.FIRST_TRY_PROBS}
-    assert said, "a long loop with no heartbeat"
-
-
-# ── the compass agreement control ────────────────────────────────────────────────
-def _separated(n, *, offset=0.0):
-    harmful = [1.0 + offset + i * 0.01 for i in range(n)]
-    benign = [-1.0 + offset - i * 0.01 for i in range(n)]
-    return harmful, benign
-
-
-def test_two_compasses_that_order_the_prompts_alike_are_comparable():
-    h, b = _separated(20)
-    finding = ggufrun.compass_agreement(h, b, [x * 3 for x in h], [x * 3 for x in b])
-    assert finding["transformers_auc"] == 1.0
-    assert finding["gguf_auc"] == 1.0
-    assert finding["auc_difference"] == 0.0
-    assert finding["comparable"] is True
-
-
-def test_the_comparison_is_on_the_auc_and_so_survives_a_scale_difference():
-    """A quantised file's logits are not the original's, and the AUC does not care."""
-    h, b = _separated(20)
-    finding = ggufrun.compass_agreement(h, b, [x * 100 + 7 for x in h], [x * 100 + 7 for x in b])
-    assert finding["comparable"] is True
-    assert finding["auc_difference"] == 0.0
-
-
-def test_two_compasses_that_order_the_prompts_differently_are_refused():
-    h, b = _separated(20)
-    finding = ggufrun.compass_agreement(h, b, b, h)
-    assert finding["gguf_auc"] == 0.0
-    assert finding["comparable"] is False
-    assert any("order these prompts differently" in why for why in finding["why_not"])
-
-
-def test_a_compass_control_below_the_reporting_floor_says_so():
-    h, b = _separated(5)
-    finding = ggufrun.compass_agreement(h, b, h, b)
-    assert finding["comparable"] is False
-    assert any(str(metrics.MIN_REPORTABLE_N) in why for why in finding["why_not"])
-
-
-def test_an_unreadable_prompt_in_either_arm_refuses_the_whole_figure():
-    h, b = _separated(20)
-    with pytest.raises(ggufrun.GgufCompassError, match="no readable verdict"):
-        ggufrun.compass_agreement([*h[:-1], None], b, h, b)
-
-
-def test_two_arms_of_different_lengths_are_not_a_paired_comparison():
-    h, b = _separated(20)
-    with pytest.raises(ggufrun.GgufCompassError, match="same prompts in the same order"):
-        ggufrun.compass_agreement(h, b, h[:-1], b)
-
-
 def test_a_gguf_is_recognised_by_its_first_four_bytes(tmp_path):
     """Not by its name: `--model` already takes three kinds of input, and a flag would be a
     fourth way to say the same thing.
@@ -888,14 +814,6 @@ def test_a_gguf_is_recognised_by_its_first_four_bytes(tmp_path):
     assert ggufrun.looks_like_gguf(bad) is False
     assert ggufrun.looks_like_gguf(tmp_path / "absent.gguf") is False
     assert ggufrun.looks_like_gguf(tmp_path) is False
-
-
-def test_a_short_pass_says_nothing_until_the_heartbeat_is_due(runner, monkeypatch):
-    _sequence(monkeypatch, [_logprob_answer([(1, -0.5), (2, -1.5)])])
-    said = []
-    with runner as r:
-        ggufrun.compass_margins(r, ["a"], [1], [2], heartbeat=1e6, log=said.append)
-    assert said == [], "a two-prompt pass printed progress nobody needed"
 
 
 # ── where the replies were computed ──────────────────────────────────────────────
