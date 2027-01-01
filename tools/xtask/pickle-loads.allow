@@ -33,6 +33,9 @@ src/senbonzakura/safeweights.py | cls.from_pretrained(path, **kwargs) | the one 
 # research wall, started by sandbox/quarantine.py through runpy. Nothing in the in-process engine imports
 # it; test_converter_stays_in_the_child.py holds that.
 ../workbench/src/senbonzakura_workbench/engine/convert.py | torch.load(inside, map_location="cpu", weights_only=False) | the converter child reads a user's pickle only inside the research wall, never in the app process
+# The walled chat worker's loader for a pickle only model (Q-2101): research mode takes the pickle in and chat
+# runs it inside the wall. It refuses before it imports torch anywhere else; test_wallweights.py holds that.
+../workbench/src/senbonzakura_workbench/engine/wallweights.py | torch.load(os.path.join(folder, name), map_location="cpu", weights_only=False) | the walled chat worker reads a pickle only model inside the research wall, and refuses outside it
 # The companion package's own loads are listed below.
 ../workbench/src/senbonzakura_workbench/engine/host.py | AutoConfig.from_pretrained(model_dir, trust_remote_code=True) | runs only inside the research wall, where the model's own code is allowed by design; the model folder is mounted as a read only volume at a fixed path, and the weights load forces safetensors
 ../workbench/src/senbonzakura_workbench/engine/host.py | AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True) | runs only inside the research wall, where the model's own code is allowed by design; the model folder is mounted as a read only volume at a fixed path, and the tokenizer is read from its JSON files
