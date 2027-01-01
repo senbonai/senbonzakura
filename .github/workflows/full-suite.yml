@@ -8,8 +8,7 @@ name: Full suite
 #
 # ci.yml already runs the suite on pull requests and nightly, on a matrix of rows that each run most
 # of it. This workflow runs the whole suite in eight shards per operating system, which is 24 shard
-# jobs, nightly on `dev` (started from outside GitHub), on `main`, on a version tag and by hand. Two things the matrix
-# cannot show:
+# jobs, on a daily schedule, on `main` and by hand. Two things the matrix cannot show:
 #
 #   1. Which files ran where. Each shard is a fixed set of test files chosen from the sorted list, so a
 #      red shard names its files in the log, and a green run has a per-shard file list to read.
@@ -22,9 +21,10 @@ name: Full suite
 # percentage per shard would be meaningless. ci.yml keeps the coverage gate on the full suite.
 
 on:
+  schedule:
+    - cron: "23 3 * * *"
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
