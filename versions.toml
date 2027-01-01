@@ -30,5 +30,5 @@ cutoff = "2026-12-10"
 
 # Held on purpose, each on its own lane.
 torch-floor = "2.10.0"
-torch-legacy = "2.8.0"
+torch-legacy = "2.10.0"
 torch-vllm = "2.14.0"
