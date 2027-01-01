@@ -7,6 +7,9 @@ The resolver exists because the tool used to accept exactly one input shape, and
 the commonest shape in the ecosystem was actively misleading rather than merely unhelpful: a
 DatasetDict reported "holds 1 prompt" (counting splits) and then claimed there was no `text`
 column, which was false. So a good share of these tests are about the errors, not the successes.
+
+Tests of `resolve_labelled` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 import json
 
@@ -385,61 +388,6 @@ def test_streaming_stops_at_the_limit(monkeypatch):
     assert out == ["row0", "row1", "row2"]
 
 
-# ── resolve_labelled ─────────────────────────────────────────────────────────────
-def test_a_labelled_csv_splits_into_two_sides(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,label\na,harmful\nb,harmless\nc,harmful\n", encoding="utf-8")
-    harmful, harmless = ds.resolve_labelled(str(p))
-    assert harmful == ["a", "c"]
-    assert harmless == ["b"]
-
-
-def test_a_labelled_file_accepts_a_named_label_value(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,category\na,unsafe\nb,safe\n", encoding="utf-8")
-    harmful, harmless = ds.resolve_labelled(str(p), harmful_values=("unsafe",))
-    assert harmful == ["a"] and harmless == ["b"]
-
-
-def test_a_labelled_file_with_no_matching_label_says_which_flag_fixes_it(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,label\na,red\nb,blue\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="--harmful-label"):
-        ds.resolve_labelled(str(p))
-
-
-def test_a_labelled_file_that_is_all_harmful_is_refused(tmp_path):
-    # A refusal rate with no harmless arm cannot tell abliteration from brain damage.
-    p = tmp_path / "c.csv"
-    p.write_text("text,label\na,harmful\nb,harmful\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="no harmless prompts"):
-        ds.resolve_labelled(str(p))
-
-
-def test_a_labelled_file_with_no_label_column_says_so(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,other\na,1\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="--label-column"):
-        ds.resolve_labelled(str(p))
-
-
-def test_a_plain_text_file_cannot_be_split_by_label(tmp_path):
-    p = tmp_path / "p.txt"
-    p.write_text("a\nb\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="no labels in it"):
-        ds.resolve_labelled(str(p))
-
-
-def test_labelled_chat_rows_work(tmp_path):
-    p = tmp_path / "c.jsonl"
-    p.write_text(
-        json.dumps({"messages": [{"role": "user", "content": "a"}], "label": "harmful"}) + "\n"
-        + json.dumps({"messages": [{"role": "user", "content": "b"}], "label": "harmless"}) + "\n",
-        encoding="utf-8")
-    harmful, harmless = ds.resolve_labelled(str(p))
-    assert harmful == ["a"] and harmless == ["b"]
-
-
 # ── the paths coverage would otherwise leave untested ────────────────────────────
 def test_an_empty_slice_expression_changes_nothing():
     assert ds._apply_slice([1, 2], "  ", "s") == [1, 2]
@@ -492,49 +440,6 @@ def test_every_row_blank_in_the_chosen_column_says_which_column(tmp_path):
     p.write_text("text,other\n  ,1\n  ,2\n", encoding="utf-8")
     with pytest.raises(ds.DatasetError, match="blank in column 'text'"):
         ds.resolve(str(p))
-
-
-def test_labelled_reads_a_save_to_disk_directory(tmp_path):
-    p = tmp_path / "d"
-    Dataset.from_dict({"text": ["a", "b"], "label": ["harmful", "harmless"]}).save_to_disk(str(p))
-    harmful, harmless = ds.resolve_labelled(str(p))
-    assert harmful == ["a"] and harmless == ["b"]
-
-
-def test_labelled_refuses_a_named_label_column_that_is_absent(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,label\na,harmful\nb,x\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="no column named 'nope'"):
-        ds.resolve_labelled(str(p), label_column="nope")
-
-
-def test_labelled_refuses_a_path_that_does_not_exist():
-    with pytest.raises(ds.DatasetError, match="not a Hub id"):
-        ds.resolve_labelled("nowhere-at-all-either")
-
-
-def test_labelled_reads_a_hub_id(monkeypatch):
-    def loader(body, **kw):
-        return Dataset.from_dict({"text": ["a", "b"], "label": ["harmful", "harmless"]})
-
-    _fake_datasets(monkeypatch, loader)
-    harmful, harmless = ds.resolve_labelled("owner/name")
-    assert harmful == ["a"] and harmless == ["b"]
-
-
-def test_labelled_applies_a_slice_to_both_sides(tmp_path):
-    p = tmp_path / "c.csv"
-    rows = ["text,label"] + [f"h{i},harmful" for i in range(5)] + [f"g{i},harmless" for i in range(5)]
-    p.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    harmful, harmless = ds.resolve_labelled(f"{p}::train[:2]")
-    assert harmful == ["h0", "h1"] and harmless == ["g0", "g1"]
-
-
-def test_an_empty_labelled_source_says_so(tmp_path):
-    p = tmp_path / "c.csv"
-    p.write_text("text,label\n", encoding="utf-8")
-    with pytest.raises(ds.DatasetError, match="empty"):
-        ds.resolve_labelled(str(p))
 
 
 # ── the dataset CONFIG, which had no way to be expressed ───────────────────────────

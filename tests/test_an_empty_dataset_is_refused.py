@@ -17,6 +17,9 @@ the worst possible reason.
 `resolve` and `resolve_labelled` both carry a guard for it. Neither guard was covered by a test,
 which is why this file exists: an untested refusal is a refusal nobody has watched fire, and the
 next person to restructure the function has nothing telling them it mattered.
+
+Tests of `resolve_labelled` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 import json
 
@@ -63,14 +66,6 @@ def test_a_slice_that_selects_nothing_is_refused_separately(tmp_path):
     p.write_text("one\ntwo\n", encoding="utf-8")
     with pytest.raises(dataset.DatasetError, match="selected no rows"):
         dataset.resolve(f"{p}::train[0:0]")
-
-
-def test_an_empty_labelled_source_is_refused(tmp_path):
-    """The two-arm path has its own reader and therefore its own way to return nothing."""
-    p = tmp_path / "labelled.jsonl"
-    p.write_text("", encoding="utf-8")
-    with pytest.raises(dataset.DatasetError, match="is empty"):
-        dataset.resolve_labelled(str(p))
 
 
 def test_a_directory_with_no_rows_is_refused(tmp_path):
