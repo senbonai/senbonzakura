@@ -193,7 +193,7 @@ dependencies = [
   # first on the path, so the converter and its library are consistent by construction. This
   # dependency now only matters if the vendored package is absent.
   "gguf>=0.19",
-  # The live panel (`panel.py`), drawn beside the log on an interactive terminal only.
+  # The live panel (`livedisplay.py`), drawn beside the log on an interactive terminal only.
   #
   # ALREADY PRESENT WHATEVER WE DECLARE: both `transformers` and `accelerate` name it as an
   # install-time dependency, so it is in every environment this tool can run in and adds nothing to
@@ -202,7 +202,7 @@ dependencies = [
   # by luck is not a dependency.
   #
   # The floor is deliberately far below what anybody has: 13.0 is from January 2023, so the 7-day
-  # cooldown is not a question. `panel.py` imports it inside functions and
+  # cooldown is not a question. `livedisplay.py` imports it inside functions and
   # falls back to the plain log if the import fails, so an environment without it still works.
   "rich>=13.0",
   # Card temperature and power on the live dashboard, read by `livedisplay.card_telemetry`, and
@@ -753,7 +753,7 @@ exclude_also = [
 # autoformatter: it hand-formats and uses ruff as a linter, which is why `COM812` and `ISC001`
 # are ignored above as "trailing-comma rules that fight a formatter". Measured 2026-09-22,
 # `ruff format` would rewrite 247 of 293 files, and much of that is collapsing alignment that is
-# deliberate: `power.py` holds a table of critical values with its per-row comments in a column,
+# deliberate: a table of critical values has its per-row comments in a column,
 # and a formatter that reflows it makes a table of numbers harder to read to satisfy a rule
 # nobody here adopted.
 #
