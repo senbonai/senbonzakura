@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The artefact, the way two readout arms are combined, and the command that writes them."""
+"""The artefact, the way two readout arms are combined, and the command that writes them.
+
+Tests of `amend` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
+"""
 import argparse
 import hashlib
 import json
@@ -310,56 +314,9 @@ def test_the_whole_command_writes_a_render_block_that_matches_the_status(monkeyp
     assert render["mode"] in {"blocks", "spread", "none"}
 
 
-def test_amending_adds_a_render_block_and_the_followups_without_touching_the_rest(tmp_path):
-    base = {"status": A.DIFFUSE, "tint_allowed": False, "arms": {"disjoint": _res([1.0, 1.0])},
-            "marker": "kept"}
-    path = tmp_path / "attribution.json"
-    path.write_text(json.dumps(base))
-    follow = tmp_path / "followups.json"
-    follow.write_text(json.dumps({"predeclaration_sha256": "abc", "band": {}}))
-    doc = R.amend(path, follow)
-    assert doc["marker"] == "kept" and doc["render"]["mode"] == "spread"
-    assert doc["followups"]["predeclaration_sha256"] == "abc"
-    assert [n["added"] for n in doc["amendments"]] == ["render", "followups"]
-    assert json.loads(path.read_text())["amendments"][0]["by"] == "render_block v1"
-    again = R.amend(path)
-    assert [n["added"] for n in again["amendments"]] == ["render", "followups", "render"]
-
-
-def test_a_position_dependent_follow_up_adds_a_caveat_to_the_render_block_and_the_limits(tmp_path):
-    base = {"status": A.DIFFUSE, "tint_allowed": False, "arms": {"disjoint": _res([1.0, 1.0])},
-            "limits": ["kept"]}
-    path = tmp_path / "attribution.json"
-    path.write_text(json.dumps(base))
-    follow = tmp_path / "followups.json"
-    follow.write_text(json.dumps({"predeclaration_sha256": "abc",
-                                  "position_verdict_by_arm": {"disjoint": "tracks_position"}}))
-    doc = R.amend(path, follow)
-    assert doc["render"]["position_dependent"] is True
-    assert doc["render"]["caveats"] == [R.POSITION_CAVEAT] and R.POSITION_CAVEAT in doc["limits"]
-    assert doc["limits"][0] == "kept"
-    stable = tmp_path / "stable.json"
-    stable.write_text(json.dumps({"predeclaration_sha256": "abc",
-                                  "position_verdict_by_arm": {"disjoint": "stable"}}))
-    path.write_text(json.dumps(base))
-    assert "caveats" not in R.amend(path, stable)["render"]
-
-
 def test_the_mechanism_is_in_the_caveat_a_reader_will_meet():
     assert "mean difference of the residual after block p - 1" in R.POSITION_CAVEAT
     assert "always large" in R.POSITION_CAVEAT
-
-
-def test_amending_adds_the_start_test_and_records_the_declaration_it_ran_under(tmp_path):
-    base = {"status": A.DIFFUSE, "tint_allowed": False, "arms": {"disjoint": _res([1.0, 1.0])},
-            "limits": []}
-    path = tmp_path / "a.json"
-    path.write_text(json.dumps(base))
-    start = tmp_path / "s.json"
-    start.write_text(json.dumps({"declaration_sha256": "zzz", "judgement": {"verdict": "supported"}}))
-    doc = R.amend(path, start_path=start)
-    assert doc["where_it_starts"]["judgement"]["verdict"] == "supported"
-    assert doc["amendments"][-1]["declaration_sha256"] == "zzz"
 
 
 # --------------------------------------------------------------- what a renderer is permitted
@@ -393,20 +350,6 @@ def test_the_render_block_binds_the_artefact_to_both_the_model_id_and_the_revisi
     assert out["binds_to"]["model_id"] == "org/m" and out["binds_to"]["model_revision"] == "r1"
     assert "BOTH" in out["binds_to"]["rule"]
     assert R.render_block(A.DIFFUSE, False, {})["binds_to"]["model_id"] is None
-
-
-def test_a_position_dependent_follow_up_withdraws_the_right_to_describe_it_as_a_location(tmp_path):
-    base = {"status": A.LOCALISED, "tint_allowed": True, "model": {"id": "m", "revision": "r"},
-            "arms": {"disjoint": _res([0.1, 5.0], cleared=(1,))}, "limits": []}
-    path = tmp_path / "a.json"
-    path.write_text(json.dumps(base))
-    follow = tmp_path / "f.json"
-    follow.write_text(json.dumps({"predeclaration_sha256": "x",
-                                  "position_verdict_by_arm": {"disjoint": "tracks_position"}}))
-    perm = R.amend(path, follow)["render"]["permitted"]
-    assert perm["single_out_blocks"] is True
-    assert perm["describe_as_where_the_behaviour_lives"] is False
-    assert "render.caveats" in perm["must_show"]
 
 
 def test_the_artefact_names_the_model_id_it_is_comparable_with(monkeypatch, tmp_path):
@@ -453,32 +396,6 @@ def test_an_artefact_that_never_recorded_its_versions_is_refused_not_assumed(sav
         R.refuse_if_library_versions_differ(saved, NOW)
     assert f"does not record the {missing} it was made with" in str(refused.value)
     assert "2.9.1" in str(refused.value) and "5.20.1" in str(refused.value)
-
-
-def test_amending_an_older_artefact_adds_the_model_id_to_what_it_is_comparable_with(tmp_path):
-    base = {"status": A.DIFFUSE, "tint_allowed": False, "model": {"id": "org/m", "revision": "r"},
-            "arms": {"disjoint": _res([1.0])}, "comparable_with": {"model_revision": "r"}}
-    path = tmp_path / "a.json"
-    path.write_text(json.dumps(base))
-    doc = R.amend(path)
-    assert doc["comparable_with"]["model_id"] == "org/m"
-    assert any(n["added"] == "comparable_with.model_id" for n in doc["amendments"])
-
-
-def test_a_falsified_lower_edge_adds_its_caveat_once_and_keeps_the_render_block_cautious(tmp_path):
-    base = {"status": A.DIFFUSE, "tint_allowed": False, "model": {"id": "m", "revision": "r"},
-            "arms": {"disjoint": _res([1.0, 1.0])}, "limits": []}
-    path = tmp_path / "a.json"
-    path.write_text(json.dumps(base))
-    start = tmp_path / "s.json"
-    start.write_text(json.dumps({"declaration_sha256": "z", "judgement": {"verdict": "falsified"}}))
-    doc = R.amend(path, start_path=start)
-    assert doc["render"]["caveats"] == [R.LOWER_EDGE_CAVEAT] and doc["render"]["position_dependent"]
-    assert doc["limits"].count(R.LOWER_EDGE_CAVEAT) == 1
-    assert "render.caveats" in doc["render"]["permitted"]["must_show"]
-    start.write_text(json.dumps({"declaration_sha256": "z", "judgement": {"verdict": "supported"}}))
-    path.write_text(json.dumps(base))
-    assert "caveats" not in R.amend(path, start_path=start)["render"]
 
 
 def test_keep_raw_saves_every_arms_drops_beside_the_artefact_and_measures_the_full_null(monkeypatch,

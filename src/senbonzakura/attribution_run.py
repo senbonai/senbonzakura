@@ -160,11 +160,7 @@ def model_specific_limits(arms):
 
 
 RENDER_VERSION = 1
-LOWER_EDGE_CAVEAT = (
-    "A declared test also found no position independent lower edge. With the direction fitted at "
-    "an earlier position, removing it from blocks 0 to 9 alone lowered generated refusals on "
-    "requests nothing else used by more than the declared ceiling, so the whole window of blocks "
-    "that write the direction moves with the fitting position, at both ends.")
+
 POSITION_CAVEAT = (
     "The largest block effect follows the position the direction was fitted at: refitting at "
     "other positions moved the peak with it, to the block just before each. This is partly "
@@ -259,63 +255,6 @@ def render_block(status, tint, arms, model=None):
     }
     out["permitted"] = permitted(out)
     return out
-
-
-def amend(artefact_path, followups_path=None, start_path=None, *, now=None):
-    """Add what was derived or measured after the run, and say so inside the file.
-
-    Nothing the run wrote is changed. A `render` block is derived from fields already present, and
-    follow-up results (which have their own file and their own predeclaration) are embedded whole.
-    Each addition is listed under `amendments` with what it was derived from.
-    """
-    path = Path(artefact_path)
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    when = (now or _dt.datetime.now(_dt.UTC)).isoformat(timespec="seconds")
-    notes = doc.setdefault("amendments", [])
-    doc["render"] = render_block(doc["status"], doc["tint_allowed"], doc["arms"], doc.get("model"))
-    notes.append({"added": "render", "when": when, "by": f"render_block v{RENDER_VERSION}",
-                  "derived_from": doc["render"]["derived_from"]})
-    if doc.get("model") is not None and "format" not in doc["model"]:
-        from . import modelload
-        doc["model"] = modelload.with_defaults(doc["model"])
-        notes.append({"added": "model.format and the loading fields", "when": when,
-                      "derived_from": "this artefact predates them; every earlier run was a plain "
-                                      "full precision load, so that is what their absence means"})
-    comparable = doc.get("comparable_with")
-    if comparable is not None and "model_id" not in comparable and doc.get("model"):
-        comparable["model_id"] = doc["model"]["id"]
-        notes.append({"added": "comparable_with.model_id", "when": when,
-                      "derived_from": "model.id; a revision alone does not identify the model"})
-    if followups_path:
-        doc["followups"] = json.loads(Path(followups_path).read_text(encoding="utf-8"))
-        notes.append({"added": "followups", "when": when,
-                      "by": "attribution_followups, predeclared before it ran",
-                      "predeclaration_sha256": doc["followups"]["predeclaration_sha256"]})
-        verdicts = set(doc["followups"].get("position_verdict_by_arm", {}).values())
-        if "tracks_position" in verdicts:
-            doc["render"]["position_dependent"] = True
-            doc["render"]["caveats"] = [POSITION_CAVEAT]
-            doc["render"]["permitted"] = permitted(doc["render"])
-            doc["limits"] = [*doc["limits"], POSITION_CAVEAT]
-            notes.append({"added": "render.caveats and a limit", "when": when,
-                          "by": "the declared position follow-up returned tracks_position",
-                          "derived_from": "followups.position_verdict_by_arm"})
-    if start_path:
-        doc["where_it_starts"] = json.loads(Path(start_path).read_text(encoding="utf-8"))
-        notes.append({"added": "where_it_starts", "when": when,
-                      "by": "attribution_followups start, declared before it ran",
-                      "declaration_sha256": doc["where_it_starts"]["declaration_sha256"]})
-        if doc["where_it_starts"]["judgement"]["verdict"] == "falsified":
-            render = doc["render"]
-            render["position_dependent"] = True
-            render["caveats"] = [*dict.fromkeys([*render.get("caveats", []), LOWER_EDGE_CAVEAT])]
-            render["permitted"] = permitted(render)
-            doc["limits"] = [*dict.fromkeys([*doc.get("limits", []), LOWER_EDGE_CAVEAT])]
-            notes.append({"added": "render.caveats and a limit", "when": when,
-                          "by": "the declared where-it-starts test was falsified",
-                          "derived_from": "where_it_starts.judgement.verdict"})
-    write_json(path, doc)
-    return doc
 
 
 def build_parser():

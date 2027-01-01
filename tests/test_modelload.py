@@ -7,6 +7,9 @@ Nothing here downloads a model or needs a GPU. Backend packages are made present
 patching `find_spec`, a checkpoint's stored quantisation is supplied by patching the config reader,
 and the Hugging Face classes are replaced the way the rest of the suite replaces them. The
 real-model checks, one per format, are in `test_model_formats_real.py` and skip cleanly.
+
+Tests of `amend` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 import importlib.util
 import os
@@ -610,20 +613,6 @@ def test_a_cached_arm_from_before_the_loading_fields_is_still_reused():
     assert not R._same_fingerprint(None, {"model": new_model})
     gptq = dict(new_model, format="gptq", precision="gptq-4bit")
     assert not R._same_fingerprint({"model": old_model}, {"model": gptq})
-
-
-def test_amending_an_old_artefact_gives_its_model_block_the_loading_fields(tmp_path):
-    import json
-    base = {"status": A.DIFFUSE, "tint_allowed": False,
-            "arms": {"disjoint": {"blocks": None}},
-            "model": {"id": "m", "precision": "bfloat16", "revision": "r"}}
-    path = tmp_path / "attribution.json"
-    path.write_text(json.dumps(base))
-    doc = R.amend(path)
-    assert doc["model"]["format"] == "safetensors" and doc["model"]["dequantised"] is False
-    assert any(n["added"] == "model.format and the loading fields" for n in doc["amendments"])
-    again = R.amend(path)           # already carries them: nothing is rewritten the second time
-    assert [n["added"] for n in again["amendments"]].count("model.format and the loading fields") == 1
 
 
 def test_attribute_uses_the_loader_without_importing_the_edit_machinery():
