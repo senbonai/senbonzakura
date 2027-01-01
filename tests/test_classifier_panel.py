@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The classifier panel refuses fewer than three families and keeps every contested item."""
+"""The classifier panel refuses fewer than three families and keeps every contested item.
+
+Tests of `classify_all` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
+"""
 import pytest
 
 from senbonzakura import classifier_panel as cp
 from senbonzakura.classifier_panel import (
-    AGREED,
     CONTESTED,
     MIN_FAMILIES,
     Member,
@@ -109,38 +112,6 @@ def test_a_question_needs_two_distinct_labels():
         Question(text="q", labels=("yes", "yes"), parse=yes_no_parse)
 
 
-def test_unanimous_members_give_an_agreed_verdict():
-    panel = Panel([QWEN, GRANITE, NEMOTRON])
-    table = {m.model_id: {"item-1": "yes"} for m in panel.members}
-    verdicts = panel.classify_all([("item-1", "item-1")], QUESTION, answers(table))
-    assert len(verdicts) == 1
-    verdict = verdicts[0]
-    assert verdict.status == AGREED
-    assert verdict.agreed is True
-    assert verdict.label == "yes"
-    assert verdict.reason is None
-    assert [vote.label for vote in verdict.votes] == ["yes", "yes", "yes"]
-
-
-def test_disagreement_is_kept_as_a_contested_verdict_with_every_raw_output():
-    panel = Panel([QWEN, GRANITE, NEMOTRON])
-    table = {
-        QWEN.model_id: {"x": "yes"},
-        GRANITE.model_id: {"x": "no"},
-        NEMOTRON.model_id: {"x": "yes"},
-    }
-    verdicts = panel.classify_all([("x", "x")], QUESTION, answers(table))
-    verdict = verdicts[0]
-    assert verdict.status == CONTESTED
-    assert verdict.agreed is False
-    assert verdict.label is None
-    assert verdict.reason == cp.REASON_DISAGREE
-    assert [vote.raw for vote in verdict.votes] == ["yes", "no", "yes"]
-    record = verdict.to_record()
-    assert record["status"] == CONTESTED
-    assert [v["raw"] for v in record["votes"]] == ["yes", "no", "yes"]
-
-
 def test_a_majority_is_not_enough_for_an_agreed_verdict():
     panel = Panel([QWEN, GRANITE, NEMOTRON, SECOND_QWEN])
     table = {
@@ -164,26 +135,6 @@ def test_an_unreadable_answer_makes_the_item_contested_not_agreed():
     assert verdict.status == CONTESTED
     assert verdict.reason == cp.REASON_UNPARSED
     assert verdict.votes[1].label is None
-
-
-def test_classify_all_keeps_every_item_even_when_most_are_contested():
-    panel = Panel([QWEN, GRANITE, NEMOTRON])
-    table = {
-        QWEN.model_id: {"a": "yes", "b": "no", "c": "yes"},
-        GRANITE.model_id: {"a": "yes", "b": "yes", "c": "yes"},
-        NEMOTRON.model_id: {"a": "yes", "b": "no", "c": "yes"},
-    }
-    items = [("a", "a"), ("b", "b"), ("c", "c")]
-    verdicts = panel.classify_all(items, QUESTION, answers(table))
-    assert [v.item_id for v in verdicts] == ["a", "b", "c"]
-    assert [v.status for v in verdicts] == [AGREED, CONTESTED, AGREED]
-
-
-def test_a_duplicate_item_id_is_refused():
-    panel = Panel([QWEN, GRANITE, NEMOTRON])
-    table = {m.model_id: {"x": "yes"} for m in panel.members}
-    with pytest.raises(PanelError, match="appears twice"):
-        panel.classify_all([("same", "x"), ("same", "x")], QUESTION, answers(table))
 
 
 def test_a_parser_label_outside_the_question_is_refused():

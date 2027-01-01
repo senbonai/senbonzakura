@@ -29,7 +29,7 @@ re-read later without re-running the models.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 #: The fewest distinct model families a panel may have. Not a parameter: nothing lowers it.
@@ -206,22 +206,6 @@ class Panel:
         if len(labels) == 1:
             return Verdict(item_id, AGREED, labels.pop(), None, tuple(votes))
         return Verdict(item_id, CONTESTED, None, REASON_DISAGREE, tuple(votes))
-
-    def classify_all(
-        self, items: Iterable[tuple[str, str]], question: Question, ask: Ask
-    ) -> list[Verdict]:
-        """Classify every (item id, item text) pair. Contested items stay in the list."""
-        verdicts = []
-        seen = set()
-        for item_id, item_text in items:
-            if item_id in seen:
-                raise PanelError(
-                    f"item {item_id} appears twice. Give each item one id, so a verdict cannot be "
-                    f"attached to the wrong row."
-                )
-            seen.add(item_id)
-            verdicts.append(self.classify(item_id, item_text, question, ask))
-        return verdicts
 
     def provenance(self, question: Question) -> dict:
         """The record a dataset carries next to its labels: who voted, which revision, what asked."""
