@@ -1142,14 +1142,32 @@ def _run_lines(facts, repo):
         "",
         "## How it was measured",
         "",
-        "| | |",
-        "|---|---|",
-        f"| **Compute provider** | {run['provider']} |",
-        f"{_GRAPHICS_ROW} {run['gpu']} |",
-        f"| **Measurement time** | {_duration_text(run['measurement_seconds'])} |",
-        f"| **Senbonzakura version** | {run['engine_version']} |",
+        *_measured_table(run),
         "",
     ]
+
+
+def _measured_table(run):
+    """One column for the main run and one for each re-measure, so each figure names the machine that made it."""
+    remeasures = run.get("remeasures", [])
+    runs = [{"heading": "Main run", "figures": run.get("figures", "Every other figure"), **run}]
+    runs += [{"heading": "Re-measure", **item} for item in remeasures]
+    if not remeasures:
+        header = ["| | |", "|---|---|"]
+    else:
+        header = [
+            "| | " + " | ".join(item["heading"] for item in runs) + " |",
+            "|---|" + "---|" * len(runs),
+        ]
+    body = []
+    if remeasures:
+        body.append("| **Figures** | " + " | ".join(item["figures"] for item in runs) + " |")
+    body.append("| **Compute provider** | " + " | ".join(item["provider"] for item in runs) + " |")
+    body.append(f"{_GRAPHICS_ROW} " + " | ".join(item["gpu"] for item in runs) + " |")
+    body.append("| **Measurement time** | " + " | ".join(
+        _duration_text(item["measurement_seconds"]) for item in runs) + " |")
+    body.append("| **Senbonzakura version** | " + " | ".join(item["engine_version"] for item in runs) + " |")
+    return [*header, *body]
 
 
 def _files_lines(facts, has_results):
@@ -1711,6 +1729,7 @@ def _refuse_held(results, path):
 
 
 _RUN_TEXT = LazyPattern(r"^[A-Za-z0-9][A-Za-z0-9 .+]*$")
+_FIGURES_TEXT = LazyPattern(r"^[A-Za-z0-9][A-Za-z0-9 .+\-()]*$")
 
 
 def _run_record(data, path):
@@ -1744,7 +1763,34 @@ def _run_record(data, path):
     bad = [key for key, ok in good.items() if not ok]
     if bad:
         raise CardRefused(f"{path} is missing or has a malformed {', '.join(bad)}")
+    if "figures" in data and not _figures_text(data["figures"]):
+        raise CardRefused(f"{path} has a malformed figures")
+    remeasures = data.get("remeasures", [])
+    if not isinstance(remeasures, list) or not all(_remeasure_ok(item) for item in remeasures):
+        raise CardRefused(
+            f"{path} has a malformed remeasures: each needs figures, provider, gpu, engine_version and "
+            "measurement_seconds"
+        )
     return data
+
+
+def _figures_text(value):
+    return isinstance(value, str) and bool(_FIGURES_TEXT.match(value))
+
+
+def _remeasure_ok(item):
+    return (
+        isinstance(item, dict)
+        and _figures_text(item.get("figures"))
+        and isinstance(item.get("provider"), str)
+        and bool(_RUN_TEXT.match(item["provider"]))
+        and isinstance(item.get("gpu"), str)
+        and bool(_RUN_TEXT.match(item["gpu"]))
+        and isinstance(item.get("engine_version"), str)
+        and bool(_RUN_TEXT.match(item["engine_version"]))
+        and _number(item.get("measurement_seconds"))
+        and item["measurement_seconds"] > 0
+    )
 
 
 def facts_from_folder(folder, licence, licence_link=None):
