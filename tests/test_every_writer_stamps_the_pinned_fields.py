@@ -100,9 +100,9 @@ def test_every_stamp_call_supplies_the_pinned_fields():
 def test_the_five_writers_are_all_still_here():
     """The guard above is only worth its runtime while it covers the writers it was built for."""
     files = {filename for filename, _ in _stamp_calls()}
-    # Six, not the five the manual sweep counted. `cli.py` stamps the separation figure and was
+    # Six, not the five the manual sweep counted. `abliteration_record.py` stamps the separation figure and was
     # missed by the sweep; the guard above found it on its first run, missing two pinned fields.
-    expected = {"score.py", "margin.py", "drift.py", "capability.py", "coherence.py", "cli.py"}
+    expected = {"score.py", "margin.py", "drift.py", "capability.py", "coherence.py", "abliteration_record.py"}
     assert expected <= files, (
         f"{sorted(expected - files)} no longer stamps a measurement. Either the writer moved, in "
         f"which case update this list, or it stopped recording its figure's identity, which is "

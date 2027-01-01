@@ -319,7 +319,7 @@ PIP_RUN_QUOTED = {
     "constraints.txt": 1,
     "pyproject.toml": 5,
     "setup.py": 0,
-    "src/senbonzakura/cli.py": 1,
+    "src/senbonzakura/preflight.py": 1,
     "src/senbonzakura/doctor.py": 1,
     "src/senbonzakura/entry.py": 1,
     "src/senbonzakura/interactive.py": 2,

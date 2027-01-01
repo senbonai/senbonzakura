@@ -15,7 +15,7 @@ stop rather than a weaker basis.
 import pytest
 import torch
 
-from senbonzakura import cli
+from senbonzakura import cli, edit_math
 
 
 def _is_orthonormal(rows, tol=1e-5):
@@ -104,7 +104,7 @@ def test_both_algorithms_failing_stops_the_run(monkeypatch):
         raise torch.linalg.LinAlgError("did not converge")
 
     monkeypatch.setattr(torch.linalg, "qr", _boom)
-    monkeypatch.setattr(cli, "_modified_gram_schmidt", _boom)
+    monkeypatch.setattr(edit_math, "_modified_gram_schmidt", _boom)
     with pytest.raises(SystemExit) as e:
         cli._orthonormal_rows(M, 3, li=4)
     msg = str(e.value)

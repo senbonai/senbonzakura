@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import pytest
 
-from senbonzakura import cli, hubmessage, say
+from senbonzakura import cli, hubmessage, preflight, say
 
 MISSING = "Qwen/definitely-not-a-real-model-xyz"
 
@@ -105,7 +105,7 @@ class _Args:
 @pytest.fixture
 def printed(monkeypatch):
     monkeypatch.setenv("COLUMNS", "80")
-    monkeypatch.setattr(cli, "estimate_snapshot_bytes",
+    monkeypatch.setattr(preflight, "estimate_snapshot_bytes",
                         lambda *a, **k: (None, hubmessage.no_such_model(MISSING)))
     lines = []
     assert cli.preflight_snapshot_ram(_Args(), log=lines.append) is None

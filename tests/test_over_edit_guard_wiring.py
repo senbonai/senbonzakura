@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from senbonzakura import cli, expertrouter, moecapture, searchedit, streambake
+from senbonzakura import cli, expertrouter, moecapture, searchedit, streambake, writer_layout
 
 transformers = pytest.importorskip("transformers")
 
@@ -101,7 +101,8 @@ def _per_expert_layout(monkeypatch, a):
             return [("list", views[id(layer)])]
         return real(layer, for_writing=for_writing)
 
-    monkeypatch.setattr(cli, "layer_downproj", per_expert)
+    for module in (cli, writer_layout):
+        monkeypatch.setattr(module, "layer_downproj", per_expert)
     return views
 
 

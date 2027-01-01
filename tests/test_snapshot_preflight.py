@@ -26,7 +26,7 @@ file. What is asserted here is the arithmetic and the refusals.
 """
 import pytest
 
-from senbonzakura import cli
+from senbonzakura import cli, hubmessage, preflight
 
 
 def _tensors(**kw):
@@ -123,7 +123,7 @@ def test_an_unreadable_repository_is_skipped_not_passed(monkeypatch):
     """A preflight that hard-failed on a network hiccup would be worse than the problem. The
     wording matters: this is the same rule the host-RAM and disk pre-flights follow.
     """
-    monkeypatch.setattr(cli, "estimate_snapshot_bytes",
+    monkeypatch.setattr(preflight, "estimate_snapshot_bytes",
                         lambda *a, **k: (None, "ConnectionError: the Hub is unreachable"))
     lines = []
     assert cli.preflight_snapshot_ram(_Args(), log=lines.append) is None
@@ -133,9 +133,9 @@ def test_an_unreadable_repository_is_skipped_not_passed(monkeypatch):
 
 
 def test_a_run_that_cannot_fit_is_refused_before_anything_is_downloaded(monkeypatch):
-    monkeypatch.setattr(cli, "estimate_snapshot_bytes",
+    monkeypatch.setattr(preflight, "estimate_snapshot_bytes",
                         lambda *a, **k: (40 * 10**9, "the Hub's safetensors metadata"))
-    monkeypatch.setattr(cli, "_available_ram_bytes", lambda: 8 * 10**9)
+    monkeypatch.setattr(preflight, "_available_ram_bytes", lambda: 8 * 10**9)
     with pytest.raises(MemoryError) as e:
         cli.preflight_snapshot_ram(_Args(), log=lambda _m: None)
     said = str(e.value)
@@ -145,9 +145,9 @@ def test_a_run_that_cannot_fit_is_refused_before_anything_is_downloaded(monkeypa
 
 
 def test_a_run_that_fits_says_so_and_continues(monkeypatch):
-    monkeypatch.setattr(cli, "estimate_snapshot_bytes",
+    monkeypatch.setattr(preflight, "estimate_snapshot_bytes",
                         lambda *a, **k: (2 * 10**9, "the local checkpoint's headers"))
-    monkeypatch.setattr(cli, "_available_ram_bytes", lambda: 32 * 10**9)
+    monkeypatch.setattr(preflight, "_available_ram_bytes", lambda: 32 * 10**9)
     lines = []
     assert cli.preflight_snapshot_ram(_Args(), log=lines.append) == 2 * 10**9
     assert "2.0 GB needed" in " ".join(lines)
@@ -157,9 +157,9 @@ def test_a_platform_that_cannot_report_memory_is_skipped_not_passed(monkeypatch)
     """Both RAM probes are POSIX. An unmeasurable machine is not a small one, so the run
     continues, but it must not look like the check ran.
     """
-    monkeypatch.setattr(cli, "estimate_snapshot_bytes",
+    monkeypatch.setattr(preflight, "estimate_snapshot_bytes",
                         lambda *a, **k: (2 * 10**9, "the Hub's safetensors metadata"))
-    monkeypatch.setattr(cli, "_available_ram_bytes", lambda: None)
+    monkeypatch.setattr(preflight, "_available_ram_bytes", lambda: None)
     lines = []
     cli.preflight_snapshot_ram(_Args(), log=lines.append)
     assert "skipped, not passed" in " ".join(lines)
@@ -182,14 +182,14 @@ def test_an_old_hub_still_gets_the_pre_flight_that_matters(monkeypatch, tmp_path
     the one that avoids the download and therefore the one that saves money. A local checkpoint
     is already downloaded, so losing its estimate costs nothing.
     """
-    monkeypatch.setattr(cli, "_hub_metadata_fns", lambda: (lambda *a, **k: None, None, None))
+    monkeypatch.setattr(preflight, "_hub_metadata_fns", lambda: (lambda *a, **k: None, None, None))
     got, why = cli.estimate_snapshot_bytes(str(tmp_path))       # a local directory
     assert got is None
     assert "too old" in why and "Hub path still works" in why
 
 
 def test_no_hub_at_all_is_reported_rather_than_raised(monkeypatch):
-    monkeypatch.setattr(cli, "_hub_metadata_fns", lambda: (None, None, "huggingface_hub is not installed (x)"))
+    monkeypatch.setattr(preflight, "_hub_metadata_fns", lambda: (None, None, "huggingface_hub is not installed (x)"))
     got, why = cli.estimate_snapshot_bytes("some/model")
     assert got is None and "not installed" in why
 
@@ -217,7 +217,7 @@ class _FakeMeta:
 
 
 def _fns(monkeypatch, remote=None, local=None, error=None):
-    monkeypatch.setattr(cli, "_hub_metadata_fns", lambda: (remote, local, error))
+    monkeypatch.setattr(preflight, "_hub_metadata_fns", lambda: (remote, local, error))
 
 
 def test_the_real_body_sums_a_hub_repo(monkeypatch):
@@ -271,7 +271,7 @@ def test_a_raising_hub_becomes_a_reason_not_a_traceback(monkeypatch):
         raise OSError("401 Client Error: gated repo")
 
     _fns(monkeypatch, remote=boom)
-    monkeypatch.setattr(cli.hubmessage, "repo_is_missing", lambda *a, **k: False)
+    monkeypatch.setattr(hubmessage, "repo_is_missing", lambda *a, **k: False)
     got, why = cli.estimate_snapshot_bytes("some/gated")
     assert got is None
     assert "OSError" not in why, "a class name is not something a reader can do anything with"

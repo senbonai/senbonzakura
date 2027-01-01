@@ -15,7 +15,7 @@ import pytest
 import torch
 from artefacts import cuda_available
 
-from senbonzakura import cli, crashsafe, metrics, modelload, resources
+from senbonzakura import cli, crashsafe, matched_controls, metrics, modelload, resources
 from senbonzakura import parser as parser_mod
 
 # Every test here loads a real checkpoint, which takes gigabytes of memory. Under xdist the
@@ -1202,7 +1202,8 @@ def test_a_run_that_applies_one_direction_everywhere_says_so_in_those_words(
     base_args.max_directions = 3
     # Nothing clears the refusal-separation bar, which is exactly what happened on the real
     # model: every candidate axis past the first carried content rather than refusal.
-    monkeypatch.setattr(cli, "_axis_separation", lambda *a, **k: 0.0)
+    for module in (cli, matched_controls):
+        monkeypatch.setattr(module, "_axis_separation", lambda *a, **k: 0.0)
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     _clusterable(a, monkeypatch)
     a.extract_directions("bad", "good", None, "good")
@@ -1242,7 +1243,8 @@ def _sep_sequence(monkeypatch, values):
         seen.append(d)
         return d
 
-    monkeypatch.setattr(cli, "_axis_separation", fake)
+    for module in (cli, matched_controls):
+        monkeypatch.setattr(module, "_axis_separation", fake)
     return seen
 
 
@@ -1409,7 +1411,8 @@ def test_a_discriminating_filter_says_nothing(base_args, tiny_model, tiny_tok, m
         flip["n"] += 1
         return cli.MIN_AXIS_SEPARATION + 1.0 if flip["n"] % 2 else 0.01
 
-    monkeypatch.setattr(cli, "_axis_separation", fake)
+    for module in (cli, matched_controls):
+        monkeypatch.setattr(module, "_axis_separation", fake)
     a = cli.Abliterator(base_args, lines.append, model=tiny_model, tok=tiny_tok)
     _clusterable(a, monkeypatch, n=48, modes=3)
     a.extract_directions("bad", "good", None, "good")
@@ -1488,7 +1491,8 @@ def test_a_corpus_too_small_to_hold_out_says_the_filter_is_not_evidence(
         # too small to be usable, and grouping by request would fight the truncation.
         return orig(min(int(n), 3), seed)
 
-    monkeypatch.setattr(cli, "_halves", stingy)
+    for module in (cli, matched_controls):
+        monkeypatch.setattr(module, "_halves", stingy)
     a.extract_directions("bad", "good", None, "good")
 
     assert "IN SAMPLE" in "\n".join(lines)
@@ -1629,7 +1633,8 @@ def test_the_verdict_comes_from_every_axis_not_the_sample(
         seen.append(d)
         return d
 
-    monkeypatch.setattr(cli, "_axis_separation", fake)
+    for module in (cli, matched_controls):
+        monkeypatch.setattr(module, "_axis_separation", fake)
     base_args.max_directions = 3
     # A wider model than the shared fixture: this needs more refusal modes than the record holds,
     # and each mode wants its own dimension.

@@ -24,6 +24,10 @@ import pytest
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "senbonzakura"
 
+#: The modules the abliterate path prints messages from.
+ABLITERATE_MODULES = ("cli.py", "writer_layout.py", "edit_math.py", "matched_controls.py", "warm_start.py",
+                      "abliteration_record.py", "preflight.py")
+
 #: A long flag as it appears inside a message: two dashes, then a lowercase word, then more
 #: dash-joined words. Deliberately narrow, so `--` in prose and `---` rules are not swept up.
 FLAG = re.compile(r"--[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -138,16 +142,18 @@ def _offenders(path, accepted):
 def test_the_abliterator_never_recommends_a_flag_it_would_reject():
     """THE REGRESSION THIS FILE IS NAMED FOR.
 
-    `cli.py` is the abliterate path. A flag it prints must be one `build_parser` accepts, or an
+    `cli.py` and the modules beside it are the abliterate path. A flag they print must be one
+    `build_parser` accepts, or an
     explicitly reasoned exemption.
     """
     from senbonzakura.parser import build_parser
     accepted = _parser_flags(build_parser)
-    offenders = _offenders(SRC / "cli.py", accepted)
+    offenders = [(flag, name, line) for name in ABLITERATE_MODULES
+                 for flag, line in _offenders(SRC / name, accepted)]
     assert not offenders, (
-        "cli.py recommends flags the abliterator does not accept, without naming the command "
+        "the abliterate path recommends flags the abliterator does not accept, without naming the command "
         "that does, so a reader who follows the advice gets an argument error:\n  "
-        + "\n  ".join(f"{flag} at cli.py:{line}" for flag, line in offenders))
+        + "\n  ".join(f"{flag} at {name}:{line}" for flag, name, line in offenders))
 
 
 @pytest.mark.parametrize("module", ["margin", "score", "coherence", "drift"])

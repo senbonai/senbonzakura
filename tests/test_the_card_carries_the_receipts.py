@@ -38,7 +38,7 @@ from senbonzakura import modelcard
 
 SRC = Path(modelcard.__file__).parent
 
-#: Exactly as `cli.py` writes them into `abliteration.json`.
+#: Exactly as `abliteration_record.py` writes them into `abliteration.json`.
 WRITTEN = {
     "model": "Qwen/Qwen3-1.7B",
     "track": "default",
@@ -116,9 +116,9 @@ class TestTheTwoEndsOfTheContractStillAgree:
     @pytest.mark.parametrize("key", ["baseline_refusals", "post_bake_refusals", "post_bake_kl",
                                      "post_bake_broken", "track_digest"])
     def test_the_run_still_writes_the_key_the_card_reads(self, key):
-        written = (SRC / "cli.py").read_text(encoding="utf-8")
+        written = (SRC / "abliteration_record.py").read_text(encoding="utf-8")
         assert re.search(rf'"{key}"\s*:', written), (
-            f"`cli.py` no longer writes {key!r} into the abliteration artefact, and "
+            f"`abliteration_record.py` no longer writes {key!r} into the abliteration artefact, and "
             f"`modelcard.py` still reads it. A card built from a real run will drop that row and "
             f"say NOT MEASURED, which is what this test exists to stop happening a second time.")
 
@@ -126,7 +126,7 @@ class TestTheTwoEndsOfTheContractStillAgree:
     def test_the_card_still_reads_the_key_the_run_writes(self, key):
         read = (SRC / "modelcard.py").read_text(encoding="utf-8")
         assert f'"{key}"' in read, (
-            f"`cli.py` writes {key!r} and `modelcard.py` no longer looks for it.")
+            f"`abliteration_record.py` writes {key!r} and `modelcard.py` no longer looks for it.")
 
 
 class TestTheOneCorpusTwoStrangersCanShare:

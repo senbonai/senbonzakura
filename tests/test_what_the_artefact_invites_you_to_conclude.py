@@ -28,14 +28,14 @@ import types
 
 import pytest
 
-from senbonzakura import cli, corpora
+from senbonzakura import abliteration_record, cli, corpora
 
 
 class TestTheArtefactSaysWhichCountIsTheEdit:
 
     def test_the_note_distinguishes_extracted_from_ablated(self):
         """The distinction was absent while a paragraph explained a subtler indexing one."""
-        source = (__import__("pathlib").Path(cli.__file__)).read_text(encoding="utf-8")
+        source = (__import__("pathlib").Path(abliteration_record.__file__)).read_text(encoding="utf-8")
         note = source.split('"directions_index_note": (', 1)[1].split("),", 1)[0]
         assert "NOT THE" in note and "num_directions" in note, (
             "directions_index_note explains layer versus position indexing and still does not say "
@@ -43,7 +43,7 @@ class TestTheArtefactSaysWhichCountIsTheEdit:
 
     def test_the_note_still_explains_the_indexing(self):
         """The new sentence must not have displaced the one that was already there."""
-        source = (__import__("pathlib").Path(cli.__file__)).read_text(encoding="utf-8")
+        source = (__import__("pathlib").Path(abliteration_record.__file__)).read_text(encoding="utf-8")
         note = source.split('"directions_index_note": (', 1)[1].split("),", 1)[0]
         assert "residual-stream position" in note
         assert "axis_separations" in note

@@ -34,7 +34,7 @@ precondition for editing it, not evidence that the edit works.
 """
 import torch
 
-from senbonzakura import cli
+from senbonzakura import cli, writers
 
 
 class _Block(torch.nn.Module):
@@ -88,8 +88,8 @@ def test_a_mixer_whose_writer_is_not_two_dimensional_is_refused():
 
 def test_every_recognised_block_name_is_declared_in_one_place():
     """A per-vendor branch is how this becomes unmaintainable. The list is the extension point."""
-    assert "conv" in cli.MIXER_BLOCKS
-    assert "linear_attn" in cli.MIXER_BLOCKS
+    assert "conv" in writers.MIXER_BLOCKS
+    assert "linear_attn" in writers.MIXER_BLOCKS
 
 
 def test_a_layer_carrying_two_mixers_takes_the_first_declared():
@@ -136,16 +136,16 @@ def test_the_guard_recognises_every_block_the_editor_can_edit():
     Asserted as a property rather than by listing the names twice, because listing them twice is
     the defect.
     """
-    layer = _Layer(**{name: _Block() for name in cli.MIXER_BLOCKS})
+    layer = _Layer(**{name: _Block() for name in writers.MIXER_BLOCKS})
     _known, unrecognised = cli.residual_writers(layer, hidden_size=8, ablate_conv=True)
     assert unrecognised == [], (
-        f"the editor can edit {cli.MIXER_BLOCKS} and the guard refuses {unrecognised}; the two "
+        f"the editor can edit {writers.MIXER_BLOCKS} and the guard refuses {unrecognised}; the two "
         f"name lists have drifted apart again")
 
 
 def test_each_mixer_block_is_recognised_by_the_guard_individually():
     """One at a time, so a block that only passes when another is present cannot hide."""
-    for name in cli.MIXER_BLOCKS:
+    for name in writers.MIXER_BLOCKS:
         _known, unrecognised = cli.residual_writers(
             _Layer(**{name: _Block()}), hidden_size=8, ablate_conv=True)
         assert unrecognised == [], f"the guard does not recognise {name}"
@@ -156,7 +156,7 @@ def test_the_control_arm_still_reports_a_skipped_mixer_as_unrecognised():
     it as an unedited residual writer. Silently accepting it there would turn the control arm into
     an unlabelled partial abliteration.
     """
-    for name in cli.MIXER_BLOCKS:
+    for name in writers.MIXER_BLOCKS:
         _known, unrecognised = cli.residual_writers(
             _Layer(**{name: _Block()}), hidden_size=8, ablate_conv=False)
         assert unrecognised, f"{name} was silently accepted while being skipped"

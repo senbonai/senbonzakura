@@ -27,7 +27,7 @@ import pytest
 
 from senbonzakura.cli import _KAGEYOSHI_BUDGET_FLAGS
 
-CLI = pathlib.Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "cli.py"
+PRESET_SOURCE = pathlib.Path(__file__).resolve().parent.parent / "src" / "senbonzakura" / "warm_start.py"
 
 #: Assignments inside `_apply_kageyoshi` that are allowed to bypass `preset`, each with the reason.
 #: A name here is a claim that the caller's value is honoured some OTHER way, and the claim is
@@ -42,7 +42,7 @@ _GUARDED_BY_HAND = {
 
 @pytest.fixture(scope="module")
 def preset_function():
-    tree = ast.parse(CLI.read_text(encoding="utf-8"), filename=str(CLI))
+    tree = ast.parse(PRESET_SOURCE.read_text(encoding="utf-8"), filename=str(PRESET_SOURCE))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_apply_kageyoshi":
             return node
@@ -68,7 +68,7 @@ def test_every_knob_the_preset_sets_goes_through_the_honour_check(preset_functio
     assert not offenders, (
         "these are assigned straight onto the namespace inside the preset, so a value the caller "
         "typed is overwritten without a word:\n  "
-        + "\n  ".join(f"args.{name} at cli.py:{line}" for name, line in sorted(offenders.items()))
+        + "\n  ".join(f"args.{name} at warm_start.py:{line}" for name, line in sorted(offenders.items()))
         + "\nRoute each through `preset(dest, value)` and add it to _KAGEYOSHI_BUDGET_FLAGS, or "
           "guard it by hand and record the reason in _GUARDED_BY_HAND here.")
 

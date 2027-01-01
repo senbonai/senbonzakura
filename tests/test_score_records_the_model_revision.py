@@ -13,7 +13,7 @@ import json
 import pytest
 from datasets import Dataset
 
-from senbonzakura import cli, modelload, score
+from senbonzakura import argresolve, cli, modelload, score
 
 
 def _eval(tmp_path):
@@ -103,7 +103,7 @@ def test_the_loader_passes_a_revision_to_every_from_pretrained_and_a_local_folde
     monkeypatch.setattr(modelload, "AutoTokenizer", transformers.AutoTokenizer)
     monkeypatch.setattr(modelload, "ensure_chat_template", lambda *_a, **_k: {"source": "stub"})
     monkeypatch.setattr(modelload, "_refuse_without_the_checker", lambda: None)
-    monkeypatch.setattr(cli.argresolve, "refuse_unusable_device", lambda *a, **k: None)
+    monkeypatch.setattr(argresolve, "refuse_unusable_device", lambda *a, **k: None)
     tok = cli.load_tokenizer(str(tmp_path), revision="rev1", needs_chat_template=False)
     assert calls["tokenizer"]["revision"] == "rev1" and tok.pad_token == "x"
     cli.load_tokenizer(str(tmp_path), needs_chat_template=False)

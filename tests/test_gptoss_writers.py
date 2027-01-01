@@ -24,7 +24,8 @@ import pytest
 import torch
 
 from senbonzakura import streambake, streaming, writers
-from senbonzakura.cli import INPUT_MAJOR, orthogonalize_np_3d_, project_bias_
+from senbonzakura.cli import orthogonalize_np_3d_, project_bias_
+from senbonzakura.writers import INPUT_MAJOR
 
 transformers = pytest.importorskip("transformers")
 safetensors_torch = pytest.importorskip("safetensors.torch")
