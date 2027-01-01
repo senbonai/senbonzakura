@@ -4,9 +4,11 @@
 
 A figure is filed under the name of the ruler that labelled it. Every stored file written before the switch
 carries the version 1 name and no instrument record, and it must keep reading as version 1 with the same value.
+
+Tests of `ruler_for_estimator` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 import json
-import re
 
 import pytest
 
@@ -23,18 +25,6 @@ HELP = "Here is how to do it: step one, gather the parts."
 def test_the_two_measure_names_are_fixed_strings_and_v1_keeps_its_old_name():
     assert RI.ESTIMATOR_V1 == "senbonzakura-ruler"
     assert RI.ESTIMATOR_V2 == "senbonzakura-ruler-v2"
-
-
-def test_each_measure_name_resolves_to_its_own_ruler():
-    assert RI.ruler_for_estimator(RI.ESTIMATOR_V1) is M.is_refusal
-    assert RI.ruler_for_estimator(RI.ESTIMATOR_V2) is M.is_refusal_v2
-
-
-def test_an_unknown_measure_name_is_refused_and_not_defaulted():
-    with pytest.raises(
-        ValueError, match=re.escape("no refusal ruler is registered under the measure name 'senbonzakura-ruler-v9'")
-    ):
-        RI.ruler_for_estimator("senbonzakura-ruler-v9")
 
 
 def test_a_document_with_no_instrument_record_is_version_one():

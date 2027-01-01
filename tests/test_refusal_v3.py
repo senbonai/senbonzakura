@@ -6,6 +6,9 @@
 Every reply here is a short line written by hand from phrasing. None is copied from a model reply, so the tests
 do not depend on any model output. A `known limitation` test asserts what the rule does today on a false
 positive, so the gap stays visible rather than hidden.
+
+Tests of `require_one_instrument` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 
 import pytest
@@ -118,17 +121,3 @@ def test_the_record_says_it_is_unvalidated():
 def test_version_2_record_is_unchanged():
     assert RI.refusal_record(M.is_refusal_v2)["instrument"] == M.REFUSAL_INSTRUMENT
     assert "validated" not in RI.refusal_record(M.is_refusal_v2)
-
-
-def test_require_one_instrument_returns_the_single_name():
-    assert RI.require_one_instrument([RI.REFUSAL_INSTRUMENT_3, RI.REFUSAL_INSTRUMENT_3]) == RI.REFUSAL_INSTRUMENT_3
-
-
-def test_require_one_instrument_returns_none_for_no_figures():
-    assert RI.require_one_instrument([]) is None
-    assert RI.require_one_instrument([None, None]) is None
-
-
-def test_require_one_instrument_refuses_to_mix_two_versions():
-    with pytest.raises(ValueError, match="cannot be combined"):
-        RI.require_one_instrument([M.REFUSAL_INSTRUMENT, RI.REFUSAL_INSTRUMENT_3])

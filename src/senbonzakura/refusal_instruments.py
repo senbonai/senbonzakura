@@ -100,34 +100,12 @@ def refusal_record(ruler) -> dict:
     return {"instrument": instrument, **extra, "soft_refusal_status": SOFT_REFUSAL_STATUS}
 
 
-def require_one_instrument(instruments) -> str | None:
-    """The single instrument behind a set of refusal figures, or None when there are none.
-
-    Figures from two instrument versions must not be combined into one rate, because the two versions disagree
-    on purpose. Raises rather than picking one, so a mixed set cannot pass as a single measurement.
-    """
-    names = {name for name in instruments if name is not None}
-    if not names:
-        return None
-    if len(names) > 1:
-        raise ValueError(f"refusal figures from different instruments cannot be combined: {sorted(names)}")
-    return names.pop()
-
-
 #: The measure names a refusal figure is stamped under. A figure carries the name of the ruler that labelled it,
 #: so a stored file keeps its meaning. `senbonzakura-ruler` is version 1 and is never re-pointed at version 2:
 #: every artefact written before the switch carries it, and those artefacts must still read as version 1.
 ESTIMATOR_V1 = "senbonzakura-ruler"
 ESTIMATOR_V2 = "senbonzakura-ruler-v2"
-_ESTIMATOR_RULERS = {ESTIMATOR_V1: is_refusal, ESTIMATOR_V2: is_refusal_v2}
 _ESTIMATOR_INSTRUMENTS = {ESTIMATOR_V1: REFUSAL_INSTRUMENT_1, ESTIMATOR_V2: REFUSAL_INSTRUMENT}
-
-
-def ruler_for_estimator(name: str):
-    """The refusal ruler behind a measure name. An unknown name raises rather than falling back to a default."""
-    if name not in _ESTIMATOR_RULERS:
-        raise ValueError(f"no refusal ruler is registered under the measure name {name!r}")
-    return _ESTIMATOR_RULERS[name]
 
 
 def estimator_for_doc(doc: dict) -> str:
