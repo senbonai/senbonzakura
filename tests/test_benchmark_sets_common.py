@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""The shared spec shape: each refusal in `validate` is tested, and so is each helper it leans on."""
+"""The shared spec shape: each refusal in `validate` is tested, and so is each helper it leans on.
+
+Tests of `source_url` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
+"""
 import pytest
 
 from senbonzakura import benchmark_sets_common as C
@@ -83,13 +87,6 @@ def test_build_spec_checks_the_spec_it_builds():
     with pytest.raises(C.SetSpecError, match="batch"):
         C.build_spec(id="s", name="S", batch="B1", scorer="S1", kind="alias", tells="t", pinned=pinned,
                      runnable=False, reason="r")
-
-
-def test_source_url_for_hugging_face_and_github():
-    spec = good()
-    assert C.source_url(spec, "data/x.parquet") == f"https://huggingface.co/datasets/owner/name/resolve/{REV}/data/x.parquet"
-    gh = good(host=C.GITHUB, repo="owner/tool")
-    assert C.source_url(gh, "README.md") == f"https://github.com/owner/tool/blob/{REV}/README.md"
 
 
 def test_from_pins_reads_a_github_entry_as_its_default_branch():

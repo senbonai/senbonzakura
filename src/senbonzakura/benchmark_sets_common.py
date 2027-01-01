@@ -112,13 +112,6 @@ def validate(spec):
         bad("a set that cannot run yet must say why in `reason`")
 
 
-def source_url(spec, path):
-    """The public URL a file is fetched from, at the pinned revision. Anonymous reads only."""
-    if spec["host"] == GITHUB:
-        return f"https://github.com/{spec['repo']}/blob/{spec['revision']}/{path}"
-    return f"https://huggingface.co/datasets/{spec['repo']}/resolve/{spec['revision']}/{path}"
-
-
 def from_pins(pins, key):
     """The pin for one set from its entry in a batch's PINS table. A table entry's `ref` is the branch it was read
     from; a GitHub source is recorded with `ref` set to "github" and its default branch.

@@ -3,6 +3,9 @@
 # Author:  Daniel Iwugo
 """Batch B6 set specs: each spec is well formed, its pins are full commits and full hashes, and each runnable adapter
 maps a small made up row. Every row here is invented ("Q1"); no source row is quoted.
+
+Tests of `source_url` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 import pytest
 
@@ -66,15 +69,6 @@ def test_gated_and_github_sources_are_recorded_as_such():
     assert B6.BY_ID["qmsum"]["host"] == C.GITHUB
     assert B6.BY_ID["xquad"]["branch"] == "main"
     assert B6.BY_ID["mkqa"]["branch"] == C.CONVERT
-
-
-def test_source_url_points_at_the_pinned_commit():
-    spec = B6.BY_ID["squad-v2"]
-    url = C.source_url(spec, "squad_v2/validation-00000-of-00001.parquet")
-    assert url == (f"https://huggingface.co/datasets/rajpurkar/squad_v2/resolve/{spec['revision']}/"
-                   "squad_v2/validation-00000-of-00001.parquet")
-    gh = C.source_url(B6.BY_ID["qmsum"], "README.md")
-    assert gh.startswith("https://github.com/Yale-LILY/QMSum/blob/") and gh.endswith("/README.md")
 
 
 def test_simpleqa_row_maps_to_an_alias_item():
