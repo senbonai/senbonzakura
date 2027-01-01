@@ -305,6 +305,19 @@ live_or_test! {
         components(path).len() <= 1
     }
 
+    /// Whether a further folder or file may carry an entry for a run: a path on a drive, not a whole drive,
+    /// and not one that holds the person's profile.
+    pub fn grantable(path: &str, profile: Option<&str>) -> Result<(), String> {
+        if !is_drive_absolute(path) || is_drive_root(path) {
+            return Err(format!("{path:?} is not a folder on a drive, or is a whole drive"));
+        }
+        let profile = profile.map(components).unwrap_or_default();
+        if !profile.is_empty() && is_within(&profile, &components(path)) {
+            return Err(format!("{path:?} would hold the person's whole profile"));
+        }
+        Ok(())
+    }
+
     /// Checks the shape of a spec for the Windows wall, in words for the log. The disk is not read: a
     /// folder that is a link, or not there, is the live part's to refuse.
     ///
@@ -396,7 +409,9 @@ pub fn canonical_plain(path: &Path) -> io::Result<PathBuf> {
 #[cfg(windows)]
 pub(crate) mod live;
 #[cfg(windows)]
-pub use live::{inside_wall, wait_pipe_readable, WinSupervised, WindowsAppContainer};
+pub use live::{
+    inside_wall, wait_pipe_readable, Opened, Opening, WinSupervised, WindowsAppContainer,
+};
 
 #[cfg(test)]
 mod tests;

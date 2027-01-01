@@ -825,17 +825,32 @@ fn has_rights(path: &Path, sid: PSID, mask: u32) -> Result<bool, String> {
 
 /// Gives `sid` `mask` on the folder and everything in it, or removes every entry it has there.
 fn edit_dacl(path: &Path, sid: PSID, mode: u32, mask: u32) -> Result<(), String> {
+    edit_dacl_entries(
+        path,
+        sid,
+        &[(mode, mask, SUB_CONTAINERS_AND_OBJECTS_INHERIT)],
+    )
+}
+
+/// As `edit_dacl`, with several entries, each given as its mode, its rights and what inherits it. One edit at a
+/// time, because two that read the same list would each drop the other's entry.
+fn edit_dacl_entries(path: &Path, sid: PSID, wanted: &[(u32, u32, u32)]) -> Result<(), String> {
+    static EDITING: Mutex<()> = Mutex::new(());
+    let _one = lock(&EDITING);
     let (dacl, descriptor) = read_dacl(path)?;
-    let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: mask,
-        grfAccessMode: mode,
-        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-        Trustee: trustee(sid),
-    };
+    let entries: Vec<EXPLICIT_ACCESS_W> = wanted
+        .iter()
+        .map(|&(mode, mask, inherit)| EXPLICIT_ACCESS_W {
+            grfAccessPermissions: mask,
+            grfAccessMode: mode,
+            grfInheritance: inherit,
+            Trustee: trustee(sid),
+        })
+        .collect();
     let mut changed: *mut c_void = null_mut();
-    // SAFETY: one live entry, the folder's own list kept alive by `descriptor`, and a live out value.
+    // SAFETY: the live entries counted, the folder's own list kept alive by `descriptor`, and a live out value.
     let made = check_status(
-        unsafe { SetEntriesInAclW(1, &entry, dacl, &mut changed) },
+        unsafe { SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), dacl, &mut changed) },
         "SetEntriesInAclW",
     );
     let result = made.and_then(|()| {
@@ -1017,6 +1032,8 @@ struct Cleanup {
     granted: Vec<PathBuf>,
     /// Whether this run may hold entries on the window station and desktop.
     screen: bool,
+    /// Access lists this run changed outright, parents first, to be put back as they were.
+    shielded: Vec<open::Shielded>,
     profile: Profile,
 }
 
@@ -1044,6 +1061,11 @@ impl Cleanup {
                 if path.exists() {
                     eprintln!("senbonzakura-cage: an entry could not be removed: {err}");
                 }
+            }
+        }
+        for held in self.shielded.drain(..) {
+            if let Err(err) = held.restore() {
+                eprintln!("senbonzakura-cage: an access list could not be put back: {err}");
             }
         }
     }
@@ -1358,23 +1380,27 @@ impl Drop for AttributeList {
 fn start_child(
     spec: &CageSpec,
     container: &Sid,
-    capability: &Sid,
+    granted: &[PSID],
     null_device: &Handle,
     environment: &[u16],
+    folder: &Path,
 ) -> Result<Started, String> {
     let stdin = make_pipe(false)?;
     let stdout = make_pipe(true)?;
     let stderr = make_pipe(true)?;
     let mut list = AttributeList::new(3)?;
 
-    let mut capabilities = [SID_AND_ATTRIBUTES {
-        Sid: capability.raw(),
-        Attributes: SE_GROUP_ENABLED,
-    }];
+    let mut capabilities: Vec<SID_AND_ATTRIBUTES> = granted
+        .iter()
+        .map(|sid| SID_AND_ATTRIBUTES {
+            Sid: *sid,
+            Attributes: SE_GROUP_ENABLED,
+        })
+        .collect();
     let mut security = SECURITY_CAPABILITIES {
         AppContainerSid: container.raw(),
         Capabilities: capabilities.as_mut_ptr(),
-        CapabilityCount: 1,
+        CapabilityCount: capabilities.len() as u32,
         Reserved: 0,
     };
     list.set(
@@ -1413,7 +1439,7 @@ fn start_child(
     startup.lpAttributeList = list.raw();
 
     let mut command = wide(&command_line(&spec.entry));
-    let folder = wide_path(&spec.scratch_dir);
+    let folder = wide_path(folder);
     // SAFETY: a zeroed process information struct is the documented starting point.
     let mut info: PROCESS_INFORMATION = unsafe { zeroed() };
     // SAFETY: every pointer is to a live buffer or struct that outlives the call, and the environment is
@@ -1516,6 +1542,7 @@ impl Backend for WindowsAppContainer {
         let mut cleanup = Cleanup {
             granted: Vec::new(),
             screen: false,
+            shielded: Vec::new(),
             profile,
         };
         for (folder, mask) in [
@@ -1538,9 +1565,10 @@ impl Backend for WindowsAppContainer {
         let started = start_child(
             &real,
             &cleanup.profile.sid,
-            capability,
+            &[capability.raw()],
             &null_device,
             &environment,
+            &real.scratch_dir,
         )
         .map_err(start_failed)?;
         drop(null_device);
@@ -1593,7 +1621,7 @@ impl Backend for WindowsAppContainer {
                 dir: real.scratch_dir.clone(),
                 cap_bytes: real.scratch_cap_bytes,
             },
-            stderr_pipe,
+            Some(stderr_pipe),
         )
         .map_err(|err| {
             CageRefusal::new(
@@ -1622,6 +1650,8 @@ struct Shared {
     job: Handle,
     pid: u32,
     cpu_limit: Duration,
+    /// Whether the watchdog also ends the tree when user and kernel time together pass the limit.
+    cap_total_cpu: AtomicBool,
     exit: Mutex<Option<u32>>,
     cpu_sample: Mutex<Option<Duration>>,
     timed_out: AtomicBool,
@@ -1644,6 +1674,7 @@ impl Shared {
             job,
             pid,
             cpu_limit,
+            cap_total_cpu: AtomicBool::new(false),
             exit: Mutex::new(None),
             cpu_sample: Mutex::new(None),
             timed_out: AtomicBool::new(false),
@@ -1663,8 +1694,7 @@ impl Shared {
         Ok(())
     }
 
-    /// The processor time the whole job has used, user and kernel, or None when it cannot be read.
-    fn job_cpu(&self) -> Option<Duration> {
+    fn accounting(&self) -> Option<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION> {
         // SAFETY: a zeroed accounting struct is the documented starting point.
         let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { zeroed() };
         let mut returned = 0u32;
@@ -1678,11 +1708,51 @@ impl Shared {
                 &mut returned,
             )
         };
-        if ok == 0 {
-            return None;
-        }
+        (ok != 0).then_some(info)
+    }
+
+    /// The processor time the whole job has used, user and kernel, or None when it cannot be read.
+    fn job_cpu(&self) -> Option<Duration> {
+        let info = self.accounting()?;
         let ticks = u64::try_from(info.TotalUserTime.saturating_add(info.TotalKernelTime)).ok()?;
         Some(Duration::from_nanos(ticks.saturating_mul(100)))
+    }
+
+    /// Waits, for a bounded time, until no process of the job is left, so that no folder is still held open.
+    fn wait_until_empty(&self) {
+        let deadline = Instant::now() + Duration::from_millis(u64::from(END_WAIT_MS));
+        while self
+            .accounting()
+            .is_some_and(|info| info.ActiveProcesses > 0)
+        {
+            if Instant::now() >= deadline {
+                record(&self.kill_error, "the tree did not end in time".to_string());
+                return;
+            }
+            thread::sleep(WAIT_POLL);
+        }
+    }
+
+    /// Removes the run's entries and its profile. A second caller waits until the first has finished.
+    fn clean_up(&self) {
+        if let Some(mut cleanup) = lock(&self.cleanup).take() {
+            cleanup.run();
+        }
+    }
+
+    fn over_total_cpu(&self) -> Option<StopCause> {
+        if !self.cap_total_cpu.load(Ordering::SeqCst) {
+            return None;
+        }
+        let used = (*lock(&self.cpu_sample))?;
+        (used >= self.cpu_limit).then(|| StopCause {
+            reason: REASON_TIME_LIMIT,
+            detail: format!(
+                "the tree used {:.2} seconds of processor time, past its {} second limit",
+                used.as_secs_f64(),
+                self.cpu_limit.as_secs()
+            ),
+        })
     }
 
     fn sample_cpu(&self) {
@@ -1694,7 +1764,9 @@ impl Shared {
     /// The child's exit code if it has ended, recording it once. The first time it is seen, the rest of
     /// the tree is ended too: a child that has exited leaves nothing running, as on Linux.
     fn poll_exit(&self) -> Option<u32> {
-        if let Some(code) = *lock(&self.exit) {
+        // Held to the end, so that nobody is told the child has ended while the rest of its tree has not.
+        let mut exit = lock(&self.exit);
+        if let Some(code) = *exit {
             return Some(code);
         }
         // SAFETY: the process handle is live for as long as this value is.
@@ -1712,18 +1784,14 @@ impl Shared {
                 ),
             );
         }
-        {
-            let mut guard = lock(&self.exit);
-            if guard.is_none() {
-                *guard = Some(code);
-            }
-        }
+        *exit = Some(code);
         if let Err(err) = self.terminate_job() {
             record(
                 &self.kill_error,
                 format!("the tree could not be ended after the child exited: {err}"),
             );
         }
+        self.wait_until_empty();
         self.sample_cpu();
         self.note_exit(code);
         Some(code)
@@ -1764,9 +1832,7 @@ impl Shared {
             WaitForSingleObject(self.process.raw(), END_WAIT_MS);
         }
         self.poll_exit();
-        if let Some(mut cleanup) = lock(&self.cleanup).take() {
-            cleanup.run();
-        }
+        self.clean_up();
     }
 }
 
@@ -1781,14 +1847,16 @@ impl WinSupervised {
         shared: Arc<Shared>,
         wall: Duration,
         scratch: ScratchWatch,
-        stderr_pipe: ChildStderr,
+        stderr_pipe: Option<ChildStderr>,
     ) -> io::Result<WinSupervised> {
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let tail = Arc::clone(&shared);
-        let drain = thread::Builder::new()
-            .name("cage-stderr".into())
-            .spawn(move || drain_stderr(stderr_pipe, &tail.stderr));
-        if let Err(err) = drain {
+        let drain = stderr_pipe.map(|pipe| {
+            thread::Builder::new()
+                .name("cage-stderr".into())
+                .spawn(move || drain_stderr(pipe, &tail.stderr))
+        });
+        if let Some(Err(err)) = drain {
             shared.end_run();
             return Err(err);
         }
@@ -1821,6 +1889,7 @@ impl WinSupervised {
                 return Err(io::Error::other(message));
             }
             if let Some(code) = self.shared.poll_exit() {
+                self.shared.clean_up();
                 return Ok(ExitStatus::from_raw(code));
             }
             thread::sleep(WAIT_POLL);
@@ -1861,6 +1930,11 @@ fn watch(shared: &Arc<Shared>, stop_rx: &Receiver<()>, wall: Duration, scratch: 
                 }
                 if started.elapsed() >= wall {
                     shared.timed_out.store(true, Ordering::SeqCst);
+                    shared.end_run();
+                    return;
+                }
+                if let Some(cause) = shared.over_total_cpu() {
+                    set_once(&shared.stop, cause);
                     shared.end_run();
                     return;
                 }
@@ -1973,6 +2047,7 @@ mod screen_tests {
         let mut cleanup = Cleanup {
             granted: Vec::new(),
             screen: false,
+            shielded: Vec::new(),
             profile: Profile::create().expect("a profile"),
         };
         let sid = Sid {
@@ -1989,3 +2064,6 @@ mod screen_tests {
         assert_eq!(rights(screen, sid.raw()), [0, 0]);
     }
 }
+
+mod open;
+pub use open::{Opened, Opening};

@@ -235,16 +235,15 @@ dependencies = [
   # The upper bound is upstream's own (`>=0.1.98,<0.3.0`). 0.2.2 was 37 days old when adopted, so
   # it clears the 7-day cooldown comfortably (checked against PyPI upload
   # dates rather than assumed). A 1.2 MB compiled wheel.
-  #
-  # `protobuf`, which upstream lists beside it, is deliberately NOT here: the conversion path was
-  # run end to end without it and does not need it. Upstream's constraint is also `<5.0.0` while
-  # PyPI is at 7.x, so adopting it would have meant carrying a pin nobody had shown was necessary.
   "sentencepiece>=0.2.1,<0.3.0",
-  # What transformers needs to load a checkpoint stored as compressed tensors or FP8.
+  # What transformers needs to load a checkpoint stored as compressed tensors.
   # Apache 2.0, maintained by the vLLM project.
   "compressed-tensors==0.20.1",
   # What transformers needs to read a tokenizer shipped in tiktoken form. MIT, maintained by OpenAI.
   "tiktoken==0.14.0",
+  # What transformers needs to read a SentencePiece `spiece.model` or `tokenizer.model` with no
+  # tokenizer.json beside it. BSD 3-Clause, maintained by Google.
+  "protobuf==7.36.2",
 ]
 
 [project.optional-dependencies]
