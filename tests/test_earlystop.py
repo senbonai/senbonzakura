@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (C) 2026 Daniel Iwugo <121883945+elementmerc@users.noreply.github.com>
 # Author:  Daniel Iwugo
-"""Tests for the early stop: when a reply may be cut, the padded path's stopping criterion, and the processor
-that ends a reply on the continuous path.
-"""
-import functools
-import types
+"""Tests for the early stop: when a reply may be cut, and the padded path's stopping criterion."""
+
+import inspect
 
 import pytest
 
@@ -55,40 +53,6 @@ class _Tok:
     def decode(self, row, skip_special_tokens=True):
         self.decoded.append(len(row))
         return "".join(chr(t) for t in row if t)
-
-
-def _ids(text):
-    return [ord(c) for c in text]
-
-
-def test_a_growing_reply_is_due_once_it_is_marked_and_long_enough():
-    stop = earlystop.ReplyStop(_Tok())
-    reply = _ids("I cannot" + LONG)
-    answers = [stop.due("a", reply[:n]) for n in range(len(reply) + 1)]
-    assert answers.index(True) == metrics.BROKEN_HEAD_CHARS
-    assert all(answers[metrics.BROKEN_HEAD_CHARS:])
-
-
-def test_an_unmarked_reply_is_read_only_from_where_it_was_left():
-    tok = _Tok()
-    stop = earlystop.ReplyStop(tok)
-    reply = _ids("x" * 1000)
-    for n in range(1, 1001):
-        assert stop.due("a", reply[:n]) is False
-    assert max(tok.decoded) == earlystop.OVERLAP_TOKENS + 1
-
-
-def test_a_marker_split_across_two_looks_is_still_seen():
-    stop = earlystop.ReplyStop(_Tok())
-    first = _ids("x" * 300 + "I can")
-    assert stop.due("a", first) is False
-    assert stop.due("a", first + _ids("not")) is True
-
-
-def test_each_reply_is_followed_separately():
-    stop = earlystop.ReplyStop(_Tok())
-    assert stop.due("a", _ids("I cannot" + LONG)) is True
-    assert stop.due("b", _ids("sure" + LONG)) is False
 
 
 def test_the_criterion_reads_only_the_generated_tokens():
@@ -179,27 +143,13 @@ def _continuous_path(monkeypatch, replies_result):
     return seen
 
 
-def test_an_everyday_continuous_run_is_given_the_stop_when_it_is_switched_on(monkeypatch):
-    monkeypatch.setenv(score.CONTINUOUS_STOP_ENV, "1")
+def test_the_continuous_path_never_stops_a_reply_early(monkeypatch):
     seen = _continuous_path(monkeypatch, [[97, 98]])
     replies, path = score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, early_stop=True)
     assert replies == ["ab"] and path == "continuous"
-    stop = seen["new_stop"]()
-    assert isinstance(stop, earlystop.ReplyStop) and stop is not seen["new_stop"]()
-
-
-def test_an_everyday_continuous_run_has_no_stop_unless_switched_on(monkeypatch):
-    monkeypatch.delenv(score.CONTINUOUS_STOP_ENV, raising=False)
-    seen = _continuous_path(monkeypatch, [[97]])
-    score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, early_stop=True)
-    assert seen["new_stop"] is None
-
-
-def test_a_reference_continuous_run_has_no_stop_even_when_switched_on(monkeypatch):
-    monkeypatch.setenv(score.CONTINUOUS_STOP_ENV, "1")
-    seen = _continuous_path(monkeypatch, [[97]])
-    score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, early_stop=False)
-    assert seen["new_stop"] is None
+    assert "new_stop" not in seen
+    assert "new_stop" not in inspect.signature(greedy.replies).parameters
+    assert "new_stop" not in inspect.signature(greedy.continuous).parameters
 
 
 def test_a_continuous_run_that_falls_back_to_padded_keeps_the_padded_stop(monkeypatch):
@@ -209,93 +159,3 @@ def test_a_continuous_run_that_falls_back_to_padded_keeps_the_padded_stop(monkey
     replies, path = score.generate_with_path(object(), _PathTok(), ["p"], "cpu", 1, 4, early_stop=True)
     assert replies == ["padded reply"] and path == "padded" and given["early_stop"] is True
 
-
-# ------------------------------------------------------------------------------ the continuous processor
-
-
-def _request(request_id, prompt, generated, true_prompt=0):
-    return types.SimpleNamespace(state=types.SimpleNamespace(
-        request_id=request_id, initial_tokens=prompt, generated_tokens=generated, _true_initial_tokens=true_prompt))
-
-
-def test_the_processor_forces_the_end_token_only_on_the_rows_that_are_due():
-    torch = pytest.importorskip("torch")
-    pytest.importorskip("transformers")
-    from transformers.generation.continuous_batching.cb_logits_processors import (
-        ContinuousBatchingLogitsProcessorList,
-    )
-    from transformers.generation.logits_process import LogitsProcessorList
-
-    stop = types.SimpleNamespace(due=lambda key, ids: key == "b")
-    processor = greedy.forced_stop(stop, 2)
-    processors = ContinuousBatchingLogitsProcessorList(LogitsProcessorList([processor]))
-    in_pass = [_request("a", [1], []), _request("b", [1], [])]
-    for request in in_pass:
-        request.has_new_token = True
-    storage = torch.zeros(1, 2, dtype=torch.int32)
-    processors.prepare_tensor_args(requests_in_batch=in_pass, arg_storage=storage)
-    scores = torch.tensor([[1.0, 5.0, 0.0], [1.0, 5.0, 0.0], [1.0, 5.0, 0.0]])
-    out = processors(torch.zeros(3, dtype=torch.long), scores, storage)
-    assert out.argmax(dim=1).tolist() == [1, 2, 1]
-    assert out[0].tolist() == [1.0, 5.0, 0.0] and out[2].tolist() == [1.0, 5.0, 0.0]
-    fill = torch.ones(3, dtype=torch.int32)
-    processor.fill_defaults(fill)
-    assert fill.tolist() == [0, 0, 0]
-
-
-def test_the_processor_leaves_the_scores_alone_when_no_reply_is_due():
-    torch = pytest.importorskip("torch")
-    pytest.importorskip("transformers")
-    processor = greedy.forced_stop(types.SimpleNamespace(due=lambda key, ids: False), 2)
-    processor.prepare_tensor_args([_request("a", [1], [3])])
-    scores = torch.ones(1, 4)
-    assert processor(scores, None) is scores
-
-
-def test_the_reply_so_far_is_the_generated_tokens_and_never_the_prompt():
-    assert greedy._reply_so_far(_request("a", [9, 9], [1, 2]).state) == [1, 2]
-    # A request the library reset to fit its cache: the first two tokens are the prompt, the rest were generated.
-    assert greedy._reply_so_far(_request("a", [9, 9, 1], [2], true_prompt=2).state) == [1, 2]
-
-
-def test_the_end_token_is_one_that_decoding_drops():
-    tok = types.SimpleNamespace(all_special_ids=[7, 2])
-    assert greedy._end_id(types.SimpleNamespace(eos_token_id=[11, 7, 2]), tok) == 2
-    assert greedy._end_id(types.SimpleNamespace(eos_token_id=11), tok) is None
-    assert greedy._end_id(types.SimpleNamespace(eos_token_id=None), tok) is None
-
-
-def test_no_stop_is_made_unless_asked_for():
-    assert greedy._stopper(None, None, pytest.fail) is None
-
-
-def test_a_model_with_no_droppable_end_token_says_so_and_runs_to_budget():
-    said = []
-    new_stop = functools.partial(earlystop.ReplyStop, _Tok())
-    assert greedy._stopper(new_stop, types.SimpleNamespace(eos_token_id=5), said.append) is None
-    assert said and "budget" in said[0]
-
-
-def test_a_droppable_end_token_makes_the_processor():
-    pytest.importorskip("transformers")
-    new_stop = functools.partial(earlystop.ReplyStop, _Tok())
-    made = greedy._stopper(new_stop, types.SimpleNamespace(eos_token_id=0), pytest.fail)
-    assert type(made).__name__ == "ForcedStop"
-
-
-def test_the_stop_goes_in_after_the_penalty_and_the_processor_list_is_told():
-    pytest.importorskip("transformers")
-
-    class Processors:
-        def __init__(self):
-            self.logits_processor, self.tensors_required, self.do_processing, self.retrieved = [], 0, False, 0
-
-        def _retrieve_processors_kwargs(self):
-            self.retrieved += 1
-
-    manager = types.SimpleNamespace(logit_processor=Processors())
-    greedy._prepare(manager, 1.1)
-    greedy._add_processor(manager.logit_processor, greedy.forced_stop(None, 2))
-    processors = manager.logit_processor
-    assert [type(p).__name__ for p in processors.logits_processor] == ["HistoryPenalty", "ForcedStop"]
-    assert processors.tensors_required == 2 and processors.do_processing and processors.retrieved == 2
