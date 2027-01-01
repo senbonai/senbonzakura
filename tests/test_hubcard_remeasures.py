@@ -44,24 +44,19 @@ def _table(run):
     return "\n".join(hubcard._run_lines(_facts(run), "LFM3-1.7B-Senbonzakura-Abliterated"))
 
 
-def test_a_run_without_remeasures_keeps_the_two_column_table():
+def test_the_formats_section_is_kept_and_no_measured_section_is_written():
     text = _table(MAIN)
-    assert "| | |\n|---|---|\n" in text
-    assert "| **Graphics card** | RTX PRO 4000 Blackwell |" in text
-    assert "Re-measure" not in text
+    assert "## Formats" in text
+    assert "## How it was measured" not in text
+    assert "| **Graphics card** |" not in text
+    assert "| **Compute provider** |" not in text
 
 
-def test_each_remeasure_gets_its_own_column_with_its_own_machine():
+def test_a_record_with_remeasures_writes_no_measured_section():
     text = _table({**MAIN, "figures": "Every figure but MMLU-Redux", "remeasures": [REMEASURE]})
-    assert "| | Main run | Re-measure |" in text
-    assert "| **Figures** | Every figure but MMLU-Redux | MMLU-Redux 2.0 (letter choice) |" in text
-    assert "| **Graphics card** | RTX PRO 4000 Blackwell | RTX A4000 |" in text
-    assert "| **Measurement time** | 3 hours 42 minutes | 21 minutes |" in text
-
-
-def test_the_main_run_without_a_figures_line_says_every_other_figure():
-    text = _table({**MAIN, "remeasures": [REMEASURE]})
-    assert "| **Figures** | Every other figure | MMLU-Redux 2.0 (letter choice) |" in text
+    assert "## How it was measured" not in text
+    assert "Re-measure" not in text
+    assert "RTX A4000" not in text
 
 
 @pytest.mark.parametrize(

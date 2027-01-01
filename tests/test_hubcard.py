@@ -1506,16 +1506,15 @@ def test_the_release_record_gives_the_hardware_formats_and_collection(tmp_path):
     hubcard.write_folder(folder, "apache-2.0")
     card = (folder / "README.md").read_text(encoding="utf-8")
     for line in (
-        "| **Compute provider** | Runpod |",
-        "| **Graphics card** | RTX PRO 4000 Blackwell |",
-        "| **Measurement time** | 1 hour 18 minutes |",
-        "| **Senbonzakura version** | 0.5.1 |",
         "| GGUF Q4_K_M | [`Qwen3-1.7B-Senbonzakura-Abliterated-Q4_K_M.gguf`]",
         "| 1.11 GB |",
         "| Safetensors |",
         f"[Model collection]({RUN_RECORD['collection']})",
     ):
         assert line in card
+    assert "## How it was measured" not in card
+    for hidden in ("Compute provider", "Graphics card", "Measurement time", "Senbonzakura version", "Runpod"):
+        assert hidden not in card
     assert "$" not in card
 
 

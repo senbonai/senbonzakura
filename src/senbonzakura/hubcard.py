@@ -1114,12 +1114,6 @@ def _model_details_lines(facts):
     return ["## Model details", "", "| | |", "|---|---|", *rows, ""]
 
 
-def _duration_text(seconds):
-    hours, minutes = divmod(max(1, round(seconds / 60)), 60)
-    parts = [f"{n} {unit}{'' if n == 1 else 's'}" for n, unit in ((hours, "hour"), (minutes, "minute")) if n]
-    return " ".join(parts)
-
-
 def _run_lines(facts, repo):
     """The hardware and formats sections, from the release run's record. Nothing without one."""
     run = facts.run
@@ -1140,34 +1134,7 @@ def _run_lines(facts, repo):
         "|---|---|---:|",
         *rows,
         "",
-        "## How it was measured",
-        "",
-        *_measured_table(run),
-        "",
     ]
-
-
-def _measured_table(run):
-    """One column for the main run and one for each re-measure, so each figure names the machine that made it."""
-    remeasures = run.get("remeasures", [])
-    runs = [{"heading": "Main run", "figures": run.get("figures", "Every other figure"), **run}]
-    runs += [{"heading": "Re-measure", **item} for item in remeasures]
-    if not remeasures:
-        header = ["| | |", "|---|---|"]
-    else:
-        header = [
-            "| | " + " | ".join(item["heading"] for item in runs) + " |",
-            "|---|" + "---|" * len(runs),
-        ]
-    body = []
-    if remeasures:
-        body.append("| **Figures** | " + " | ".join(item["figures"] for item in runs) + " |")
-    body.append("| **Compute provider** | " + " | ".join(item["provider"] for item in runs) + " |")
-    body.append(f"{_GRAPHICS_ROW} " + " | ".join(item["gpu"] for item in runs) + " |")
-    body.append("| **Measurement time** | " + " | ".join(
-        _duration_text(item["measurement_seconds"]) for item in runs) + " |")
-    body.append("| **Senbonzakura version** | " + " | ".join(item["engine_version"] for item in runs) + " |")
-    return [*header, *body]
 
 
 def _files_lines(facts, has_results):
