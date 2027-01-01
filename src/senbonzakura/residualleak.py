@@ -591,16 +591,6 @@ def _decoder_layers(model):
     return modelmap.stack_or_raise(model)
 
 
-def _base_model(model):
-    """The module the decoder stack and the final norm both hang off, or None.
-
-    `BASE_MODEL_PATHS` is passed through rather than left to the map's default so that a test
-    patching THIS module's copy still steers the resolution. One implementation, one list, and the
-    patch keeps working.
-    """
-    return modelmap.base_module(model, paths=BASE_MODEL_PATHS)[0]
-
-
 def final_norm(model):
     """The final norm module and the attribute it was found under, or (None, why not).
 

@@ -25,6 +25,9 @@ THE MODELS, AND WHY EACH ONE IS HERE
 The last two are not synthetic constructions. They are shipping checkpoints whose final norms
 genuinely trip the two gates, which is the only kind of evidence that the gates fire on something
 real rather than on a fixture built to trip them.
+
+Tests of `_base_model` were removed on 2027-01-01 together with the code: nothing outside the tests called it
+(operator ruling, row 3.108).
 """
 import math
 
@@ -408,33 +411,6 @@ def test_a_model_tree_this_tool_does_not_recognise_is_named_rather_than_guessed(
     assert mod is None
     assert "does not expose a base module this tool recognises" in why
     assert "NothingLikeAModel" in why
-
-
-def test_a_base_module_that_holds_no_decoder_stack_is_walked_past():
-    """`model.model` exists on plenty of wrappers and does not always hold the layers.
-
-    The walk keeps going rather than stopping at the first attribute that resolves, because
-    stopping there would report "no final norm found" on a model whose norm is one path further
-    along.
-    """
-    class Empty:
-        pass
-
-    class RealBase:
-        def __init__(self):
-            self.h = [object()]
-            self.ln_f = torch.nn.LayerNorm(4)
-
-    class Wrapper:
-        def __init__(self):
-            self.model = Empty()
-            self.transformer = RealBase()
-
-    wrapper = Wrapper()
-    assert rl._base_model(wrapper) is wrapper.transformer
-    found, name = rl.final_norm(wrapper)
-    assert found is wrapper.transformer.ln_f
-    assert name == "ln_f"
 
 
 @pytest.mark.needs_model_cache(TINY)
