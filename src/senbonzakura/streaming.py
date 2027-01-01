@@ -958,30 +958,6 @@ def load_tensor(shard, tensor):
     return flat.reshape(tensor.shape)
 
 
-def load_layer(index, i, *, only=None, log=None):
-    """Every tensor of layer `i`, as torch tensors, one at a time.
-
-    `only` narrows it to a set of names, which is how the bake asks for just the residual writers
-    and skips the norms and the router it will not touch. On a mixture-of-experts layer that is
-    the difference between 704 MB and the part being edited.
-
-    Returns a dict rather than a generator on purpose: the caller is about to hold the layer
-    anyway, and a generator would make it easy to write a loop that looks streaming while keeping
-    every tensor alive in a list comprehension one line later. What this module bounds is the
-    MODEL, not the layer; the layer is the unit the whole design is built around holding.
-    """
-    out = {}
-    for name, (shard, tensor) in sorted(index.layers[i].items()):
-        if only is not None and name not in only:
-            continue
-        out[name] = load_tensor(shard, tensor)
-    if log:
-        total = sum(t.nbytes for _n, (_s, t) in index.layers[i].items() if
-                    only is None or _n in only)
-        log(f"  layer {i}: {len(out)} tensors, {total / 1024 ** 2:.1f} MB")
-    return out
-
-
 # ── describing a checkpoint for the memory budget ────────────────────────────────────────────────
 
 
