@@ -5,8 +5,8 @@
 
 NAMED `livedisplay` AND NOT `panel`, deliberately. In this project a "panel" is a panel of judges,
 and the review panel in `CLAUDE.md` is a panel of reviewers. A live terminal display sharing that
-word cost one module its contents for a few minutes before the tests caught it. The user-facing flag stays `--no-panel`, because that is what
-somebody looking at a box on their terminal will type.
+word cost one module its contents for a few minutes before the tests caught it. The user-facing
+flag stays `--no-panel`, because that is what somebody looking at a box on their terminal will type.
 
 WHAT THIS IS FOR
 
