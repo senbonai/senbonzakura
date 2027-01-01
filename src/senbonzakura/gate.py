@@ -163,6 +163,9 @@ def run(argv=None, log=print):
     try:
         recorded = baseline.read(baseline.resolve(a.baseline, a.store))
         current = baseline.read(baseline.resolve(a.current, a.store))
+        if a.store:
+            baseline.write_addressed(a.store, recorded)
+            baseline.write_addressed(a.store, current)
     except baseline.BaselineError as e:
         # NOTHING IS RECORDED HERE, AND THAT IS NOT AN OVERSIGHT. One of the two files could not
         # be read, so there is no measurement to write down and no comparison to describe. A

@@ -276,6 +276,22 @@ class TestAddressesAndTheStore:
         assert status == gate.REGRESSED, "\n".join(lines)
         assert "REGRESSED" in "\n".join(lines)
 
+    def test_a_gate_run_with_a_store_writes_both_documents_under_their_addresses(self, tmp_path, made):
+        store = tmp_path / "store"
+        status = gate.run(["--store", str(store),
+                           "--baseline", str(made["base"]),
+                           "--current", str(made["steady"])], log=[].append)
+        assert status == gate.OK
+        for name in ("base", "steady"):
+            address = b.read(made[name])[b.ADDRESS_FIELD]
+            assert b.addressed_path(store, address).is_file(), name
+        lines = []
+        by_address = gate.run(["--store", str(store),
+                               "--baseline", b.read(made["base"])[b.ADDRESS_FIELD],
+                               "--current", b.read(made["steady"])[b.ADDRESS_FIELD]],
+                              log=lines.append)
+        assert by_address == gate.OK, lines
+
     def test_an_address_with_no_store_says_there_is_nowhere_to_look(self, made):
         lines = []
         status = gate.run(["--baseline", "sha256:" + "a" * 64,
