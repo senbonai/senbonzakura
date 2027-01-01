@@ -797,22 +797,6 @@ def _switched_off_reason(name):
         f"build, so nothing it measures is available. Nothing was imported to find this out.")
 
 
-def default_instruments():
-    """The instruments this project ships, read off the registry that already lists them.
-
-    DERIVED RATHER THAN TYPED, which is the point of the row this module implements. A fourth list
-    of instrument names would drift from the three that exist, and the drift would be silent: the
-    tool would still run, with one instrument missing from one view of it.
-
-    `entry.DELEGATED` is the registry that says which module owns a command, and it is the lightest
-    of the three, importing nothing heavier than `banner`. The names are the command words a person
-    types, which is also what they are called everywhere else a user meets them.
-    """
-    from .entry import DELEGATED
-
-    return tuple(sorted(DELEGATED))
-
-
 def resolve(name, *, extra=None):
     """The transport for one plugin name, or a refusal that lists what is here.
 

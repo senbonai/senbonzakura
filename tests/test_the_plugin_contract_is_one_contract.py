@@ -14,6 +14,9 @@ request shape, and the one that drives a plugin this repository does not ship.
 The third-party plugin is written into `tmp_path` as a standalone script and reached over the
 subprocess transport, exactly as a stranger's would be. Nothing about it is importable from this
 package, so it cannot accidentally be satisfied by something we provide.
+
+Tests of `default_instruments` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 from __future__ import annotations
 
@@ -528,12 +531,6 @@ def test_the_protocol_document_reports_the_limits_the_code_enforces():
 def test_the_protocol_document_is_json_serialisable():
     """It is quoted into a documentation page, so anything in it has to survive a dump."""
     assert json.loads(json.dumps(plugins.protocol_document()))["kinds"] == list(plugins.KINDS)
-
-
-def test_the_default_instruments_are_read_off_the_registry_that_already_lists_them():
-    from senbonzakura.entry import DELEGATED
-
-    assert plugins.default_instruments() == tuple(sorted(DELEGATED))
 
 
 # ── the plugin side's main loop ─────────────────────────────────────────────────────────────────
