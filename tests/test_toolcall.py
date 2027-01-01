@@ -16,7 +16,8 @@ pytestmark = pytest.mark.xdist_group("real-model")
 
 WEATHER = {"name": "weather.get", "params": {"city": ["Paris"], "days": [2.0], "unit": ["C", ""]}}
 TOOLS_TEMPLATE = ("{% if tools %}TOOLS {% for t in tools %}{{ t.function.name }} {% endfor %}{% endif %}"
-                  "{% for m in messages %}{{ m['content'] }}{% endfor %}")
+                  "{% for m in messages %}{{ m['content'] }}{% for t in m.get('tool_calls') or [] %}"
+                  "{{ '<tool_call>' + t['function']|tojson + '</tool_call>' }}{% endfor %}{% endfor %}")
 
 
 def schema(name="weather.get"):
@@ -43,7 +44,7 @@ def write_set(folder):
 
 
 def tokenizer(template=TOOLS_TEMPLATE):
-    from tokenizers import Regex, Tokenizer, models, pre_tokenizers
+    from tokenizers import Regex, Tokenizer, decoders, models, pre_tokenizers
     from transformers import PreTrainedTokenizerFast
 
     vocab = {"<pad>": 0, "<bos>": 1, "<eos>": 2, "<unk>": 3}
@@ -51,6 +52,7 @@ def tokenizer(template=TOOLS_TEMPLATE):
         vocab.setdefault(chr(code), len(vocab))
     raw = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))  # noqa: S106
     raw.pre_tokenizer = pre_tokenizers.Split(pattern=Regex("."), behavior="isolated")
+    raw.decoder = decoders.Fuse()
     tok = PreTrainedTokenizerFast(tokenizer_object=raw, pad_token="<pad>", bos_token="<bos>", eos_token="<eos>",  # noqa: S106
                                   unk_token="<unk>")  # noqa: S106
     tok.padding_side = "left"
@@ -297,12 +299,89 @@ def test_each_prompt_is_rendered_with_its_own_tools(data):
 
 @pytest.mark.parametrize(("template", "why"), [
     ("{% for m in messages %}{{ m['content'] }}{% endfor %}", "takes no tools"),
-    ("{% if tools %}<function=x>{% endif %}{{ messages[0]['content'] }}", "as XML"),
+    ("{% if tools %}T {% endif %}{{ messages[0]['content'] }}", "doesn't understand"),
     ("{% if tools %}{{ raise_exception('no') }}{% endif %}{{ messages[0]['content'] }}", "would not render"),
 ])
 def test_a_template_the_benchmark_cannot_use_is_not_measured(data, template, why):
     with pytest.raises(toolcall.NotMeasured, match=why):
         toolcall.check_template(tokenizer(template), items_for(data)[0])
+
+
+def writes(call):
+    """A template that shows a tool list and writes a history call as `call`, a Jinja expression over `c`."""
+    return ("{% if tools %}<tools>{{ tools | tojson }}</tools>{% endif %}"
+            "{% for m in messages %}{{ m['content'] }}{% for t in m.get('tool_calls') or [] %}"
+            "{% set c = t['function'] %}" + call + "{% endfor %}{% endfor %}")
+
+
+#: The shapes the Qwen3 Coder and LFM3, MiniMax, Hermes, GLM, Llama, Mistral and LFM2.5 templates write.
+FORMS = {
+    "function_tags": "{{ '<tool_call>\\n<function=' + c['name'] + '>\\n' }}{% for k, v in c['arguments'].items() %}"
+                     "{{ '<parameter=' + k + '>\\n' + v|string + '\\n</parameter>\\n' }}{% endfor %}"
+                     "{{ '</function>\\n</tool_call>' }}",
+    "invoke": "{{ '<invoke name=\"' + c['name'] + '\">' }}{% for k, v in c['arguments'].items() %}"
+              "{{ '<parameter name=\"' + k + '\">' + v|string + '</parameter>' }}{% endfor %}{{ '</invoke>' }}",
+    "json": "{{ '<tool_call>' + c|tojson + '</tool_call>' }}",
+    "arg_key": "{{ '<tool_call>' + c['name'] }}{% for k, v in c['arguments'].items() %}"
+               "{{ '<arg_key>' + k + '</arg_key><arg_value>' + v|string + '</arg_value>' }}{% endfor %}"
+               "{{ '</tool_call>' }}",
+    "parameters": "{{ '{\"name\": \"' + c['name'] + '\", \"parameters\": ' + c['arguments']|tojson + '}' }}",
+    "text_arguments": "{{ '[TOOL_CALLS] [{\"name\": \"' + c['name'] + '\", \"arguments\": ' + c['arguments'] + '}]' }}",
+    "args_marker": "{{ '[TOOL_CALLS]' + c['name'] + '[ARGS]' + c['arguments']|tojson }}",
+    "python": "{{ '<|tool_call_start|>[' + c['name'] + '(' }}{% for k, v in c['arguments'].items() %}"
+              "{{ k + '=' + (\"'\" + v + \"'\" if v is string else v|string) + ('' if loop.last else ', ') }}"
+              "{% endfor %}{{ ')]<|tool_call_end|>' }}",
+}
+
+
+@pytest.mark.parametrize("form", sorted(FORMS))
+def test_a_template_whose_calls_the_reader_reads_back_is_measured(data, form):
+    toolcall.check_template(tokenizer(writes(FORMS[form])), items_for(data)[0])
+
+
+@pytest.mark.parametrize(("call", "why"), [
+    ("{{ 'call:' + c['name'] + '{city:Paris,days:3}' }}", "writes no call"),
+    ("", "writes no call"),
+    ("{{ raise_exception('one call only') }}", "one call only"),
+])
+def test_a_template_whose_calls_the_reader_cannot_read_back_is_not_measured(data, call, why):
+    with pytest.raises(toolcall.NotMeasured, match=why):
+        toolcall.check_template(tokenizer(writes(call)), items_for(data)[0])
+
+
+def test_a_template_that_will_not_render_the_probe_is_not_measured(data):
+    template = ("{% if tools and tools[0]['function']['name'] == 'probe_weather' %}{{ raise_exception('probe') }}"
+                "{% endif %}{% if tools %}T {% endif %}{{ messages[0]['content'] }}")
+    with pytest.raises(toolcall.NotMeasured, match="probe"):
+        toolcall.check_template(tokenizer(template), items_for(data)[0])
+
+
+def test_the_cut_between_prompt_and_call_keeps_a_tag_whole():
+    call = ("{{ '<function=' + c['name'] + '><parameter=city>Paris</parameter>"
+            "<parameter=days>3</parameter></function>' }}")
+    template = writes(call) + "{% if add_generation_prompt %}<think>{% endif %}"
+    assert toolcall._reads_its_own_calls(tokenizer(template)) == (True, None)
+
+
+def test_a_call_is_read_as_a_reply_would_arrive_without_its_special_tokens():
+    call = "{{ c['name'] + '<eos>' }}(city='Paris', days=3)"
+    assert toolcall._reads_its_own_calls(tokenizer(writes(call))) == (True, None)
+
+
+#: Cached tokenizers and whether the reader understands what their template writes. None is a base of small models;
+#: a test is skipped where the machine holds no copy.
+CACHED = ["Qwen/Qwen3-0.6B", "Qwen/Qwen3.5-4B", "LiquidAI/LFM3-1.7B", "Qwen/Qwen2.5-0.5B-Instruct"]
+
+
+@pytest.mark.parametrize("repo", CACHED)
+def test_the_real_template_of_a_cached_model_is_understood(data, repo):
+    from transformers import AutoTokenizer
+
+    try:
+        tok = AutoTokenizer.from_pretrained(repo, local_files_only=True)
+    except OSError:
+        pytest.skip(f"{repo} isn't in the local model cache")
+    toolcall.check_template(tok, items_for(data)[0])
 
 
 # ── a real pass ─────────────────────────────────────────────────────────────────────────────
@@ -325,6 +404,23 @@ def test_an_item_too_long_to_ask_is_indeterminate_and_not_cut(data, monkeypatch)
 def test_no_items_is_refused():
     with pytest.raises(toolcall.ToolCallError, match="no items"):
         toolcall.measure(None, None, [], "cpu")
+
+
+def test_a_pass_where_most_replies_cannot_be_read_is_not_measured(data, monkeypatch):
+    broken = '<tool_call>\n{"name": "a", "arguments": {'
+    monkeypatch.setattr(toolcall, "answer", lambda *a, **k: ([broken] * 3 + ["no"] * 2, [False] * 5, [False] * 5))
+    tok = tokenizer()
+    with pytest.raises(toolcall.NotMeasured, match="3 of the 5 graded replies"):
+        toolcall.measure(tiny_model(tok), tok, items_for(data), "cpu", log=lambda _: None)
+
+
+def test_a_pass_where_half_the_replies_cannot_be_read_is_still_graded(data, monkeypatch):
+    broken = '<tool_call>\n{"name": "a", "arguments": {'
+    monkeypatch.setattr(toolcall, "answer",
+                        lambda *a, **k: ([broken] * 2 + ["no"] * 2 + [""], [False] * 4 + [True], [False] * 5))
+    tok = tokenizer()
+    record = toolcall.measure(tiny_model(tok), tok, items_for(data), "cpu", log=lambda _: None)
+    assert record["unreadable"] == 2 and record["acc"]["n"] == 4 and record["seconds"] >= 0
 
 
 # ── the command ─────────────────────────────────────────────────────────────────────────────

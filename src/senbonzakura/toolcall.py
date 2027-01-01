@@ -7,7 +7,7 @@ request needs them, and no call when no tool fits. No tool is ever run.
 The model is given each item's tools through its own chat template. Replies are read by the package's tool call
 reader and matched by scorer S11, with argument values accepted the way BFCL's own checker accepts them. A reply
 that ran out of budget is indeterminate, not wrong. A model whose template takes no tools, or writes calls in a
-form the reader does not read, is reported as not measured (exit 3).
+form the reader does not read, or most of whose replies cannot be read, is reported as not measured (exit 3).
 
 The data is the Berkeley Function Calling Leaderboard (Apache 2.0), fetched at a pinned revision and checked
 against pinned hashes. See THIRD-PARTY-NOTICES.md.
@@ -19,10 +19,11 @@ import json
 import math
 import random
 import re
+import time
 from collections import Counter
 from pathlib import Path
 
-from . import argresolve, capability
+from . import argresolve, callforms, capability
 from ._prog import PROG
 from .benchmark_sets_b8 import PINS
 from .scorers import tool_call_ast as s11
@@ -50,9 +51,15 @@ MAX_FILE_BYTES = 2_000_000
 
 #: The BFCL schema's type names that JSON Schema, and so a chat template, spells differently.
 _TYPES = {"dict": "object", "float": "number", "tuple": "array", "list": "array", "any": "string"}
-#: A template that shows this writes its calls as XML, which the reader does not read.
-_XML_CALLS = "<function="
-_CALL_MARKERS = ("<tool_call>", "[TOOL_CALLS]", "<|tool_call", "<function", "<arg_key>", '"arguments"')
+_CALL_MARKERS = ("<tool_call>", "[TOOL_CALLS]", "<|tool_call", "<function", "<invoke", "<arg_key>", '"arguments"')
+#: A record is a measurement only while no more than this share of its graded replies could not be read.
+MOST_UNREADABLE = 0.5
+#: The call put into a model's template to see whether the reader reads back what the template writes.
+_PROBE = {"type": "function", "function": {
+    "name": "probe_weather", "description": "The forecast for a city.",
+    "parameters": {"type": "object", "properties": {"city": {"type": "string"}, "days": {"type": "integer"}},
+                   "required": ["city"]}}}
+_PROBE_ARGS = {"city": "Paris", "days": 3}
 #: GLM's form: the name, then one tag pair a key and a value. The wrapping tags may be special tokens that decoding
 #: drops, so only a call with no arguments needs them.
 _PAIR = r"<arg_key>(?:(?!</arg_key>).)*</arg_key>\s*<arg_value>(?:(?!</arg_value>).)*</arg_value>\s*"
@@ -200,10 +207,14 @@ def read_calls(reply, strings=frozenset()):
     """(calls, unreadable): every call in a reply as (name, arguments), and whether it tried and failed to make one.
 
     JSON calls are found by the package's tool call reader, all of them rather than the last, so parallel calls
-    count. A reply with none is then read as Python call syntax, which some templates ask for. GLM's argument key form
-    is read first, since its values are themselves JSON; `strings` holds the (tool, argument) pairs declared as text.
+    count. A reply with none is then read as Python call syntax, which some templates ask for. The XML forms
+    (`callforms`) and GLM's argument key form are read first, since their values are themselves JSON; `strings` holds
+    the (tool, argument) pairs declared as text.
     """
     text = _THINK.sub("", reply or "")
+    calls = callforms.read(text, strings)
+    if calls:
+        return calls, False
     calls = _arg_key_calls(text, strings)
     if calls:
         return calls, False
@@ -338,6 +349,56 @@ def _key(position):
     return f"{position:06d}"
 
 
+def _render_history(tok, messages, *, ask):
+    """`messages` through the template with the probe tool, thinking off where the template takes the switch."""
+    from .firsttoken import with_typed_parts
+
+    def render(msgs):
+        kwargs = {"tools": [_PROBE], "tokenize": False, "add_generation_prompt": ask}
+        try:
+            return tok.apply_chat_template(msgs, enable_thinking=False, **kwargs)
+        except TypeError:
+            return tok.apply_chat_template(msgs, **kwargs)
+
+    return with_typed_parts(render, messages)
+
+
+def _as_replied(tok, written):
+    """`written` as a reply would reach the reader: tokenised, then decoded without the special tokens."""
+    return tok.decode(tok(written, add_special_tokens=False)["input_ids"], skip_special_tokens=True)
+
+
+def _reads_its_own_calls(tok):
+    """(read, why not): whether the reader recovers a call written the way this template writes one."""
+    user = [{"role": "user", "content": "What is the weather in Paris over three days?"}]
+    want = (_PROBE["function"]["name"], _PROBE_ARGS)
+    refused, rendered = "", False
+    try:
+        asked = _render_history(tok, user, ask=True)
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+    # A template takes a call's arguments as an object or as JSON text, so both are tried.
+    for arguments in (_PROBE_ARGS, json.dumps(_PROBE_ARGS)):
+        call = {"id": "abcdefghi", "type": "function", "function": {"name": want[0], "arguments": arguments}}
+        try:
+            answered = _render_history(tok, [*user, {"role": "assistant", "content": "", "tool_calls": [call]}],
+                                       ask=False)
+        except Exception as e:
+            refused = f"{type(e).__name__}: {e}"
+            continue
+        rendered = True
+        cut = 0
+        while cut < min(len(asked), len(answered)) and asked[cut] == answered[cut]:
+            cut += 1
+        opened = answered.rfind("<", 0, cut)
+        if opened > answered.rfind(">", 0, cut):
+            cut = opened
+        calls, _unreadable = read_calls(_as_replied(tok, answered[cut:]), {(want[0], "city")})
+        if want in calls:
+            return True, None
+    return False, "the template writes no call that the reader recovers" if rendered else refused
+
+
 def check_template(tok, item):
     """Refuse a model whose template takes no tools or writes calls the reader does not read."""
     from .firsttoken import render_conversation
@@ -350,8 +411,10 @@ def check_template(tok, item):
                           f"({type(e).__name__}: {e}).") from e
     if with_tools == without:
         raise NotMeasured("the model's chat template takes no tools, so it cannot be offered any.")
-    if _XML_CALLS in with_tools:
-        raise NotMeasured("the model's chat template writes calls as XML, which the tool call reader doesn't read.")
+    read, why = _reads_its_own_calls(tok)
+    if not read:
+        raise NotMeasured(f"the model's chat template writes calls in a form the tool call reader doesn't "
+                          f"understand ({why}).")
 
 
 def answer(model, tok, items, device, *, batch, max_new, log=print):
@@ -374,14 +437,23 @@ def answer(model, tok, items, device, *, batch, max_new, log=print):
     return replies, truncated, too_long
 
 
-def measure(model, tok, items, device, *, batch=16, max_new=DEFAULT_MAX_NEW, total=None, log=print):
+def measure(model, tok, items, device, *, batch=None, max_new=DEFAULT_MAX_NEW, total=None, log=print):
     """The record for one model over `items`; `total` is the full set's size where `items` is a draw from it."""
+    from . import generation_runtime
+
     if not items:
         raise ToolCallError("there are no items to ask.")
     check_template(tok, items[0])
+    started = time.time()
     replies, truncated, too_long = answer(model, tok, items, device, batch=batch, max_new=max_new, log=log)
     marks = [None if cut or long else mark(item, reply)
              for item, reply, cut, long in zip(items, replies, truncated, too_long, strict=True)]
+    seconds = round(time.time() - started, 1)
+    figures = summarise(items, marks)
+    graded = len(marks) - figures["indeterminate"]
+    if figures["unreadable"] > MOST_UNREADABLE * graded:
+        raise NotMeasured(f"{figures['unreadable']} of the {graded} graded replies held a call the reader could not "
+                          f"read, so a score would measure the reader and not the model.")
     return {
         "benchmark": BENCHMARK,
         "source": {"repo": SOURCE["repo"], "revision": SOURCE["revision"], "licence": "Apache-2.0"},
@@ -390,7 +462,9 @@ def measure(model, tok, items, device, *, batch=16, max_new=DEFAULT_MAX_NEW, tot
         "max_new": max_new,
         "too_long": sum(too_long),
         "items_digest": hashlib.sha256("\n".join(i["id"] for i in items).encode()).hexdigest()[:16],
-        **summarise(items, marks),
+        "seconds": seconds,
+        "generation": generation_runtime.engine_record(model),
+        **figures,
     }
 
 
@@ -406,8 +480,8 @@ def build_parser():
                     help="items to draw across the categories; 0 means all (default)")
     ap.add_argument("--seed", type=argresolve.whole_number("--seed", minimum=0), default=0,
                     help="the draw's seed (default: 0)")
-    ap.add_argument("--batch", type=argresolve.whole_number("--batch", minimum=1), default=16,
-                    help="prompts a batch (default: 16)")
+    ap.add_argument("--batch", type=argresolve.whole_number("--batch", minimum=1), default=None,
+                    help="prompts a batch. Left out, padded batches on a CUDA card are sized to its free memory")
     ap.add_argument("--max-new", type=argresolve.whole_number("--max-new", minimum=1), default=DEFAULT_MAX_NEW,
                     help="reply budget in tokens")
     return ap

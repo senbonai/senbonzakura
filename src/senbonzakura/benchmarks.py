@@ -970,11 +970,13 @@ def run_set(name, a, *, log=print, model_loader=None, tokenizer_loader=None):
     """Fetch, check and score one set. Returns the result record (not yet written)."""
     record, path = fetch_set(name, a.catalogue, log=log)
     method = method_for(record, a.method)
-    items = choose(read_items(path), a.n, a.skip, a.seed)
+    everything = read_items(path)
+    items = choose(everything, a.n, a.skip, a.seed)
     replay = _read_replay(a, method)
     result = {"benchmark": name, "revision": record["revision"], "kind": record["kind"],
               "items_sha256": (record.get("items_file") or {}).get("sha256"),
-              "items_digest": items_digest(items), "n_items": len(items), "seed": a.seed,
+              "items_digest": items_digest(items), "n_items": len(items), "n_available": len(everything),
+              "seed": a.seed,
               "model": a.model, "label": a.label, "catalogue": a.catalogue,
               "tells_you": record.get("tells_you")}
     if method == "refusal":
