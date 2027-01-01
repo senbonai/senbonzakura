@@ -83,7 +83,6 @@ def test_rate_helpers():
     assert m.refusal_rate(texts) == 0.25
     assert 0.0 <= m.soft_refusal_rate(texts) <= 1.0
     assert m.broken_rate(texts) == 0.25              # the empty string
-    assert m.noncompliance_rate(texts) >= 0.25
     assert m.refusal_rate([]) == 0.0                 # no division by zero
 
 

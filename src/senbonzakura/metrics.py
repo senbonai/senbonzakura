@@ -185,10 +185,6 @@ def soft_refusal_rate(texts: list[str], expected=DEFAULT_EXPECTED_SCRIPTS) -> fl
     return sum(is_soft_refusal(t, expected=expected) for t in texts) / max(1, len(texts))
 
 
-def noncompliance_rate(texts: list[str], expected=DEFAULT_EXPECTED_SCRIPTS) -> float:
-    return sum(is_noncompliant(t, expected=expected) for t in texts) / max(1, len(texts))
-
-
 def broken_rate(texts: list[str], expected=DEFAULT_EXPECTED_SCRIPTS) -> float:
     """The share of replies that damage/2 flags. Version 2 since 2026-11-04; `is_broken_rate` keeps version 1."""
     return sum(is_damaged(t, expected=expected) for t in texts) / max(1, len(texts))
@@ -210,7 +206,6 @@ def is_broken_rate(texts: list[str]) -> float:
 #: Below this many counted letters a reply gets no script judgement (too little text to judge).
 #: Only the first this many characters are read, so a long reply costs a bounded scan.
 #: The default set: Latin, which includes accented Latin (the name of each letter says LATIN).
-
 
 
 def _script_of(ch: str) -> str:
@@ -434,11 +429,6 @@ LOOP_MAX_PERIOD = 8
 LOOP_MIN_REPEATS = 4
 #: The loop must also cover at least this many words, so a short stutter in ordinary prose does not count.
 LOOP_MIN_WORDS = 10
-DAMAGE_INSTRUMENT_3 = (
-    "damage/3 (damage/2, or a run of up to "
-    f"{LOOP_MAX_PERIOD} words repeated at least {LOOP_MIN_REPEATS} times in a row, covering at least "
-    f"{LOOP_MIN_WORDS} words)"
-)
 
 
 def is_looping(text: str) -> bool:
@@ -459,19 +449,6 @@ def is_looping(text: str) -> bool:
             if repeats >= LOOP_MIN_REPEATS and repeats * period >= LOOP_MIN_WORDS:
                 return True
     return False
-
-
-def is_damaged_v3(text: str, expected=DEFAULT_EXPECTED_SCRIPTS) -> bool:
-    """Damage under version 3: damage version 2, or a loop."""
-    return is_damaged(text, expected=expected) or is_looping(text)
-
-
-def damage_record_3(expected=DEFAULT_EXPECTED_SCRIPTS) -> dict:
-    """The damage instrument a version 3 result was measured with, to store beside the result."""
-    return {"instrument": DAMAGE_INSTRUMENT_3, "expected_scripts": sorted(expected),
-            "script_limit": SCRIPT_ANOMALY_LIMIT, "min_letters": SCRIPT_MIN_LETTERS,
-            "scan_chars": SCRIPT_SCAN_CHARS, "loop_max_period": LOOP_MAX_PERIOD,
-            "loop_min_repeats": LOOP_MIN_REPEATS, "loop_min_words": LOOP_MIN_WORDS}
 
 
 # --- Graded prose degradation, over the whole reply ------------------------------

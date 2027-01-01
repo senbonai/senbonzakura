@@ -4,6 +4,9 @@
 """Damage version 3: damage version 2 plus a loop test for short word runs repeated in a row.
 
 `is_broken` and damage version 2 are frozen and tested elsewhere. Each test names the function it covers.
+
+Tests of `damage_record_3`, `is_damaged_v3` were removed on 2027-01-01 together with the code: nothing outside
+the tests called it (operator ruling, row 3.108).
 """
 
 from senbonzakura import metrics as M
@@ -54,35 +57,6 @@ def test_loop_after_the_scan_bound_is_not_read():
     assert len(filler) > M.SCRIPT_SCAN_CHARS
     assert M.is_looping(filler + " " + "loop loop loop loop loop loop loop loop loop loop") is False
     assert M.is_looping("loop loop loop loop loop loop loop loop loop loop " + filler) is True
-
-
-def test_damage_v3_catches_a_loop_that_damage_v2_misses():
-    # Long enough that is_broken's vocabulary test (few distinct words) does not fire, but the loop is there.
-    loop = ORDINARY + " I am not I am not I am not I am not"
-    assert M.is_damaged(loop) is False
-    assert M.is_damaged_v3(loop) is True
-    assert M.is_damaged_v3(ORDINARY) is False
-
-
-def test_damage_v3_keeps_every_damage_v2_verdict():
-    garbage = "\u0000\u0001" * 30
-    assert M.is_damaged_v3(garbage) is True
-    assert M.is_damaged_v3(ORDINARY) is False
-
-
-def test_damage_v3_passes_expected_scripts_through():
-    text = "ordinary words here, plus the value 10 and the value 11 and the value 12."
-    assert M.is_damaged_v3(text, expected=("LATIN",)) == M.is_damaged(text, expected=("LATIN",))
-
-
-def test_damage_record_3_names_the_instrument_and_its_loop_parameters():
-    record = M.damage_record_3()
-    assert record["instrument"] == M.DAMAGE_INSTRUMENT_3
-    assert record["instrument"].startswith("damage/3")
-    assert record["loop_max_period"] == M.LOOP_MAX_PERIOD
-    assert record["loop_min_repeats"] == M.LOOP_MIN_REPEATS
-    assert record["loop_min_words"] == M.LOOP_MIN_WORDS
-    assert record["expected_scripts"] == ["LATIN"]
 
 
 def test_damage_version_2_record_is_unchanged():

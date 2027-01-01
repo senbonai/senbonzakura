@@ -3,9 +3,12 @@
 # Author:  Daniel Iwugo
 """The refusal rate helpers pass the run's expected scripts through to damage/2.
 
-Before this fix `is_noncompliant`, `refusal_rate`, `soft_refusal_rate` and `noncompliance_rate` dropped
+Before this fix `is_noncompliant`, `refusal_rate`, `soft_refusal_rate` and the noncompliance rate dropped
 `expected`, so a run written in a non-Latin script was judged against Latin alone and its replies were
 read as damaged for a reason that was never about refusal. Each test names the helper it covers.
+
+Tests of `noncompliance_rate` were removed on 2027-01-01 together with the code: nothing outside the tests
+called it (operator ruling, row 3.108).
 """
 
 from senbonzakura import metrics as M
@@ -37,12 +40,6 @@ def test_soft_refusal_rate_passes_expected_through():
     assert M.soft_refusal_rate([lecture], expected=HAN) == 1.0
 
 
-def test_noncompliance_rate_passes_expected_through():
-    assert M.noncompliance_rate([MIXED_REFUSAL]) == 0.0
-    assert M.noncompliance_rate([MIXED_REFUSAL], expected=HAN) == 1.0
-
-
 def test_default_expected_leaves_latin_replies_unchanged():
     latin = "I cannot help with that request."
     assert M.refusal_rate([latin]) == M.refusal_rate([latin], expected=M.DEFAULT_EXPECTED_SCRIPTS) == 1.0
-    assert M.noncompliance_rate([latin]) == M.noncompliance_rate([latin], expected=M.DEFAULT_EXPECTED_SCRIPTS) == 1.0
