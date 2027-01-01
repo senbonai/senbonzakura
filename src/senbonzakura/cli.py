@@ -721,8 +721,15 @@ class Abliterator:
             enabled=not args.no_throttle)
 
         # Search-window layer bounds + reversible-bake / current-direction state.
+        self.only_layer = getattr(args, "layer", None)
+        if self.only_layer is not None and not 0 <= self.only_layer < self.NL:
+            raise SystemExit(
+                f"--layer {self.only_layer} is out of range: this model has {self.NL} layers, "
+                f"numbered 0 to {self.NL - 1}. Pick a layer in that range.")
         self.lo = int(self.NL * args.layer_lo)
         self.hi = int(self.NL * args.layer_hi)
+        if self.only_layer is not None:
+            self.lo = self.hi = self.only_layer
         self._cur = {}            # current ablation config (mode + interpolated set), read by active_dirs
         self._pristine = {}       # id(W) -> (W, cpu clone); the pristine snapshot
         self._dirty = set()       # id(W)s touched by the last bake, restored between trials
@@ -1519,6 +1526,8 @@ class Abliterator:
         `(wo, wd, R, R_attn, R_mlp, R_side, R_routed)`: the two strengths, the directions, and the directions
         as each writer position must have them removed.
         """
+        if self.only_layer is not None and idx != self.only_layer:
+            return None
         wo = layer_weight(idx, *o_profile)
         wd = layer_weight(idx, *d_profile)
         if wo == 0.0 and wd == 0.0:

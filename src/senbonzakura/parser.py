@@ -373,6 +373,7 @@ FLAG_GROUPS = {
         "kl_target",
         "layer_lo",
         "layer_hi",
+        "layer",
         "warm_start",
         "top_rescore",
         "eval_refusal_final",
@@ -738,6 +739,14 @@ def build_parser(full=False):
         help="search layers up to this fraction of depth (default: 0.8). The window is "
         "a fraction rather than a layer number so the same setting means the same "
         "thing on models of different depths",
+    )
+    ap.add_argument(
+        "--layer",
+        type=argresolve.whole_number("--layer", minimum=0),
+        default=None,
+        help="edit and measure only this one layer, counted from 0 at the input. Every other "
+        "layer is left exactly as it was. Without it the search chooses its own layers from "
+        "the --layer-lo to --layer-hi window",
     )
     ap.add_argument(
         "--gen-tokens",
