@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import time
 
 from . import argresolve, benchmarks, ggufrun, lengthsweep, metrics, replies, stamps, track
 from ._prog import PROG
@@ -247,6 +248,8 @@ def build_parser():
     ap.add_argument("--replay-batches", dest="replay_batches", default="", metavar="RESULT",
                     help="a result file of an earlier run of the same prompts: write them in the batches it recorded, "
                          "in the same order, so the replies repeat on the same card and software")
+    ap.add_argument("--record-timing", dest="record_timing", action="store_true",
+                    help="also write how long the replies took and how many prompts the set holds")
     ap.add_argument("--reference", action="store_true",
                     help="run exactly as today's engine does: no speed change, today's generation path. "
                          "Cards and published numbers use this; an everyday run leaves it off")
@@ -1138,6 +1141,7 @@ def main(argv=None, *, loaded=None):
             raise SystemExit(f"--skip {a.skip} leaves nothing: the set has {len(prompts)} prompts")
         prompts, row_ids = prompts[a.skip:], row_ids[a.skip:]
         row_topics = None if row_topics is None else row_topics[a.skip:]
+    available = len(prompts)
     if a.n:
         if a.n > len(prompts):
             raise SystemExit(f"--n {a.n} exceeds the {len(prompts)} prompts available after --skip")
@@ -1255,6 +1259,7 @@ def main(argv=None, *, loaded=None):
         # that stopped too early, and re-running costs the GPU again.
         return 0 if res["converged_at"] is not None else 1
 
+    started = time.time()
     thinking_block = None
     gen_path = None  # set by the transformers path below; None when the replies came from thinking
     if a.thinking == "on":
@@ -1291,8 +1296,11 @@ def main(argv=None, *, loaded=None):
             thinking_block, _, _ = thinking.measure_arms(
                 model, tok, prompts, a.device, "both", batch=a.batch or DEFAULT_BATCH,
                 budget=budget, off_replies=gens)
+    seconds = round(time.time() - started, 1)
     save_generations(a.save_generations, prompts, gens, "refusal", a.model, a.label)
     res = score(gens, label=a.label, model=a.model, eval_path=a.eval)
+    if a.record_timing:
+        res["seconds"], res["n_available"] = seconds, available
     if gen_path is not None:
         from . import reference
         res = reference.stamp(res, gen_path)

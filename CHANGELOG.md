@@ -16,6 +16,8 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Added
 
+- The tool calling benchmark reads calls written as XML function tags (Qwen3 Coder, Qwen 3.5, LFM3 and MiniMax M2 templates) and in Mistral's newer form.
+- `score --record-timing` writes how long the replies took and how many prompts the set holds, and benchmark results say how many items their set holds.
 - `stream-bake` now runs the over editing guard before it writes anything, using router picks that are saved in the directions file.
 - Checkpoints stored as FP8 or compressed tensors, and tokenizers shipped in tiktoken form, now load.
 - LiquidAI's MLX copies of LFM2.5 VL, which spell their model type `lfm2-vl`, now load.
@@ -31,6 +33,7 @@ surface it changed, and will carry a version heading when it ships.
 
 ### Changed
 
+- The tool calling benchmark reports not measured when the model writes calls in a form it can't read, or when most replies can't be read, and sizes its batches to the card when `--batch` is left out.
 - `stream-bake` now applies the exact edit the search picked, and refuses a directions file without the search's settings unless you pass `--flat`.
 - `stream-bake` now measures refusals, drift and broken replies when the model fits in memory, and writes a record, a marker and an edited model card instead of copying the base model's card.
 - The engine now needs Python 3.12 or newer.

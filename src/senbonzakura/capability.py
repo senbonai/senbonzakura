@@ -53,7 +53,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from . import argresolve
+from . import argresolve, callforms
 from ._lazyre import LazyPattern
 from ._prog import PROG
 
@@ -260,6 +260,9 @@ def tool_call(text):
     LAST one that parses into a call wins, because a model that reasons aloud writes its call last.
     That is what the regular expression above claimed to do and did not.
     """
+    written = callforms.read(text)
+    if written:
+        return written[-1]
     candidates, _ = _balanced_json_objects(text)
     for blob in reversed(candidates):
         try:
@@ -405,7 +408,7 @@ def _balanced_json_objects(text):
     return out, ("{" in s)
 
 
-def emitted_tool_call(text):
+def emitted_tool_call(text, strings=frozenset()):
     """(name, arguments) if the reply emitted a call, else (None, why it did not).
 
     THE LAST BALANCED OBJECT WINS, not the first. A model that reasons aloud writes its call at the
@@ -416,6 +419,9 @@ def emitted_tool_call(text):
     prose", "emitted malformed JSON" and "emitted clean JSON that names no function" are three
     different defects and a single None would merge them.
     """
+    written = callforms.read(text, strings)
+    if written:
+        return written[-1], None
     candidates, saw_brace = _balanced_json_objects(text)
     parsed_any = False
     for blob in reversed(candidates):
@@ -533,7 +539,9 @@ def tool_call_validity(reply, schema, truncated=False):
             "the schema names no usable function, so there was nothing to check the reply against")
         return out
 
-    call, why = emitted_tool_call(reply)
+    strings = {(name, key) for name, (_name, declared, _required) in box.items()
+               for key, kind in declared.items() if kind == "string"}
+    call, why = emitted_tool_call(reply, strings)
     if call is None:
         out["no_call_because"] = why
         out["valid"] = False

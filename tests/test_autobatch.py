@@ -138,6 +138,20 @@ def test_any_other_error_is_raised_unchanged():
         B.run([5, 5], 2, broken, memory=Card(), log=lambda _line: None)
 
 
+def test_another_error_from_a_larger_batch_is_not_written_again():
+    calls = []
+
+    def fails_once(positions):
+        calls.append(positions)
+        if len(calls) == 1:
+            raise ValueError("not memory")
+        return [0] * len(positions), 10
+
+    with pytest.raises(ValueError, match="not memory"):
+        B.run([5, 5], 2, fails_once, memory=Card(), log=lambda _line: None)
+    assert len(calls) == 1
+
+
 def test_the_bounds_hold():
     record, _ = _run(Card(), [100] * 40, cell=1, settings=B.Settings(max_batch=8))
     assert max(record["sizes"]) == 8
