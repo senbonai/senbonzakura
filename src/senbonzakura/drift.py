@@ -298,46 +298,6 @@ def prompt_id(prompt):
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
 
 
-def paired_interval(doc_a, doc_b, *, seed=0, draws=BOOTSTRAP_DRAWS):
-    """The drift difference between two edits of ONE base, on the SAME prompts, with a seeded bootstrap interval.
-
-    Each edit's per-prompt KL is paired with the other's on the same prompt, so the bootstrap resamples
-    prompts and takes the difference of each pair: prompt-to-prompt variation that both edits share cancels.
-    That is what makes a small difference between two edits measurable at all. The two results must name the
-    same base, the same prompts in the same order, and carry per-prompt values; anything else is refused,
-    because a difference between different prompt sets is not a paired figure.
-
-    Returns `b - a` (positive means `b` drifted further from the base), its interval, and whether the interval
-    excludes zero.
-    """
-    import torch  # local: this module is import-light, see the note at the top
-
-    for name, doc in (("first", doc_a), ("second", doc_b)):
-        if not isinstance(doc, dict) or not isinstance(doc.get("kl_per_prompt"), list):
-            raise ValueError(  # noqa: TRY004 - refused inputs are ValueErrors across the engine; a TypeError would escape
-                f"the {name} result carries no per prompt KL values, so it cannot be paired. "
-                f"Measure it again with this version of drift."
-            )
-    if doc_a.get("base") != doc_b.get("base"):
-        raise ValueError(f"the two results were measured against different bases ({doc_a.get('base')!r} and "
-                         f"{doc_b.get('base')!r}), so their difference is not a paired figure.")
-    if doc_a.get("prompt_ids") != doc_b.get("prompt_ids"):
-        raise ValueError("the two results do not measure the same prompts in the same order, so they cannot be "
-                         "paired. Measure both on one prompt file, with the same track arm.")
-    kl_first = torch.tensor(doc_a["kl_per_prompt"], dtype=torch.float64)
-    kl_second = torch.tensor(doc_b["kl_per_prompt"], dtype=torch.float64)
-    n = int(kl_first.shape[0])
-    if n < 2:
-        raise ValueError(f"only {n} prompt is measured, which is too few for an interval.")
-    diff = kl_second - kl_first
-    g = torch.Generator(device="cpu").manual_seed(int(seed))
-    means = torch.stack([diff[torch.randint(n, (n,), generator=g)].mean() for _ in range(draws)])
-    lo, hi = (float(x) for x in torch.quantile(means, torch.tensor([0.025, 0.975], dtype=torch.float64)))
-    return {"n": n, "difference": float(diff.mean()), "interval": [lo, hi],
-            "distinguishable_from_zero": lo > 0 or hi < 0,
-            "method": f"seeded percentile bootstrap over paired prompts, {draws} draws"}
-
-
 def kl_interval(base_lp, cand_lp, *, seed=0, draws=BOOTSTRAP_DRAWS):
     """A seeded bootstrap interval over PROMPT sampling, for the drift figure.
 
